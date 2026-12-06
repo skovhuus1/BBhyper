@@ -1,6 +1,12 @@
 package compute
 
-import "virtualization-platform/cluster-engine"
+import (
+	"regexp"
+
+	"virtualization-platform/cluster-engine"
+)
+
+var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // LiveMigrationVMRequest binds the named migration to one VM definition and
 // systemd invocation. The host command determines its role in the handoff.
@@ -10,11 +16,24 @@ type LiveMigrationVMRequest struct {
 	Invocation         string          `json:"invocation"`
 }
 
+func (input LiveMigrationVMRequest) Valid() bool {
+	return (LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}).Valid() &&
+		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000"
+}
+
 // LiveMigrationPreparation identifies the staged destination before systemd
 // has created its invocation.
 type LiveMigrationPreparation struct {
 	Handoff            cluster.Handoff `json:"handoff"`
 	DefinitionRevision string          `json:"definitionRevision"`
+}
+
+func (input LiveMigrationPreparation) Valid() bool {
+	return input.Handoff.ValidForLiveMigration() && ValidMediaDigest(input.DefinitionRevision)
+}
+
+func (input LiveMigrationPreparation) matchesDefinition(d Definition) bool {
+	return input.Valid() && d.Clustered() && d.Ownership == input.Handoff.Previous && d.Revision() == input.DefinitionRevision
 }
 
 // LiveMigrationTarget is the exact definition staged on the receiving host.
@@ -23,10 +42,22 @@ type LiveMigrationTarget struct {
 	Definition  Definition               `json:"definition"`
 }
 
+func (target LiveMigrationTarget) Valid() bool {
+	return target.Definition.Validate() == nil && target.Preparation.matchesDefinition(target.Definition)
+}
+
 // LiveMigrationActivation records a confirmed destination activation. The
 // receipt belongs to the job and remains available after a later shutdown.
 type LiveMigrationActivation struct {
-	HandoffID string        `json:"handoffId"`
-	Ownership cluster.Claim `json:"ownership"`
-	Revision  string        `json:"revision"`
+	HandoffID  string        `json:"handoffId"`
+	Invocation string        `json:"invocation"`
+	Ownership  cluster.Claim `json:"ownership"`
+	Revision   string        `json:"revision"`
+}
+
+func (result LiveMigrationActivation) ValidFor(input LiveMigrationVMRequest) bool {
+	move := input.Handoff
+	return input.Valid() && result.HandoffID == move.ID && result.Invocation == input.Invocation &&
+		result.Ownership.VM == move.Previous.VM && result.Ownership.Owner == move.Destination &&
+		result.Ownership.Generation == move.Previous.Generation+1 && ValidMediaDigest(result.Revision)
 }

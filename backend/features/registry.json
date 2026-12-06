@@ -1295,7 +1295,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-start i venteposition, kildens parathed og afsluttende overførsel, quorumbeskyttet skriveejerskab, destinationsaktivering og annullering på begge sider er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.",
+      "testStatus": "QEMU-trinnene er afprøvet med KVM og quorumbeskyttet skriveejerskab. Migrationskommandoerne er afprøvet over mTLS med disponible compute-operationer. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.",
       "validationEvidence": [
         "Den native prøve på buildbærbaren fortsatte den samme gæstes skriveforløb fra sekvens 94 til 95 over TLS. Kildens QEMU-proces var afsluttet før destinationens første skrivning. Prøven målte 159 ms fra observeret pause og kontrollerede 64 blokke på den delte prøvedisk.",
         "Ved annullering før overdragelsen fortsatte kildegæsten med at skrive. Den disponible destination skrev ingen blokke.",
@@ -1305,7 +1305,8 @@
         "På buildbærbaren startede BBHypers QEMU-launcher den modtagende proces i venteposition. Startprøven afviste et bevis fra forkert procesopstart, ændret VM-definition og en ikke-root-ejet fil. Den almindelige ejerskabsbaserede start fungerede fortsat. Quorum reserverede den præcise destinationsopstart og afviste yderligere klargøring efter cutover.",
         "Tre etcd-vælgere godkendte kun oprydning under annullering for den reserverede destinationsopstart. I en separat KVM-prøve stoppede modtageren med det rigtige procesbevis, mens kilden fortsatte med at skrive. Genforsøg efter afbrudt oprydning fjernede journalen, og en eksisterende VM-definition blev bevaret.",
         "KVM-prøven på buildbærbaren afviste annullering fra forkert procesopstart, forkert job og efter overdragelse. Kilden gik fra skrivning 93 til 95 efter annulleringen, og kvitteringen kunne genlæses efter et senere QEMU-stop. Tre etcd-vælgere fastholdt reservationen ved manglende svar fra hver af værterne og frigav den efter begge testbekræftelser.",
-        "BBHypers Go-kommando konstaterede, at QEMU var pauset ved skiftet, og gennemførte den afsluttende overførsel på buildbærbaren. Prøven afviste forkert migrations-id og forkert procesopstart, genfandt den gennemførte overførsel uden en lokal kvittering og genlæste den gemte kvittering efter processtop. Destinationen fortsatte sekvens 90 med 91, og 64 diskblokke matchede. Tre etcd-vælgere krævede bekræftet parathed og lod den gemte annullering stå, da svaret om parathed kom for sent."
+        "BBHypers Go-kommando konstaterede, at QEMU var pauset ved skiftet, og gennemførte den afsluttende overførsel på buildbærbaren. Prøven afviste forkert migrations-id og forkert procesopstart, genfandt den gennemførte overførsel uden en lokal kvittering og genlæste den gemte kvittering efter processtop. Destinationen fortsatte sekvens 90 med 91, og 64 diskblokke matchede. Tre etcd-vælgere krævede bekræftet parathed og lod den gemte annullering stå, da svaret om parathed kom for sent.",
+        "På buildbærbaren udvekslede to HTTP-testagenter over mTLS de syv migrationskommandoer med disponible compute-operationer. Prøven afviste manglende certifikat, forkert token, en anden vært eller rolle, et andet job og en forkert procesopstart. Klienten afviste også en kvittering med forkert ejerskabsgeneration. De separate native KVM- og quorumprøver bestod."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",

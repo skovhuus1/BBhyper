@@ -46,6 +46,12 @@ type liveMigrationState struct {
 	recordRevision    int64
 }
 
+// ValidForLiveMigration checks the shared handoff constraints before a request
+// is sent to a compute host or submitted to quorum.
+func (move Handoff) ValidForLiveMigration() bool {
+	return move.LiveMigration && move.valid()
+}
+
 func (move Handoff) liveMigrationKey() string {
 	return liveMigrationPrefix + move.Previous.VM.ClusterID + "/" + move.Previous.VM.ID + "/" + move.ID
 }
@@ -203,7 +209,7 @@ func (s *OwnershipStore) CommitLiveMigration(ctx context.Context, move Handoff, 
 }
 
 func (s *OwnershipStore) readLiveMigration(ctx context.Context, move Handoff) (liveMigrationState, error) {
-	if !move.LiveMigration || !move.valid() {
+	if !move.ValidForLiveMigration() {
 		return liveMigrationState{}, ErrOwnershipConflict
 	}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)

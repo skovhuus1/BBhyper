@@ -33,11 +33,6 @@ type liveMigrationUnit struct {
 	pid        uint64
 }
 
-func (input LiveMigrationVMRequest) Valid() bool {
-	return (LiveMigrationPreparation{Handoff: input.Handoff, DefinitionRevision: input.DefinitionRevision}).valid() &&
-		systemdInvocationID.MatchString(input.Invocation) && input.Invocation != "00000000000000000000000000000000"
-}
-
 // FenceLiveMigrationSource stops the exact source QEMU after it has sent its
 // final migration state. It requires a completed QMP migration and a verified
 // process exit.

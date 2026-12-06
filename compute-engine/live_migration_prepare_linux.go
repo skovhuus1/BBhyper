@@ -24,18 +24,6 @@ type liveMigrationPreparationRecord struct {
 	StopGroup         string `json:"stopGroup,omitempty"`
 }
 
-func (input LiveMigrationPreparation) valid() bool {
-	move := input.Handoff
-	return move.LiveMigration && ValidID(move.ID) && move.Previous.Valid() &&
-		ValidID(move.Destination.NodeID) && ValidID(move.Destination.BootID) &&
-		move.Destination.NodeID != move.Previous.Owner.NodeID && !move.HAPlacement && !move.HAAutomatic &&
-		move.HAApproval == "" && ValidMediaDigest(input.DefinitionRevision)
-}
-
-func (input LiveMigrationPreparation) matchesDefinition(d Definition) bool {
-	return input.valid() && d.Clustered() && d.Ownership == input.Handoff.Previous && d.Revision() == input.DefinitionRevision
-}
-
 func incomingMigrationIntentName(id string) string { return ".migration-incoming-" + id + ".json" }
 
 // PrepareLiveMigrationDestination stages the unchanged source VM configuration

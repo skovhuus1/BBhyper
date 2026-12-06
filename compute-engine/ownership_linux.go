@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -40,8 +39,6 @@ func ChangeLocalHAProtection(ctx context.Context, request cluster.HAProtectionCh
 	}
 	return cluster.ChangeHostHAProtection(ctx, node.NodeID, request)
 }
-
-var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func CheckVMOwnership(ctx context.Context, d Definition) error {
 	if !d.Clustered() {

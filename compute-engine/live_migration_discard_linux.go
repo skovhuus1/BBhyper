@@ -19,7 +19,7 @@ var ErrLiveMigrationDiscard = errors.New("the live migration preparation could n
 // DiscardLiveMigrationDestination drops the reserved receiver after quorum has
 // barred cutover. It can recover a preparation whose start never returned.
 func DiscardLiveMigrationDestination(ctx context.Context, input LiveMigrationPreparation) error {
-	if os.Geteuid() != 0 || !input.valid() || !trustedLiveMigrationJournal(DefinitionsDir) {
+	if os.Geteuid() != 0 || !input.Valid() || !trustedLiveMigrationJournal(DefinitionsDir) {
 		return ErrLiveMigrationDiscard
 	}
 	node, err := localOwnershipNode()
@@ -40,7 +40,7 @@ func DiscardLiveMigrationDestination(ctx context.Context, input LiveMigrationPre
 }
 
 func discardIncomingMigration(ctx context.Context, directory, unitName string, input LiveMigrationPreparation) error {
-	if !input.valid() || !trustedLiveMigrationJournal(directory) {
+	if !input.Valid() || !trustedLiveMigrationJournal(directory) {
 		return ErrLiveMigrationDiscard
 	}
 	vm := input.Handoff.Previous.VM.ID

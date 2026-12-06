@@ -744,7 +744,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 Flyt aktive VM'er mellem kompatible hosts.
 
 - Implementering — In development
-- Test — QEMU-start i venteposition, kildens parathed og afsluttende overførsel, quorumbeskyttet skriveejerskab, destinationsaktivering og annullering på begge sider er afprøvet. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
+- Test — QEMU-trinnene er afprøvet med KVM og quorumbeskyttet skriveejerskab. Migrationskommandoerne er afprøvet over mTLS med disponible compute-operationer. Automatisk styring fra klyngejobbet og flytning mellem fysiske værter afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
@@ -758,6 +758,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 - Verifikationsbevis — Tre etcd-vælgere godkendte kun oprydning under annullering for den reserverede destinationsopstart. I en separat KVM-prøve stoppede modtageren med det rigtige procesbevis, mens kilden fortsatte med at skrive. Genforsøg efter afbrudt oprydning fjernede journalen, og en eksisterende VM-definition blev bevaret.
 - Verifikationsbevis — KVM-prøven på buildbærbaren afviste annullering fra forkert procesopstart, forkert job og efter overdragelse. Kilden gik fra skrivning 93 til 95 efter annulleringen, og kvitteringen kunne genlæses efter et senere QEMU-stop. Tre etcd-vælgere fastholdt reservationen ved manglende svar fra hver af værterne og frigav den efter begge testbekræftelser.
 - Verifikationsbevis — BBHypers Go-kommando konstaterede, at QEMU var pauset ved skiftet, og gennemførte den afsluttende overførsel på buildbærbaren. Prøven afviste forkert migrations-id og forkert procesopstart, genfandt den gennemførte overførsel uden en lokal kvittering og genlæste den gemte kvittering efter processtop. Destinationen fortsatte sekvens 90 med 91, og 64 diskblokke matchede. Tre etcd-vælgere krævede bekræftet parathed og lod den gemte annullering stå, da svaret om parathed kom for sent.
+- Verifikationsbevis — På buildbærbaren udvekslede to HTTP-testagenter over mTLS de syv migrationskommandoer med disponible compute-operationer. Prøven afviste manglende certifikat, forkert token, en anden vært eller rolle, et andet job og en forkert procesopstart. Klienten afviste også en kvittering med forkert ejerskabsgeneration. De separate native KVM- og quorumprøver bestod.
 
 **Acceptkriterier**
 

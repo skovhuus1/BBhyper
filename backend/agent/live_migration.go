@@ -1,0 +1,195 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"virtualization-platform/cluster-engine"
+	"virtualization-platform/compute-engine"
+)
+
+const liveMigrationPath = "/v1/vm-live-migrations/"
+
+// LiveMigrationOperations binds the controller endpoints to the compute
+// engine's typed operations. Each operation still checks quorum locally.
+type LiveMigrationOperations struct {
+	PrepareDestination  func(context.Context, compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error)
+	CheckSourceReady    func(context.Context, compute.LiveMigrationVMRequest) error
+	ContinueSource      func(context.Context, compute.LiveMigrationVMRequest) error
+	FenceSource         func(context.Context, compute.LiveMigrationVMRequest) (cluster.FenceProof, error)
+	CancelSource        func(context.Context, compute.LiveMigrationVMRequest) error
+	DiscardDestination  func(context.Context, compute.LiveMigrationPreparation) error
+	ActivateDestination func(context.Context, compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error)
+}
+
+func (ops *LiveMigrationOperations) complete() bool {
+	return ops != nil && ops.PrepareDestination != nil && ops.CheckSourceReady != nil &&
+		ops.ContinueSource != nil && ops.FenceSource != nil && ops.CancelSource != nil &&
+		ops.DiscardDestination != nil && ops.ActivateDestination != nil
+}
+
+type migrationStep[T, R any] struct {
+	path        string
+	destination bool
+	identify    func(T) (cluster.Handoff, bool)
+	confirm     func(T, R) bool
+}
+
+func migrationInvocation(input compute.LiveMigrationVMRequest) (cluster.Handoff, bool) {
+	return input.Handoff, input.Valid()
+}
+
+func sameMigrationRequest[T comparable](input, result T) bool { return input == result }
+
+var (
+	migrationPrepare = migrationStep[compute.LiveMigrationTarget, compute.LiveMigrationVMRequest]{
+		path: "prepare", destination: true,
+		identify: func(input compute.LiveMigrationTarget) (cluster.Handoff, bool) {
+			return input.Preparation.Handoff, input.Valid()
+		},
+		confirm: func(input compute.LiveMigrationTarget, result compute.LiveMigrationVMRequest) bool {
+			return result.Valid() && result.Handoff == input.Preparation.Handoff &&
+				result.DefinitionRevision == input.Preparation.DefinitionRevision
+		},
+	}
+	migrationReady = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
+		path: "source-ready", identify: migrationInvocation, confirm: sameMigrationRequest[compute.LiveMigrationVMRequest],
+	}
+	migrationContinue = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
+		path: "continue-source", identify: migrationInvocation, confirm: sameMigrationRequest[compute.LiveMigrationVMRequest],
+	}
+	migrationFence = migrationStep[compute.LiveMigrationVMRequest, cluster.FenceProof]{
+		path: "fence-source", identify: migrationInvocation,
+		confirm: func(input compute.LiveMigrationVMRequest, result cluster.FenceProof) bool {
+			return result.Handoff == input.Handoff && result.Evidence == "live-source-retired:"+input.Invocation
+		},
+	}
+	migrationCancel = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationVMRequest]{
+		path: "cancel-source", identify: migrationInvocation, confirm: sameMigrationRequest[compute.LiveMigrationVMRequest],
+	}
+	migrationDiscard = migrationStep[compute.LiveMigrationPreparation, compute.LiveMigrationPreparation]{
+		path: "discard", destination: true,
+		identify: func(input compute.LiveMigrationPreparation) (cluster.Handoff, bool) {
+			return input.Handoff, input.Valid()
+		},
+		confirm: sameMigrationRequest[compute.LiveMigrationPreparation],
+	}
+	migrationActivate = migrationStep[compute.LiveMigrationVMRequest, compute.LiveMigrationActivation]{
+		path: "activate", destination: true, identify: migrationInvocation,
+		confirm: func(input compute.LiveMigrationVMRequest, result compute.LiveMigrationActivation) bool {
+			return result.ValidFor(input)
+		},
+	}
+)
+
+func (step migrationStep[T, R]) targets(move cluster.Handoff, agentID string) bool {
+	if step.destination {
+		return move.Destination.NodeID == agentID
+	}
+	return move.Previous.Owner.NodeID == agentID
+}
+
+func (step migrationStep[T, R]) register(mux *http.ServeMux, agentID string, slots chan struct{}, limit int64, run func(context.Context, T) (R, error)) {
+	handler := boundedOperationHandler(agentID, slots, "invalid_live_migration",
+		func(ctx context.Context, _ string, input T) (R, error) {
+			result, err := run(ctx, input)
+			if err != nil {
+				return result, liveMigrationOperationError(err)
+			}
+			if !step.confirm(input, result) {
+				return result, ErrProtocol
+			}
+			return result, nil
+		},
+		func(id string, input T) bool {
+			move, valid := step.identify(input)
+			return valid && move.ID == id && step.targets(move, agentID)
+		}, 32*time.Second, limit)
+	mux.HandleFunc("PUT "+liveMigrationPath+"{id}/"+step.path, func(w http.ResponseWriter, r *http.Request) {
+		if !verifiedControllerTLS(r) {
+			writeVM(w, http.StatusForbidden, VMError{"live_migration_denied"})
+			return
+		}
+		handler(w, r)
+	})
+}
+
+func liveMigrationOperationError(err error) error {
+	switch {
+	case errors.Is(err, cluster.ErrConsensusUnavailable):
+		return err
+	case errors.Is(err, cluster.ErrOwnershipConflict):
+		return VMError{"live_migration_ownership_conflict"}
+	case errors.Is(err, cluster.ErrLiveMigrationNotReady):
+		return VMError{"live_migration_not_ready"}
+	default:
+		return err
+	}
+}
+
+func acknowledgeMigration[T any](run func(context.Context, T) error) func(context.Context, T) (T, error) {
+	return func(ctx context.Context, input T) (T, error) {
+		return input, run(ctx, input)
+	}
+}
+
+func (ops LiveMigrationOperations) register(mux *http.ServeMux, agentID string) {
+	const commandLimit = 16 << 10
+	slots := make(chan struct{}, 2)
+	migrationPrepare.register(mux, agentID, slots, 1<<20, ops.PrepareDestination)
+	migrationReady.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.CheckSourceReady))
+	migrationContinue.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.ContinueSource))
+	migrationFence.register(mux, agentID, slots, commandLimit, ops.FenceSource)
+	migrationCancel.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.CancelSource))
+	migrationDiscard.register(mux, agentID, slots, commandLimit, acknowledgeMigration(ops.DiscardDestination))
+	migrationActivate.register(mux, agentID, slots, commandLimit, ops.ActivateDestination)
+}
+
+func (step migrationStep[T, R]) send(ctx context.Context, c *Client, agentID string, input T) (R, error) {
+	var empty, result R
+	move, valid := step.identify(input)
+	if !valid || !step.targets(move, agentID) {
+		return empty, ErrProtocol
+	}
+	if err := c.jsonOperation(ctx, agentID, liveMigrationPath+move.ID+"/"+step.path, input, &result); err != nil {
+		return empty, err
+	}
+	if !step.confirm(input, result) {
+		return empty, ErrProtocol
+	}
+	return result, nil
+}
+
+func (c *Client) PrepareLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationTarget) (compute.LiveMigrationVMRequest, error) {
+	return migrationPrepare.send(ctx, c, agentID, input)
+}
+
+func (c *Client) CheckLiveMigrationSourceReady(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {
+	_, err := migrationReady.send(ctx, c, agentID, input)
+	return err
+}
+
+func (c *Client) ContinueLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {
+	_, err := migrationContinue.send(ctx, c, agentID, input)
+	return err
+}
+
+func (c *Client) FenceLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) (cluster.FenceProof, error) {
+	return migrationFence.send(ctx, c, agentID, input)
+}
+
+func (c *Client) CancelLiveMigrationSource(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) error {
+	_, err := migrationCancel.send(ctx, c, agentID, input)
+	return err
+}
+
+func (c *Client) DiscardLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationPreparation) error {
+	_, err := migrationDiscard.send(ctx, c, agentID, input)
+	return err
+}
+
+func (c *Client) ActivateLiveMigrationDestination(ctx context.Context, agentID string, input compute.LiveMigrationVMRequest) (compute.LiveMigrationActivation, error) {
+	return migrationActivate.send(ctx, c, agentID, input)
+}

@@ -561,7 +561,7 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 ### Acceptprøve for klyngeopdatering med en aktiv VM
 
-`sudo bash tests/rolling-update-lab.sh /sti/BBHyper-amd64.iso` installerer management og de to virtualiseringsværter fra samme ISO på en Linux-testmaskine med nested KVM, OpenSSL og `etcdctl`. Værterne har deres egne installationsdiske, SSH-værtsnøgler, system-UUID’er og opstarts-id’er. Prøven opretter en tom klynge i den disponible managementdatabase og tilmelder hver virtualiseringsvært gennem det normale API til PXE-registreringskoder. Prøven kontrollerer mTLS-forbindelse, klyngeplacering i inventaret, KVM og begge særskilte OpenZFS-puljer. QEMU-værterne og deres netværk fjernes ved afslutning.
+`sudo bash tests/rolling-update-lab.sh /sti/BBHyper-amd64.iso` installerer management og de to virtualiseringsværter fra samme ISO på en Linux-testmaskine med nested KVM, OpenSSL og `etcdctl`. Værterne har deres egne installationsdiske, SSH-værtsnøgler, system-UUID’er og opstarts-id’er. Installationen vælger compute-rollen via `bbhyper.role=compute`. Efter opstart opretter prøven en tom klynge i den disponible managementdatabase og tilmelder hver virtualiseringsvært gennem det normale API til PXE-registreringskoder. Prøven kontrollerer mTLS-forbindelse, klyngeplacering i inventaret, KVM og begge særskilte OpenZFS-puljer. QEMU-værterne og deres netværk fjernes ved afslutning.
 
 Virtualiseringsværternes systemdisk og spejldiske er QEMU SATA-enheder med kendte serienumre. Management skal via det almindelige diskinventar bekræfte aktuel SMART-status for alle tre diske på hver virtualiseringsvært, inden labbet klargør quorum.
 

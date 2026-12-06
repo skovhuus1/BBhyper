@@ -11,16 +11,20 @@ case "$role:$address:$mac" in
     *) exit 1 ;;
 esac
 
-setup=/run/bbhyper-installer
-install -d -m 0700 "$setup"
-printf '%s\n' "$role" > "$setup/role"
 IFS= read -r password < /bbh-lab-password
-printf 'bbhyper-ci:%s\n' "$password" > "$setup/local-account"
 if [ "$role" = all-in-one ]; then
+    setup=/run/bbhyper-installer
+    install -d -m 0700 "$setup"
+    printf '%s\n' "$role" > "$setup/role"
+    printf 'bbhyper-ci:%s\n' "$password" > "$setup/local-account"
     printf 'bbhyper-ci\n%s' "$password" | /usr/lib/bbhyper-installer/account-seed > "$setup/web-account"
+    touch "$setup/guided"
+else
+    # The boot-selected compute role enrolls through management after installation.
+    # Enable the test account without opening the installer's guided join prompt.
+    printf 'bbhyper-ci:%s\n' "$password" | chroot /target /usr/sbin/chpasswd --crypt-method YESCRYPT
 fi
 unset password
-touch "$setup/guided"
 
 install -d -m 0755 /target/etc/bbhyper /target/etc/systemd/network /target/etc/ssh/sshd_config.d \
     /target/etc/ssh/authorized_keys /target/etc/sudoers.d

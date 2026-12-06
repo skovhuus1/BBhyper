@@ -105,11 +105,22 @@ install_vm 3 compute
 install_vm 4 compute
 for node in 2 3 4; do
     vm_args "$node"
+    kernel_args='auto=true priority=critical console=ttyS0,115200'
+    if [[ $node != 2 ]]; then kernel_args+=' bbhyper.role=compute'; fi
+    printf 'Starting installer for lab node %s\n' "$node"
     timeout --foreground 780 qemu-system-x86_64 "${vm[@]}" -no-reboot -serial "file:$work/$node/install.log" -cdrom "$image" \
-        -kernel "$kernel" -initrd "$work/$node/initrd" -append 'auto=true priority=critical console=ttyS0,115200' &
+        -kernel "$kernel" -initrd "$work/$node/initrd" -append "$kernel_args" &
     pids+=("$!")
 done
-for pid in "${pids[@]}"; do wait "$pid"; done
+for node in 2 3 4; do
+    result=0
+    wait "${pids[node - 2]}" || result=$?
+    if ((result != 0)); then
+        printf 'Installer for lab node %s exited with status %s\n' "$node" "$result" >&2
+        exit "$result"
+    fi
+    printf 'Installer finished for lab node %s\n' "$node"
+done
 pids=()
 
 for node in 2 3 4; do

@@ -7,7 +7,10 @@ const origin = "http://127.0.0.1:19089";
 const dist = resolve(process.argv[2] ?? "frontend/dist");
 const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const path = "/api/v1/hosts/host-a/network/management-gateway";
-const host = { id: "host-a", name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab", capabilities: {} };
+const host = { id: "host-a", name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
+  capabilities: { portGroupManagement: true, vmEdit: true, portGroups: [] } };
+const vm = { id: "guest", externalId: "vm", hostId: host.id, kind: "vm", name: "Lab VM", status: "stopped",
+  configurationRevision: "d".repeat(64), networkVlan: 0, cpuCapacity: 2, totalMemory: 2147483648 };
 
 async function exercise(browser, locale, width, loseConnection) {
   const t = (da, en) => locale === "da" ? da : en;
@@ -26,8 +29,8 @@ async function exercise(browser, locale, width, loseConnection) {
       const name = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (name === "/api/v1/session") return reply({ csrfToken: "fixture", user: { username: "test",
-        permissions: ["inventory.read", "connections.manage"] } });
-      if (name === "/api/v1/inventory") return reply({ hosts: [host], resources: [] });
+        permissions: ["inventory.read", "connections.manage", "network.portgroups.manage", "vms.edit"] } });
+      if (name === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (name === path && request.method() === "GET") {
         if (loseConnection && state.status === "pending") {
           if (++reads === 1) return reply({ code: "management_gateway_unavailable" }, 502);
@@ -66,8 +69,19 @@ async function exercise(browser, locale, width, loseConnection) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
-    await page.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }).first().click();
     const title = page.getByText(t("Management-gateway", "Management gateway"), { exact: true });
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: vm.name, exact: true });
+    await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+    await dialog.getByRole("button", { name: t("Klargør netværk", "Set up network"), exact: true }).press("Enter");
+    const back = page.getByRole("button", { name: t("Tilbage til VM-netværk", "Back to VM network"), exact: true });
+    await back.waitFor();
+    assert.equal(await back.evaluate(button => button === document.activeElement), true);
+    await page.getByRole("heading", { name: t("Lokale portgrupper", "Local port groups"), exact: true }).waitFor();
+    assert.equal(await title.count(), 0);
+    await back.press("Enter");
+    await dialog.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
+    await page.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }).first().click();
     await title.press("Enter");
     const card = page.locator("details").filter({ has: title });
     await card.getByText(before.gateway, { exact: true }).waitFor();

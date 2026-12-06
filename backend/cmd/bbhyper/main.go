@@ -123,6 +123,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			QuorumMembership:   inventoryService.ChangeQuorumMembership,
 			QuorumProvision:    inventoryService.ProvisionQuorum,
 			DeleteISO:          inventoryService.DeleteISO,
+			ApplyGuestUplink:   inventoryService.ApplyGuestUplink,
 			DeliverUpdate: func(ctx context.Context, org, host, channel, id string) (update.StagedUpdate, error) {
 				delivery, err := updateService.OpenDelivery(ctx, channel, id)
 				if err != nil {
@@ -148,7 +149,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.MoveVMStorage, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
 			jobs.BootUpdate, jobs.RestartHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup,
-			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)
+			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.CreateSharedPortGroup, jobs.ChangeGuestUplink,
+			jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })

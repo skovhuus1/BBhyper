@@ -250,7 +250,8 @@
 .vm-network-policy-form h4, .vm-network-policy-form h5, .vm-network-policy-form p { margin: 0; }
 .vm-network-policy-form textarea { display: block; width: 100%; }
 .vm-network-policy-form fieldset > button { justify-self: start; }
-.vm-network-adapter-form { margin: .75rem 1rem; }
+.vm-network-adapter-form { margin: 0 1rem .85rem; background: var(--soft); }
+.vm-network-adapter-form select { width: 100%; }
 .vm-network-adapter-form label { display: grid; gap: .3rem; max-width: 27rem; }
 .vm-network-rules { display: grid; gap: .75rem; padding-inline-start: 1.25rem; margin: 0; }
 .vm-network-rules li { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .5rem; align-items: end; }

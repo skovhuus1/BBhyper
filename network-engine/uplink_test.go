@@ -1,0 +1,33 @@
+package network
+
+import "testing"
+
+func TestUplinkPlanRejectsUnrestrictedTrunksAndStaleIdentity(t *testing.T) {
+	for _, invalid := range []UplinkChange{
+		{Interface: "eth0"},
+		{Interface: "eth0", VLANs: []uint16{1}},
+		{Interface: "eth0", VLANs: []uint16{205, 204}},
+		{Interface: "eth0", VLANs: []uint16{204, 204}},
+		{Interface: "../eth0", VLANs: []uint16{204}},
+		{Interface: "eth0", VLANs: []uint16{204}, Remove: true},
+	} {
+		if invalid.Valid() {
+			t.Errorf("accepted invalid uplink change: %+v", invalid)
+		}
+	}
+	group := UplinkVLAN{VLAN: 204, Generation: GroupRevision("uplink-test")}
+	before := UplinkBinding{Operation: "79266d21-b35a-4498-924e-ec773f730803", Groups: []UplinkVLAN{group}}
+	after := before
+	after.Groups = []UplinkVLAN{{VLAN: 206, Generation: group.Generation}}
+	plan := UplinkPlan{
+		Device: UplinkDevice{Interface: "eth0", MAC: "02:01:02:03:04:05", Index: 3, MTU: 1500},
+		Before: &before, After: &after,
+	}
+	if plan.Valid() {
+		t.Fatal("an existing operation ID could change the trunk")
+	}
+	after.Operation = "79266d21-b35a-4498-924e-ec773f730804"
+	if !plan.Valid() {
+		t.Fatal("valid authorized change was rejected")
+	}
+}

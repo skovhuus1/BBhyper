@@ -23,6 +23,7 @@ import (
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/host-os"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/update-engine"
 )
 
@@ -88,6 +89,12 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		}
 		if err := compute.EnsureVMTransferRuntime(ctx); err != nil {
 			logger.Warn("prepare VM transfer runtime", "error", err.Error())
+		}
+		startup, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := network.RestoreGuestUplinks(startup)
+		cancel()
+		if err != nil {
+			logger.Warn("restore guest uplinks", "error", err.Error())
 		}
 	}
 	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: guestRuntime, Disks: &agent.DiskMonitor{}}
@@ -156,7 +163,9 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ReadZFSPoolCandidates: provider.ReadZFSPoolCandidates,
 		CreateZFSPool:         provider.CreateZFSPool,
 		UpdateReceiver:        receiver,
-		VXLAN:                 agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN}}
+		VXLAN:                 agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN},
+		Uplinks: agent.UplinkOperations{Read: provider.ReadGuestUplinks, Preview: provider.PlanGuestUplink,
+			Apply: provider.ApplyGuestUplink}}
 	newHandler := func(token string, control *tls.Config) (http.Handler, *tls.Config, error) {
 		if !guestRuntime {
 			nodeOperations := agent.NativeOperations{

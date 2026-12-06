@@ -4,6 +4,11 @@
 
 - Den lokale værtskonsol kan prøve en ny statisk IPv4-gateway. Værten vender selv tilbage til den tidligere rute, hvis ændringen afbryder managementadgangen og aldrig bekræftes.
 - Under **Gæstenetværk → Management-gateway** kan en administrator forhåndsvise, prøve og gemme gatewayen på en fjernvært. Panelet viser resultatet, når værten kan kontaktes igen.
+- **VM → Netværk** åbner formularen til ekstra netkort over listen. En genskabt portgruppe på samme VLAN kan vælges igen, og panelet afviser at gemme et forældet valg.
+- **Gæstenetværk** viser fysiske Ethernet-porte, deres MAC-adresser og linkstatus. En netværksadministrator kan forhåndsvise og godkende de VLAN-portgrupper, der må bruge en dedikeret port. Værten aktiverer en godkendt port og gendanner linket ved agentens opstart, når porten stadig opfylder sikkerhedskontrollen.
+- **Klargør netværk** fra en VM viser kun den relevante værts lokale portgrupper og vejen tilbage til VM’en. Fysiske porte og VXLAN ligger på den almindelige side for gæstenetværk.
+
+- **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
 
 ## 0.1.0-dev.141
 

@@ -845,7 +845,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             openHostUpdate={canManageUpdates ? openHostUpdate : undefined}
             backLabel={view === "jobs" ? t("Tilbage til opgaver", "Back to jobs") :
               view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
-            canManageVXLAN={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
+            canManagePortGroups={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
             canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
@@ -1074,7 +1074,8 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
     if (bytes >= 2 ** 10) return number.format(bytes / 2 ** 10) + " KiB";
     return number.format(bytes) + " B";
   };
-  const portGroup = host?.capabilities.portGroups?.find(group => group.vlan === resource.networkVlan);
+  const portGroup = host?.capabilities.portGroups?.find(group => group.vlan === resource.networkVlan &&
+    (!resource.networkGeneration || group.generation === resource.networkGeneration));
   const isVM = resource.kind === "vm";
   const showConsole = isVM && canOpenConsole && Boolean(host);
   const consoleAvailable = host?.status === "reachable" && !resource.stale && (resource.status === "running" || resource.paused);

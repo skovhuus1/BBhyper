@@ -143,7 +143,8 @@ class Management:
             if job["kind"] == "update.cluster" and state[0] in ("failed", "canceled", "recovery_required"):
                 hosts = (job.get("result") or {}).get("hosts", [])
                 summary = [{"hostId": host["id"], "phase": host["phase"],
-                            "checks": [{"id": check["id"], "code": check.get("code")} for check in host.get("checks", [])],
+                            "checks": [{"id": check["id"], "code": check.get("code"),
+                                        "affected": check.get("affected", [])} for check in host.get("checks", [])],
                             **{key: host[key] for key in ("evacuationJobId", "scheduleJobId", "rebootJobId") if key in host}}
                            for host in hosts]
                 print("BBHYPER_ROLLING_LAB_FAILURE", json.dumps({"jobId": job["id"], "code": state[2], "hosts": summary}), flush=True)
@@ -706,6 +707,35 @@ def report_rolling_destination_failure(api, job, source, target):
     print("BBHYPER_ROLLING_LAB_DESTINATION_FAILURE", json.dumps(report), flush=True)
 
 
+def report_rolling_storage_failure(api, job, hosts):
+    for step in (job.get("result") or {}).get("hosts", []):
+        if not any(check["id"] == "storage" and check.get("code") for check in step.get("checks", [])):
+            continue
+        host = hosts[step["id"]]
+        diagnostic = {"hostId": host.id, "expectedPool": host.pool}
+        try:
+            output = subprocess.check_output(
+                host.invocation("rolling-storage-health"), stdin=subprocess.DEVNULL, text=True, timeout=30,
+            )
+            diagnostic["host"] = json.loads(output)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, OSError) as error:
+            diagnostic["hostError"] = type(error).__name__
+        try:
+            health, _ = api.request(f"/api/v1/updates/boot-jobs/{step['rebootJobId']}/health")
+            diagnostic["healthRecheck"] = {key: health.get(key) for key in ("state", "bootId", "checks")}
+            api.refresh(host)
+            inventory, _ = api.request("/api/v1/inventory")
+            entry = next(item for item in inventory["hosts"] if item["id"] == host.id)
+            zfs = entry["capabilities"].get("zfs") or {}
+            diagnostic["inventory"] = {
+                "state": zfs.get("state"),
+                "pool": next((pool for pool in zfs.get("pools", []) if pool["guid"] == host.pool), None),
+            }
+        except (StopIteration, RuntimeError, ValueError, KeyError, OSError) as error:
+            diagnostic["managementError"] = type(error).__name__
+        print("BBHYPER_ROLLING_LAB_STORAGE_FAILURE", json.dumps(diagnostic), flush=True)
+
+
 def rolling_evidence(args, api, source, target, before, operation, witness):
     ordered = [target, source]
     vm = source.vm
@@ -731,6 +761,7 @@ def rolling_evidence(args, api, source, target, before, operation, witness):
         with contextlib.suppress(RuntimeError, ValueError, KeyError, OSError):
             failed, _ = api.request(location)
             report_rolling_destination_failure(api, failed, source, target)
+            report_rolling_storage_failure(api, failed, {host.id: host for host in ordered})
         raise
     if expect_fault:
         report_rolling_destination_failure(api, parent, source, target)

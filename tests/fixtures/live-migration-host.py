@@ -68,6 +68,28 @@ def pool_name(guid):
     return names[0]
 
 
+def rolling_storage_health(guid):
+    result = {"identity": boot_identity(), "cachePresent": Path("/etc/zfs/zpool.cache").is_file()}
+    units = ("zfs-import-cache.service", "zfs-import.target", "bbhyper-vm-disk.socket")
+    result["units"] = command("systemctl", "show", "-p", "Id", "-p", "ActiveState", "-p", "Result", *units)
+    try:
+        pool = pool_name(guid)
+    except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        result["poolError"] = type(error).__name__
+        return result
+    probes = {
+        "poolStatus": ("zpool", "status", "-LPp", pool),
+        "poolProperties": ("zpool", "get", "-Hp", "-o", "property,value", "health,readonly,cachefile", pool),
+        "rootDataset": ("zfs", "list", "-Hp", "-d", "0", "-t", "filesystem", "-o", "name,available,readonly", pool),
+    }
+    for key, args in probes.items():
+        try:
+            result[key] = command(*args)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            result[key] = type(error).__name__
+    return result
+
+
 def managed_disk(vm, pool, guid, definition, capacity=1 << 30):
     expected = definition["zfsVolume"]
     dataset = f"{pool}/bbhyper-vm-{vm}"
@@ -230,6 +252,9 @@ def main(options):
     require(str(uuid.UUID(vm)) == vm, "Expected a canonical UUID")
     if options["action"] == "workload":
         workload(Path(f"/run/bbhyper-guest-{vm}"), options["role"], options["timeout"])
+        return
+    if options["action"] == "rolling-storage-health":
+        print(json.dumps(rolling_storage_health(options["pool"])))
         return
     if options["action"] == "boot":
         version = command("/usr/lib/bbhyper/bbhyper-agent", "--version")

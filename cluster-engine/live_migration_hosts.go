@@ -53,9 +53,9 @@ func (authority *LiveMigrationAuthority) ObserveLiveMigrationHosts(ctx context.C
 		return LiveMigrationHosts{}, ErrLiveMigrationSourceBootUnconfirmed
 	}
 	view := LiveMigrationHosts{Source: current.Claim, Destinations: make(map[string]NodeBoot), PausedDestinations: make(map[string]bool)}
-	// Keep each transaction below etcd's operation limit. Subsequent
-	// batches use the revision of the authoritative source observation.
-	for batch := range slices.Chunk(destinations, 32) {
+	// Each host uses two reads. A batch of 64 fits etcd's 128-operation
+	// limit and uses the revision of the authoritative source observation.
+	for batch := range slices.Chunk(destinations, 64) {
 		operations := make([]clientv3.Op, 0, len(batch)*2)
 		at := clientv3.WithRev(result.Header.Revision)
 		for _, destination := range batch {

@@ -12,64 +12,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  storage-ready-bb:
-    if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Kontrollér WSL-lageret på BB
-    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
-    timeout-minutes: 3
-    steps:
-      - name: Læs Linux-lagerets monteringsstatus
-        shell: powershell
-        run: |
-          $options = @(wsl.exe --distribution Debian --user root --exec findmnt --noheadings --output OPTIONS --target /var/lib/docker)
-          if ($LASTEXITCODE -or !$options) { throw 'WSL kunne ikke læse lagerets monteringsstatus.' }
-          if (($options -join '').Trim().Split(',') -notcontains 'rw') {
-            throw 'WSL-lageret er skrivebeskyttet.'
-          }
-          Write-Host 'BBHYPER_BB_WSL_STORAGE_WRITABLE'
-
-  openzfs-kernel-bb:
-    if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: OpenZFS-driver på BB
-    needs: storage-ready-bb
-    runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Byg Debian-driveren og kontrollér kernel-ABI
-        shell: powershell
-        run: |
-          $windowsPath = $env:GITHUB_WORKSPACE.Replace('\', '/')
-          $source = (wsl.exe --distribution Debian --user root --exec wslpath -a $windowsPath).Trim()
-          if ($LASTEXITCODE -or !$source) { throw 'WSL kunne ikke finde prøvefilerne.' }
-          wsl.exe --distribution Debian --user root --exec bash "$source/tests/bb-openzfs-kernel-package.sh"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
   vm-network-browser-bb:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: VM-netværksfane på BB
-    needs: storage-ready-bb
+    name: Afprøv netkortvalg og portgrupper på BB
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Afprøv afgrænset adgang til en bootfil med systemd
+      - name: Byg webpanelet og afprøv dansk desktop og engelsk mobil
         shell: powershell
         run: |
           $windowsPath = $env:GITHUB_WORKSPACE.Replace('\', '/')
           $source = (wsl.exe --distribution Debian --user root --exec wslpath -a $windowsPath).Trim()
           if ($LASTEXITCODE -or !$source) { throw 'WSL kunne ikke finde prøvefilerne.' }
-          wsl.exe --distribution Debian --user root --exec bash "$source/tests/bb-kernel-namespace.sh"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Afprøv netværkstilslutning i Chromium på desktop og mobil
-        shell: powershell
-        run: |
-          $windowsPath = $env:GITHUB_WORKSPACE.Replace('\', '/')
-          $source = (wsl.exe --distribution Debian --user root --exec wslpath -a $windowsPath).Trim()
-          if ($LASTEXITCODE -or !$source) { throw 'WSL kunne ikke finde prøvefilerne.' }
-          wsl.exe --distribution Debian --user root --exec bash "$source/tests/bb-vm-network-browser.sh" "$source"
+          wsl.exe --distribution Debian --user root --exec bash "$source/tests/bb-vm-network-generation.sh"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

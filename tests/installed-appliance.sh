@@ -924,6 +924,11 @@ if grep -q 'previewToken' "$temp/uplink-job"; then
     echo "The uplink preview token leaked into the public job" >&2
     exit 1
 fi
+test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 1
+ip link set dev "$uplink_iface" down
+test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 0
+systemctl restart bbh-agent.service
+test "$(( $(< "/sys/class/net/$uplink_iface/flags") & 1 ))" = 1
 network_request "$uplink_url" > "$temp/uplink-active"
 python3 - "$temp/uplink-active" "$uplink_mac" "$uplink_id" <<'PY'
 import json
@@ -935,6 +940,7 @@ assert "blocked" not in port
 assert port["binding"]["operation"] == sys.argv[3]
 assert [group["vlan"] for group in port["binding"]["groups"]] == [203]
 PY
+echo BBHYPER_GUEST_UPLINK_RESTORED_ON_AGENT_START
 remove_uplink_id=20db22c0-d8e1-427d-9f48-30135e9d8dbb
 remove_uplink_plan=$(network_request --data-binary \
     "$(printf '{"id":"%s","interface":"%s","remove":true}' "$remove_uplink_id" "$uplink_iface")" "$uplink_url/preview")

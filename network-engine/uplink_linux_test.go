@@ -72,15 +72,14 @@ func TestNativeGuestUplink(t *testing.T) {
 		t.Fatalf("the production preview must reject the virtual test device: %v", err)
 	}
 	must(changeUplink(ctx, device, nil, &binding))
-	must(verifyUplink(ctx, device, &binding))
-	link, err := net.InterfaceByName(device.Interface)
-	must(err)
-	if link.Flags&net.FlagUp == 0 {
-		t.Fatal("an unused dedicated port remained administratively down after adding the approved trunk")
-	}
+	must(confirmUplink(ctx, device, &binding))
 	_, err = ovs(ctx, "add-port", Switch, "bbg0", "vlan_mode=access", "tag=204")
 	must(err)
 	_, err = run(ctx, "/usr/bin/ping", "-n", "-c", "2", "-W", "2", "-I", "bbu1.204", "192.0.2.2")
+	must(err)
+	must(ip("link", "set", device.Interface, "down"))
+	must(confirmUplink(ctx, device, &binding))
+	_, err = run(ctx, "/usr/bin/ping", "-n", "-c", "1", "-W", "2", "-I", "bbu1.204", "192.0.2.2")
 	must(err)
 	if inUse, err := managedUplinkUsesVLAN(ctx, []string{device.Interface}, 204); err != nil || !inUse {
 		t.Fatalf("managed trunk must reserve its VLAN: %t, %v", inUse, err)

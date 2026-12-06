@@ -490,6 +490,8 @@ Vælg værten i **Gæstenetværk** og fold **Fysiske porte (uplinks)** ud. Vælg
 
 Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper før **Godkend ændring**. En ændring kan afbryde gæstetrafik på de berørte VLAN. Du kan følge opgaven i **Opgaver**. Hvis værtens bekræftelse mangler, skal du hente portene igen og kontrollere den observerede tilstand. Brug **Forhåndsvis frakobling** for at fjerne en eksisterende forbindelse.
 
+BBHyper aktiverer porten efter godkendelse. Ved agentens opstart aktiveres den igen, hvis port og portgrupper stadig matcher den gemte konfiguration, og porten stadig er dedikeret til gæstenetværket. **Kabelforbindelse** viser den aktuelle fysiske linkstatus.
+
 ### Forbind to værter med VXLAN
 
 Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og et dedikeret, betroet transportnet med unicast-adresser. Brug UDP-port 4789 mellem de to endepunkter. Gæster med MTU 1500 kræver en transportvej med mindst 1550 byte over IPv4 eller 1570 byte over IPv6.

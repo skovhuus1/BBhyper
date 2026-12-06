@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/netip"
@@ -125,14 +126,14 @@ func ApplyUplink(ctx context.Context, operation string, plan UplinkPlan) error {
 				}
 			}
 			if sameUplink(current, plan.After) {
-				return verifyUplink(ctx, plan.Device, plan.After)
+				return confirmUplink(ctx, plan.Device, plan.After)
 			}
 			if !sameUplink(current, plan.Before) {
 				return ErrUplinkChanged
 			}
 			err = changeUplink(ctx, plan.Device, plan.Before, plan.After)
 			if err == nil {
-				err = verifyUplink(ctx, plan.Device, plan.After)
+				err = confirmUplink(ctx, plan.Device, plan.After)
 			}
 			if err != nil {
 				return restoreUplink(ctx, plan, err)
@@ -140,6 +141,66 @@ func ApplyUplink(ctx context.Context, operation string, plan UplinkPlan) error {
 			return nil
 		})
 	})
+}
+
+// RestoreGuestUplinks reapplies link state for existing BBHyper trunks. OVS
+// persists the binding, but the kernel does not retain link flags on reboot.
+func RestoreGuestUplinks(ctx context.Context) error {
+	if _, err := exec.LookPath("ifquery"); err != nil {
+		return nil
+	}
+	if exists, err := switchExists(ctx); err != nil || !exists {
+		return err
+	}
+	return WithGroupLock(ctx, GroupsDir, func() error {
+		return withLock(ctx, ovsLockPath(), func() error {
+			if err := checkSwitch(ctx); err != nil {
+				return err
+			}
+			ports, err := ovs(ctx, "list-ports", Switch)
+			if err != nil {
+				return err
+			}
+			var failures error
+			for name := range strings.FieldsSeq(ports) {
+				if err := ctx.Err(); err != nil {
+					return errors.Join(failures, err)
+				}
+				if err := restoreGuestUplinkLink(ctx, name); err != nil {
+					failures = errors.Join(failures, fmt.Errorf("restore guest uplink %s: %w", name, err))
+				}
+			}
+			return failures
+		})
+	})
+}
+
+func restoreGuestUplinkLink(ctx context.Context, name string) error {
+	if !physicalEthernet(name) {
+		return nil
+	}
+	iface, err := net.InterfaceByName(name)
+	if err != nil || iface.Flags&net.FlagUp != 0 {
+		return err
+	}
+	device := uplinkDevice(*iface)
+	if !device.Valid() {
+		return ErrUplinkProtected
+	}
+	binding, err := readUplink(ctx, device)
+	if errors.Is(err, ErrUplinkProtected) {
+		return nil
+	}
+	if err != nil || binding == nil {
+		return err
+	}
+	if err := verifyDedicatedInterface(ctx, *iface, true); err != nil {
+		return err
+	}
+	if err := validateUplinkGroups(ctx, name, binding.Groups); err != nil {
+		return err
+	}
+	return confirmUplink(ctx, device, binding)
 }
 
 func uplinkDevice(iface net.Interface) UplinkDevice {
@@ -398,6 +459,29 @@ func verifyUplink(ctx context.Context, device UplinkDevice, expected *UplinkBind
 		if err != nil || parseErr != nil || port <= 0 {
 			return errors.Join(errors.New("Open vSwitch did not activate the guest uplink"), err)
 		}
+	}
+	return nil
+}
+
+func confirmUplink(ctx context.Context, device UplinkDevice, binding *UplinkBinding) error {
+	if err := verifyUplink(ctx, device, binding); err != nil || binding == nil {
+		return err
+	}
+	iface, err := net.InterfaceByName(device.Interface)
+	if err != nil || uplinkDevice(*iface) != device {
+		return errors.Join(ErrUplinkChanged, err)
+	}
+	if iface.Flags&net.FlagUp != 0 {
+		return nil
+	}
+	// Modify the approved OpenFlow port so the switch validates its hardware identity.
+	_, activateErr := run(ctx, "/usr/bin/ovs-ofctl", "--timeout=3", "mod-port", Switch, device.Interface, "up")
+	iface, err = net.InterfaceByName(device.Interface)
+	if err != nil || uplinkDevice(*iface) != device {
+		return errors.Join(ErrUplinkUnconfirmed, activateErr, err)
+	}
+	if iface.Flags&net.FlagUp == 0 {
+		return errors.Join(errors.New("Open vSwitch did not enable the approved guest uplink"), activateErr)
 	}
 	return nil
 }

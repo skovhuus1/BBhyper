@@ -2,7 +2,10 @@
 
 ## Under udvikling
 
+## 0.1.0-dev.137
+
 - Vælg og tilslut det første netværk direkte på VM’ens netværksfane. Vælgeren er synlig, så snart en stoppet VM kan tilsluttes.
+- På desktop står vælgeren og tilslutningsknappen på samme række. På mobil vises de over hinanden, og tastaturbrugere vender tilbage til vælgeren, når de annullerer.
 
 ## 0.1.0-dev.136
 

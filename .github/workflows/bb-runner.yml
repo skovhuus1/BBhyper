@@ -14,7 +14,7 @@ concurrency:
 jobs:
   source-network-diagnostic:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Identificér den normale Debian-gæsts netværksfejl
+    name: Aflæs kildegæstens IP og MAC via QEMU Guest Agent
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -22,7 +22,7 @@ jobs:
         with:
           ref: e7972b96706cfd94c28e503c387cc39b5c967ee9
           persist-credentials: false
-      - name: Indsaml link, adresser og netværksjournal fra den disponible serielle konsol
+      - name: Sammenlign gæstens netkort med værtens TAP i et disponibelt netværk
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = e7972b96706cfd94c28e503c387cc39b5c967ee9
@@ -32,48 +32,65 @@ jobs:
           sudo bash -s <<'SCRIPT'
           set -euo pipefail
           umask 077
-          work=$(mktemp -d /var/tmp/bbh-source-diagnostic.XXXXXXXX)
-          trap 'rm -rf -- "$work"' EXIT
+          work=$(mktemp -d /var/tmp/bbh-source-qga.XXXXXXXX)
+          ns="bbh-source-qga-$$"
+          pid=
+          cleanup() {
+            if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            ip netns del "$ns" 2>/dev/null || true
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
           vm=$(< /proc/sys/kernel/random/uuid)
           ssh-keygen -q -t ed25519 -N '' -f "$work/client"
           python3 -B tests/build-rolling-guest.py "$work/disk" "$vm" "$work/client.pub"
-          cat > "$work/bbh-ci-net-diagnostic" <<'GUEST_SCRIPT'
-          #!/bin/sh
-          sleep 12
-          {
-              ip -br link
-              ip -o -4 addr show
-              ip -4 route show
-              networkctl --no-pager list
-              networkctl --no-pager status --all | grep -E 'Link File:|Network File:|State:|Hardware Address:|Address:'
-              stat -c '%a %U:%G %n' /etc/systemd/network/*.network /run/systemd/network/*.network
-              journalctl --no-pager -b -u systemd-networkd -n 35
-              printf 'END\n'
-          } 2>&1 | sed 's/^/BBHYPER_SOURCE_DIAGNOSTIC /'
-          GUEST_SCRIPT
-          cat > "$work/bbh-ci-net-diagnostic.service" <<'UNIT'
-          [Unit]
-          Description=Report disposable BBHyper guest network state
-          After=network.target
-
-          [Service]
-          Type=oneshot
-          ExecStart=/bin/sh /usr/local/bin/bbh-ci-net-diagnostic
-          StandardOutput=tty
-          TTYPath=/dev/ttyS0
-
-          [Install]
-          WantedBy=multi-user.target
-          UNIT
-          LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$work/disk/guest.qcow2" --no-network \
-            --upload "$work/bbh-ci-net-diagnostic:/usr/local/bin/bbh-ci-net-diagnostic" \
-            --upload "$work/bbh-ci-net-diagnostic.service:/etc/systemd/system/bbh-ci-net-diagnostic.service" \
-            --run-command 'systemctl enable bbh-ci-net-diagnostic.service'
-          outer=$(readlink /proc/self/ns/net)
-          set +e
-          unshare --net -- bash tests/rolling-guest-smoke.sh --isolated "$work" "$vm" "$outer"
-          status=$?
-          set -e
-          grep -F 'BBHYPER_SOURCE_DIAGNOSTIC ' "$work/guest.log"
-          exit "$status"
+          mac=$(< "$work/disk/mac")
+          printf 'Expected source MAC %s\n' "$mac"
+          ip netns add "$ns"
+          ip -n "$ns" link set lo up
+          ip netns exec "$ns" ip tuntap add dev bbhguest mode tap
+          ip -n "$ns" address add 10.77.35.1/29 dev bbhguest
+          ip -n "$ns" link set bbhguest up
+          ip netns exec "$ns" qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 1 -m 768 \
+            -uuid "$vm" -display none -monitor none -nic none \
+            -drive "file=$work/disk/guest.qcow2,if=none,format=qcow2,id=systemdisk" \
+            -device virtio-blk-pci,drive=systemdisk,bootindex=1 \
+            -device virtio-serial-pci -chardev "socket,path=$work/guest-agent.sock,server=on,wait=off,id=ga" \
+            -device virtserialport,chardev=ga,name=org.qemu.guest_agent.0 \
+            -netdev tap,id=guest,ifname=bbhguest,script=no,downscript=no \
+            -device "virtio-net-pci,netdev=guest,mac=$mac" -serial "file:$work/guest.log" &
+          pid=$!
+          python3 -B - "$work/guest-agent.sock" <<'PY'
+          import json, secrets, socket, sys, time
+          deadline = time.monotonic() + 175
+          path = sys.argv[1]
+          while time.monotonic() < deadline:
+              token = secrets.randbits(62)
+              try:
+                  with socket.socket(socket.AF_UNIX) as agent:
+                      agent.settimeout(2)
+                      agent.connect(path)
+                      with agent.makefile("rb") as stream:
+                          sync = {"execute": "guest-sync-delimited", "arguments": {"id": token}}
+                          agent.sendall(b"\xff" + json.dumps(sync).encode() + b"\n")
+                          while True:
+                              line = stream.readline()
+                              if not line:
+                                  raise ConnectionError("Guest agent closed")
+                              if b"\xff" in line and json.loads(line.split(b"\xff")[-1]).get("return") == token:
+                                  break
+                          agent.sendall(b'{"execute":"guest-network-get-interfaces"}\n')
+                          reply = json.loads(stream.readline())
+                          if "return" in reply:
+                              print("BBHYPER_SOURCE_AGENT_NETWORK", json.dumps(reply["return"]), flush=True)
+                              break
+                          raise RuntimeError(f"Guest network query failed: {reply}")
+              except (OSError, ValueError):
+                  time.sleep(1)
+          else:
+              raise RuntimeError("The Debian guest agent did not respond")
+          PY
+          ip -n "$ns" -br address
+          ip netns exec "$ns" ping -n -c 1 -W 2 10.77.35.2 || true
+          ip -n "$ns" neigh show dev bbhguest
           SCRIPT

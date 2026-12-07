@@ -121,16 +121,24 @@ func (m *qmp) cpuHotplugSlots(maximum uint) ([]qmpCPUSlot, uint, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	var active []struct {
-		Index int `json:"cpu-index"`
-	}
-	if err := m.call("query-cpus-fast", &active); err != nil {
+	actual, err := m.cpuCount()
+	if err != nil {
 		return nil, 0, err
 	}
-	if uint(len(active)) != count {
+	if actual != count {
 		return nil, 0, ErrCPUHotplugConflict
 	}
 	return slots, count, nil
+}
+
+func (m *qmp) cpuCount() (uint, error) {
+	var cpus []struct {
+		Index int `json:"cpu-index"`
+	}
+	if err := m.call("query-cpus-fast", &cpus); err != nil {
+		return 0, err
+	}
+	return uint(len(cpus)), nil
 }
 
 func sortCPUHotplugSlots(slots []qmpCPUSlot, maximum uint) (uint, error) {

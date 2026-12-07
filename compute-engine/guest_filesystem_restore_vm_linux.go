@@ -79,7 +79,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			return errFilesystemRestoreUnsupported
 		}
 		vm = Definition{Version: Version, ID: request.VMID, Name: request.Name,
-			VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
+			VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
 			DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
 			MemoryBalloon: original.MemoryBalloon,
 			StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},

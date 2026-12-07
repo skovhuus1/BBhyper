@@ -81,6 +81,7 @@ type Capabilities struct {
 	VMNICModels               []compute.VMNICModel               `json:"vmNicModels,omitempty"`
 	VMNestedVirtualization    compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
 	VMMemoryBalloon           bool                               `json:"vmMemoryBalloon,omitempty"`
+	VMCPUHotplug              bool                               `json:"vmCpuHotplug,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
 	VMPackageImport           bool                               `json:"vmPackageImport,omitempty"`
@@ -114,6 +115,8 @@ type Resource struct {
 	TotalMemory               *int64                     `json:"totalMemory,omitempty"`
 	MemoryBalloon             compute.MemoryBalloon      `json:"memoryBalloon,omitzero"`
 	MemoryActualBytes         uint64                     `json:"memoryActualBytes,omitempty"`
+	CPUHotplugCapacity        uint                       `json:"cpuHotplugCapacity,omitempty"`
+	ActualVCPUs               uint                       `json:"actualVcpus,omitempty"`
 	MemoryPressure            *float64                   `json:"memoryPressure,omitempty"`
 	DiskBytes                 *int64                     `json:"diskBytes,omitempty"`
 	TotalDisk                 *int64                     `json:"totalDisk,omitempty"`
@@ -337,8 +340,9 @@ func (s Snapshot) Validate() error {
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
 	}
-	if ((s.Capabilities.VMMemoryBalloon || s.Capabilities.VMNetworkHotplug) && (!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
-		(s.Capabilities.VMNetworkHotplug && !s.Capabilities.KVMDevice) {
+	if ((s.Capabilities.VMMemoryBalloon || s.Capabilities.VMNetworkHotplug || s.Capabilities.VMCPUHotplug) &&
+		(!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
+		((s.Capabilities.VMNetworkHotplug || s.Capabilities.VMCPUHotplug) && !s.Capabilities.KVMDevice) {
 		return ErrProtocol
 	}
 	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
@@ -407,9 +411,20 @@ func (s Snapshot) Validate() error {
 			(r.GuestPolicyActive != nil && (r.GuestPolicy == (network.GuestPolicy{}) || r.NetworkVLAN == 0)) {
 			return ErrProtocol
 		}
-		if r.CPUTopology != (compute.CPUTopology{}) &&
-			(r.Kind != "vm" || r.CPUCapacity == nil || r.CPUTopology.Count() == 0 || float64(r.CPUTopology.Count()) != *r.CPUCapacity) {
-			return ErrProtocol
+		if r.CPUHotplugCapacity != 0 || r.CPUTopology != (compute.CPUTopology{}) || r.ActualVCPUs != 0 {
+			if r.Kind != "vm" || r.CPUCapacity == nil || *r.CPUCapacity <= 0 ||
+				math.Trunc(*r.CPUCapacity) != *r.CPUCapacity {
+				return ErrProtocol
+			}
+			topologySize := *r.CPUCapacity
+			if r.CPUHotplugCapacity != 0 {
+				topologySize = float64(r.CPUHotplugCapacity)
+			}
+			if topologySize < *r.CPUCapacity ||
+				(r.CPUTopology != (compute.CPUTopology{}) && float64(r.CPUTopology.Count()) != topologySize) ||
+				(r.ActualVCPUs != 0 && (r.CPUHotplugCapacity == 0 || (r.Status != "running" && !r.Paused) || r.ActualVCPUs > r.CPUHotplugCapacity)) {
+				return ErrProtocol
+			}
 		}
 		if r.CPUPolicy != (compute.CPUPolicy{}) && (r.Kind != "vm" || r.CPUCapacity == nil ||
 			math.Trunc(*r.CPUCapacity) != *r.CPUCapacity || r.CPUPolicy.Weight == 0 || r.CPUPolicy.Weight > compute.MaxCPUWeight ||

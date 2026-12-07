@@ -33,6 +33,9 @@ func TestNativeVMCPUHotplug(t *testing.T) {
 		if after := waitHotplugGuestCPU(t, serial, "0-2"); after != before {
 			t.Fatalf("CPU attachment rebooted the guest: %s vs %s", before, after)
 		}
+		if observed, err := readState(ctx, socket, false, false, true); err != nil || observed.ActualVCPUs != 3 {
+			t.Fatalf("the running count did not reflect the extra vCPUs: %+v, %v", observed, err)
+		}
 		if err := applyLiveCPUHotplug(ctx, socket, vm); !errors.Is(err, ErrCPUHotplugConflict) {
 			t.Fatalf("an expansion request changed the count downwards: %v", err)
 		}

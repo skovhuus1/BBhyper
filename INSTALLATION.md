@@ -1235,7 +1235,9 @@ Kvitteringen viser den aktuelle ejer og ejerskabsrevision i quorum. BBHyper afvi
 
 #### Gennemgå VM’erne før normal drift
 
-Brug værten med den aktuelle skriveadgang til at registrere en kontrol af VM’ens definition, netværk og oprindelige skrivbare systemdisk. Kontrollen kan køres med gæsten i drift. Quorum gemmer værtens opstarts-id, ejerskabsrevisionen og tidspunktet for kontrollen.
+Åbn **Drift → Gendannelsescenter** med rettigheden `clusters.quorum.manage`. Vælg den værtsagent, der har quorumadministration for den gendannede klynge. Oversigten viser antallet af verificerede VM’er og status for hver VM, som organisationens inventar kender. Vælg **Kontrollér VM** for at køre kontrollen på den aktuelle skriveejer. Hvis kun optællingen viser VM’en, eller den aktuelle ejer endnu ikke er i inventaret, kan du fortsætte fra værtskonsollen. **Opdatér status** henter en ny rapport.
+
+Fra konsollen bruges værten med den aktuelle skriveadgang til at registrere en kontrol af VM’ens definition, netværk og oprindelige skrivbare systemdisk. Kontrollen kan køres med gæsten i drift. Quorum gemmer værtens opstarts-id, ejerskabsrevisionen og tidspunktet for kontrollen.
 
 ```bash
 bbhyper-compute metadata verify-recovered-vm --vm "$VM_ID"

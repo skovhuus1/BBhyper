@@ -322,6 +322,10 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .status:is([data-state="offline"],[data-state="unreachable"],[data-state="unavailable"]) { color: var(--negative); background: var(--negative-bg); }
 .status:is([data-state="paused"],[data-state="suspended"]) { color: var(--warning); background: var(--warning-bg); }
 .detail { position: sticky; top: 4.65rem; }
+.recovery-heading { flex-wrap: wrap; }
+.recovery-host-picker { display: grid; gap: .3rem; max-width: 100%; }
+.recovery-host-picker select { min-width: 0; max-width: 100%; }
+.quorum-recovery-table td small { display: block; margin-top: .18rem; white-space: nowrap; }
 .quorum-summary > p { padding: .85rem .85rem 0; }
 .quorum-status-heading { flex-wrap: wrap; }
 .quorum-membership-form { display: grid; gap: .65rem; margin: .85rem; padding: .8rem; border: 1px solid var(--line); border-radius: .4rem; }

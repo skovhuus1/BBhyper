@@ -98,6 +98,8 @@ type NativeOperations struct {
 	VXLAN                    VXLANOperations
 	Uplinks                  UplinkOperations
 	ReadRecoveryDisks        func(context.Context, string, struct{}) (compute.RecoveryDiskInventory, error)
+	QuorumRecovery           func(context.Context, string, struct{}) (cluster.RecoveryObservation, error)
+	VerifyQuorumRecovery     func(context.Context, string, RecoveryVerificationRequest) (RecoveryVerificationReceipt, error)
 	ReadZFSDatasets          func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
 	ChangeMultipathPath      func(context.Context, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
 	ChangeZFSDataset         func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
@@ -309,6 +311,14 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.QuorumObservation != nil {
 		mux.HandleFunc("GET /v1/quorum/{id}", quorumObservationHandler(agentID, operations.QuorumObservation))
+	}
+	if operations.QuorumRecovery != nil {
+		mux.HandleFunc("PUT /v1/quorum-recovery/{id}", quorumRecoveryHandler(agentID, operations.QuorumRecovery,
+			func(struct{}) bool { return true }, 12*time.Second))
+	}
+	if operations.VerifyQuorumRecovery != nil {
+		mux.HandleFunc("PUT /v1/quorum-recovery/{id}/verify", quorumRecoveryHandler(agentID, operations.VerifyQuorumRecovery,
+			RecoveryVerificationRequest.Valid, 18*time.Second))
 	}
 	if operations.QuorumMembership != nil {
 		mux.HandleFunc("PUT /v1/quorum-membership/{id}", quorumMembershipHandler(agentID, operations.QuorumMembership))

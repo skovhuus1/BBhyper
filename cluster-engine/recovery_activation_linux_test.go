@@ -207,6 +207,21 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 		}
 	}
 	if mode == "quorum_readiness" || mode == "quorum_finalize" {
+		observation, err := ObserveHostQuorumRecovery(ctx, destination.NodeID)
+		check(err)
+		if !observation.Valid() || observation.State != "recovering" || observation.Verified != 0 ||
+			len(observation.VMs) != 1 || observation.VMs[0].ID != previous.VM.ID ||
+			observation.VMs[0].State != "awaiting-verification" || observation.VMs[0].Owner != destination.NodeID {
+			t.Fatalf("unexpected recovery observation before verification: %+v", observation)
+		}
+		adminCert := filepath.Join(hostQuorumAdminDir, "client.pem")
+		check(os.Rename(adminCert, adminCert+".held"))
+		observerOnly, err := ObserveHostQuorumRecovery(ctx, destination.NodeID)
+		check(os.Rename(adminCert+".held", adminCert))
+		check(err)
+		if !observerOnly.Valid() || observerOnly.State != "administrator-required" || len(observerOnly.VMs) != 0 {
+			t.Fatalf("observer-only agent disclosed the quorum report: %+v", observerOnly)
+		}
 		run("zfs", "set", "readonly=on", volume.Dataset)
 		args := []string{"metadata", "verify-recovered-vm", "--vm", previous.VM.ID}
 		if result, err := exec.CommandContext(ctx, compute, args...).CombinedOutput(); err == nil || !strings.Contains(string(result), "read-only") {
@@ -230,6 +245,13 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 		if len(report.VMs) != 1 || report.Verified != 1 || report.VMs[0].State != "verified" {
 			t.Fatalf("recovery report has no verification for the live guest: %+v", report)
 		}
+		observed, err := ObserveHostQuorumRecovery(ctx, destination.NodeID)
+		check(err)
+		if !observed.Valid() || observed.Verified != 1 || len(observed.VMs) != 1 ||
+			observed.VMs[0].State != "verified" || !observed.VMs[0].VerifiedAt.Equal(evidence.VerifiedAt) {
+			t.Fatalf("the agent observation missed the saved verification: %+v", observed)
+		}
+		t.Log("BBHYPER_QUORUM_RECOVERY_OBSERVATION_OK")
 		if strings.TrimSpace(string(pid)) == "0" || string(pid) != string(run("systemctl", "show", "-p", "MainPID", "--value", unit)) {
 			t.Fatal("verifying the original disk restarted the running guest")
 		}
@@ -253,6 +275,11 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 				t.Fatalf("cutover did not preserve the running guest: %+v", released)
 			}
 			check(store.Authorize(ctx, expected))
+			inactive, err := ObserveHostQuorumRecovery(ctx, destination.NodeID)
+			check(err)
+			if !inactive.Valid() || inactive.State != "inactive" || len(inactive.VMs) != 0 {
+				t.Fatalf("the finalized recovery is still shown as active: %+v", inactive)
+			}
 			run("systemctl", "stop", unit)
 			run(compute, "start", previous.VM.ID)
 			verifyNativeGuestBoot(t, ctx, previous.VM.ID)

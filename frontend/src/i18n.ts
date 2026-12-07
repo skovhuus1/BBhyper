@@ -43,6 +43,13 @@ export function errorText(error: unknown, t: Translate) {
       "The gateway change could not be confirmed. Check its status before trying again.");
     case "management_gateway_local_only": return t("Brug den lokale værtskonsol på denne vært.", "Use the local console on this host.");
     case "management_gateway_unavailable": return t("Værtens gatewaystatus kunne ikke hentes.", "The host gateway status could not be retrieved.");
+    case "quorum_recovery_unsupported": return t("Opdatér værtens agent for at læse klyngegendannelse.", "Update the host agent to read quorum recovery.");
+    case "quorum_recovery_unavailable": return t("Værten kunne ikke bekræfte klyngegendannelsen. Prøv igen eller vælg en anden vært.", "The host could not confirm quorum recovery. Try again or select another host.");
+    case "quorum_recovery_administrator_required": return t("Vælg en vært med quorumadministration.", "Select a quorum administration host.");
+    case "quorum_recovery_writer_changed": return t("VM’ens ejerskab er ændret. Opdatér status, og kontrollér den aktuelle ejer.", "The VM ownership changed. Refresh the status and verify the current owner.");
+    case "quorum_recovery_disk_unconfirmed": return t("Den oprindelige skrivbare disk kunne ikke bekræftes.", "The original writable disk could not be confirmed.");
+    case "quorum_recovery_vm_unavailable": return t("Den gendannede VM blev ikke fundet på værten.", "The recovered VM was not found on this host.");
+    case "quorum_recovery_finalizing": return t("Quorum afslutter gendannelsen. Opdatér status om lidt.", "Quorum is finalizing recovery. Refresh the status shortly.");
     case "quorum_status_unsupported": return t("Værtsagenten understøtter endnu ikke quorumstatus.", "This host agent does not support quorum status yet.");
     case "quorum_host_unavailable": return t("Værtsagentens quorumstatus kunne ikke hentes.", "The host agent could not provide its quorum status.");
     case "invalid_quorum_membership": return t("Kontrollér klynge, medlemsoplysninger og bekræftelse.", "Check the cluster, member details and confirmation.");

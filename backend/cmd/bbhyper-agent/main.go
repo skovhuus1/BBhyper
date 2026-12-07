@@ -156,6 +156,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
 		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
 		ReadRecoveryDisks:     provider.ReadRecoveryDisks,
+		QuorumRecovery:        provider.QuorumRecovery,
+		VerifyQuorumRecovery:  provider.VerifyQuorumRecovery,
 		ReadZFSDatasets:       provider.ReadZFSDatasets,
 		ChangeMultipathPath:   provider.ChangeMultipathPath,
 		ChangeZFSDataset:      provider.ChangeZFSDataset,
@@ -181,6 +183,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 				nodeOperations.NativeBackupNode = operations.NativeBackupNode
 			case hostos.RoleQuorum:
 				nodeOperations.QuorumObservation = operations.QuorumObservation
+				nodeOperations.QuorumRecovery = operations.QuorumRecovery
 				nodeOperations.QuorumMembership = operations.QuorumMembership
 				nodeOperations.QuorumProvision = operations.QuorumProvision
 				nodeOperations.QuorumCertificates = operations.QuorumCertificates

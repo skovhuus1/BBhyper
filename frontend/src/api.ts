@@ -29,6 +29,26 @@ export interface QuorumObservation {
   manageable?: boolean;
 }
 
+export interface QuorumRecoveryVM {
+  vmId: string;
+  name: string;
+  state: "awaiting-recovery" | "awaiting-verification" | "restart-held" | "verified";
+  ownerHostId?: string;
+  ownerName?: string;
+  canVerify: boolean;
+  verifiedAt?: string;
+}
+
+export interface QuorumRecovery {
+  state: "unconfigured" | "inactive" | "importing" | "administrator-required" | "recovering" | "finalizing";
+  clusterId?: string;
+  total: number;
+  verified: number;
+  staged: number;
+  unlisted: number;
+  vms: QuorumRecoveryVM[];
+}
+
 export type QuorumMembershipAction = "add-learner" | "promote-learner" | "remove";
 
 export interface QuorumMembershipRequest {

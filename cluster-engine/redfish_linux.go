@@ -58,12 +58,25 @@ func TransferRedfishClaim(ctx context.Context, ownershipDir, fencingDir string, 
 }
 
 func readRedfishFencer(directory string, store *OwnershipStore, move Handoff) (*redfishFencer, error) {
+	if store == nil || !move.valid() || move.Previous.Owner.NodeID == move.Destination.NodeID {
+		return nil, ErrOwnershipConflict
+	}
+	client, err := readRedfishClient(directory, move.Previous.VM.ClusterID, move.Previous.Owner.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	return &redfishFencer{redfishClient: client, store: store, handoff: move}, nil
+}
+
+func readRedfishClient(directory, clusterID, node string) (*redfishClient, error) {
+	if !uuidPattern.MatchString(node) || !uuidPattern.MatchString(clusterID) {
+		return nil, ErrOwnershipConfiguration
+	}
 	fd, err := openOwnershipDirectory(directory)
 	if err != nil {
 		return nil, err
 	}
 	defer unix.Close(fd)
-	node := move.Previous.Owner.NodeID
 	raw, err := readOwnershipFile(fd, node+".json", 8<<10)
 	if err != nil {
 		return nil, err
@@ -88,5 +101,5 @@ func readRedfishFencer(directory string, store *OwnershipStore, move Handoff) (*
 	}
 	defer clear(secret)
 	password := strings.TrimSuffix(strings.TrimSuffix(string(secret), "\n"), "\r")
-	return newRedfishFencer(store, move, target, trust, password)
+	return newRedfishClient(clusterID, target, trust, password)
 }

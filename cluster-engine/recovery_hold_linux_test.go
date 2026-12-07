@@ -124,4 +124,5 @@ func testNativeQuorumRecoveryHold(t *testing.T, ctx context.Context, etcd, node,
 		t.Fatalf("a backup taken during recovery lost the original claim: %+v, %v", heldEvidence, err)
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_OWNERSHIP_HELD_OK")
+	testNativeQuorumIsolation(t, ctx, store, held, claim)
 }

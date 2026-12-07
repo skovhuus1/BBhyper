@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 
+	clientv3 "go.etcd.io/etcd/client/v3"
 	"go.uber.org/zap"
 )
 
@@ -29,27 +30,31 @@ func holdQuorumRecovery(ctx context.Context, config OwnershipConnection, source,
 	if config.ClusterID == state.EtcdCluster {
 		return QuorumRecoveryHold{}, ErrQuorumRecoveryTarget
 	}
+	client, err := openRecoveryQuorumAdmin(ctx, config)
+	if err != nil {
+		return QuorumRecoveryHold{}, err
+	}
+	defer client.Close()
+	store := newOwnershipStore(client.KV, config.ClusterID)
+	return store.importQuorumRecovery(ctx, QuorumRecoveryHold{
+		Version: 1, ClusterID: state.ClusterID, ArchiveSHA256: digest, SourceNode: source,
+		SourceEtcd: state.EtcdCluster, TargetEtcd: config.ClusterID, Claims: len(state.Claims),
+	}, state.Claims)
+}
+
+func openRecoveryQuorumAdmin(ctx context.Context, config OwnershipConnection) (*clientv3.Client, error) {
 	config.logger = zap.NewNop()
 	for _, endpoint := range config.Endpoints {
 		candidate := config
 		candidate.Endpoints = []string{endpoint}
 		access := confirmQuorumEndpoint(ctx, candidate)
 		if access.state == QuorumAuthorizationDisabled || access.state == QuorumConfirmed && !access.admin {
-			return QuorumRecoveryHold{}, ErrMembershipAuthorization
+			return nil, ErrMembershipAuthorization
 		}
 		if access.state != QuorumConfirmed {
 			continue
 		}
-		client, err := newQuorumClient(candidate)
-		if err != nil {
-			return QuorumRecoveryHold{}, err
-		}
-		defer client.Close()
-		store := newOwnershipStore(client.KV, candidate.ClusterID)
-		return store.importQuorumRecovery(ctx, QuorumRecoveryHold{
-			Version: 1, ClusterID: state.ClusterID, ArchiveSHA256: digest, SourceNode: source,
-			SourceEtcd: state.EtcdCluster, TargetEtcd: candidate.ClusterID, Claims: len(state.Claims),
-		}, state.Claims)
+		return newQuorumClient(candidate)
 	}
-	return QuorumRecoveryHold{}, ErrConsensusUnavailable
+	return nil, ErrConsensusUnavailable
 }

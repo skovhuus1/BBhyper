@@ -16,6 +16,11 @@ fi
 cache_probe=${2:-}
 console_probe=${3:-}
 graphical_guest=${4:-}
+hotplug_guest=${BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST:-}
+if [[ -n $hotplug_guest ]]; then
+    test -z "$node_role"
+    test -s "$hotplug_guest"
+fi
 filesystem_guest=${BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST:-}
 filesystem_compute=${BBHYPER_TEST_INSTALLED_FILESYSTEM_COMPUTE:-}
 filesystem_agent=${BBHYPER_TEST_INSTALLED_FILESYSTEM_AGENT:-}
@@ -159,6 +164,11 @@ if [[ -n $graphical_guest ]]; then
     install -m 0644 -- "$graphical_guest" "$work/overlay/bbh-ci-graphical.iso"
     overlay+=(bbh-ci-graphical.iso)
 fi
+if [[ -n $hotplug_guest ]]; then
+    install -m 0644 -- "$hotplug_guest" "$work/overlay/bbh-ci-hotplug.iso"
+    install -m 0644 -- "$tests/installed-hotplug.sh" "$work/overlay/bbh-ci-hotplug"
+    overlay+=(bbh-ci-hotplug.iso bbh-ci-hotplug)
+fi
 mkdir "$work/guest-probe"
 as --32 -o "$work/serial-boot.o" "$tests/../compute-engine/testdata/serial-boot.S"
 objcopy -O binary -j .text "$work/serial-boot.o" "$work/guest-probe/boot.img"
@@ -245,7 +255,9 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 # Includes the graphical guest's first boot and the ordered guest boots after restart.
-for ((waited=0; waited<810; waited+=2)); do
+installed_timeout=810
+if [[ -n $hotplug_guest ]]; then installed_timeout=1080; fi
+for ((waited=0; waited<installed_timeout; waited+=2)); do
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log" 2>/dev/null; then
         grep -F "BBHYPER_INSTALLED_ZFS_HOST_ID $node_role " "$work/installed.log"
         if [[ $node_role == compute ]]; then
@@ -317,6 +329,9 @@ for ((waited=0; waited<810; waited+=2)); do
         fi
         if (( ${#usb_fixture[@]} != 0 )); then
             grep -F 'BBHYPER_INSTALLED_EXTERNAL_BACKUP_DRIVE_OK' "$work/installed.log"
+        fi
+        if [[ -n $hotplug_guest ]]; then
+            grep -F 'BBHYPER_INSTALLED_VM_HOTPLUG_OK' "$work/installed.log"
         fi
         grep -F 'BBHYPER_VM_JOB_OK' "$work/installed.log"
         grep -F 'BBHYPER_CATALOG_VM_OK' "$work/installed.log"

@@ -1469,9 +1469,11 @@ sudo bbhyper-compute backup verify-offsite \
   --repository-id "$repository_id" --id "$point_id" --expect-manifest "$manifest_sha256"
 ```
 
-Under **Gendan som ny VM** kan du angive et VM-navn og vælge destinationsnetværk. Lad navnet stå tomt for at bruge navnet fra backupen. Standardindstillingen er frakoblet netværk. Handlingen kræver `backups.restore` og opretter en stoppet VM på samme værts VM-lager. Når opgaven er færdig, viser historikken det nye VM-id, og værtsagenten opdaterer inventaret.
+Under **Gendan som ny VM** kan du vælge en anden registreret vært i samme organisation, også i et andet datacenter. Vælg et backup-lager, som destinationsværten kan læse den samme kopi fra. Destinationen kontrollerer gendannelsespunktets id og SHA-256 for manifestet. For en krypteret kopi skal destinationsværten have adgang til den registrerede backupdestination og en gendannelsesnøgle, der kan åbne arkivet. Afsæt plads på destinationsværten til både den midlertidigt dekrypterede backup og den færdige VM. BBHyper fjerner den midlertidige backup, når værten har gemt gendannelsesresultatet.
 
-Hvis backupen indeholder ekstra netkort, vises deres placering og tidligere VLAN. Vælg en destinationsportgruppe for hvert netkort, eller behold **Frakoblet**. Den nye VM får sine egne MAC-adresser, og hvert ekstra netkort bevarer sin model og placering. Værten kontrollerer destinationsgrupperne igen før den registrerer VM’en.
+Angiv et VM-navn, eller lad feltet stå tomt for at bruge navnet fra backupen. Handlingen kræver `backups.restore` og opretter en stoppet VM på destinationsværtens standardlager til VM’er. Følg opgaven i historikken. Når den er færdig, viser historikken den nye VM’s id, og destinationsagenten opdaterer sit inventar.
+
+Hvis backupen indeholder ekstra netkort, vises deres placering og tidligere VLAN. Brug først **Kontrollér backup** for at finde de ekstra netkort i en krypteret kopi. Vælg en destinationsportgruppe for hvert netkort, eller behold **Frakoblet**. Den nye VM får sine egne MAC-adresser, og hvert ekstra netkort bevarer sin model og placering. Værten kontrollerer destinationsgrupperne igen før den registrerer VM’en.
 
 Under **Gendannelsestest** kan du vælge tidsgrænse og starte en isoleret test af det valgte punkt. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart, gæsteagent og en valgfri applikationskontrol. Angiv en kommando, der findes i testgæsten, og skriv ét argument pr. linje. En exitkode på nul godkender applikationskontrollen. Handlingen kræver `backups.test` og en vært med KVM. Historikken viser køstatus, og rapportlisten viser resultatet for integritet, opstart, gæsteagent, applikation og oprydning.
 

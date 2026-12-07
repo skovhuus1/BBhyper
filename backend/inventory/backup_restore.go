@@ -13,6 +13,7 @@ import (
 type BackupRestoreTarget struct {
 	Available      bool                `json:"available"`
 	NetworkMapping bool                `json:"networkMapping,omitempty"`
+	Offsite        bool                `json:"offsite,omitempty"`
 	PortGroups     []network.PortGroup `json:"portGroups"`
 }
 
@@ -20,8 +21,9 @@ func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string) (Ba
 	var result BackupRestoreTarget
 	err := s.db.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
 		capabilities @> '{"vmRestoreNetworkMapping":true}',
+		capabilities @> '{"vmRestoreOffsite":true}',
 		COALESCE(capabilities->'portGroups','[]'::jsonb) FROM host_connections WHERE organization_id=$1 AND id=$2`,
-		org, host).Scan(&result.Available, &result.NetworkMapping, &result.PortGroups)
+		org, host).Scan(&result.Available, &result.NetworkMapping, &result.Offsite, &result.PortGroups)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, ErrNotFound
 	}

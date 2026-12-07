@@ -342,6 +342,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
         if [[ -n $offsite_disk_restore ]]; then
             grep -F 'BBHYPER_INSTALLED_OFFSITE_DISK_RESTORE_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_OFFSITE_FILE_RECOVERY_OK' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_OFFSITE_VM_RESTORE_OK' "$work/installed.log"
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK' "$work/installed.log"

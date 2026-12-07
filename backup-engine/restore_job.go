@@ -15,7 +15,7 @@ type RestoreRequest struct {
 }
 
 func (input RestoreRequest) Valid() bool {
-	return !input.Offsite && input.VerificationRequest.Valid() && (input.Name == "" || validRepositoryName(input.Name)) &&
+	return input.VerificationRequest.Valid() && (input.Name == "" || validRepositoryName(input.Name)) &&
 		input.AdditionalNetworks.Valid() &&
 		((input.NetworkVLAN == 0 && input.NetworkGeneration == "") ||
 			(input.NetworkVLAN > 0 && input.NetworkVLAN <= network.MaxVLAN && network.ValidRevision(input.NetworkGeneration)))
@@ -53,7 +53,7 @@ func RestoreFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_restore_failed",
 		"backup_restore_conflict", "vm_disk_capacity", "vm_firmware_unavailable", "port_group_plan_changed", "vm_network_missing",
-		"backup_restore_network_mapping":
+		"backup_restore_network_mapping", "backup_restore_offsite_cleanup_failed", "backup_sftp_host_key", "backup_s3_object_lock", "backup_rsync_host_key":
 		return true
 	}
 	return false

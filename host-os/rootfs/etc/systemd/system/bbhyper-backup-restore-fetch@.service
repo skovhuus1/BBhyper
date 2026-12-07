@@ -1,0 +1,16 @@
+[Unit]
+Description=BBHyper verified off-site VM restore download %i
+AssertPathExists=!/run/bbh-update-reboot
+After=network.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=11h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-restore-fetch %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms/.backup-restores
+StateDirectory=bbhyper/vm-restore-downloads
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

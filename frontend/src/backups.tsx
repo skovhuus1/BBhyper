@@ -13,6 +13,7 @@ type BackupHost = {
   retentionAvailable?: boolean;
   fileRecoveryAvailable?: boolean;
   offsiteFileRecoveryAvailable?: boolean;
+  vmRestoreAvailable?: boolean;
   diskRestoreAvailable?: boolean;
   diskRestoreStorageAvailable?: boolean;
   diskRestoreOffsiteAvailable?: boolean;
@@ -201,6 +202,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && repo?.kind && <div className="page-section-target" tabIndex={-1} id="backup-point-catalog">
       <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
         kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} canRestore={canRestore} host={host}
+        sourceRepository={repo} hosts={hosts?.data ?? []} revision={revision}
         repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
         csrf={csrf} date={date} size={size} t={t} openJob={openJob} openDiskImport={openDiskImport} />
     </div>}
@@ -238,8 +240,8 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && <BackupCheckSchedules key={host.id} host={host} repositories={repositories?.data?.repositories ?? []}
       points={points?.data?.points ?? []} selectedPoint={point} repositoryId={repo?.id}
       canCheck={canCheck} csrf={csrf} date={date} t={t} />}
-    {host && point?.manifestSha256 && <BackupRestore key={"restore:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
-      path={pointURL + "/" + point.id + "/restores"} digest={point.manifestSha256} host={host}
+    {host && repo && point?.manifestSha256 && <BackupRestore key={"restore:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
+      pointId={point.id} repository={repo} digest={point.manifestSha256} host={host} hosts={hosts?.data ?? []}
       originalName={point.vmName} sourceAdapters={point.additionalNetworkAdapters}
       revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
     {point?.manifestSha256 && <BackupVerification key={pointURL + "/" + point.id + "/" + point.manifestSha256}
@@ -805,10 +807,12 @@ function BackupRetentionSchedules({ path, currentVM, defaultPolicy, csrf, date, 
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
 
-function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, canRestore, host, repositories, csrf, date, size, t, openJob, openDiskImport }: {
+function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, canRestore, host, sourceRepository, hosts, repositories,
+  revision, csrf, date, size, t, openJob, openDiskImport }: {
   kind: OffsiteKind; available: boolean;
   path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; canRestore: boolean;
-  host: BackupHost; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
+  host: BackupHost; sourceRepository: Repository; hosts: BackupHost[]; repositories: Repository[]; revision: number;
+  csrf?: string; date: Intl.DateTimeFormat;
   size: (bytes: number | undefined) => string; t: Translate;
   openJob?: (id: string) => void; openDiskImport?: (host: string, disk: string) => void;
 }) {
@@ -818,6 +822,9 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
   const sha256 = digest.trim().toLowerCase();
   const valid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointID) && /^[0-9a-f]{64}$/.test(sha256);
   const url = path + "/points/" + pointID;
+  const { jobs: verificationJobs } = useBackupHistory<BackupVerificationJob>(valid && canRestore ? url + "/verifications?offsite=true" : "");
+  const verifiedVM = verificationJobs?.find(job => job.status === "completed" &&
+    job.request.pointId === pointID && job.request.manifestSha256 === sha256 && job.result?.vm)?.result?.vm;
   const pointKey = pointID + "/" + sha256;
   const protocol = backupProtocolLabel(kind);
   const pointHeading = t(`${protocol}-gendannelsespunkt`, `${protocol} recovery point`);
@@ -841,6 +848,9 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
         host={{...host, diskRestoreAvailable: available && host.diskRestoreOffsiteAvailable === true}} size={size}
         csrf={csrf} t={t} openJob={openJob} openDiskImport={openDiskImport} />}
     </section>
+    {valid && <BackupRestore key={"restore:" + pointKey} pointId={pointID} repository={sourceRepository} digest={sha256}
+      host={host} hosts={hosts} originalName={verifiedVM?.name} sourceAdapters={verifiedVM?.additionalNetworkAdapters}
+      showVerificationNote={!verifiedVM} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
     {valid && <BackupVerification key={"verify:" + pointKey} path={url + "/verifications"} digest={sha256}
       available={available && host.offsiteVerificationAvailable === true} canVerify={canVerify} offsite csrf={csrf} date={date} t={t} />}
     {valid && canCopy && <BackupCopy key={"copy:" + pointKey} path={url + "/copies"} digest={sha256}
@@ -1840,17 +1850,68 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type RestoreTarget = { available: boolean; networkMapping?: boolean; portGroups: { vlan: number; name: string; generation: string }[] };
+type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; portGroups: { vlan: number; name: string; generation: string }[] };
 type RestoreSelection = { vlan: number; generation: string };
-type RestoreSubmission = { id: string; manifestSha256: string; name: string; networkVlan?: number; networkGeneration?: string;
+type RestoreSubmission = { id: string; manifestSha256: string; name: string; offsite?: boolean; networkVlan?: number; networkGeneration?: string;
   additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
 
 function restoreNetworkValue(selection?: RestoreSelection) {
   return selection ? selection.vlan + "/" + selection.generation : "";
 }
 
-function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], revision, date, csrf, canRestore, t }: {
+function BackupRestore({ pointId, repository, digest, host, hosts, originalName, sourceAdapters, showVerificationNote, revision, date, csrf, canRestore, t }: {
+  pointId: string; repository: Repository; digest: string; host: BackupHost; hosts: BackupHost[];
+  originalName?: string; sourceAdapters?: PointNetworkAdapter[]; showVerificationNote?: boolean; revision: number;
+  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
+}) {
+  const [hostId, setHostId] = useState(host.id);
+  const [repositoryId, setRepositoryId] = useState("");
+  const otherHost = hostId !== host.id;
+  const destination = otherHost ? hosts.find(item => item.id === hostId && item.vmRestoreAvailable) : host;
+  const catalog = useBackupRead<Catalog>(otherHost && destination ? "/hosts/" + destination.id + "/backup-repositories" : "", revision);
+  const repositories = (catalog?.data?.repositories ?? []).filter(item => item.available);
+  const selected = otherHost ? repositories.find(item => item.id === repositoryId) : repository;
+  const eligible = hosts.filter(item => item.id !== host.id && item.vmRestoreAvailable);
+  const path = destination && selected
+    ? "/hosts/" + destination.id + "/backup-repositories/" + selected.id + "/points/" + pointId + "/restores" : "";
+  return <section className="surface" aria-label={t("Gendan som ny VM", "Restore as new VM")}>
+    <header className="section-heading">
+      <h2>{t("Gendan som ny VM", "Restore as new VM")}</h2><span>{destination?.name ?? host.name}</span>
+    </header>
+    {canRestore && <div className="filters">
+      {eligible.length > 0 || otherHost ? <label>{t("Destinationsvært", "Destination host")}
+        <select value={hostId} onChange={event => { setHostId(event.target.value); setRepositoryId(""); }}>
+          <option value={host.id}>{host.datacenter} · {host.name}</option>
+          {otherHost && !destination && <option value={hostId} disabled>{t("Værten er utilgængelig", "Host unavailable")}</option>}
+          {eligible.map(item => <option key={item.id} value={item.id}>{item.datacenter} · {item.name}</option>)}
+        </select>
+      </label> : null}
+      {otherHost && destination && <label>{t("Backup-lager på destinationsværten", "Backup repository on destination host")}
+        <select value={selected?.id ?? ""} onChange={event => setRepositoryId(event.target.value)} disabled={!repositories.length}>
+          <option value="">{t("Vælg lager", "Select repository")}</option>
+          {repositories.map(item => <option key={item.id} value={item.id}>{item.name}{item.kind ? " · " + backupProtocolLabel(item.kind) : ""}</option>)}
+        </select>
+      </label>}
+    </div>}
+    {otherHost && destination && !catalog && <p className="empty" role="status">{t("Henter backup-lagre…", "Loading backup repositories…")}</p>}
+    {catalog?.failure !== undefined && <p className="error" role="alert">{errorText(catalog.failure, t)}</p>}
+    {otherHost && catalog?.data && <p className="field-note">
+      {repositories.length ? t("Vælg det lager, hvor destinationen kan læse en kopi af samme gendannelsespunkt.",
+        "Choose the repository where the destination can read a copy of the same recovery point.") :
+        t("Destinationsværten har ingen tilgængelige backup-lagre.", "The destination host has no available backup repositories.")}
+    </p>}
+    {canRestore && showVerificationNote && <p className="field-note">
+      {t("Brug Kontrollér backup for at se ekstra netkort. Netkort uden et valg gendannes frakoblet.",
+        "Use Verify backup to see additional network adapters. Adapters without a selection are restored disconnected.")}
+    </p>}
+    {destination && selected && <BackupRestoreForm key={path} path={path} digest={digest} host={destination} offsite={!!selected.kind}
+      originalName={originalName} sourceAdapters={sourceAdapters} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
+  </section>;
+}
+
+function BackupRestoreForm({ path, digest, host, offsite, originalName, sourceAdapters = [], revision, date, csrf, canRestore, t }: {
   path: string; digest: string; host: BackupHost; originalName?: string; revision: number;
+  offsite: boolean;
   sourceAdapters?: PointNetworkAdapter[];
   date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
 }) {
@@ -1867,7 +1928,8 @@ function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], 
   const groupForValue = (value: string) => portGroups.find(group => restoreNetworkValue(group) === value);
   const isStale = (selection?: RestoreSelection) => !!selection && !groupForValue(restoreNetworkValue(selection));
   const staleSelection = isStale(primaryNetwork) || sourceAdapters.some(({ slot }) => isStale(adapterSelections[slot]));
-  const valid = target?.data?.available && (sourceAdapters.length === 0 || canMapAdapters) &&
+  const available = target?.data?.available && (!offsite || target.data.offsite === true);
+  const valid = available && (sourceAdapters.length === 0 || canMapAdapters) &&
     !staleSelection && new TextEncoder().encode(name.trim()).length <= 160;
   const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
 
@@ -1879,7 +1941,7 @@ function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !valid) return;
-    const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, name: name.trim(),
+    const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, name: name.trim(), offsite: offsite || undefined,
       networkVlan: primaryNetwork?.vlan, networkGeneration: primaryNetwork?.generation,
       additionalNetworks: canMapAdapters && sourceAdapters.length ? sourceAdapters.map(({ slot }) => ({
         slot, vlan: adapterSelections[slot]?.vlan ?? 0, generation: adapterSelections[slot]?.generation,
@@ -1903,9 +1965,8 @@ function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], 
     {portGroups.map(group => <option key={group.vlan} value={restoreNetworkValue(group)}>{group.name} · VLAN {group.vlan}</option>)}
   </>;
 
-  return <section className="surface" aria-label={t("Gendan som ny VM", "Restore as new VM")}>
-    <header className="section-heading"><h2>{t("Gendan som ny VM", "Restore as new VM")}</h2><span>{host.name}</span></header>
-    {canRestore && target?.data?.available && <form className="filters" onSubmit={submit}>
+  return <>
+    {canRestore && available && <form className="filters" onSubmit={submit}>
       <label>{t("VM-navn", "VM name")}
         <input aria-label={t("VM-navn", "VM name")} value={name} placeholder={originalName} maxLength={160} disabled={busy}
           onChange={event => { setName(event.target.value); change(); }} />
@@ -1937,7 +1998,9 @@ function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], 
       <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>{t("Gendan VM", "Restore VM")}</button>
     </form>}
     {canRestore && !target && <p className="empty" role="status">{t("Henter destinationsnetværk…", "Loading destination networks…")}</p>}
-    {target?.data?.available === false && <p className="empty">{t("Værten er ikke klar til gendannelse.", "The host is not ready to restore backups.")}</p>}
+    {target?.data && !available && <p className="empty">{offsite && target.data.available
+      ? t("Opdatér destinationsværten for at gendanne en VM fra krypteret backup.", "Update the destination host to restore a VM from encrypted backup.")
+      : t("Værten er ikke klar til gendannelse.", "The host is not ready to restore backups.")}</p>}
     {target?.failure !== undefined && <p className="error" role="alert">{errorText(target.failure, t)}</p>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {submitError !== null && <p className="error" role="alert">{errorText(submitError, t)}</p>}
@@ -1953,7 +2016,7 @@ function BackupRestore({ path, digest, host, originalName, sourceAdapters = [], 
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}
-  </section>;
+  </>;
 }
 
 function BackupCreation({ path, sourcePath, revision, date, csrf, canCreate, onPoint, size, t }: {

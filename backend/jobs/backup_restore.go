@@ -29,15 +29,15 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 		err := tx.QueryRow(ctx, "SELECT id::text FROM jobs WHERE organization_id=$1 AND id=$2 AND kind=$3",
 			actor.OrganizationID, id, RestoreBackup).Scan(&existing)
 		if errors.Is(err, pgx.ErrNoRows) {
-			var available, occupied, networkMapping bool
+			var available, occupied, networkMapping, offsite bool
 			err = tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
 				EXISTS(SELECT 1 FROM host_resources WHERE host_id=$1 AND present AND kind='vm' AND external_id=$2),
-				capabilities @> '{"vmRestoreNetworkMapping":true}'
-				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied, &networkMapping)
+				capabilities @> '{"vmRestoreNetworkMapping":true}', capabilities @> '{"vmRestoreOffsite":true}'
+				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied, &networkMapping, &offsite)
 			if err != nil {
 				return err
 			}
-			if !available || input.AdditionalNetworks != "" && !networkMapping {
+			if !available || (input.AdditionalNetworks != "" && !networkMapping) || (input.Offsite && !offsite) {
 				return ErrPowerUnavailable
 			}
 			if occupied {
@@ -88,7 +88,11 @@ func (s *Service) runBackupRestore(ctx context.Context, job Job) (*backup.Restor
 	}
 	switch status.State {
 	case "pending":
-		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
+		timeout := 12*time.Hour + 2*time.Minute
+		if input.Offsite {
+			timeout += 11 * time.Hour
+		}
+		if job.StartedAt != nil && time.Since(*job.StartedAt) > timeout {
 			return nil, agent.VMError{Code: "backup_restore_timeout"}
 		}
 		return nil, hostJobPending{backupRestoreOnHost}

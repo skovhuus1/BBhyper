@@ -27,6 +27,8 @@ const backupOffsiteVerifyUnit = "bbhyper-backup-verify-offsite@"
 const backupRetentionUnit = "bbhyper-backup-retention@"
 const backupCreateUnit = "bbhyper-backup-create@"
 const backupRestoreUnit = "bbhyper-backup-restore@"
+const backupRestoreOffsiteUnit = "bbhyper-backup-restore-offsite@"
+const backupRestoreFetchUnit = "bbhyper-backup-restore-fetch@"
 const backupDiskRestoreUnit = "bbhyper-backup-disk-restore@"
 const backupDiskRestoreStorageUnit = "bbhyper-backup-disk-restore-storage@"
 const backupDiskRestoreOffsiteUnit = "bbhyper-backup-disk-restore-offsite@"
@@ -38,7 +40,7 @@ const backupRemoteCheckUnit = "bbhyper-backup-check-remote@"
 const backupCopyUnit = "bbhyper-backup-copy@"
 const backupRemoteCopyUnit = "bbhyper-backup-copy-remote@"
 
-var bootGuestUnits = []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@", vmImportUnit, vmExportUnit, guestFilesystemUnit, snapshotRestoreUnit, backupVerifyUnit, backupOffsiteVerifyUnit, backupRetentionUnit, backupCreateUnit, backupRestoreUnit, backupDiskRestoreUnit, backupDiskRestoreStorageUnit, backupDiskRestoreOffsiteUnit, backupDiskRestoreFetchUnit, backupFilePrepareUnit, backupCheckUnit, backupCheckFetchUnit, backupRemoteCheckUnit, backupCopyUnit, backupRemoteCopyUnit}
+var bootGuestUnits = []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@", vmImportUnit, vmExportUnit, guestFilesystemUnit, snapshotRestoreUnit, backupVerifyUnit, backupOffsiteVerifyUnit, backupRetentionUnit, backupCreateUnit, backupRestoreUnit, backupRestoreOffsiteUnit, backupRestoreFetchUnit, backupDiskRestoreUnit, backupDiskRestoreStorageUnit, backupDiskRestoreOffsiteUnit, backupDiskRestoreFetchUnit, backupFilePrepareUnit, backupCheckUnit, backupCheckFetchUnit, backupRemoteCheckUnit, backupCopyUnit, backupRemoteCopyUnit}
 
 // BootNodeRebootSupported is advertised only when the installed guest service
 // templates can prevent new workloads from starting during an update reboot.

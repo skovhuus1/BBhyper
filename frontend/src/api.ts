@@ -1017,6 +1017,7 @@ export interface BackupVerificationJob extends JobBase {
   phase?: "backup_verify_on_host";
   request: BackupVerificationRequest;
   result?: BackupVerificationRequest & { files: number; verifiedAt: string; protectedUntil?: string;
+    vm?: { name: string; additionalNetworkAdapters?: { slot: number; vlan: number }[] };
     disks?: { systemBytes: number; dataDisks?: { id: string; slot: number; sizeGiB: number }[]; dataDiskMetadataInvalid?: boolean } };
 }
 

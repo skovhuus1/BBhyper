@@ -36,6 +36,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-retention@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-create@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-restore@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-restore-fetch@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-restore-offsite@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-disk-restore@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-disk-restore-fetch@.service" \
@@ -66,7 +68,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/usr/lib/bbhyper/bbhyper-management-gateway" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf" \
     "$stage/etc/tmpfiles.d/bbhyper-recovery-downloads.conf" \
-    "$stage/etc/tmpfiles.d/bbhyper-disk-restore-downloads.conf"
+    "$stage/etc/tmpfiles.d/bbhyper-disk-restore-downloads.conf" \
+    "$stage/etc/tmpfiles.d/bbhyper-vm-restore-downloads.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
 # The installer, local menu and OpenSSH setup depend on packages delivered by the full ISO.
 # Keep the update readable by previously shipped updaters.

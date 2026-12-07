@@ -54,6 +54,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID                 string                    `json:"id"`
 		ManifestSHA256     string                    `json:"manifestSha256"`
+		Offsite            bool                      `json:"offsite,omitempty"`
 		Name               string                    `json:"name,omitempty"`
 		NetworkVLAN        uint16                    `json:"networkVlan,omitempty"`
 		NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
@@ -63,7 +64,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := s.jobs.SubmitBackupRestore(r.Context(), user, r.PathValue("id"), input.ID, backup.RestoreRequest{
-		VerificationRequest: backup.VerificationRequest{RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256},
+		VerificationRequest: backup.VerificationRequest{RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256, Offsite: input.Offsite},
 		Name:                input.Name, NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
 	})
 	var failure agent.VMError
@@ -79,7 +80,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &failure):
 		writeError(w, http.StatusConflict, failure.Code, "The selected host network is no longer current.")
 	case err != nil:
-		s.internalError(w, "queue local backup restore", err)
+		s.internalError(w, "queue backup restore", err)
 	default:
 		writeJSON(w, http.StatusAccepted, job)
 	}

@@ -103,6 +103,7 @@ type Capabilities struct {
 	VMSnapshotRestore         bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
 	VMRestore                 bool                               `json:"vmRestore,omitempty"`
 	VMRestoreNetworkMapping   bool                               `json:"vmRestoreNetworkMapping,omitempty"`
+	VMRestoreOffsite          bool                               `json:"vmRestoreOffsite,omitempty"`
 	BackupDiskRestore         bool                               `json:"backupDiskRestore,omitempty"`
 	BackupDiskRestoreStorage  bool                               `json:"backupDiskRestoreStorage,omitempty"`
 	BackupDiskRestoreOffsite  bool                               `json:"backupDiskRestoreOffsite,omitempty"`
@@ -379,7 +380,7 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMMultipleNetworkAdapters && (!s.Capabilities.VMEdit || len(s.Capabilities.PortGroups) == 0) {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMRestoreNetworkMapping && !s.Capabilities.VMRestore {
+	if (s.Capabilities.VMRestoreNetworkMapping || s.Capabilities.VMRestoreOffsite) && !s.Capabilities.VMRestore {
 		return ErrProtocol
 	}
 	if s.Capabilities.BackupDiskRestore && !s.Capabilities.VMDiskImport {

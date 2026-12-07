@@ -96,7 +96,11 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 	must(os.WriteFile(filepath.Join(tree, "bevis.bin"), proof, 0600))
 	data, dataEntry := makeDisk(DataDiskName(dataID), 1<<30, "", tree)
 	disk := PointDataDisk{ID: dataID, Slot: 2, SizeGiB: 1}
-	meta, err := json.Marshal(map[string]any{"name": "Offsite disk fixture", "dataDisks": []PointDataDisk{disk}})
+	meta, err := json.Marshal(map[string]any{
+		"version": 1, "id": vmID, "name": "Offsite disk fixture", "vcpus": 1, "memoryMiB": 384, "diskGiB": 1,
+		"importedDisk":       map[string]any{"request": systemEntry.SHA256, "sourceFormat": "raw", "virtualBytes": systemBytes},
+		"dataDiskController": true, "dataDisks": []PointDataDisk{disk},
+	})
 	must(err)
 	point, err := stage.Seal(Manifest{Version: Version, ID: pointID, VMID: vmID, CreatedAt: time.Now().UTC(),
 		Definition: meta, VirtualBytes: systemBytes, Files: []File{systemEntry, dataEntry}})
@@ -182,7 +186,10 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 		request := offsiteFixtureHTTPS(t, ctx)
 		restoreOffsiteDiskThroughHTTPS(t, request, host, id, dataJob.input)
 		run("/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", data, image)
+		clone := newID()
+		restoredSystem := restoreOffsiteVMThroughHTTPS(t, ctx, request, host, clone, offsite, system, data, systemBytes, disk)
 		recoverOffsiteFileThroughHTTPS(t, ctx, request, host, newID(), dataJob.input, archive, proof)
+		checkOffsiteVMRestoreReplay(t, ctx, clone, restoredSystem, archive)
 	}
 
 	ciphertext[len(ciphertext)-1] ^= 0xff
@@ -240,6 +247,78 @@ func restoreOffsiteDiskThroughHTTPS(t *testing.T, request func(string, ...string
 	if !(DiskRestoreStatus{State: "completed", Receipt: &receipt}).Valid(id, input) {
 		t.Fatalf("invalid restore receipt from HTTPS: %+v", receipt)
 	}
+}
+
+func restoreOffsiteVMThroughHTTPS(t *testing.T, ctx context.Context, request func(string, ...string) []byte, host, id string,
+	source VerificationRequest, system, data string, systemBytes uint64, original PointDataDisk,
+) string {
+	t.Helper()
+	const name = "Recovered offsite guest"
+	definition := filepath.Join("/etc/bbhyper/vms", id+".json")
+	state := filepath.Join("/var/lib/private", "bbhyper-guest-"+id)
+	journal := filepath.Join("/etc/bbhyper/vms/.backup-restores", id)
+	t.Cleanup(func() {
+		_ = os.Remove(definition)
+		_ = os.Remove(filepath.Join("/var/lib", "bbhyper-guest-"+id))
+		_ = os.RemoveAll(state)
+		_ = os.RemoveAll(journal)
+	})
+	input := RestoreRequest{VerificationRequest: source, Name: name}
+	payload, err := json.Marshal(map[string]any{"id": id, "manifestSha256": source.ManifestSHA256, "offsite": true, "name": name})
+	requireOffsiteTest(t, err)
+	point := "/api/v1/hosts/" + host + "/backup-repositories/" + source.RepositoryID + "/points/" + source.PointID
+	request(point+"/restores", "--data", string(payload))
+	var receipt RestoreReceipt
+	requireOffsiteTest(t, json.Unmarshal(awaitOffsiteFixtureJob(t, request, id), &receipt))
+	if !(RestoreStatus{State: "completed", Receipt: &receipt}).Valid(id, input) ||
+		receipt.VMName != name || receipt.VirtualBytes != systemBytes {
+		t.Fatalf("invalid complete VM receipt from HTTPS: %+v", receipt)
+	}
+	saved, err := os.ReadFile(definition)
+	requireOffsiteTest(t, err)
+	var vm struct {
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		DataDisks []PointDataDisk `json:"dataDisks"`
+	}
+	requireOffsiteTest(t, json.Unmarshal(saved, &vm))
+	if vm.ID != id || vm.Name != name || len(vm.DataDisks) != 1 || vm.DataDisks[0].ID == original.ID ||
+		vm.DataDisks[0].Slot != original.Slot || vm.DataDisks[0].SizeGiB != original.SizeGiB {
+		t.Fatalf("the restored VM lost its disk identity or topology: %+v", vm)
+	}
+	restoredSystem := filepath.Join(state, DiskName)
+	restoredData := filepath.Join(state, DataDiskName(vm.DataDisks[0].ID))
+	runOffsiteTestCommand(t, ctx, "/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", system, restoredSystem)
+	runOffsiteTestCommand(t, ctx, "/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", data, restoredData)
+	t.Log("the new VM retained both disks from the verified archive")
+	return restoredSystem
+}
+
+func checkOffsiteVMRestoreReplay(t *testing.T, ctx context.Context, id, disk, archive string) {
+	t.Helper()
+	staging := filepath.Join("/var/lib/bbhyper/vm-restore-downloads", id)
+	if _, err := os.Stat(staging); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the VM restore retained the decrypted archive: %v", err)
+	}
+	journal := filepath.Join("/etc/bbhyper/vms/.backup-restores", id, "result.json")
+	record, err := os.ReadFile(journal)
+	requireOffsiteTest(t, err)
+	before, err := os.Stat(disk)
+	requireOffsiteTest(t, err)
+	offline := archive + ".unavailable"
+	requireOffsiteTest(t, os.Rename(archive, offline))
+	t.Cleanup(func() { _ = os.Rename(offline, archive) })
+	requireOffsiteTest(t, os.Remove(journal))
+	runOffsiteTestCommand(t, ctx, "/usr/bin/systemctl", "start", "bbhyper-backup-restore-offsite@"+id+".service")
+	replayed, err := os.ReadFile(journal)
+	requireOffsiteTest(t, err)
+	after, err := os.Stat(disk)
+	requireOffsiteTest(t, err)
+	if !bytes.Equal(record, replayed) || !os.SameFile(before, after) {
+		t.Fatal("retry changed the VM or receipt after losing the offsite archive")
+	}
+	requireOffsiteTest(t, os.Rename(offline, archive))
+	t.Log("BBHYPER_INSTALLED_OFFSITE_VM_RESTORE_OK")
 }
 
 func awaitOffsiteFixtureJob(t *testing.T, request func(string, ...string) []byte, id string) json.RawMessage {

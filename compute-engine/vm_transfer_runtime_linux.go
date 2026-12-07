@@ -28,6 +28,8 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-backup-retention@.service",
 	"/etc/systemd/system/bbhyper-backup-create@.service",
 	"/etc/systemd/system/bbhyper-backup-restore@.service",
+	"/etc/systemd/system/bbhyper-backup-restore-offsite@.service",
+	"/etc/systemd/system/bbhyper-backup-restore-fetch@.service",
 	"/etc/systemd/system/bbhyper-backup-disk-restore@.service",
 	"/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service",
 	"/etc/systemd/system/bbhyper-backup-disk-restore-fetch@.service",
@@ -44,6 +46,7 @@ var transferRuntimePaths = []string{
 	"/etc/tmpfiles.d/bbhyper-disk-import.conf",
 	"/etc/tmpfiles.d/bbhyper-recovery-downloads.conf",
 	"/etc/tmpfiles.d/bbhyper-disk-restore-downloads.conf",
+	"/etc/tmpfiles.d/bbhyper-vm-restore-downloads.conf",
 }
 
 // EnsureVMTransferRuntime runs on agent startup after either a fresh

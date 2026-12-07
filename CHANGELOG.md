@@ -1,5 +1,14 @@
 # Versionshistorik
 
+## 0.1.0-dev.147
+
+- Panelet får fælles navigation, datacenter- og værtsoversigter og et filtreret VM-inventar. Lager, backup, netværk, overvågning, opdateringer og de øvrige administrationssider bruger samme layout på desktop og mobil.
+- VM-guiden viser valg og ressourcebehov under oprettelsen. VM-vinduet samler indstillinger, netværk, lager, statistik, konsol og snapshots.
+- Åbn **Snapshots** i VM-vinduet for at se bevarede generationer og gendanne en valgt generation som en ny VM.
+- Vælg et gendannelsespunkt i en krypteret ekstern backup for at hente en enkelt fil eller gendanne en hel VM. Ved VM-gendannelse kan du vælge en anden vært med adgang til samme kopi og vælge dens portgrupper.
+- Under **Brugere og rettigheder** kan en superadministrator oprette lokale konti, ændre deres organisationsrolle og deaktivere konti. Deaktivering afslutter kontoens aktive websessioner.
+- Opgaver viser målt ISO-downloadfremdrift, varighed og løbende antal aktive jobs.
+
 ## 0.1.0-dev.146
 
 - **Drift → Gendannelsescenter** samler de fundne VM-diske og status for klyngegendannelse. Vælg en systemdisk for at oprette en stoppet VM fra en verificeret kopi med frakoblet netværk. Følg opgaven i panelet.

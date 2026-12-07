@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"math"
 	"time"
 )
@@ -22,6 +23,24 @@ type VerificationReceipt struct {
 	Files          int                  `json:"files"`
 	ProtectedUntil time.Time            `json:"protectedUntil,omitzero"`
 	Disks          *VerifiedBackupDisks `json:"disks,omitempty"`
+	VM             *VerifiedBackupVM    `json:"vm,omitempty"`
+}
+
+type VerifiedBackupVM struct {
+	Name                      string                `json:"name"`
+	AdditionalNetworkAdapters []PointNetworkAdapter `json:"additionalNetworkAdapters,omitempty"`
+}
+
+func verifiedRestoreVM(manifest Manifest) *VerifiedBackupVM {
+	var vm VerifiedBackupVM
+	if json.Unmarshal(manifest.Definition, &vm) != nil || !vm.valid() {
+		return nil
+	}
+	return &vm
+}
+
+func (vm *VerifiedBackupVM) valid() bool {
+	return vm == nil || (validRepositoryName(vm.Name) && validPointNetworkAdapters(vm.AdditionalNetworkAdapters))
 }
 
 type VerifiedBackupDisks struct {
@@ -50,7 +69,7 @@ func (status VerificationStatus) Valid(input VerificationRequest) bool {
 	case "completed":
 		return status.Receipt != nil && status.ErrorCode == "" && input.Valid() &&
 			status.Receipt.VerificationRequest == input && !status.Receipt.VerifiedAt.IsZero() &&
-			status.Receipt.Files >= 1 && status.Receipt.Files <= 34 && status.Receipt.Disks.valid()
+			status.Receipt.Files >= 1 && status.Receipt.Files <= 34 && status.Receipt.Disks.valid() && status.Receipt.VM.valid()
 	}
 	return false
 }

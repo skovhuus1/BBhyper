@@ -32,6 +32,9 @@ async function check(browser, language, width) {
   const pointPath = pointList + "/lab-point";
   const offsitePointID = "396af6c5-67f5-4afa-a389-9a8175d1bedd";
   const offsitePointPath = repositoryPath + "/lab-sftp/points/" + offsitePointID;
+  const destinationBase = "/api/v1/hosts/dr-host";
+  const destinationRestorePath = destinationBase + "/backup-repositories/dr-sftp/points/" + offsitePointID + "/restores";
+  const destinationNetwork = { name: "Recovery VLAN", vlan: 220, generation: gen("e") };
   const exportedBackupDisks = [];
   const diskRestoreRequests = [];
   const diskRestoreStorageID = "12b1910b-9a9f-49ac-b577-de82eea0afef";
@@ -40,6 +43,7 @@ async function check(browser, language, width) {
   let restoredStorageJob;
   let verifiedOffsite;
   let restoredOffsite;
+  let restoredAtDestination;
   let preparedOffsiteFiles;
   let expiredOffsiteFiles = false;
   const requests = [];
@@ -181,7 +185,25 @@ async function check(browser, language, width) {
       }
       if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true,
         diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true,
-        offsiteFileRecoveryAvailable: true }]);
+        offsiteFileRecoveryAvailable: true, vmRestoreAvailable: true },
+      { id: "dr-host", name: "Recovery host", datacenter: "Disaster recovery", vmRestoreAvailable: true }]);
+      if (pathname === destinationBase + "/backup-restore-target") return reply({
+        available: true, offsite: true, networkMapping: true, portGroups: [destinationNetwork],
+      });
+      if (pathname === destinationBase + "/backup-repositories") return reply({
+        repositories: [{ id: "dr-sftp", name: "Recovery SFTP", kind: "sftp", available: true }],
+      });
+      if (pathname === destinationRestorePath) {
+        if (request.method() === "GET") return reply([restoredAtDestination].filter(Boolean));
+        const { id, ...input } = request.postDataJSON();
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.deepEqual(input, { manifestSha256: gen("b"), name: "Recovered VM", offsite: true, networkVlan: 220,
+          networkGeneration: gen("e"), additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
+        restoredAtDestination = { id, kind: "backup.restore", status: "completed", createdAt: new Date().toISOString(),
+          request: { ...input, repositoryId: "dr-sftp", pointId: offsitePointID },
+          result: { vmId: id, vmName: "Recovered VM" } };
+        return reply(restoredAtDestination, 202);
+      }
       if (pathname === "/api/v1/hosts/host/backup-disk-restore-targets") return reply([
         { id: diskRestoreStorageID, name: "CI USB", freeBytes: 4 * 2 ** 30, capacityBytes: 8 * 2 ** 30, externalDrive: true }
       ]);
@@ -235,6 +257,7 @@ async function check(browser, language, width) {
         if (verification) {
           verifiedOffsite = { id: input.id, status: "completed", request: source, createdAt: "2026-02-01T10:00:00Z",
             result: { ...source, verifiedAt: "2026-02-01T10:01:00Z", files: 2,
+              vm: { name: "Source VM", additionalNetworkAdapters: [{ slot: 1, vlan: 24 }, { slot: 3, vlan: 51 }] },
               disks: { systemBytes: 2 ** 32, dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] } } };
           return reply(verifiedOffsite, 202);
         }
@@ -778,6 +801,18 @@ async function check(browser, language, width) {
     await prepareFiles.waitFor();
     assert.ok(await prepareFiles.isEnabled());
     console.log(`BBHYPER_OFFSITE_FILE_RECOVERY_PANEL_OK ${language} ${width}px`);
+    const vmRestore = page.getByRole("region", { name: t("Gendan som ny VM", "Restore as new VM") });
+    await vmRestore.getByLabel(t("Destinationsvært", "Destination host")).selectOption("dr-host");
+    const destinationRepository = vmRestore.getByLabel(t("Backup-lager på destinationsværten", "Backup repository on destination host"));
+    await destinationRepository.selectOption("dr-sftp");
+    const generation = "220/" + gen("e");
+    await vmRestore.getByRole("textbox", { name: t("VM-navn", "VM name") }).fill("Recovered VM");
+    await vmRestore.getByRole("combobox", { name: t("Destinationsnetværk", "Destination network"), exact: true }).selectOption(generation);
+    await vmRestore.getByLabel(/VIF #1/).selectOption(generation);
+    await vmRestore.getByRole("button", { name: t("Gendan VM", "Restore VM"), exact: true }).click();
+    await vmRestore.getByText(/^Recovered VM ·/).waitFor();
+    assert.ok(restoredAtDestination);
+    console.log(`BBHYPER_CROSS_HOST_RESTORE_PANEL_OK ${language} ${width}px`);
 
     host.capabilities.isoImport = true;
     host.capabilities.isoUrl = true;

@@ -8,13 +8,15 @@ import (
 	"virtualization-platform/backup-engine"
 )
 
-func VMRestoreReady() bool { return false }
+func VMRestoreReady() bool        { return false }
+func VMRestoreOffsiteReady() bool { return false }
 
 func DispatchBackupRestore(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error) {
 	return backup.RestoreStatus{}, ErrBackupJobUnavailable
 }
 
-func RunBackupRestore(context.Context, string) error { return ErrBackupJobUnavailable }
+func RunBackupRestore(context.Context, string) error        { return ErrBackupJobUnavailable }
+func RunBackupVMRestoreFetch(context.Context, string) error { return ErrBackupJobUnavailable }
 
 func BackupDiskRestoreReady() bool        { return false }
 func BackupDiskRestoreStorageReady() bool { return false }

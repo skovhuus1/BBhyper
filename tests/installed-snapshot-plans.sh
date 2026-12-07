@@ -15,9 +15,15 @@ if [[ -f /usr/lib/bbhyper/bbh-ci-snapshot-browser-port ]]; then
     test -n "$interface"
     ip link set "$interface" up
     ip address replace 10.0.2.15/24 dev "$interface"
-    systemctl stop bbh-refresh-management.timer
+    systemctl stop bbh-refresh-management.timer bbh-refresh-management.service
     printf 'BBHYPER_PUBLIC_ORIGIN=%s\n' "$origin" > /etc/bbhyper/manager.env
     printf 'listen 127.0.0.1:443 ssl;\nlisten 10.0.2.15:443 ssl;\n' > /etc/bbhyper/listener.conf
+    # The disposable browser fixture serves both its private address and loopback.
+    openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+        -sha256 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1,IP:10.0.2.15' \
+        -keyout "$work/snapshot-web.key" -out "$work/snapshot-web.crt" >/dev/null 2>&1
+    install -m 0600 "$work/snapshot-web.key" /var/lib/bbhyper/credentials/tls.key
+    install -m 0644 "$work/snapshot-web.crt" /var/lib/bbhyper/credentials/tls.crt
     systemctl restart bbh-manager.service bbh-web.service
 fi
 
@@ -32,7 +38,11 @@ for ((attempt=0; attempt<45; attempt++)); do
     fi
     sleep 1
 done
-grep -Fq '"setupRequired":true' "$work/anonymous"
+if ! grep -Fq '"setupRequired":true' "$work/anonymous"; then
+    http -i "$api/session" || true
+    journalctl -u bbh-web.service --no-pager -n 12 || true
+    return 1
+fi
 python3 - /usr/lib/bbhyper/bbh-ci-login > "$work/setup" <<'PYTHON'
 import json
 import pathlib

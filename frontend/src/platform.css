@@ -51,10 +51,10 @@
 .platform-bar .avatar { background: #117eb7; }
 .platform-navigation-toggle { display: none; }
 .platform-title { margin-right: auto; }
-.shell .rail, :root[data-theme="dark"] .shell .rail { overflow: auto; background: var(--rail); }
+.shell .rail, :root[data-theme="dark"] .shell .rail { overflow: auto; scroll-padding-block-end: 2.65rem; background: var(--rail); }
 .rail-overview { padding: .5rem .55rem; }
 .workspaces { padding: .55rem; border: 0; }
-.rail-inventory { overflow: visible; flex: initial; padding: 0 0 .45rem; }
+.rail-inventory { overflow: visible; flex: none; max-height: none; padding: 0 0 .45rem; }
 .rail-inventory h2 {
   margin: 0 0 .32rem;
   color: var(--ink);

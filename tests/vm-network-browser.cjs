@@ -61,6 +61,7 @@ async function check(browser, language, width) {
   ];
   let directoryAccess = "";
   let visibleJobs = [];
+  let longInventory = false;
   const snapshotBase = "/api/v1/hosts/host/snapshot-plans";
   const revisionForSnapshot = gen("f");
   const snapshots = [
@@ -324,7 +325,8 @@ async function check(browser, language, width) {
         if (recoveryRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
         return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
-      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(longInventory ?
+        Array.from({ length: 14 }, (_, index) => ({ ...vm, id: "guest-" + index, externalId: "vm-" + index, name: "Tree guest " + index })) : [])] });
       if (pathname === "/api/v1/hosts/host/vms" && request.method() === "POST") {
         wizardRequest = request.postDataJSON();
         return reply({ id: wizardJobID, status: "queued" }, 202);
@@ -958,6 +960,10 @@ async function check(browser, language, width) {
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/opgaver-" + width + ".jpeg", type: "jpeg", quality: 81});
     }
+    longInventory = true;
+    await page.reload();
+    await openNavigation(tree.getByRole("button", { name: "Tree guest 13", exact: true }));
+    await page.getByRole("dialog", { name: "Tree guest 13" }).waitFor();
     console.log("BBHYPER_DESIGN_INVENTORY_ACCOUNTS_OK", language, width);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_BACKUP_FILE_PANEL_OK ${language} ${width}px`);

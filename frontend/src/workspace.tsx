@@ -12,6 +12,7 @@ import { VMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkDetails } from "./vm-network-details";
 import { VMSettingsDetails } from "./vm-settings-details";
 import { VMMemoryTarget } from "./vm-memory-target";
+import { VMMemoryHotplug } from "./vm-memory-hotplug";
 import { VMCPUHotplug } from "./vm-cpu-hotplug";
 import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
@@ -521,8 +522,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} hostVMs={hostVMs} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
               memoryAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
-                selected.status === "running" && !selected.paused && selectedHost?.status === "reachable" && selectedHost.capabilities.vmMemoryBalloon ?
-                <VMMemoryTarget key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+                selectedHost?.status === "reachable" ? <>
+                  {selectedHost.capabilities.vmMemoryHotplug &&
+                    <VMMemoryHotplug key={selected.configurationRevision + "/hotplug"} vm={selected} csrf={csrf} t={t} onQueued={showJob} />}
+                  {selectedHost.capabilities.vmMemoryBalloon && selected.status === "running" && !selected.paused &&
+                    <VMMemoryTarget key={selected.configurationRevision + "/balloon"} vm={selected} csrf={csrf} t={t} onQueued={showJob} />}
+                </> : null}
               cpuAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
                 selectedHost?.status === "reachable" && selectedHost.capabilities.vmCpuHotplug ?
                 <VMCPUHotplug key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}

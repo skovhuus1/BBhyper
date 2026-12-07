@@ -81,7 +81,12 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
           String(vm.cpuPolicy.quotaPercent) + "%" : t("Ubegrænset", "Unlimited") : t("Værtens standard", "Host default")],
       ] as [string, ReactNode][] : []),
       balloon ? [t("RAM-interval", "RAM range"), ram(balloon.minimumMiB) + " – " + ram((vm.totalMemory ?? 0) / 2 ** 20)] :
-        [t("Fast hukommelse", "Fixed memory"), memory],
+        [t("Konfigureret RAM", "Configured RAM"), memory],
+      ...(vm.memoryHotplug ? [
+        [t("Loft for RAM-udvidelse", "RAM expansion limit"), ram(vm.memoryHotplug.capacityMiB)],
+        [t("RAM bekræftet af værten", "Host-confirmed RAM"),
+          !vm.stale && vm.installedMemoryMiB ? ram(vm.installedMemoryMiB) : unknown],
+      ] as [string, ReactNode][] : []),
       ...(balloon ? [
         [t("Gemt RAM-mål", "Saved RAM target"), ram(memoryTarget)],
         [t("Aktuel RAM-tildeling", "Current RAM allocation"), memoryActual ? ram(memoryActual / 2 ** 20) : unknown],

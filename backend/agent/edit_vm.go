@@ -39,6 +39,8 @@ type VMEdit struct {
 	NestedVirtualization       *bool                                `json:"nestedVirtualization,omitempty"`
 	MemoryBalloonMinimumMiB    *uint64                              `json:"memoryBalloonMinimumMiB,omitempty"`
 	MemoryTargetMiB            *uint64                              `json:"memoryTargetMiB,omitempty"`
+	MemoryHotplugCapacityMiB   *uint64                              `json:"memoryHotplugCapacityMiB,omitempty"`
+	LiveMemoryMiB              *uint64                              `json:"liveMemoryMiB,omitempty"`
 	CPUHotplugCapacity         *uint                                `json:"cpuHotplugCapacity,omitempty"`
 	ExpectedCPUHotplugCapacity *uint                                `json:"expectedCpuHotplugCapacity,omitempty"`
 	LiveVCPUs                  *uint                                `json:"liveVcpus,omitempty"`
@@ -73,6 +75,9 @@ func (input VMEdit) networkOnly() bool {
 }
 
 func (input VMEdit) Valid(id string) bool {
+	if input.MemoryHotplugCapacityMiB != nil || input.LiveMemoryMiB != nil {
+		return input.validMemoryHotplug(id)
+	}
 	if input.CPUHotplugCapacity != nil || input.LiveVCPUs != nil {
 		return input.validCPUHotplug(id)
 	}
@@ -134,6 +139,11 @@ func (input VMEdit) apply(machine compute.Definition) compute.Definition {
 	}
 	if input.networkOnly() {
 		return machine
+	}
+	if machine.MemoryHotplug.CapacityMiB != 0 && machine.MemoryMiB != input.MemoryMiB {
+		machine.MemoryHotplug = compute.MemoryHotplug{
+			BaseMiB: input.MemoryMiB, CapacityMiB: machine.MemoryHotplug.CapacityMiB,
+		}
 	}
 	machine.Name, machine.VCPUs, machine.MemoryMiB = strings.TrimSpace(input.Name), input.VCPUs, input.MemoryMiB
 	if input.MemoryBalloonMinimumMiB != nil {
@@ -341,6 +351,12 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	if input.LiveVCPUs != nil {
 		return editLiveCPUs(ctx, dir, existing, input, compute.CheckLiveCPUHotplug, compute.ApplyLiveCPUHotplug)
 	}
+	if input.LiveMemoryMiB != nil {
+		return editLiveMemory(ctx, dir, existing, input, compute.CheckLiveMemoryHotplug, compute.ApplyLiveMemoryHotplug, compute.CommitLiveMemoryEdit)
+	}
+	if input.MemoryHotplugCapacityMiB != nil {
+		return editMemoryHotplugCapacity(ctx, dir, existing, input, stateOf)
+	}
 	if input.CPUHotplugCapacity != nil {
 		return editCPUHotplugCapacity(ctx, dir, existing, input, stateOf)
 	}
@@ -417,6 +433,9 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if !next.MemoryBalloon.Valid(next.MemoryMiB) {
 		return VMEditResult{}, VMError{"vm_memory_balloon_range"}
+	}
+	if !next.MemoryHotplug.Valid(next.MemoryMiB) {
+		return VMEditResult{}, VMError{"vm_memory_hotplug_capacity"}
 	}
 	if next.Validate() != nil {
 		return VMEditResult{}, VMError{"invalid_vm_edit"}

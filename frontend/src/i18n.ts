@@ -284,6 +284,20 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_start_dependency_unavailable": return t("En valgt VM findes ikke længere på denne vært.", "A selected VM is no longer available on this host.");
     case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af konfigurerede vCPU-pladser.", "Sockets × cores × threads must match the configured number of vCPU slots.");
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
+    case "vm_memory_hotplug_unsupported": return t("Klargør et RAM-loft på en understøttet, stoppet VM, og start VM’en igen.",
+      "Set a RAM limit on a supported, stopped VM, then start the VM again.");
+    case "vm_memory_hotplug_capacity": return t("Vælg en højere RAM-værdi i trin på 128 MiB inden for det aktive loft og værtens kapacitet.",
+      "Choose a higher RAM value in steps of 128 MiB within the active limit and host capacity.");
+    case "vm_memory_hotplug_inactive": return t("Start VM’en for at udvide RAM under drift.",
+      "Start the VM to expand its RAM while running.");
+    case "vm_memory_hotplug_conflict": return t("Værtens RAM-pladser svarer ikke til den gemte VM. Opdatér status.",
+      "The host’s RAM slots do not match the saved VM. Refresh the status.");
+    case "vm_memory_hotplug_host_memory": return t("Værten har ikke nok ledig RAM til at udvide VM’en lige nu.",
+      "The host has insufficient available RAM to expand this VM now.");
+    case "vm_memory_hotplug_ha_capacity": return t("Værten kunne ikke godkende udvidelsen inden for klyngens RAM-budget. Tjek HA-status.",
+      "The host could not approve the expansion within the cluster’s RAM budget. Check HA status.");
+    case "vm_memory_hotplug_pending": return t("Den nye RAM-værdi er gemt. Værten har endnu ikke bekræftet udvidelsen.",
+      "The new RAM value is saved. The host has yet to confirm the expansion.");
     case "vm_cpu_hotplug_unsupported": return t("Stop VM’en, reservér vCPU-pladser, og start VM’en igen.",
       "Stop the VM, reserve vCPU slots, and start the VM again.");
     case "vm_cpu_hotplug_conflict": return t("Værtens vCPU-tildeling svarer ikke til VM-konfigurationen. Opdatér status.",

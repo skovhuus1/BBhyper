@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+
+	"virtualization-platform/host-os"
 )
 
 const MemoryHotplugBlockMiB = 128
@@ -15,6 +17,18 @@ type MemoryHotplug struct {
 	BaseMiB     uint64                     `json:"baseMiB"`
 	CapacityMiB uint64                     `json:"capacityMiB"`
 	DIMMsMiB    [memoryHotplugSlots]uint64 `json:"dimmsMiB,omitzero"`
+}
+
+func (h MemoryHotplug) FreeSlots() int {
+	if h.CapacityMiB == 0 {
+		return 0
+	}
+	for slot, size := range h.DIMMsMiB {
+		if size == 0 {
+			return memoryHotplugSlots - slot
+		}
+	}
+	return 0
 }
 
 var (
@@ -91,6 +105,9 @@ func CheckLiveMemoryHotplug(ctx context.Context, vm Definition) error {
 		return ErrMemoryHotplugUnsupported
 	}
 	return withMonitor(ctx, SocketPath(vm.ID), func(monitor *qmp) error {
+		if err := monitor.requireRunningForMemoryHotplug(); err != nil {
+			return err
+		}
 		installed, err := monitor.memoryHotplugLayout(vm.MemoryHotplug)
 		if err != nil {
 			return err
@@ -105,7 +122,13 @@ func CheckLiveMemoryHotplug(ctx context.Context, vm Definition) error {
 // ApplyLiveMemoryHotplug reconciles the running machine to the saved memory
 // layout. The caller serializes the operation with VM definition edits.
 func ApplyLiveMemoryHotplug(ctx context.Context, vm Definition) error {
-	return applyLiveMemoryHotplug(ctx, SocketPath(vm.ID), vm)
+	if err := applyLiveMemoryHotplug(ctx, SocketPath(vm.ID), vm); err != nil {
+		return err
+	}
+	if vm.MemoryBalloon.TargetMiB != 0 {
+		return ApplyVMMemoryTarget(ctx, vm)
+	}
+	return nil
 }
 
 func applyLiveMemoryHotplug(ctx context.Context, socket string, vm Definition) error {
@@ -114,9 +137,18 @@ func applyLiveMemoryHotplug(ctx context.Context, socket string, vm Definition) e
 		return ErrMemoryHotplugUnsupported
 	}
 	return withMonitor(ctx, socket, func(monitor *qmp) error {
+		if err := monitor.requireRunningForMemoryHotplug(); err != nil {
+			return err
+		}
 		installed, err := monitor.memoryHotplugLayout(h)
 		if err != nil {
 			return err
+		}
+		if installed < vm.MemoryMiB {
+			used, total := hostos.ReadMemory()
+			if used == nil || total == nil || vm.MemoryMiB-installed > uint64(*total-*used)>>20 {
+				return ErrMemoryHotplugPending
+			}
 		}
 		configured := h.BaseMiB
 		for slot, size := range h.DIMMsMiB {
@@ -141,14 +173,18 @@ func applyLiveMemoryHotplug(ctx context.Context, socket string, vm Definition) e
 	})
 }
 
-func (m *qmp) memoryHotplugLayout(h MemoryHotplug) (uint64, error) {
+func (m *qmp) requireRunningForMemoryHotplug() error {
 	var state Status
 	if err := m.call("query-status", &state); err != nil {
-		return 0, err
+		return err
 	}
 	if !state.Running || state.State != "running" {
-		return 0, ErrMemoryHotplugInactive
+		return ErrMemoryHotplugInactive
 	}
+	return nil
+}
+
+func (m *qmp) memoryHotplugLayout(h MemoryHotplug) (uint64, error) {
 	var memory struct {
 		Size    uint64 `json:"size"`
 		MaxSize uint64 `json:"max-size"`

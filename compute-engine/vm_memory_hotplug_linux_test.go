@@ -50,6 +50,10 @@ func TestNativeVMMemoryHotplug(t *testing.T) {
 			if after, _ := waitHotplugGuestMemory(t, serial, initial+slot*112*1024); after != before {
 				t.Fatalf("RAM attachment rebooted the guest: %s vs %s", before, after)
 			}
+			observed, err := readState(ctx, socket, runtimeObservation{memoryHotplug: next})
+			if err != nil || observed.InstalledMemoryMiB != desired {
+				t.Fatalf("inventory did not report the confirmed memory: %+v, %v", observed, err)
+			}
 		}
 		if err := applyLiveMemoryHotplug(ctx, socket, vm); !errors.Is(err, ErrMemoryHotplugConflict) {
 			t.Fatalf("expected a refusal to discard the installed DIMMs, got %v", err)

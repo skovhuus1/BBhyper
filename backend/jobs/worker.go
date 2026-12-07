@@ -665,6 +665,8 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_start_dependency_cycle", "vm_start_dependency_unavailable",
 			"vm_memory_balloon_unavailable", "vm_memory_balloon_range",
 			"vm_memory_target_inactive", "vm_memory_target_pending", "vm_memory_target_unconfirmed",
+			"vm_memory_hotplug_unsupported", "vm_memory_hotplug_inactive", "vm_memory_hotplug_capacity", "vm_memory_hotplug_conflict",
+			"vm_memory_hotplug_host_memory", "vm_memory_hotplug_ha_capacity",
 			"vm_network_hotplug_unsupported", "vm_network_hotplug_conflict", "vm_network_hotplug_inactive", "vm_network_hotplug_boot_order",
 			"vm_cpu_hotplug_unsupported", "vm_cpu_hotplug_conflict", "vm_cpu_hotplug_inactive", "vm_cpu_hotplug_capacity",
 			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_protected", "vm_delete_conflict", "vm_retired",
@@ -686,7 +688,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, true
 		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable", "zfs_pool_create_unconfirmed":
 			return input.Code, true
-		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown", "vm_network_hotplug_pending", "vm_cpu_hotplug_pending":
+		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown", "vm_network_hotplug_pending", "vm_cpu_hotplug_pending", "vm_memory_hotplug_pending":
 			return input.Code, true
 		case "vm_import_origin_unavailable":
 			return input.Code, kind == ImportVM

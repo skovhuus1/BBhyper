@@ -38,36 +38,14 @@ func authorizeVMStartupCapacity(ctx context.Context, d Definition, directory str
 	if directory != "/run/bbhyper-guest-"+d.ID || !systemdInvocationID.MatchString(invocation) {
 		return ErrVMHAAdmissionUnavailable
 	}
-	if err := os.Mkdir(vmAdmissionDirectory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%w: %w", ErrVMHAAdmissionUnavailable, err)
-	}
-	info, err := os.Lstat(vmAdmissionDirectory)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrVMHAAdmissionUnavailable, err)
-	}
-	if !info.IsDir() || info.Mode().Perm() != 0700 || info.Sys().(*syscall.Stat_t).Uid != 0 {
-		return ErrVMHAAdmissionUnavailable
-	}
 	probe, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	err = WithDefinitionLock(probe, vmAdmissionDirectory, true, func() error {
-		node, err := localOwnershipNode()
-		if err != nil {
-			return err
-		}
-		policy, err := cluster.ReadHostHAStartupPolicy(probe, node)
+	return withVMAdmissionLock(probe, func() error {
+		policy, units, err := readVMAdmissionPolicy(probe)
 		if err != nil {
 			return err
 		}
 		if policy.Budget.GuestLimit != (cluster.HAResources{}) {
-			_, total := hostos.ReadMemory()
-			if total == nil || *total <= 0 || uint64(*total)>>20 < policy.Budget.GuestLimit.MemoryMiB {
-				return ErrVMHAAdmissionUnavailable
-			}
-			units, err := readVMStartupUnits(probe)
-			if err != nil {
-				return err
-			}
 			if !slices.ContainsFunc(units, func(unit vmStartupUnit) bool {
 				return unit.id == d.ID && unit.state == "activating" && unit.invocation == invocation
 			}) {
@@ -79,10 +57,71 @@ func authorizeVMStartupCapacity(ctx context.Context, d Definition, directory str
 		}
 		return recordVMStartupClaim(vmAdmissionDirectory, d.ID, invocation)
 	})
+}
+
+// CommitLiveMemoryEdit checks the enlarged VM against the same budget as a
+// concurrent start, and makes the saved allocation visible before releasing it.
+// The caller holds the lock on the VM definitions.
+func CommitLiveMemoryEdit(ctx context.Context, definitions string, d Definition) error {
+	if _, err := os.Lstat(ownershipDirectory); os.IsNotExist(err) {
+		return CommitEdit(definitions, d)
+	} else if err != nil {
+		return fmt.Errorf("%w: %w", ErrVMHAAdmissionUnavailable, err)
+	}
+	probe, cancel := context.WithTimeout(ctx, 22*time.Second)
+	defer cancel()
+	return withVMAdmissionLock(probe, func() error {
+		policy, units, err := readVMAdmissionPolicy(probe)
+		if err != nil {
+			return err
+		}
+		if policy.Budget.GuestLimit != (cluster.HAResources{}) {
+			if !slices.ContainsFunc(units, func(unit vmStartupUnit) bool {
+				return unit.id == d.ID && unit.state == "active" && unit.pid != 0
+			}) {
+				return ErrVMHAAdmissionUnavailable
+			}
+			if err := checkVMLaunchBudget(d, policy, units, vmAdmissionDirectory, definitions); err != nil {
+				return err
+			}
+		}
+		return CommitEdit(definitions, d)
+	})
+}
+
+func withVMAdmissionLock(ctx context.Context, work func() error) error {
+	if err := os.Mkdir(vmAdmissionDirectory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%w: %w", ErrVMHAAdmissionUnavailable, err)
+	}
+	info, err := os.Lstat(vmAdmissionDirectory)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrVMHAAdmissionUnavailable, err)
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0700 || info.Sys().(*syscall.Stat_t).Uid != 0 {
+		return ErrVMHAAdmissionUnavailable
+	}
+	err = WithDefinitionLock(ctx, vmAdmissionDirectory, true, work)
 	if err == nil || errors.Is(err, ErrVMHAReserve) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrVMHAAdmissionUnavailable, err)
+}
+
+func readVMAdmissionPolicy(ctx context.Context) (cluster.HAStartupPolicy, []vmStartupUnit, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.HAStartupPolicy{}, nil, err
+	}
+	policy, err := cluster.ReadHostHAStartupPolicy(ctx, node)
+	if err != nil || policy.Budget.GuestLimit == (cluster.HAResources{}) {
+		return policy, nil, err
+	}
+	_, total := hostos.ReadMemory()
+	if total == nil || *total <= 0 || uint64(*total)>>20 < policy.Budget.GuestLimit.MemoryMiB {
+		return cluster.HAStartupPolicy{}, nil, ErrVMHAAdmissionUnavailable
+	}
+	units, err := readVMStartupUnits(ctx)
+	return policy, units, err
 }
 
 func readVMStartupUnits(ctx context.Context) ([]vmStartupUnit, error) {

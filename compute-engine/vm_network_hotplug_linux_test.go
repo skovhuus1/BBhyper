@@ -54,8 +54,23 @@ func TestNativeQEMUNetworkHotplugTopology(t *testing.T) {
 	probe := bufio.NewScanner(serial)
 	before := waitHotplugGuestNetwork(t, probe, "")
 	const slot = 15
-	mac := network.MAC(network.VMPortID(vm.ID, slot))
-	err = withMonitor(ctx, socket, func(monitor *qmp) error {
+	mac, err := attachProbeNIC(ctx, socket, vm.ID, slot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := waitHotplugGuestNetwork(t, probe, mac)
+	if after != before {
+		t.Fatalf("guest rebooted when adding the network adapter: %s != %s", before, after)
+	}
+	if state, err := State(ctx, socket); err != nil || !state.Running {
+		t.Fatalf("QEMU did not keep running: %+v, %v", state, err)
+	}
+	t.Logf("The running Linux guest boot %s detected VirtIO NIC %s in slot %d", after, mac, slot)
+}
+
+func attachProbeNIC(ctx context.Context, socket, vmID string, slot uint8) (string, error) {
+	mac := network.MAC(network.VMPortID(vmID, slot))
+	err := withMonitor(ctx, socket, func(monitor *qmp) error {
 		netdev := qemuAdapterNetdev(slot)
 		if err := monitor.callWith("netdev_add", map[string]any{"type": "user", "id": netdev, "restrict": true}, nil); err != nil {
 			return err
@@ -68,17 +83,7 @@ func TestNativeQEMUNetworkHotplugTopology(t *testing.T) {
 		device["bus"], device["addr"] = qemuNetworkRootPort(slot), "0x0"
 		return monitor.callWith("device_add", device, nil)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	after := waitHotplugGuestNetwork(t, probe, mac)
-	if after != before {
-		t.Fatalf("guest rebooted when adding the network adapter: %s != %s", before, after)
-	}
-	if state, err := State(ctx, socket); err != nil || !state.Running {
-		t.Fatalf("QEMU did not keep running: %+v, %v", state, err)
-	}
-	t.Logf("The running Linux guest boot %s detected VirtIO NIC %s in slot %d", after, mac, slot)
+	return mac, err
 }
 
 func waitGuestProbeSerial(t *testing.T, ctx context.Context, socket string) net.Conn {

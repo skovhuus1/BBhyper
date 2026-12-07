@@ -23,7 +23,9 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	defer cancel()
 	disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1}
 	second := VMDataDisk{ID: NewID(), Slot: 2, SizeGiB: 2}
-	vm := Definition{Version: Version, ID: NewID(), Name: "Data disk probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	vm := Definition{Version: Version, ID: NewID(), Name: "Hotplug probe", VCPUs: 1, CPUHotplugCapacity: 3,
+		MemoryMiB: 384, MemoryHotplug: MemoryHotplug{BaseMiB: 384, CapacityMiB: 640}, DiskGiB: 1,
+		NetworkHotplug: true, DataDiskController: true}
 	stateRoot := t.TempDir()
 	state := filepath.Join(stateRoot, "bbhyper-guest-"+vm.ID)
 	if err := os.Mkdir(state, 0700); err != nil {
@@ -36,7 +38,43 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	}
 	boot := runDataDiskProbe(t, ctx, vm, kernel, initrd, state, func(socket string, serial *bufio.Scanner) string {
 		before := waitDataDiskProbe(t, serial, "BBH_DISK_WAITING")
-		var err error
+		if initialCPU := waitHotplugGuestCPU(t, serial, "0"); initialCPU != before {
+			t.Fatalf("CPU baseline reported a different boot: %s vs %s", initialCPU, before)
+		}
+		_, initialMemory := waitHotplugGuestMemory(t, serial, 1)
+		if initialNIC := waitHotplugGuestNetwork(t, serial, ""); initialNIC != before {
+			t.Fatalf("network baseline reported a different boot: %s vs %s", initialNIC, before)
+		}
+		expanded := vm
+		expanded.VCPUs = 3
+		if err := applyLiveCPUHotplug(ctx, socket, expanded); err != nil {
+			t.Fatal(err)
+		}
+		if after := waitHotplugGuestCPU(t, serial, "0-2"); after != before {
+			t.Fatalf("CPU attachment rebooted the guest: %s vs %s", before, after)
+		}
+		memory, err := vm.MemoryHotplug.Expand(vm.MemoryMiB, 512)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expanded.MemoryMiB, expanded.MemoryHotplug = 512, memory
+		if err := applyLiveMemoryHotplug(ctx, socket, expanded); err != nil {
+			t.Fatal(err)
+		}
+		if after, _ := waitHotplugGuestMemory(t, serial, initialMemory+112*1024); after != before {
+			t.Fatalf("RAM attachment rebooted the guest: %s vs %s", before, after)
+		}
+		mac, err := attachProbeNIC(ctx, socket, vm.ID, 15)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after := waitHotplugGuestNetwork(t, serial, mac); after != before {
+			t.Fatalf("NIC attachment rebooted the guest: %s vs %s", before, after)
+		}
+		if err := CommitEdit(definitions, expanded); err != nil {
+			t.Fatal(err)
+		}
+		vm = expanded
 		vm, err = recordLocalVMDataDisk(ctx, definitions, state, vm, disk)
 		if err != nil {
 			t.Fatalf("record the intended disk before staging QEMU: %v", err)
@@ -83,6 +121,11 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 		if after := waitDataDiskProbe(t, serial, "BBH_DISK_SECOND_WRITTEN"); after != before {
 			t.Fatalf("second disk attachment rebooted the Linux guest: %s vs %s", before, after)
 		}
+		observed, err := readState(ctx, socket, runtimeObservation{vcpus: true, memoryHotplug: memory, dataDisks: vm.DataDisks})
+		if err != nil || observed.ActualVCPUs != 3 || observed.InstalledMemoryMiB != 512 ||
+			!observed.AttachedDataDisks[0] || !observed.AttachedDataDisks[1] {
+			t.Fatalf("runtime inventory missed attached resources: %+v, %v", observed, err)
+		}
 		return before
 	})
 	saved, err := Load(definitions, vm.ID)
@@ -119,7 +162,7 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, ErrVMDataDiskConflict) {
 		t.Fatalf("a replacement disk with the same filename must be refused: %v", err)
 	}
-	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux wrote to two added disks without restarting and read their data after cold boot")
+	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux detected added vCPUs, RAM, a NIC and two disks in one boot and read both disks again after cold boot")
 }
 
 func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd, state string,
@@ -142,7 +185,7 @@ func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, 
 		t.Fatal(err)
 	}
 	defer closeVMDataDiskFiles(files)
-	args = append(args, "-kernel", kernel, "-initrd", initrd, "-append", "rdinit=/init console=ttyS0 loglevel=4 panic=-1")
+	args = append(args, "-kernel", kernel, "-initrd", initrd, "-append", "rdinit=/init console=ttyS0 loglevel=4 panic=-1 memhp_default_state=online")
 	process, err := startQEMU(ctx, args, files...)
 	if err != nil {
 		t.Fatal(err)

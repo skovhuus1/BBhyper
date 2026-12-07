@@ -46,7 +46,7 @@ elif [[ ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
     input_modules=()
     touch "$root/etc/measure-hardware-hotplug"
 elif [[ ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
-    input_modules=(virtio_pci virtio_scsi sd_mod)
+    input_modules=(virtio_pci virtio_net virtio_scsi sd_mod)
     touch "$root/etc/measure-data-disk-hotplug"
 else
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
@@ -110,6 +110,26 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
+probe_hardware() {
+    for path in /sys/devices/system/cpu/cpu[0-9]*/online; do
+        if [ -f "$path" ]; then
+            read -r online < "$path"
+            if [ "$online" = 0 ]; then printf '1\n' > "$path"; fi
+        fi
+    done
+    read -r online < /sys/devices/system/cpu/online
+    printf 'BBHYPER_HOTPLUG_CPUS %s %s\n' "$boot" "$online"
+    total=$(/bin/busybox awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+    printf 'BBHYPER_MEMORY %s %s\n' "$boot" "$total"
+}
+probe_network() {
+    printf 'BBH_HOTPLUG_PROBE %s' "$boot"
+    for interface in /sys/class/net/*/address; do
+        read -r mac < "$interface"
+        printf ' %s' "$mac"
+    done
+    printf '\n'
+}
 if [ -f /etc/measure-data-disk-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
     probe_disk() {
@@ -133,34 +153,22 @@ if [ -f /etc/measure-data-disk-hotplug ]; then
         fi
         probe_disk /dev/sda 'BBHyper data disk OK' BBH_DISK_DATA
         probe_disk /dev/sdb 'BBHyper next disk OK' BBH_DISK_SECOND
+        probe_hardware
+        probe_network
         /bin/busybox sleep 0.3
     done
 fi
 if [ -f /etc/measure-hardware-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
     while true; do
-        for path in /sys/devices/system/cpu/cpu[0-9]*/online; do
-            if [ -f "$path" ]; then
-                read -r online < "$path"
-                if [ "$online" = 0 ]; then printf '1\n' > "$path"; fi
-            fi
-        done
-        read -r online < /sys/devices/system/cpu/online
-        printf 'BBHYPER_HOTPLUG_CPUS %s %s\n' "$boot" "$online"
-        total=$(/bin/busybox awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
-        printf 'BBHYPER_MEMORY %s %s\n' "$boot" "$total"
+        probe_hardware
         /bin/busybox sleep 0.3
     done
 fi
 if [ -f /etc/measure-network ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
     while true; do
-        printf 'BBH_HOTPLUG_PROBE %s' "$boot"
-        for interface in /sys/class/net/*/address; do
-            read -r mac < "$interface"
-            printf ' %s' "$mac"
-        done
-        printf '\n'
+        probe_network
         /bin/busybox sleep 0.3
     done
 fi

@@ -1848,6 +1848,53 @@ PY
     rmdir -- "$partition_state"
     echo BBHYPER_INSTALLED_RECOVERY_PARTITION_ANALYSIS_OK
 
+    file_vm=$(< /proc/sys/kernel/random/uuid)
+    file_state="/var/lib/bbhyper-guest-$file_vm"
+    install -d -m 0700 "$file_state" "$temp/recovery-tree"
+    printf 'Recovered file fixture\n' > "$temp/recovery-tree/proof.txt"
+    truncate -s 48M "$temp/recovery-files.raw"
+    mkfs.ext4 -F -q -d "$temp/recovery-tree" "$temp/recovery-files.raw"
+    file_disk="$file_state/disk.qcow2"
+    qemu-img convert -f raw -O qcow2 "$temp/recovery-files.raw" "$file_disk"
+    chmod 0600 "$file_disk"
+    chown 65534:65534 "$file_disk"
+    sha256sum "$file_disk" > "$temp/recovery-file-disk.sha256"
+    request -b "$cookiejar" "$origin/api/v1/hosts/$host/storage/recovery-disks" > "$temp/recovery-file-disks"
+    file_browse_body=$(python3 - "$temp/recovery-file-disks" "$file_vm" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    disk, = (row for row in json.load(handle)["disks"] if row["vmId"] == sys.argv[2])
+print(json.dumps({"action": "filesystems", "source": {"vmId": disk["vmId"], "revision": disk["revision"]}}))
+PY
+    )
+    file_browse_url="$origin/api/v1/hosts/$host/storage/recovery-disk-files"
+    network_request --max-time 126 --data-binary "$file_browse_body" "$file_browse_url" > "$temp/recovery-filesystems"
+    file_directory_body=$(python3 - "$temp/recovery-filesystems" "$file_browse_body" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+assert report["action"] == "filesystems", report
+filesystem, = report["filesystems"]
+assert filesystem["type"] == "ext4", filesystem
+print(json.dumps({"action": "directory", "source": json.loads(sys.argv[2])["source"],
+                  "device": filesystem["device"], "pathBase64": "Lw=="}))
+PY
+    )
+    network_request --max-time 126 --data-binary "$file_directory_body" "$file_browse_url" > "$temp/recovery-directory"
+    python3 - "$temp/recovery-directory" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+assert report["action"] == "directory" and {"name": "proof.txt"} in report["entries"], report
+PY
+    sha256sum --status -c "$temp/recovery-file-disk.sha256"
+    rm -- "$file_disk"
+    rmdir -- "$file_state"
+    echo BBHYPER_INSTALLED_RECOVERY_FILE_BROWSER_OK
+
     recovery_import_url="$origin/api/v1/hosts/$host/disk-imports"
     recovery_import_body() {
         python3 - "$temp/recovery-disks" "$vm" "$1" "$2" <<'PY'

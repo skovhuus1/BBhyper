@@ -33,7 +33,7 @@ jobs:
           mkdir "$work/gotmp"
           export GOTMPDIR="$work/gotmp"
           cd "$work"
-          revision=9561b9ad40d96233976ebd21b235704b0026602f
+          revision=9b330b8d32d9982b92ad90f638b3113e24f1036a
           git init -q source
           cd source
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
@@ -47,9 +47,10 @@ jobs:
           (
             umask 022
             BBHYPER_TEST_BACKUP_FILES=1 BBHYPER_TEST_BACKUP_COMPUTE="$work/bbhyper-compute" \
-              go test -p 2 -count=1 -v ./compute-engine -run '^TestNativeBackupFileRecovery$'
+              go test -p 2 -count=1 -v ./compute-engine -run '^TestNativeBackup(FileRecovery|DataDiskFileRecovery)$'
           ) | tee "$work/file-recovery.log"
           grep -Fq -- '--- PASS: TestNativeBackupFileRecovery/registered_repository/chunked_point' "$work/file-recovery.log"
+          grep -Fq -- '--- PASS: TestNativeBackupDataDiskFileRecovery/data_disk_5' "$work/file-recovery.log"
           bash -n tests/installed-appliance.sh
           bash -n tests/iso_install_smoke.sh
           echo BBHYPER_GAMER_DISK_RECOVERY_COMPLETED

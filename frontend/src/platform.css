@@ -87,7 +87,11 @@
 .rail-foot { margin-top: auto; position: sticky; bottom: 0; background: var(--rail); }
 .nav-job-count { margin-inline-start: auto; }
 
-.workspace, .workspace:has(.dashboard) { padding: 0 clamp(.85rem, 1.35vw, 1.6rem) 1.25rem; gap: .75rem; }
+.workspace, .workspace:has(.dashboard) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 clamp(.85rem, 1.35vw, 1.6rem) 1.25rem;
+  gap: .75rem;
+}
 .platform-breadcrumbs { border-bottom: 1px solid var(--line); }
 .platform-breadcrumbs ol {
   margin: 0;

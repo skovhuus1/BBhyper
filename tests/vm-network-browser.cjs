@@ -886,6 +886,9 @@ async function check(browser, language, width) {
     const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
     await openNavigation(tree.getByRole("button", {name: t("Alle datacentre", "All datacenters"), exact: true}));
     await page.getByRole("heading", { name: t("Infrastrukturtopologi", "Infrastructure topology") }).waitFor();
+    await page.getByRole("button", { name: t("Se vært ", "View host ") + host.name, exact: true }).click();
+    await page.getByRole("heading", { name: host.name, level: 1, exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await openNavigation(workspaceNav.getByRole("button", { name: t("Virtuelle maskiner", "Virtual machines"), exact: true }));
     const vmInventory = page.getByRole("region", { name: t("VM-inventar", "VM inventory") });
     const inventoryVM = vmInventory.getByRole("button", { name: vm.name + " " + t("Virtuel maskine", "Virtual machine"), exact: true });

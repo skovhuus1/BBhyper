@@ -1075,7 +1075,7 @@ bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTA
 
 Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
 
-For et registreret lokalt eller monteret backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
+For et registreret lokalt backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
 
 ```bash
 bbhyper-compute metadata capture --repository "$BACKUPMÅL_ID" --id "$GENERATION_ID" \
@@ -1090,9 +1090,16 @@ systemctl list-timers bbh-platform-metadata.timer
 journalctl -u bbh-platform-metadata.service
 ```
 
-Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
+Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel. Hvis værten har den tidligere standardtjeneste til lokal platformbackup, opgraderer `metadata schedule` tjenesten ved valg af det nye mål. En ændret tjenestefil kræver, at administratoren gennemgår sin lokale konfiguration.
 
-Til ekstern backup kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering. Hvis værten allerede har den tidligere standardtjeneste til lokal platformbackup, opgraderer `metadata schedule` tjenesten ved valg af det nye mål. En ændret tjenestefil kræver, at administratoren gennemgår sin lokale konfiguration.
+Brug samme `--repository`-valg med UUID’et fra et registreret NFS- eller SMB-mål. BBHyper kontrollerer monteringen og lageridentiteten og publicerer den krypterede generation med dens kvittering i én fil med endelsen `.bbh-metadata`. Hent det krypterede arkiv på en gendannelsesvært, der har registreret samme mål. Brug generations-id og SHA-256 fra den oprindelige kvittering.
+
+```bash
+bbhyper-compute metadata fetch-mounted --repository "$NAS_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Til ekstern backup over SSH kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering.
 
 ```bash
 bbhyper-compute metadata schedule --sftp "$SFTP_ID" --recipient "$OFFENTLIG_MODTAGER"

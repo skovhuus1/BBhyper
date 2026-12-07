@@ -10,6 +10,7 @@ on:
       - 'backend/cmd/bbhyper-compute/**'
       - 'host-os/packages.list.chroot'
       - 'tests/build-restore-check-guest.sh'
+      - 'tests/platform-metadata-systemd.sh'
       - 'tests/native-nfs-repository.sh'
       - 'tests/native-smb-repository.sh'
       - 'tests/native-ftps-repository.sh'
@@ -23,6 +24,7 @@ on:
       - 'backend/cmd/bbhyper-compute/**'
       - 'host-os/packages.list.chroot'
       - 'tests/build-restore-check-guest.sh'
+      - 'tests/platform-metadata-systemd.sh'
       - 'tests/native-nfs-repository.sh'
       - 'tests/native-smb-repository.sh'
       - 'tests/native-ftps-repository.sh'
@@ -95,12 +97,13 @@ jobs:
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
           go-version-file: go.mod
-      - name: Afprøv NFS-registrering som systemd-tjeneste
+      - name: Afprøv registreret NFS og planlagt metadata-backup
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends nfs-kernel-server nfs-common
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-nfs.test" ./backup-engine
-          sudo bash tests/native-nfs-repository.sh "$RUNNER_TEMP/backup-nfs.test"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          sudo bash tests/native-nfs-repository.sh "$RUNNER_TEMP/backup-nfs.test" "$RUNNER_TEMP/bbhyper-compute"
   smb-repository:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -111,12 +114,13 @@ jobs:
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
           go-version-file: go.mod
-      - name: Afprøv krypteret SMB-registrering som systemd-tjeneste
+      - name: Afprøv krypteret SMB og planlagt metadata-backup
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends samba cifs-utils
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-smb.test" ./backup-engine
-          sudo bash tests/native-smb-repository.sh "$RUNNER_TEMP/backup-smb.test"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          sudo bash tests/native-smb-repository.sh "$RUNNER_TEMP/backup-smb.test" "$RUNNER_TEMP/bbhyper-compute"
   ftps-repository:
     runs-on: ubuntu-24.04
     timeout-minutes: 8

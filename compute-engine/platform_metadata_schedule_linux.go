@@ -51,11 +51,9 @@ func ConfigureScheduledPlatformMetadata(ctx context.Context, repository string, 
 	}
 	switch transport {
 	case PlatformMetadataLocal:
-		destination, err := backup.OpenRegisteredRepository(repository)
-		if err != nil {
+		if err := backup.ValidateRegisteredPlatformMetadataTarget(ctx, repository); err != nil {
 			return err
 		}
-		destination.Close()
 	case PlatformMetadataSFTP:
 		if err := backup.ValidateSFTPPlatformMetadataTarget(ctx, repository); err != nil {
 			return err

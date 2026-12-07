@@ -15,7 +15,7 @@ import (
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|fetch-sftp|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|fetch-mounted|fetch-sftp|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -24,8 +24,8 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return capturePlatformMetadata(ctx, args[1:])
 	case "verify", "stage":
 		return examinePlatformMetadata(ctx, args[0], args[1:])
-	case "fetch-sftp":
-		return fetchSFTPPlatformMetadata(ctx, args[1:])
+	case "fetch-mounted", "fetch-sftp":
+		return fetchPlatformMetadata(ctx, args[0], args[1:])
 	case "schedule":
 		return configureScheduledPlatformMetadata(ctx, args[1:])
 	case "run-scheduled":
@@ -97,9 +97,15 @@ func selectMetadataRepository(local, sftp string) (string, compute.PlatformMetad
 	}
 }
 
-func fetchSFTPPlatformMetadata(ctx context.Context, args []string) error {
-	flags := flag.NewFlagSet("metadata fetch-sftp", flag.ContinueOnError)
-	repository := flags.String("sftp", "", "Registered SFTP backup repository UUID")
+func fetchPlatformMetadata(ctx context.Context, action string, args []string) error {
+	flags := flag.NewFlagSet("metadata "+action, flag.ContinueOnError)
+	fetch := backup.FetchMountedPlatformMetadata
+	option, description := "repository", "Registered NFS or SMB backup repository UUID"
+	if action == "fetch-sftp" {
+		fetch = backup.FetchSFTPPlatformMetadata
+		option, description = "sftp", "Registered SFTP backup repository UUID"
+	}
+	repository := flags.String(option, "", description)
 	generation := flags.String("id", "", "Published metadata generation UUID")
 	digest := flags.String("sha256", "", "Trusted SHA-256 from the original capture receipt")
 	output := flags.String("output", "", "Absolute path of a new local encrypted archive")
@@ -107,9 +113,9 @@ func fetchSFTPPlatformMetadata(ctx context.Context, args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 || !compute.ValidID(*repository) || !compute.ValidID(*generation) || !compute.ValidMediaDigest(*digest) || *output == "" {
-		return errors.New("provide an SFTP repository UUID, generation UUID, trusted SHA-256 and a new archive path")
+		return errors.New("provide a repository UUID, generation UUID, trusted SHA-256 and a new archive path")
 	}
-	receipt, err := backup.FetchSFTPPlatformMetadata(ctx, *repository, *generation, *digest, *output)
+	receipt, err := fetch(ctx, *repository, *generation, *digest, *output)
 	if err != nil {
 		return err
 	}

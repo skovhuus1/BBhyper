@@ -488,7 +488,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		if got := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", unit))); got != "0" {
 			t.Fatalf("registering archived metadata started the VM: PID %s", got)
 		}
-		run("systemctl", "start", unit)
+		run(compute, "start", vm.ID)
 	}
 	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
 	if err != nil {

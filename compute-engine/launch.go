@@ -309,7 +309,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	args := []string{
 		"-name", "guest=" + d.ID, "-uuid", d.ID, "-no-user-config",
 		"-machine", machine, "-accel", acceleration,
-		"-smp", d.CPUTopology.qemuSMP(d.VCPUs), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
+		"-smp", d.qemuSMP(), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
 		"-nodefaults", "-display", "none", "-monitor", "none",
 		"-qmp", "unix:" + socket + ",server=on,wait=off",
 		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off",

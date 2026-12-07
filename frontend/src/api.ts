@@ -200,6 +200,7 @@ export interface Host {
     vmNicModels?: VMNICModel[];
     vmNestedVirtualization?: VMNestedVirtualizationStatus;
     vmMemoryBalloon?: boolean;
+    vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -268,6 +269,8 @@ export interface Resource {
   configurationRevision?: string;
   memoryBalloon?: { minimumMiB: number; targetMiB?: number };
   memoryActualBytes?: number;
+  cpuHotplugCapacity?: number;
+  actualVcpus?: number;
   nestedVirtualization?: boolean;
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
@@ -510,6 +513,7 @@ export interface VMEditSettings {
     memoryBalloonMinimumMiB?: number;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
+  expectedCpuHotplugCapacity?: number;
     cpuPolicy?: VMCPUPolicy;
     startPolicy?: VMStartPolicy;
     nicModel?: VMNICModel;

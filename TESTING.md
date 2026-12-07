@@ -231,6 +231,19 @@ Prøven dækker PCIe-placering og gæstens registrering. Browserprøven i tests/
 
 Workflowet Lokalt KVM-gæstenetværk kører en ekstra prøve med to VLAN og en rigtig gæst. Prøven kræver afslag for det oprindelige PCI-layout, en bekræftet live-tilslutning med samme QEMU-proces, trafik på begge VLAN, samme svar for en gentaget opgave og de samme netkort efter genstart. Liveflytning med den nye hardwarekonfiguration verificeres sammen med det relevante klyngeforløb.
 
+## Tilføj vCPU’er under drift
+
+I **VM → Indstillinger** kan en stoppet VM reservere flere vCPU-pladser til næste start. Efter opstart kan operatøren vælge et højere antal op til den gemte grænse. Indstillinger viser både det gemte antal og QEMU’s aktuelle antal. Linux-gæsten i prøven sætter nye CPU’er online via sin normale CPU-grænseflade.
+
+Gamer-PC’ens KVM-prøve tilføjede to vCPU’er til en gæst med én vCPU og bevarede gæstens opstarts-id. Gentagelse bekræftede de samme tre vCPU’er. Næste opstart brugte fortsat tre. Agentprøven simulerer et afbrudt svar efter lagring og bekræfter, at samme opgave genoptages med den gemte vCPU-tildeling.
+
+~~~bash
+sudo env BBHYPER_TEST_CPU_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/cpu-hotplug
+sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinuz" \
+  BBHYPER_TEST_CPU_HOTPLUG_INITRD="$PWD/.bbhyper-build/cpu-hotplug/guest.img" \
+  go test -v ./compute-engine -run '^TestNativeVMCPUHotplug$'
+~~~
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

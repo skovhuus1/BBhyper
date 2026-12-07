@@ -16,7 +16,8 @@ async function check(browser, language, width) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, portGroups: [primary, secondary] } };
+    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true,
+      kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   const context = await browser.newContext({ viewport: { width, height: 900 } });
@@ -31,12 +32,15 @@ async function check(browser, language, width) {
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
-      if (["/configuration", "/network-adapters", "/network-hotplug"].some(path => pathname === endpoint + path)) {
+      if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const change = request.postDataJSON();
         requests.push(change);
-        if ("enabled" in change) {
+        if (pathname === endpoint + "/cpu-hotplug") {
+          if ("capacity" in change) vm.cpuHotplugCapacity = change.capacity;
+          else Object.assign(vm, { cpuCapacity: change.vcpus, actualVcpus: change.vcpus });
+        } else if ("enabled" in change) {
           vm.networkHotplug = change.enabled;
         } else if (change.adapter) {
           if (change.adapter.slot === 0) {
@@ -132,6 +136,30 @@ async function check(browser, language, width) {
     }
     const table = panel.getByRole("group", { name: t("Virtuelle netkort", "Virtual network adapters") });
     assert.equal(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    vm.status = "stopped";
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).click();
+    const maximum = t("Maksimalt antal vCPU ved næste start", "Maximum vCPUs at next start");
+    await panel.getByRole("spinbutton", { name: maximum, exact: true }).fill("4");
+    const saveCapacity = page.waitForResponse(response => response.url() === origin + endpoint + "/cpu-hotplug");
+    await panel.getByRole("button", { name: t("Gem vCPU-reservation", "Save vCPU reservation"), exact: true }).click();
+    assert.equal((await saveCapacity).request().postDataJSON().capacity, 4);
+    assert.equal(requests[5].revision, gen("5"));
+
+    vm.status = "running";
+    vm.actualVcpus = 2;
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).click();
+    const target = panel.getByRole("spinbutton", { name: t("Nyt antal vCPU’er", "New vCPU count"), exact: true });
+    assert.equal(await target.getAttribute("min"), "3");
+    assert.equal(await target.getAttribute("max"), "4");
+    await target.fill("4");
+    const addCPUs = page.waitForResponse(response => response.url() === origin + endpoint + "/cpu-hotplug");
+    await panel.getByRole("button", { name: t("Tilføj vCPU’er", "Add vCPUs"), exact: true }).click();
+    assert.equal((await addCPUs).request().postDataJSON().vcpus, 4);
+    assert.equal(requests[6].revision, gen("6"));
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

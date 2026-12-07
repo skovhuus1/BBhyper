@@ -38,6 +38,7 @@ type Definition struct {
 	ID                        string                      `json:"id"`
 	Name                      string                      `json:"name"`
 	VCPUs                     uint                        `json:"vcpus"`
+	CPUHotplugCapacity        uint                        `json:"cpuHotplugCapacity,omitempty"`
 	CPUTopology               CPUTopology                 `json:"cpuTopology,omitzero"`
 	CPUPolicy                 CPUPolicy                   `json:"cpuPolicy,omitzero"`
 	StartPolicy               VMStartPolicy               `json:"startPolicy,omitzero"`
@@ -172,8 +173,8 @@ func (d Definition) Validate() error {
 		!ValidDiskGiB(d.DiskGiB) {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
 	}
-	if !d.CPUTopology.Valid(d.VCPUs) {
-		return errors.New("the VM CPU topology must match its configured VCPUs")
+	if !d.ValidCPUTopology() {
+		return errors.New("the VM CPU topology must match its configured vCPU capacity")
 	}
 	if !d.MemoryBalloon.Valid(d.MemoryMiB) {
 		return errors.New("invalid VM dynamic memory range")

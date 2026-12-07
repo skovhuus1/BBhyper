@@ -14,31 +14,34 @@ import (
 )
 
 type VMEdit struct {
-	Revision                  string                               `json:"revision"`
-	Name                      string                               `json:"name"`
-	VCPUs                     uint                                 `json:"vcpus"`
-	MemoryMiB                 uint64                               `json:"memoryMiB"`
-	NetworkVLAN               uint16                               `json:"networkVlan"`
-	NetworkGeneration         string                               `json:"networkGeneration,omitempty"`
-	AdditionalNetworkAdapters *compute.VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
-	NetworkHotplug            *bool                                `json:"networkHotplug,omitempty"`
-	LiveNetworkAdapter        *network.VMPort                      `json:"liveNetworkAdapter,omitempty"`
-	NetworkAdapterSlot        uint8                                `json:"networkAdapterSlot,omitempty"`
-	NetworkEgressKBps         *uint32                              `json:"networkEgressKBps,omitempty"`
-	NetworkRateOnly           bool                                 `json:"networkRateOnly,omitempty"`
-	NetworkPolicyOnly         bool                                 `json:"networkPolicyOnly,omitempty"`
-	GuestPolicy               *network.GuestPolicy                 `json:"guestPolicy,omitempty"`
-	CPUTopology               *compute.CPUTopology                 `json:"cpuTopology,omitempty"`
-	CPUPolicy                 *compute.CPUPolicy                   `json:"cpuPolicy,omitempty"`
-	StartPolicy               *VMStartPolicyEdit                   `json:"startPolicy,omitempty"`
-	GuestAgentEnabled         *bool                                `json:"guestAgentEnabled,omitempty"`
-	BootOrder                 *compute.BootOrder                   `json:"bootOrder,omitempty"`
-	Protection                *compute.VMProtection                `json:"protection,omitempty"`
-	StoragePolicy             *VMStoragePolicyEdit                 `json:"storagePolicy,omitempty"`
-	NICModel                  *compute.VMNICModel                  `json:"nicModel,omitempty"`
-	NestedVirtualization      *bool                                `json:"nestedVirtualization,omitempty"`
-	MemoryBalloonMinimumMiB   *uint64                              `json:"memoryBalloonMinimumMiB,omitempty"`
-	MemoryTargetMiB           *uint64                              `json:"memoryTargetMiB,omitempty"`
+	Revision                   string                               `json:"revision"`
+	Name                       string                               `json:"name"`
+	VCPUs                      uint                                 `json:"vcpus"`
+	MemoryMiB                  uint64                               `json:"memoryMiB"`
+	NetworkVLAN                uint16                               `json:"networkVlan"`
+	NetworkGeneration          string                               `json:"networkGeneration,omitempty"`
+	AdditionalNetworkAdapters  *compute.VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
+	NetworkHotplug             *bool                                `json:"networkHotplug,omitempty"`
+	LiveNetworkAdapter         *network.VMPort                      `json:"liveNetworkAdapter,omitempty"`
+	NetworkAdapterSlot         uint8                                `json:"networkAdapterSlot,omitempty"`
+	NetworkEgressKBps          *uint32                              `json:"networkEgressKBps,omitempty"`
+	NetworkRateOnly            bool                                 `json:"networkRateOnly,omitempty"`
+	NetworkPolicyOnly          bool                                 `json:"networkPolicyOnly,omitempty"`
+	GuestPolicy                *network.GuestPolicy                 `json:"guestPolicy,omitempty"`
+	CPUTopology                *compute.CPUTopology                 `json:"cpuTopology,omitempty"`
+	CPUPolicy                  *compute.CPUPolicy                   `json:"cpuPolicy,omitempty"`
+	StartPolicy                *VMStartPolicyEdit                   `json:"startPolicy,omitempty"`
+	GuestAgentEnabled          *bool                                `json:"guestAgentEnabled,omitempty"`
+	BootOrder                  *compute.BootOrder                   `json:"bootOrder,omitempty"`
+	Protection                 *compute.VMProtection                `json:"protection,omitempty"`
+	StoragePolicy              *VMStoragePolicyEdit                 `json:"storagePolicy,omitempty"`
+	NICModel                   *compute.VMNICModel                  `json:"nicModel,omitempty"`
+	NestedVirtualization       *bool                                `json:"nestedVirtualization,omitempty"`
+	MemoryBalloonMinimumMiB    *uint64                              `json:"memoryBalloonMinimumMiB,omitempty"`
+	MemoryTargetMiB            *uint64                              `json:"memoryTargetMiB,omitempty"`
+	CPUHotplugCapacity         *uint                                `json:"cpuHotplugCapacity,omitempty"`
+	ExpectedCPUHotplugCapacity *uint                                `json:"expectedCpuHotplugCapacity,omitempty"`
+	LiveVCPUs                  *uint                                `json:"liveVcpus,omitempty"`
 }
 
 type VMStartPolicyEdit struct {
@@ -70,6 +73,9 @@ func (input VMEdit) networkOnly() bool {
 }
 
 func (input VMEdit) Valid(id string) bool {
+	if input.CPUHotplugCapacity != nil || input.LiveVCPUs != nil {
+		return input.validCPUHotplug(id)
+	}
 	if input.NetworkHotplug != nil || input.LiveNetworkAdapter != nil {
 		return input.validNetworkHotplug(id)
 	}
@@ -99,12 +105,19 @@ func (input VMEdit) Valid(id string) bool {
 			input.Name == "" && input.VCPUs == 0 && input.MemoryMiB == 0 && input.NetworkVLAN == 0 &&
 			input.NetworkGeneration == "" && input.GuestAgentEnabled == nil && input.BootOrder == nil &&
 			input.Protection == nil && input.StoragePolicy == nil && input.CPUTopology == nil && input.CPUPolicy == nil && input.NICModel == nil &&
-			input.StartPolicy == nil && input.NestedVirtualization == nil && input.MemoryBalloonMinimumMiB == nil
+			input.StartPolicy == nil && input.NestedVirtualization == nil && input.MemoryBalloonMinimumMiB == nil && input.ExpectedCPUHotplugCapacity == nil
 	}
 	if input.GuestPolicy != nil || input.NetworkAdapterSlot != 0 {
 		return false
 	}
-	machine := input.apply(compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1})
+	base := compute.Definition{ID: id, Version: compute.Version, DiskGiB: 1}
+	if input.ExpectedCPUHotplugCapacity != nil {
+		if *input.ExpectedCPUHotplugCapacity == 0 || input.CPUTopology == nil {
+			return false
+		}
+		base.CPUHotplugCapacity = *input.ExpectedCPUHotplugCapacity
+	}
+	machine := input.apply(base)
 	return compute.ValidMediaDigest(input.Revision) && machine.Validate() == nil &&
 		(input.StoragePolicy == nil || input.StoragePolicy.valid()) && (input.CPUPolicy == nil || input.CPUPolicy.Weight != 0)
 }
@@ -325,6 +338,15 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	if input.LiveNetworkAdapter != nil {
 		return editLiveNetworkAdapter(ctx, dir, existing, input, compute.CheckLiveNetworkAdapter, compute.ApplyLiveNetworkAdapter)
 	}
+	if input.LiveVCPUs != nil {
+		return editLiveCPUs(ctx, dir, existing, input, compute.CheckLiveCPUHotplug, compute.ApplyLiveCPUHotplug)
+	}
+	if input.CPUHotplugCapacity != nil {
+		return editCPUHotplugCapacity(ctx, dir, existing, input, stateOf)
+	}
+	if input.ExpectedCPUHotplugCapacity != nil && *input.ExpectedCPUHotplugCapacity != existing.CPUHotplugCapacity {
+		return VMEditResult{}, VMError{Code: "vm_revision_changed"}
+	}
 	next := input.apply(existing)
 	if input.NetworkAdapterSlot != 0 {
 		adapters := existing.AdditionalNetworkAdapters.Items()
@@ -387,7 +409,7 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	if err := ensureVMStorageMoveIdle(dir, id); err != nil {
 		return VMEditResult{}, err
 	}
-	if !next.CPUTopology.Valid(next.VCPUs) {
+	if !next.ValidCPUTopology() {
 		return VMEditResult{}, VMError{"invalid_vm_cpu_topology"}
 	}
 	if !next.CPUPolicy.Valid(next.VCPUs) {

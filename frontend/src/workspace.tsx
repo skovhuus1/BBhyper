@@ -12,6 +12,7 @@ import { VMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkDetails } from "./vm-network-details";
 import { VMSettingsDetails } from "./vm-settings-details";
 import { VMMemoryTarget } from "./vm-memory-target";
+import { VMCPUHotplug } from "./vm-cpu-hotplug";
 import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
@@ -522,6 +523,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               memoryAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
                 selected.status === "running" && !selected.paused && selectedHost?.status === "reachable" && selectedHost.capabilities.vmMemoryBalloon ?
                 <VMMemoryTarget key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              cpuAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
+                selectedHost?.status === "reachable" && selectedHost.capabilities.vmCpuHotplug ?
+                <VMCPUHotplug key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={onNetworkQueued} networkOnly
                   openPortGroups={canManagePortGroups && selectedHost.capabilities.portGroupManagement ?
@@ -1035,13 +1039,14 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   containerActions?: ReactNode;
   editAction?: ReactNode;
   memoryAction?: ReactNode;
+  cpuAction?: ReactNode;
   networkEditAction?: ReactNode;
   exportAction?: ReactNode;
   resizeDiskAction?: ReactNode;
@@ -1106,7 +1111,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
       actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
       <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
         vm={resource} host={host} hostVMs={hostVMs} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}
-        memoryAction={memoryAction} network={networkLabel} t={t} />
+        memoryAction={memoryAction} cpuAction={cpuAction} network={networkLabel} t={t} />
       {editAction && <div className="vm-workspace-editor">{editAction}</div>}
     </VMWorkspacePanel>;
   }

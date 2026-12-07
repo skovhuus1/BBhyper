@@ -17,6 +17,7 @@ type Status struct {
 	Running           bool   `json:"running"`
 	SystemDiskDiscard *bool  `json:"systemDiskDiscard,omitempty"`
 	MemoryActualBytes uint64 `json:"memoryActualBytes,omitempty"`
+	ActualVCPUs       uint   `json:"actualVcpus,omitempty"`
 }
 
 type reply struct {
@@ -73,18 +74,18 @@ func (m *qmp) fdSet(id int) ([]qmpFD, bool, error) {
 }
 
 func State(ctx context.Context, socket string) (Status, error) {
-	return readState(ctx, socket, false, false)
+	return readState(ctx, socket, false, false, false)
 }
 
 func StateWithSystemDisk(ctx context.Context, socket string) (Status, error) {
-	return readState(ctx, socket, true, false)
+	return readState(ctx, socket, true, false, false)
 }
 
 func ObserveVMRuntime(ctx context.Context, vm Definition) (Status, error) {
-	return readState(ctx, SocketPath(vm.ID), true, vm.MemoryBalloon.MinimumMiB != 0)
+	return readState(ctx, SocketPath(vm.ID), true, vm.MemoryBalloon.MinimumMiB != 0, vm.CPUHotplugCapacity != 0)
 }
 
-func readState(ctx context.Context, socket string, includeDisk, includeMemory bool) (Status, error) {
+func readState(ctx context.Context, socket string, includeDisk, includeMemory, includeVCPUs bool) (Status, error) {
 	if _, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
 		return Status{State: "stopped"}, nil
 	} else if err != nil {
@@ -97,6 +98,11 @@ func readState(ctx context.Context, socket string, includeDisk, includeMemory bo
 		}
 		if state.State != "running" && state.State != "paused" {
 			return nil
+		}
+		if includeVCPUs {
+			if actual, err := monitor.cpuCount(); err == nil {
+				state.ActualVCPUs = actual
+			}
 		}
 		if includeMemory {
 			if actual, err := queryMemoryBalloon(monitor); err == nil {

@@ -42,6 +42,9 @@ install -m 0755 /usr/bin/busybox "$root/bin/busybox"
 if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
     input_modules=(virtio_pci virtio_net)
     touch "$root/etc/measure-network"
+elif [[ ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
+    input_modules=()
+    touch "$root/etc/measure-cpus"
 else
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
 fi
@@ -104,6 +107,20 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
+if [ -f /etc/measure-cpus ]; then
+    read -r boot < /proc/sys/kernel/random/boot_id
+    while true; do
+        for path in /sys/devices/system/cpu/cpu[0-9]*/online; do
+            if [ -f "$path" ]; then
+                read -r online < "$path"
+                if [ "$online" = 0 ]; then printf '1\n' > "$path"; fi
+            fi
+        done
+        read -r online < /sys/devices/system/cpu/online
+        printf 'BBHYPER_HOTPLUG_CPUS %s %s\n' "$boot" "$online"
+        /bin/busybox sleep 0.3
+    done
+fi
 if [ -f /etc/measure-network ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
     while true; do
@@ -154,7 +171,7 @@ EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
-if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
+if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
     mkdir -p "$output"
     install -m 0644 "$boot/vmlinuz" "$boot/guest.img" "$output"
     exit 0

@@ -282,8 +282,18 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_start_policy_unavailable": return t("Værtens automatiske VM-opstart er ikke tilgængelig.", "Automatic VM startup is unavailable on the host.");
     case "vm_start_dependency_cycle": return t("De valgte VM’er venter på hinanden. Fjern en afhængighed.", "The selected VMs would wait for each other. Remove a dependency.");
     case "vm_start_dependency_unavailable": return t("En valgt VM findes ikke længere på denne vært.", "A selected VM is no longer available on this host.");
-    case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af vCPU’er.", "Sockets × cores × threads must match the vCPU count.");
+    case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af konfigurerede vCPU-pladser.", "Sockets × cores × threads must match the configured number of vCPU slots.");
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
+    case "vm_cpu_hotplug_unsupported": return t("Stop VM’en, reservér vCPU-pladser, og start VM’en igen.",
+      "Stop the VM, reserve vCPU slots, and start the VM again.");
+    case "vm_cpu_hotplug_conflict": return t("Værtens vCPU-tildeling svarer ikke til VM-konfigurationen. Opdatér status.",
+      "The host vCPU allocation differs from the VM configuration. Refresh its status.");
+    case "vm_cpu_hotplug_inactive": return t("VM’en skal køre for at tilføje vCPU’er under drift.",
+      "The VM must be running to add vCPUs live.");
+    case "vm_cpu_hotplug_capacity": return t("Antallet af vCPU’er skal passe til VM’ens reservation og værtens kapacitet.",
+      "The vCPU count must fit the VM reservation and the host capacity.");
+    case "vm_cpu_hotplug_pending": return t("Det nye antal vCPU’er er gemt. Værten har endnu ikke bekræftet dem alle.",
+      "The new vCPU count was saved. The host has yet to confirm all the CPUs.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");
     case "vm_edit_unknown": return t("Ændringen kunne ikke bekræftes. Kontrollér konfigurationen på værten.", "The change could not be confirmed. Check the configuration on the host.");
     case "invalid_vm_disk_resize": return t("Kontrollér VM-revisionen og den ønskede størrelse i GiB.", "Check the VM revision and the requested capacity in GiB.");

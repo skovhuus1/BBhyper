@@ -1,4 +1,4 @@
-import { PageSummary } from "./page-summary";
+import { PageSections, PageSummary } from "./page-summary";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -224,6 +224,14 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
   return <>
     <header className="page-heading"><div><h1>{t("Opdateringscenter", "Update Center")}</h1>
       <p>{t("Administrer signerede udgaver og installation på værterne.", "Manage signed releases and installation on hosts.")}</p></div></header>
+    <PageSections label={t("Opdateringsafsnit", "Update sections")} items={[
+      { id: "update-source", label: t("Udgaver", "Releases") },
+      { id: "update-downloads-heading", label: t("Downloadhistorik", "Download history") },
+      { id: "update-distribution-heading", label: t("Distribution", "Distribution") },
+      ...(snapshot?.plans?.length ? [{ id: "update-plans-heading", label: t("Planer", "Plans") }] : []),
+      ...(snapshot?.bootJobs?.length ? [{ id: "update-boot-jobs-heading", label: t("Startopgaver", "Boot jobs") }] : []),
+      ...(hosts.length ? [{ id: "update-agent-heading", label: t("Værter", "Hosts") }] : []),
+    ]} />
     {snapshot && <PageSummary label={t("Versionsoverblik", "Version overview")} items={[
       {label:t("Installeret version", "Installed version"), value:snapshot.installedVersion || "—", icon:"update"},
       {label:t("Fundet udgave", "Discovered release"), value:release?.manifest.version ?? "—", icon:"storage"},
@@ -232,7 +240,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
     {readError !== null && <p role="alert" className="error">{errorText(readError, t)}</p>}
     {actionError !== null && <p role="alert" className="error">{errorText(actionError, t)}</p>}
     <div className="update-layout">
-      <section className="surface" aria-label={t("Søg efter opdateringer", "Check for updates")}>
+      <section className="surface page-section-target" tabIndex={-1} id="update-source" aria-label={t("Søg efter opdateringer", "Check for updates")}>
         <div className="update-panel">
           <dl className="update-summary">
             <div><dt>{t("Installeret version", "Installed version")}</dt><dd>{snapshot?.installedVersion || "—"}</dd></div>
@@ -271,7 +279,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
         </div>
       </section>}
       <section className="surface">
-        <header className="section-heading"><h2 id="update-downloads-heading">{t("Downloadhistorik", "Download history")}</h2></header>
+        <header className="section-heading"><h2 id="update-downloads-heading" className="page-section-target" tabIndex={-1}>{t("Downloadhistorik", "Download history")}</h2></header>
         {snapshot?.downloads.length ? <UpdateTable labelledBy="update-downloads-heading"
           headers={[t("Udgivelse", "Release"), t("Kanal", "Channel"), "Status", t("Oprettet", "Created"), t("Handlinger", "Actions")]}
           rows={snapshot.downloads.map(job => ({ id: job.id, cells: [
@@ -290,7 +298,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             ] }))} /> : <p className="empty">{snapshot ? t("Ingen hentninger endnu.", "No downloads yet.") : t("Indlæser hentninger…", "Loading downloads…")}</p>}
       </section>
       <section className="surface">
-        <header className="section-heading"><h2 id="update-distribution-heading">{t("Distribuér opdateringspakke", "Distribute update package")}</h2></header>
+        <header className="section-heading"><h2 id="update-distribution-heading" className="page-section-target" tabIndex={-1}>{t("Distribuér opdateringspakke", "Distribute update package")}</h2></header>
         <div className="update-panel">
           <form className="update-controls" onSubmit={event => { event.preventDefault(); void sendPackage(); }}>
             <label><span id="update-destination-label">{t("Destinationsnode", "Destination node")}</span>
@@ -339,7 +347,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           ] }))} />}
       </section>
       {!!snapshot?.plans?.length && <section className="surface">
-        <header className="section-heading"><h2 id="update-plans-heading">{t("Nodeplaner", "Node update plans")}</h2></header>
+        <header className="section-heading"><h2 id="update-plans-heading" className="page-section-target" tabIndex={-1}>{t("Nodeplaner", "Node update plans")}</h2></header>
         <UpdateTable labelledBy="update-plans-heading"
           headers={[t("Node", "Node"), t("Versioner", "Versions"), t("Filændringer", "File changes"), "Status", t("Handlinger", "Actions")]}
           rows={snapshot.plans.map(job => {
@@ -429,7 +437,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           })} />
       </section>}
       {!!snapshot?.bootJobs?.length && <section className="surface">
-        <header className="section-heading"><h2 id="update-boot-jobs-heading">{t("Opstartopgaver", "Boot update jobs")}</h2></header>
+        <header className="section-heading"><h2 id="update-boot-jobs-heading" className="page-section-target" tabIndex={-1}>{t("Opstartopgaver", "Boot update jobs")}</h2></header>
         <UpdateTable labelledBy="update-boot-jobs-heading"
           headers={[t("Vært", "Host"), t("Handling", "Action"), t("Opgavestatus", "Job status"),
             t("Seneste værtsstatus", "Last host status"), t("Handlinger", "Actions")]}
@@ -475,7 +483,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           })} />
       </section>}
       {hosts.length > 0 && <section className="surface">
-        <header className="section-heading"><h2 id="update-agent-heading">{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
+        <header className="section-heading"><h2 id="update-agent-heading" className="page-section-target" tabIndex={-1}>{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
         <UpdateTable labelledBy="update-agent-heading" headers={[t("Vært", "Host"), t("Agentversion", "Agent version")]}
           rows={hosts.map(host => ({ id: host.id, cells: [host.name, host.version || "—"] }))} />
       </section>}

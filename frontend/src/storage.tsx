@@ -1,4 +1,4 @@
-import { PageSummary } from "./page-summary";
+import { PageSections, PageSummary } from "./page-summary";
 import { useState } from "react";
 import type { Host, Resource } from "./api";
 import type { Language, Translate } from "./i18n";
@@ -51,12 +51,15 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
   return <>
     <header className="page-heading"><div><h1>{t("Lager", "Storage")}</h1>
       <p>{t("Lokale lagerområder, ZFS-puljer og SAN-stier.", "Local storage, ZFS pools and SAN paths.")}</p></div></header>
+    {shown.length > 0 && policyCSRF && <PageSections label={t("Lagerafsnit", "Storage sections")} items={[
+      { id: "storage-inventory", label: t("Lagerområder og ZFS", "Storage and ZFS") },
+      { id: "storage-policies", label: t("Lagerpolitikker", "Storage policies") },
+    ]} />}
     {loaded && shown.length > 0 && <PageSummary label={t("Lageroverblik", "Storage overview")} items={[
       {label:t("Lagerområder", "Storage locations"), value:shown.reduce((count, host) => count + (storageByHost.get(host.id)?.length ?? 0), 0), icon:"storage"},
       {label:t("ZFS-puljer", "ZFS pools"), value:shown.reduce((count, host) => count + (host.capabilities.zfs?.pools?.length ?? 0), 0), icon:"cluster"},
       {label:t("Forbundne værter", "Connected hosts"), value:shown.filter(host => host.status === "reachable").length + " / " + shown.length, icon:"host"},
     ]} />}
-    {policyCSRF && <StoragePolicies hosts={hosts} csrf={policyCSRF} t={t} />}
     {!loaded && <p className="empty" role="status">{t("Henter lagerinventar…", "Loading storage inventory…")}</p>}
     {loaded && hosts.length === 0 && <p className="empty">{t("Ingen værter tilsluttet.", "No hosts connected.")}</p>}
     {hosts.length > 1 && <div className="filters">
@@ -65,7 +68,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
         {hosts.map(host => <option key={host.id} value={host.id}>{host.datacenter} / {host.name}</option>)}
       </select></label>
     </div>}
-    {shown.map(host => {
+    <div className="page-section-target workspace-panel-stack" id="storage-inventory" tabIndex={-1}>{shown.map(host => {
       const local = storageByHost.get(host.id) ?? [];
       const zfs = host.capabilities.zfs;
       const lastContact = host.lastContact ? Date.parse(host.lastContact) : NaN;
@@ -156,6 +159,9 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
               pools.length === 0 ?
                 <p className="empty">{t("Ingen ZFS-puljer indlæst på værten.", "No ZFS pools are loaded on the host.")}</p> : null)}
       </section>;
-    })}
+    })}</div>
+    {policyCSRF && <div className="page-section-target" id="storage-policies" tabIndex={-1}>
+      <StoragePolicies hosts={hosts} csrf={policyCSRF} t={t} />
+    </div>}
   </>;
 }

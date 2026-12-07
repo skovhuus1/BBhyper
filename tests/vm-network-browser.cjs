@@ -49,6 +49,15 @@ async function check(browser, language, width) {
   let snapshotSourceState = "running";
   let snapshotReadFailure = true;
   let snapshotRestore;
+  const directoryPath = "/api/v1/identity/users";
+  const directoryRoles = [
+    { id: "super-admin", name: "Super Administrator", permissions: ["users.read", "users.manage"] },
+    { id: "auditor", name: "Auditor", permissions: ["users.read"] },
+  ];
+  const directoryAccounts = [
+    { id: "fixture-admin", username: "fixture", active: true, roles: ["super-admin"] },
+  ];
+  let directoryAccess = "";
   const snapshotBase = "/api/v1/hosts/host/snapshot-plans";
   const revisionForSnapshot = gen("f");
   const snapshots = [
@@ -67,8 +76,38 @@ async function check(browser, language, width) {
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
+          ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage"] : []),
           ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
+      if (pathname === directoryPath && request.method() === "GET") {
+        assert.ok(directoryAccess);
+        const search = new URL(request.url()).searchParams.get("search");
+        const accounts = directoryAccounts.filter(account => account.username.includes(search ?? ""));
+        return reply({ accounts, roles: directoryRoles, total: accounts.length });
+      }
+      if (pathname === directoryPath || pathname.startsWith(directoryPath + "/")) {
+        assert.equal(directoryAccess, "manage");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        if (pathname === directoryPath) {
+          assert.equal(request.method(), "POST");
+          const input = request.postDataJSON();
+          assert.deepEqual(input, { username: "test-operator", password: "fixture-password", roleId: "super-admin" });
+          directoryAccounts.push({ id: "fixture-operator", username: input.username, active: true, roles: [input.roleId] });
+          return reply({ id: "fixture-operator" }, 201);
+        }
+        assert.equal(pathname, directoryPath + "/fixture-operator");
+        assert.equal(request.method(), "PATCH");
+        const account = directoryAccounts[1];
+        const input = request.postDataJSON();
+        if (input.roleId) {
+          assert.deepEqual(input, { roleId: "auditor" });
+          account.roles = [input.roleId];
+        } else {
+          assert.deepEqual(input, { active: false });
+          account.active = false;
+        }
+        return route.fulfill({ status: 204 });
+      }
       if (pathname === "/api/v1/hosts/host/storage/recovery-disks") {
         assert.equal(request.method(), "GET");
         if (++recoveryReads === 1) return reply({ error: { code: "recovery_disks_unavailable" } }, 503);
@@ -787,6 +826,62 @@ async function check(browser, language, width) {
     await generations.getByRole("heading", { name: "Retained generation", exact: true }).waitFor();
     assert.equal(await restoreSnapshot.count(), 0);
     assert.equal(await snapshotTab.getByRole("button", { name: t("Redigér plan", "Edit schedule") }).count(), 0);
+
+    await page.reload();
+    const workspaceNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
+    const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
+    await openNavigation(tree.getByRole("button", {name: t("Alle datacentre", "All datacenters"), exact: true}));
+    await page.getByRole("heading", { name: t("Infrastrukturtopologi", "Infrastructure topology") }).waitFor();
+    await openNavigation(workspaceNav.getByRole("button", { name: t("Virtuelle maskiner", "Virtual machines"), exact: true }));
+    const vmInventory = page.getByRole("region", { name: t("VM-inventar", "VM inventory") });
+    const inventoryVM = vmInventory.getByRole("button", { name: vm.name + " " + t("Virtuel maskine", "Virtual machine"), exact: true });
+    await inventoryVM.waitFor();
+    const vmSearch = vmInventory.getByRole("searchbox", { name: t("Søg i VM’er", "Search VMs") });
+    await vmSearch.fill("not-an-inventory-item");
+    assert.equal(await inventoryVM.count(), 0);
+    await vmSearch.fill(host.name);
+    await inventoryVM.waitFor();
+    const accountNav = workspaceNav.getByRole("button", { name: t("Brugere og rettigheder", "Users and permissions"), exact: true });
+    assert.equal(await accountNav.count(), 0);
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/inventar-" + width + ".jpeg", type: "jpeg", quality: 81});
+    }
+
+    directoryAccess = "manage";
+    await page.reload();
+    await openNavigation(accountNav);
+    const createUser = page.getByRole("button", { name: t("Opret bruger", "Create user"), exact: true });
+    await createUser.click();
+    const createForm = page.getByRole("region", { name: t("Opret bruger", "Create user") });
+    await createForm.getByLabel(t("Brugernavn", "Username")).fill("test-operator");
+    await createForm.getByLabel(t("Adgangskode", "Password")).fill("fixture-password");
+    await createForm.getByLabel(t("Organisationsrolle", "Organization role")).selectOption("super-admin");
+    await createForm.getByRole("button", { name: t("Gem bruger", "Save user") }).click();
+    const userList = page.getByRole("region", { name: t("Lokale brugere", "Local users") });
+    await userList.getByRole("searchbox", { name: t("Søg i brugere", "Search users") }).fill("operator");
+    await userList.getByRole("button", { name: "test-operator" }).click();
+    const details = page.getByRole("complementary", { name: t("Brugerdetaljer", "User details") });
+    await details.getByRole("button", { name: t("Skift rolle", "Change role") }).click();
+    await details.getByLabel(t("Organisationsrolle", "Organization role")).selectOption("auditor");
+    await details.getByRole("button", { name: t("Gem rolle", "Save role") }).click();
+    await details.getByText("Auditor", {exact: true}).waitFor();
+    await details.getByRole("button", { name: t("Deaktivér", "Deactivate") }).click();
+    await details.getByRole("button", { name: t("Bekræft deaktivering", "Confirm deactivation") }).click();
+    await details.getByText(t("Deaktiveret", "Disabled"), {exact: true}).waitFor();
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/brugere-" + width + ".jpeg", type: "jpeg", quality: 81});
+    }
+    directoryAccess = "read";
+    await page.reload();
+    await openNavigation(accountNav);
+    await userList.getByRole("button", { name: "test-operator" }).click();
+    assert.equal(await createUser.count(), 0);
+    assert.equal(await details.getByRole("button", { name: t("Skift rolle", "Change role") }).count(), 0);
+    await page.getByRole("button", { name: t("Roller", "Roles"), exact: true }).click();
+    await page.getByRole("button", { name: "Auditor", exact: true }).click();
+    await page.getByRole("complementary", { name: t("Rolledetaljer", "Role details") }).getByText("users.read", {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    console.log("BBHYPER_DESIGN_INVENTORY_ACCOUNTS_OK", language, width);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_BACKUP_FILE_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_BACKUP_DISK_RESTORE_PANEL_OK ${language} ${width}px`);

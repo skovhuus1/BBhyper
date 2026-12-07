@@ -8,7 +8,7 @@ type Action = { icon: string; label: string; run: () => void };
 type Props = {
   hosts: Host[]; resources: Resource[]; loaded: boolean; scopeName?: string; siteCount: number;
   clusterCount: number; lastContact: string | null; canReadMetrics: boolean; actions: Action[];
-  selectedHost?: Host; recentJobs?: ReactNode;
+  selectedHost?: Host; datacenterOverview?: boolean; recentJobs?: ReactNode;
   t: Translate; language: Language; children?: ReactNode; onFilter: (kind: string) => void;
   onHost: (host: Host) => void; onVM: (id: string) => void;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
@@ -107,7 +107,7 @@ function useHostHistory(enabled: boolean, ids: string) {
 }
 
 export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clusterCount, lastContact, canReadMetrics, actions,
-  t, language, children, onFilter, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf, selectedHost, recentJobs }: Props) {
+  t, language, children, onFilter, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf, selectedHost, datacenterOverview, recentJobs }: Props) {
   const hostRecords = resources.filter(resource => resource.kind === "host");
   const virtualMachines = resources.filter(resource => resource.kind === "vm");
   const containers = resources.filter(resource => resource.kind === "container");
@@ -147,7 +147,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
         {selectedHost && <span className="dashboard-server" aria-hidden="true"><i /><i /><i /></span>}
         <div>
           {(selectedHost || location) && <p>{selectedHost?.datacenter ?? location}</p>}
-          <h1>{selectedHost?.name ?? t("Driftsoversigt", "Operations dashboard")}</h1>
+          <h1>{selectedHost?.name ?? (datacenterOverview ? t("Datacenteroversigt", "Datacenter overview") : t("Driftsoversigt", "Operations dashboard"))}</h1>
           {selectedHost ? <div className="dashboard-host-status">
             {renderStatus(selectedHost.status)}
             {selectedHost.version && <span>BBHyper {selectedHost.version}</span>}

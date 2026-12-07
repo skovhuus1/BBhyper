@@ -25,6 +25,7 @@ import { ContainerControls, ContainerCreation } from "./containers";
 import { HostSSHAccess } from "./host-ssh-access";
 import { HostRestartAction } from "./host-restart";
 import { Dashboard } from "./dashboard";
+import { PageSummary } from "./page-summary";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -38,10 +39,11 @@ const PXERegistration = lazy(() => import("./managed-host-profile").then(module 
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
 const VMSnapshotWorkspace = lazy(() => import("./backups").then(module => ({ default: module.VMSnapshotWorkspace })));
+const LocalAccounts = lazy(() => import("./local-accounts"));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "requirements" | "metrics" | "monitor" | "alerts" | "updates";
+type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "requirements" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -163,9 +165,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canReadJobs = user.permissions.includes("tasks.read");
   const recoveryCSRF = canReadRecoveryDisks && canCreateVM && canReadJobs ? csrf : undefined;
   const canReadBackups = user.permissions.includes("backups.read");
+  const [vmSearch, setVMSearch] = useState("");
+  const [vmState, setVMState] = useState("");
+  const [vmHostFilter, setVMHostFilter] = useState("");
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
-  const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : "requirements");
+  const canReadAccounts = user.permissions.includes("users.read");
+  const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : canReadAccounts ? "accounts" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [supportDownload, setSupportDownload] = useState<string>();
@@ -463,10 +469,19 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const scopedIDs = new Set(hosts.map(host => host.id));
   const scoped = inventory.resources.filter(resource => scopedIDs.has(resource.hostId));
   const queryText = query.trim().toLocaleLowerCase(language);
-  const filtered = scoped.filter(resource => (!kind || resource.kind === kind) &&
+  const matchingScope = scoped.filter(resource => (!kind || resource.kind === kind) &&
     [resource.name, resource.node, resource.externalId, byID.get(resource.hostId)?.name].some(value =>
       String(value ?? "").toLocaleLowerCase(language).includes(queryText)));
+  const isVMList = kind === "vm";
+  const activeVMHost = hosts.some(host => host.id === vmHostFilter) ? vmHostFilter : "";
+  const vmStatuses = [...new Set(matchingScope.map(statusOf))].sort();
+  const searchVM = vmSearch.trim().toLocaleLowerCase(language);
+  const filtered = isVMList ? matchingScope.filter(vm =>
+    (!vmState || statusOf(vm) === vmState) && (!activeVMHost || vm.hostId === activeVMHost) &&
+    [vm.name, vm.externalId, byID.get(vm.hostId)?.name].some(value => value?.toLocaleLowerCase(language).includes(searchVM))) : matchingScope;
   const selected = filtered.find(resource => resource.id === selectedID) ?? filtered[0];
+  const formatVMCapacity = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
+  const guestCapacity = (bytes?: number) => bytes == null ? "—" : formatVMCapacity.format(bytes / 2 ** 30) + " GiB";
   const windowVM = inventory.resources.find(resource => resource.id === vmWindow?.id && resource.kind === "vm");
   const menuVM = resourceMenu?.kind === "vm" ? inventory.resources.find(resource => resource.id === resourceMenu.id && resource.kind === "vm") : undefined;
   const menuHost = resourceMenu?.kind === "host" ? byID.get(resourceMenu.id) : undefined;
@@ -481,17 +496,17 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const mostRecent = hosts.reduce<string | null>((latest, item) =>
     item.lastContact && (!latest || Date.parse(item.lastContact) > Date.parse(latest)) ? item.lastContact : latest, null);
   const reachable = inventory.hosts.filter(host => host.status === "reachable").length;
-  const currentScope = activeView === "overview" ? scope : undefined;
+  const currentScope = activeView === "overview" || activeView === "datacenters" ? scope : undefined;
   const showDashboard = !kind && !queryText && (!selectedID || selectedID === (scopeHost && roots.get(scopeHost.id)?.id));
   const pageLabels: Record<View, string> = {
     overview: kind === "vm" ? t("Virtuelle maskiner", "Virtual machines") :
       kind === "container" ? t("Containere", "Containers") : t("Oversigt", "Overview"),
-    hosts: t("Værtstilslutning", "Host connections"), quorum: t("Klyngequorum", "Cluster quorum"),
+    datacenters: t("Datacentre", "Datacenters"), hosts: t("Værtstilslutning", "Host connections"), quorum: t("Klyngequorum", "Cluster quorum"),
     network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
     recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"),
     requirements: t("Kravregister", "Requirements"), metrics: t("Målingseksport", "Metrics export"),
-    monitor: t("Overvågning", "Monitoring"), alerts: t("Alarmer", "Alerts"), updates: t("Opdateringscenter", "Update Center"),
+    accounts: t("Brugere og rettigheder", "Users and permissions"), monitor: t("Overvågning", "Monitoring"), alerts: t("Alarmer", "Alerts"), updates: t("Opdateringscenter", "Update Center"),
   };
   const pathHost = scope.kind === "cluster" ? clusters.get(scope.id)?.hosts[0] : scopeHost;
   const pathSiteID = scope.kind === "datacenter" ? scope.id : pathHost?.datacenterId;
@@ -733,7 +748,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <h2><button type="button" aria-expanded={inventoryOpen} aria-controls={inventoryTree}
             onClick={() => setInventoryOpen(open => !open)}>{glyph("cluster")}{t("Inventar", "Inventory")}<span aria-hidden="true">{inventoryOpen ? "⌃" : "⌄"}</span></button></h2>
           <nav id={inventoryTree} hidden={!inventoryOpen} className="tree" aria-label={t("Ressourcetræ", "Resource tree")}>
-            <button type="button" className="tree-select tree-root" aria-current={currentScope?.kind === "all" && !selectedID ? "true" : undefined} onClick={() => chooseScope(all)}>
+            <button type="button" className="tree-select tree-root" aria-current={currentScope?.kind === "all" && !selectedID ? "true" : undefined} onClick={() => navigate("datacenters")}>
               {glyph("site")}<span>{t("Alle datacentre", "All datacenters")}</span>
             </button>
             {[...sites.values()].map(site => {
@@ -781,6 +796,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </div>
           <div className="nav-group">
           <h2>{t("Administration", "Administration")}</h2>
+          {canReadAccounts && <button className="nav-item" aria-current={activeView === "accounts" ? "page" : undefined}
+            onClick={() => navigate("accounts")}>{glyph("host")}{t("Brugere og rettigheder", "Users and permissions")}</button>}
           {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
           </div>
         </nav>
@@ -813,14 +830,19 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
         {view !== "jobs" && <Activity mode={jobID ? "hidden" : "visible"}>
-        {view === "overview" && canRead ? showDashboard ?
+        {(view === "overview" || view === "datacenters") && canRead ? showDashboard ?
           <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
             clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
             t={t} language={language} onFilter={setKind} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
-            selectedHost={scopeHost} recentJobs={canReadJobs && <RecentJobs hosts={hosts}
+            selectedHost={scopeHost} datacenterOverview={view === "datacenters" || scope.kind === "datacenter"} recentJobs={canReadJobs && <RecentJobs hosts={hosts}
               global={scope.kind === "all"} language={language} t={t} onSelect={showJob} onAll={() => navigate("jobs")} />}
             onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}
-            renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>{createForms}</Dashboard> : <>
+            renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>
+              {createForms}
+              {(view === "datacenters" || scope.kind === "datacenter") && data && hosts.length > 0 && <InfrastructureTopology hosts={hosts} t={t}
+                onDatacenter={id => chooseScope({ kind: "datacenter", id })}
+                onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)} />}
+            </Dashboard> : <>
           <header className="page-heading">
             <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{kind === "vm" || kind === "container" ? pageLabels.overview : t("Driftsoverblik", "Operations overview")}</h1></div>
             {(scopeConsole || (scopeHost && supportCSRF) || canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
@@ -837,6 +859,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             </div>}
           </header>
           {createForms}
+          {isVMList ? <PageSummary label={t("VM-overblik", "VM overview")} items={[
+            {label:t("Virtuelle maskiner", "Virtual machines"), value:matchingScope.length, icon:"vm"},
+            {label:t("Kører", "Running"), value:matchingScope.filter(vm => statusOf(vm) === "running").length, icon:"pulse"},
+            {label:t("Stoppet", "Stopped"), value:matchingScope.filter(vm => statusOf(vm) === "stopped").length, icon:"host"},
+          ]} /> : <>
           <div className="scope-summary">
             <span>{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
             <span>{clusterCount} {t(clusterCount === 1 ? "klynge" : "klynger", clusterCount === 1 ? "cluster" : "clusters")}</span>
@@ -847,16 +874,34 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               <Metric key={id} id={id} title={t(da,en)} resources={scoped.filter(resource => resource.kind === id)}
                 available={hosts.length > 0} pressed={kind === id} onSelect={() => setKind(kind === id ? "" : id)} t={t} />)}
           </div>
-          <div className="inventory-layout">
-            <section className="surface" aria-label={t("Ressourcer", "Resources")}>
-              <header className="section-heading"><h2>{t("Ressourcer", "Resources")}</h2><span className="counter">{filtered.length}</span></header>
-              <div className="filters" aria-label={t("Ressourcetyper", "Resource types")}>
+          </>}
+          <div className={isVMList ? "resource-fleet" : "inventory-layout"}>
+            <section className="surface" aria-label={isVMList ? t("VM-inventar", "VM inventory") : t("Ressourcer", "Resources")}>
+              <header className="section-heading"><h2>{isVMList ? t("VM-inventar", "VM inventory") : t("Ressourcer", "Resources")}</h2><span className="counter">{filtered.length}</span></header>
+              {isVMList ? <div className="filters fleet-filters">
+                <label><span className="sr-only">{t("Søg i VM’er", "Search VMs")}</span>
+                  <input type="search" value={vmSearch} onChange={event => setVMSearch(event.currentTarget.value)}
+                    placeholder={t("Søg på navn eller vært…", "Search by name or host…")} />
+                </label>
+                <label>{t("Status", "Status")} <select value={vmState} onChange={event => setVMState(event.currentTarget.value)}>
+                  <option value="">{t("Alle", "All")}</option>
+                  {vmState && !vmStatuses.includes(vmState) && <option value={vmState}>{t(...(statusLabels[vmState] ?? [vmState, vmState]))}</option>}
+                  {vmStatuses.map(status => <option key={status} value={status}>{t(...(statusLabels[status] ?? [status, status]))}</option>)}
+                </select></label>
+                {hosts.length > 1 && <label>{t("Vært", "Host")} <select value={activeVMHost} onChange={event => setVMHostFilter(event.currentTarget.value)}>
+                  <option value="">{t("Alle", "All")}</option>
+                  {hosts.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}
+                </select></label>}
+              </div> : <div className="filters" aria-label={t("Ressourcetyper", "Resource types")}>
                 <button className="filter" type="button" aria-pressed={kind === ""} onClick={() => setKind("")}>{t("Alle", "All")}</button>
                 {kinds.map(([id, da, en]) => <button key={id} className="filter" type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>{t(da,en)}</button>)}
-              </div>
+              </div>}
               <div className="table-wrap">
                 <table className="resource-table">
-                  <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Placering", "Location")}</th><th scope="col">Status</th></tr></thead>
+                  <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Placering", "Location")}</th><th scope="col">Status</th>
+                    {isVMList && <><th scope="col">vCPU</th><th scope="col">RAM</th><th scope="col">{t("Systemdisk", "System disk")}</th>
+                      <th scope="col">{t("Handlinger", "Actions")}</th></>}
+                  </tr></thead>
                   <tbody>{filtered.map(resource => {
                     const host = byID.get(resource.hostId);
                     return <tr key={resource.id} data-selected={resource.id === selected?.id}
@@ -868,7 +913,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                         onClick={() => resource.kind === "vm" ? openVM(resource.id) : setSelectedID(resource.id)}>
                         <span className="resource-icon">{glyph(resource.kind)}</span>
                         <span><strong>{resource.kind === "host" ? host?.name ?? resource.name : resource.name}</strong><small>{kindLabel(resource,t)}</small></span>
-                      </button>{resource.kind === "vm" &&
+                      </button>{!isVMList && resource.kind === "vm" &&
                         <button className="vm-menu-trigger" type="button" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + resource.name}
                           onClick={event => openVMMenu(event, resource, true)}>···</button>}
                         {resource.kind === "host" && host && <button className="vm-menu-trigger" type="button" aria-haspopup="menu"
@@ -876,13 +921,25 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                           onClick={event => openHostMenu(event, host, true)}>···</button>}</td>
                       <td>{host?.name || resource.node || "—"}<small>{host?.datacenter}</small></td>
                       <td><Status value={statusOf(resource)} t={t} /></td>
+                      {isVMList && <>
+                        <td>{!resource.stale ? resource.actualVcpus ?? resource.cpuCapacity ?? "—" : "—"}</td>
+                        <td>{!resource.stale ? guestCapacity(resource.totalMemory) : "—"}</td>
+                        <td>{!resource.stale ? guestCapacity(resource.totalDisk) : "—"}</td>
+                        <td className="fleet-actions">
+                          {canOpenConsole && host?.status === "reachable" && !resource.stale && (resource.status === "running" || resource.paused) &&
+                            <button type="button" className="vm-menu-trigger" aria-label={t("Åbn konsol for ", "Open console for ") + resource.name}
+                              onClick={() => openVM(resource.id, "console")}>{glyph("remote")}</button>}
+                          <button type="button" className="vm-menu-trigger" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + resource.name}
+                            onClick={event => openVMMenu(event, resource, true)}>···</button>
+                        </td>
+                      </>}
                     </tr>;
                   })}</tbody>
                 </table>
               </div>
               {!filtered.length && <p className="empty">{data ? t("Ingen ressourcer matcher visningen.", "No resources match this view.") : t("Ingen ressourcer indlæst.", "No resources loaded.")}</p>}
             </section>
-            {renderDetails(selected)}
+            {!isVMList && renderDetails(selected)}
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC} canApprovePXE={canApprovePXE} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
@@ -941,6 +998,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
             <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
           </Suspense> :
+          view === "accounts" && canReadAccounts ? <Suspense fallback={<p className="empty" role="status">{t("Henter brugere…", "Loading users…")}</p>}>
+            <LocalAccounts self={user.id} csrf={csrf} canManage={user.permissions.includes("users.manage")} language={language} t={t} />
+          </Suspense> :
           canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
         </Activity>}
         {showingJobs && canReadJobs && <Jobs hosts={inventory.hosts} resources={inventory.resources} id={jobID} language={language} t={t}
@@ -980,6 +1040,35 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       {contextMenu}
     </VMWindow>}
   </div>;
+}
+
+function InfrastructureTopology({ hosts, t, onDatacenter, onHost }: {
+  hosts: Host[]; t: Translate; onDatacenter: (id: string) => void; onHost: (host: Host) => void;
+}) {
+  const sites = new Map<string, { name: string; hosts: Host[] }>();
+  for (const host of hosts) {
+    const site = sites.get(host.datacenterId) ?? { name: host.datacenter, hosts: [] };
+    site.hosts.push(host);
+    sites.set(host.datacenterId, site);
+  }
+  return <section className="surface infrastructure-topology" aria-label={t("Infrastrukturtopologi", "Infrastructure topology")}>
+    <header className="section-heading"><h2>{t("Infrastrukturtopologi", "Infrastructure topology")}</h2></header>
+    <ul className="infrastructure-sites">
+      {[...sites].map(([id, site]) => <li key={id}>
+        <button type="button" className="infrastructure-site" onClick={() => onDatacenter(id)}>
+          {glyph("site")}<strong>{site.name}</strong>
+          <small>{site.hosts.filter(host => host.status === "reachable").length} / {site.hosts.length} {t("forbundet", "reachable")}</small>
+        </button>
+        <ul className="infrastructure-hosts">
+          {site.hosts.map(host => <li key={host.id}>
+            <button type="button" className="infrastructure-node" aria-label={t("Se vært ", "View host ") + host.name} onClick={() => onHost(host)}>
+              {glyph("host")}<span>{host.cluster && <small>{host.cluster}</small>}{host.name}</span><Status value={host.status} t={t} />
+            </button>
+          </li>)}
+        </ul>
+      </li>)}
+    </ul>
+  </section>;
 }
 
 function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
@@ -1258,10 +1347,15 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   if (selectView && mode === "configuration") {
     return <VMWorkspacePanel title={t("VM-indstillinger", "VM settings")}
       actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
-      <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
-        vm={resource} host={host} hostVMs={hostVMs} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}
-        memoryAction={memoryAction} cpuAction={cpuAction} network={networkLabel} t={t} />
-      {editAction && <div className="vm-workspace-editor">{editAction}</div>}
+      <div className={editAction ? "vm-configuration-columns" : undefined}>
+        <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
+          vm={resource} host={host} hostVMs={hostVMs} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}
+          memoryAction={memoryAction} cpuAction={cpuAction} network={networkLabel} t={t} />
+        {editAction && <section className="surface vm-configuration-editor">
+          <header className="section-heading"><h4>{t("Rediger virtuel maskine", "Edit virtual machine")}</h4></header>
+          <div className="vm-workspace-editor">{editAction}</div>
+        </section>}
+      </div>
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "network") {

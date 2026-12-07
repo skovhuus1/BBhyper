@@ -1,3 +1,4 @@
+import { PageSections, PageSummary } from "./page-summary";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, type Host, type QuorumRecovery, type QuorumRecoveryVM } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -27,7 +28,9 @@ export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDi
   const format = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
   return <>
     <header className="page-heading recovery-heading">
-      <h1>{t("Gendannelsescenter", "Recovery Center")}</h1>
+      <div><h1>{t("Gendannelsescenter", "Recovery Center")}</h1>
+        <p>{t("Kontrollér ejerskab og find bevarede VM-diske efter et driftsudfald.",
+          "Verify ownership and locate retained VM disks after an outage.")}</p></div>
       {host && <div className="recovery-host-picker">
         <label htmlFor={hostPicker}>{t("Aflæs fra vært", "Observe from host")}</label>
         <select id={hostPicker} value={host.id} onChange={event => setSelected(event.currentTarget.value)}>
@@ -35,11 +38,22 @@ export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDi
         </select>
       </div>}
     </header>
+    {host && <PageSections label={t("Gendannelsesafsnit", "Recovery sections")} items={[
+      ...(canReadQuorum ? [{ id: "recovery-quorum", label: t("Ejerskab og quorum", "Ownership and quorum") }] : []),
+      ...(canReadDisks && host.capabilities.recoveryDiskInventory ? [{ id: "recovery-retained-disks", label: t("Bevarede diske", "Retained disks") }] : []),
+    ]} />}
+    {host && <PageSummary label={t("Gendannelsesoverblik", "Recovery overview")} items={[
+      {label:t("Aktiv vært", "Selected host"), value:host.name, icon:"host"},
+      {label:t("Værtsforbindelse", "Host connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
+      {label:t("Diskgenfinding", "Disk discovery"), value:host.capabilities.recoveryDiskInventory ? t("Understøttet", "Supported") : t("Utilgængelig", "Unavailable"), icon:"storage"},
+    ]} />}
     {!host && <p className="empty" role="status">{loaded ?
       t("Tilslut en vært for at læse gendannelsesstatus.", "Connect a host to read recovery status.") :
       t("Henter værter…", "Loading hosts…")}</p>}
-    {host && canReadQuorum && <RecoveryQuorumStatus key={host.id + "/" + host.status} host={host} language={language} t={t} csrf={csrf} />}
-    {host && canReadDisks && host.capabilities.recoveryDiskInventory && <section className="surface">
+    {host && canReadQuorum && <div className="page-section-target" tabIndex={-1} id="recovery-quorum">
+      <RecoveryQuorumStatus key={host.id + "/" + host.status} host={host} language={language} t={t} csrf={csrf} />
+    </div>}
+    {host && canReadDisks && host.capabilities.recoveryDiskInventory && <section className="surface page-section-target" tabIndex={-1} id="recovery-retained-disks">
       <RecoveryDisks key={host.id} hostId={host.id} current={host.status === "reachable"}
         capacity={bytes => bytes === undefined ? "—" : format.format(bytes / 2 ** 30) + " GiB"} t={t}
         analysisCSRF={host.capabilities.recoveryDiskAnalysis ? csrf : undefined}

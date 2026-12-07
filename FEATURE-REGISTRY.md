@@ -1585,6 +1585,7 @@ Granulære adgangsrettigheder.
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/83)
 - Verifikationsbevis — CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.
+- Verifikationsbevis — TestLocalAccountDirectory afprøvede brugeroprettelse, rolleændring, organisationsadskillelse, CSRF, revisionslog og tilbagekaldelse af sessioner i PostgreSQL på buildmaskinen.
 
 **Acceptkriterier**
 

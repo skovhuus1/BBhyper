@@ -1,4 +1,4 @@
-import { PageSummary } from "./page-summary";
+import { PageSections, PageSummary } from "./page-summary";
 import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { GuestUplinks } from "./guest-uplinks";
@@ -77,12 +77,19 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
       {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
         t("Ingen værter er tilsluttet.", "No hosts are connected.")}
     </p></div>}
+    {host && !onReturn && <PageSections label={t("Netværksafsnit", "Networking sections")} items={[
+      { id: "network-local", label: t("Lokale portgrupper", "Local port groups") },
+      ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups") }] : []),
+      { id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks") },
+      { id: "network-links", label: t("VXLAN", "VXLAN") },
+      ...(canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway") }] : []),
+    ]} />}
     {host && <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
       {label:t("Vært", "Host"), value:host.name, icon:"host"},
       {label:t("Lokale portgrupper", "Local port groups"), value:groups.length, icon:"link"},
       {label:t("Forbindelse", "Connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
     ]} />}
-    {host && <div className="inventory-layout">
+    {host && <div className="inventory-layout page-section-target" tabIndex={-1} id="network-local">
       <section className="surface">
         <header className="section-heading"><h2>{t("Lokale portgrupper", "Local port groups")}</h2></header>
         <div className="fields">
@@ -149,9 +156,17 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
         </div>
       </form>}
     </div>}
-    {canManage && !onReturn && <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />}
-    {host && !onReturn && <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />}
-    {host && canManageGateway && !onReturn && <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />}
-    {!onReturn && <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />}
+    {canManage && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-shared">
+      <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />
+    </div>}
+    {host && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-uplinks">
+      <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
+    </div>}
+    {!onReturn && <div className="page-section-target" tabIndex={-1} id="network-links">
+      <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
+    </div>}
+    {host && canManageGateway && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-management">
+      <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />
+    </div>}
   </>;
 }

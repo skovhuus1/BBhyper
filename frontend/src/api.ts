@@ -1,7 +1,7 @@
 export interface Session {
   setupRequired: boolean;
   installerAccount?: boolean;
-  user: { email: string; username?: string; permissions: string[] } | null;
+  user: { id?: string; email: string; username?: string; permissions: string[] } | null;
   csrfToken?: string;
 }
 

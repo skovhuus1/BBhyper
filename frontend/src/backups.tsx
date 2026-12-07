@@ -1,4 +1,4 @@
-import { PageSummary } from "./page-summary";
+import { PageSections, PageSummary } from "./page-summary";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type Resource, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -126,6 +126,12 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       <p>{t("Backupmål, planer og gendannelsespunkter.", "Backup repositories, schedules and recovery points.")}</p></div>
       <button className="secondary" onClick={() => setRevision(value => value + 1)}>{t("Opdatér visning", "Refresh view")}</button>
     </header>
+    {host && <PageSections label={t("Backupafsnit", "Backup sections")} items={[
+      { id: "backup-repositories", label: t("Backupmål", "Repositories") },
+      ...(repo ? [{ id: "backup-point-catalog", label: t("Gendannelse", "Recovery") }] : []),
+      { id: "backup-schedules", label: t("Backupplaner", "Backup schedules") },
+      { id: "backup-snapshot-plans", label: t("Snapshotplaner", "Snapshot schedules") },
+    ]} />}
     {host && repositories?.data && <PageSummary label={t("Backupoverblik", "Backup overview")} items={[
       {label:t("Backupvært", "Backup host"), value:host.name, icon:"host"},
       {label:t("Backupmål", "Backup repositories"), value:repositories.data.repositories?.length ?? 0, icon:"backup-datastore"},
@@ -141,7 +147,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
         </select>
       </label></div>
       {canManageRepositories && <NativeBackupNode key={host.id} path={"/hosts/" + host.id + "/backup-node"} csrf={csrf} t={t} size={size} />}
-      <section className="surface" aria-label={t("Backupmål", "Backup repositories")}>
+      <section className="surface page-section-target" tabIndex={-1} id="backup-repositories" aria-label={t("Backupmål", "Backup repositories")}>
         <header className="section-heading"><h2>{t("Backupmål", "Backup repositories")}</h2>
           {canManageRepositories && setupHost !== host.id && <button type="button" className="secondary" onClick={() => setSetupHost(host.id)}>
             {t("Tilføj backupmål", "Add backup repository")}
@@ -182,16 +188,22 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {repo && host && !repo.kind && canRetain && <BackupRetention key={"retention:" + host.id + "/" + repo.id}
       path={repoURL + "/" + repo.id + "/retention"} available={!!host.retentionAvailable} vm={point?.vmId ? { id: point.vmId, name: point.vmName } : undefined}
       csrf={csrf} date={date} size={size} openJob={openJob} onCatalogChanged={refreshPoints} t={t} />}
-    {host && <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
-      repository={repo?.kind ? undefined : repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
-      csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
-    {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
-      csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
-    {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
-      kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} canRestore={canRestore} host={host}
-      repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
-      csrf={csrf} date={date} size={size} t={t} openJob={openJob} openDiskImport={openDiskImport} />}
-    {repo && !repo.kind && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
+    {host && <div className="page-section-target" tabIndex={-1} id="backup-schedules">
+      <BackupPlans key={"plans:" + host.id} host={host} repositories={repositories?.data?.repositories ?? []}
+        repository={repo?.kind ? undefined : repo} canManage={canCreate && canVerify} canCheck={canCheck} canCopy={canCopy}
+        csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />
+    </div>}
+    {host && <div className="page-section-target" tabIndex={-1} id="backup-snapshot-plans">
+      <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
+        csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />
+    </div>}
+    {host && repo?.kind && <div className="page-section-target" tabIndex={-1} id="backup-point-catalog">
+      <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
+        kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} canRestore={canRestore} host={host}
+        repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
+        csrf={csrf} date={date} size={size} t={t} openJob={openJob} openDiskImport={openDiskImport} />
+    </div>}
+    {repo && !repo.kind && <section className="surface page-section-target" tabIndex={-1} id="backup-point-catalog" aria-label={t("Gendannelsespunkter", "Recovery points")}>
       <header className="section-heading"><h2>{t("Gendannelsespunkter", "Recovery points")}</h2><span>{repo.name}</span></header>
       {error(points?.failure)}
       {!points && <p className="empty" role="status">{t("Henter gendannelsespunkter…", "Loading recovery points…")}</p>}

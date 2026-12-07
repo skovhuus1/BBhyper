@@ -2691,7 +2691,8 @@
       "status": "In development",
       "testStatus": "Afgrænset adgangs- og sessionstest bestået.",
       "validationEvidence": [
-        "CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS."
+        "CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.",
+        "TestLocalAccountDirectory afprøvede brugeroprettelse, rolleændring, organisationsadskillelse, CSRF, revisionslog og tilbagekaldelse af sessioner i PostgreSQL på buildmaskinen."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Organisationer, ressourcetræ og versioneret rettighedsmodel",

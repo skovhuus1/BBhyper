@@ -50,6 +50,12 @@ Management foretrækker den lokale IPv4-adresse på standardruten. Med én brugb
 
 Værtsstatus og netværkssiden viser MAC-adressen for interfacet med den valgte management-IP, når interfacet bruger Ethernet.
 
+### Lokale brugere og rettigheder
+
+Åbn **Brugere og rettigheder** for at finde en konto og se dens status, organisationsroller og seneste gennemførte login. Fanen **Roller** viser rettighederne i hver standardrolle. Superadministratorer og auditorer kan læse oversigten for deres egen organisation.
+
+Som superadministrator kan du oprette en webkonto med brugernavn, en adgangskode på mindst otte tegn og en organisationsrolle. Vælg en konto for at skifte dens organisationsrolle eller deaktivere den. Deaktivering afslutter kontoens aktive websessioner. En genaktiveret konto skal logge ind på ny. Panelet registrerer ændringerne i revisionsloggen.
+
 ### SSH i webpanelet
 
 OpenSSH starter på port 22 på en ny installation. Log ind med den lokale sudo-konto fra installationsguiden og kontrollér værtsnøglens fingeraftryk med `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` via den lokale konsol. Hver installation genererer sine egne værtsnøgler ved opstart. [Debians OpenSSH-manual](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html)

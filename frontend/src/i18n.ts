@@ -606,6 +606,11 @@ export function errorText(error: unknown, t: Translate) {
     case "snapshot_restore_not_found": return t("Snapshotgenerationen eller gendannelsesopgaven blev ikke fundet.", "The snapshot generation or restore job was not found.");
     case "snapshot_restore_permission": return t("Den nødvendige gendannelsesrettighed mangler.", "The required restore permission is missing.");
     case "snapshot_restore_conflict": return t("Destinationen eller opgavens tilstand er ændret. Opdatér visningen.", "The destination or job state has changed. Refresh the view.");
+    case "invalid_local_account": return t("Kontrollér brugernavn, adgangskode og rolle.", "Check the username, password and role.");
+    case "local_account_conflict": return t("Brugernavnet findes allerede.", "The username already exists.");
+    case "local_account_not_found": return t("Brugeren blev ikke fundet.", "The user was not found.");
+    case "local_account_self": return t("Du kan ikke ændre din egen rolle eller deaktivere din konto her.", "You cannot change your own role or disable your account here.");
+    case "local_account_denied": return t("Du har ikke adgang til at ændre brugere.", "You do not have permission to change users.");
     case "snapshot_restore_source_running": return t("Stop kilde-VM’en før gendannelse.", "Stop the source VM before restoring.");
     case "snapshot_restore_source_changed": return t("Kilde-VM’en er ændret. Indlæs dens aktuelle indstillinger igen.", "The source VM has changed. Reload its current settings.");
     case "snapshot_restore_source_missing": return t("Kilde-VM’en blev ikke fundet på værten.", "The source VM was not found on the host.");

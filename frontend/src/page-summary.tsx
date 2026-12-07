@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 /** Show only values derived from the current page's inventory or response. */
 export function PageSummary({ label, items }: {
@@ -13,4 +13,20 @@ export function PageSummary({ label, items }: {
       <span className={"symbol symbol-" + item.icon} aria-hidden="true" />
     </div>)}
   </dl>;
+}
+
+export function PageSections({ label, items }: { label: string; items: { id: string; label: string }[] }) {
+  const [selected, setSelected] = useState("");
+  if (items.length < 2) return null;
+  return <nav className="platform-context page-sections" aria-label={label}>
+    {items.map(item => <a key={item.id} href={"#" + item.id}
+      aria-current={selected === item.id ? "location" : undefined} onClick={event => {
+        const panel = document.getElementById(item.id);
+        if (!panel) return;
+        event.preventDefault();
+        panel.scrollIntoView({ block: "start" });
+        panel.focus({ preventScroll: true });
+        setSelected(item.id);
+      }}>{item.label}</a>)}
+  </nav>;
 }

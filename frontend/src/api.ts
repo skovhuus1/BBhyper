@@ -1007,13 +1007,14 @@ export interface NodeDependencyInstallation {
   kernel?: { running: string; installed: string; rebootRequired: boolean };
 }
 
-export type BackupVerificationRequest = { repositoryId: string; pointId: string; manifestSha256: string };
+export type BackupVerificationRequest = { repositoryId: string; pointId: string; manifestSha256: string; offsite?: boolean };
 
 export interface BackupVerificationJob extends JobBase {
   kind: "backup.verify";
   phase?: "backup_verify_on_host";
   request: BackupVerificationRequest;
-  result?: BackupVerificationRequest & { files: number; verifiedAt: string; protectedUntil?: string };
+  result?: BackupVerificationRequest & { files: number; verifiedAt: string; protectedUntil?: string;
+    disks?: { systemBytes: number; dataDisks?: { id: string; slot: number; sizeGiB: number }[]; dataDiskMetadataInvalid?: boolean } };
 }
 
 export type RetentionPolicy = {

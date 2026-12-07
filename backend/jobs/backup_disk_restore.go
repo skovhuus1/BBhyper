@@ -31,7 +31,8 @@ func (s *Service) SubmitBackupDiskRestore(ctx context.Context, actor auth.User, 
 		var available bool
 		err = tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"backupDiskRestore":true}'
 			AND ($3='' OR capabilities @> '{"backupDiskRestoreStorage":true}')
-			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID, input.StorageID).Scan(&available)
+			AND (NOT $4 OR capabilities @> '{"backupDiskRestoreOffsite":true}')
+			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID, input.StorageID, input.Offsite).Scan(&available)
 		if err != nil {
 			return err
 		}
@@ -43,11 +44,11 @@ func (s *Service) SubmitBackupDiskRestore(ctx context.Context, actor auth.User, 
 	return job, err
 }
 
-func (s *Service) BackupDiskRestoreHistory(ctx context.Context, org, host, repository, point string) ([]Job, error) {
+func (s *Service) BackupDiskRestoreHistory(ctx context.Context, org, host, repository, point string, offsite bool) ([]Job, error) {
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !backup.ValidID(point) {
 		return nil, ErrInvalid
 	}
-	return s.backupHistory(ctx, org, host, RestoreBackupDisk, repository, point, nil)
+	return s.backupHistory(ctx, org, host, RestoreBackupDisk, repository, point, &offsite)
 }
 
 func (s *Service) runBackupDiskRestore(ctx context.Context, job Job) (*backup.DiskRestoreReceipt, error) {

@@ -18,9 +18,11 @@ func RunBackupRestore(context.Context, string) error { return ErrBackupJobUnavai
 
 func BackupDiskRestoreReady() bool        { return false }
 func BackupDiskRestoreStorageReady() bool { return false }
+func BackupDiskRestoreOffsiteReady() bool { return false }
 
 func DispatchBackupDiskRestore(context.Context, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error) {
 	return backup.DiskRestoreStatus{}, ErrBackupJobUnavailable
 }
 
-func RunBackupDiskRestore(context.Context, string) error { return ErrBackupJobUnavailable }
+func RunBackupDiskRestore(context.Context, string) error      { return ErrBackupJobUnavailable }
+func RunBackupDiskRestoreFetch(context.Context, string) error { return ErrBackupJobUnavailable }

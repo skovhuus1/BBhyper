@@ -15,7 +15,7 @@ type DiskRestoreRequest struct {
 }
 
 func (input DiskRestoreRequest) Valid() bool {
-	return !input.Offsite && input.VerificationRequest.Valid() && (input.DiskID == "" || ValidID(input.DiskID)) &&
+	return input.VerificationRequest.Valid() && (input.DiskID == "" || ValidID(input.DiskID)) &&
 		(input.StorageID == "" || ValidID(input.StorageID))
 }
 
@@ -64,7 +64,8 @@ func (receipt DiskRestoreReceipt) validDestination() bool {
 func DiskRestoreFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_data_disk_missing",
-		"backup_disk_restore_conflict", "backup_disk_restore_failed", "backup_disk_restore_storage_unavailable", "vm_disk_capacity":
+		"backup_disk_restore_conflict", "backup_disk_restore_failed", "backup_disk_restore_storage_unavailable",
+		"backup_disk_restore_offsite_cleanup_failed", "backup_sftp_host_key", "backup_rsync_host_key", "vm_disk_capacity":
 		return true
 	}
 	return false

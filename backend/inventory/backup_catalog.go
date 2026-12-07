@@ -21,6 +21,7 @@ type BackupHost struct {
 	FileRecoveryAvailable         bool   `json:"fileRecoveryAvailable"`
 	DiskRestoreAvailable          bool   `json:"diskRestoreAvailable"`
 	DiskRestoreStorageAvailable   bool   `json:"diskRestoreStorageAvailable"`
+	DiskRestoreOffsiteAvailable   bool   `json:"diskRestoreOffsiteAvailable"`
 }
 
 func (s *Service) BackupHosts(ctx context.Context, organization string) ([]BackupHost, error) {
@@ -34,7 +35,8 @@ func (s *Service) BackupHosts(ctx context.Context, organization string) ([]Backu
 		h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshots":true}',
 		h.status='reachable' AND h.capabilities @> '{"backupFileRecovery":true}',
 		h.status='reachable' AND h.capabilities @> '{"backupDiskRestore":true}',
-		h.status='reachable' AND h.capabilities @> '{"backupDiskRestoreStorage":true}' FROM host_connections h
+		h.status='reachable' AND h.capabilities @> '{"backupDiskRestoreStorage":true}',
+		h.status='reachable' AND h.capabilities @> '{"backupDiskRestoreOffsite":true}' FROM host_connections h
 		JOIN datacenters d ON d.id=h.datacenter_id WHERE h.organization_id=$1 ORDER BY d.name,h.name,h.id`, organization)
 	if err != nil {
 		return nil, err
@@ -44,7 +46,7 @@ func (s *Service) BackupHosts(ctx context.Context, organization string) ([]Backu
 		err := row.Scan(&host.ID, &host.Name, &host.Datacenter, &host.RestoreCheckAvailable,
 			&host.RestoreCheckScheduleAvailable, &host.RemoteRestoreCheckAvailable, &host.OffsiteVerificationAvailable,
 			&host.RetentionAvailable, &host.CopyAvailable, &host.SnapshotsAvailable, &host.FileRecoveryAvailable,
-			&host.DiskRestoreAvailable, &host.DiskRestoreStorageAvailable)
+			&host.DiskRestoreAvailable, &host.DiskRestoreStorageAvailable, &host.DiskRestoreOffsiteAvailable)
 		return host, err
 	})
 }

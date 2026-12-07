@@ -207,7 +207,7 @@ func DownloadManagedOffsitePoint(ctx context.Context, input VerificationRequest,
 		return err
 	}
 	defer stage.Close()
-	remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID, false)
+	remote, err := openManagedOffsiteRepository(ctx, registry.root, input.RepositoryID, true)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrManagedRepository, err)
 	}

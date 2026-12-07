@@ -241,6 +241,7 @@ func requireSystemUpdateBoot(ctx context.Context, scheduledBoot string) error {
 		"bbhyper-vm-import@*.service", "bbhyper-vm-export@*.service", "bbhyper-guest-filesystem@*.service", snapshotRestoreUnit+"*.service",
 		backupVerifyUnit+"*.service", backupOffsiteVerifyUnit+"*.service", backupRetentionUnit+"*.service", "bbhyper-backup-create@*.service",
 		backupRestoreUnit+"*.service", backupDiskRestoreUnit+"*.service", backupDiskRestoreStorageUnit+"*.service",
+		backupDiskRestoreOffsiteUnit+"*.service", backupDiskRestoreFetchUnit+"*.service",
 		"bbhyper-backup-check@*.service", "bbhyper-backup-copy@*.service",
 		"bbhyper-backup-copy-remote@*.service", "bbhyper-backup-check-fetch@*.service", "bbhyper-backup-check-remote@*.service").Run()
 	var exit *exec.ExitError

@@ -13,6 +13,7 @@ type BackupHost = {
   fileRecoveryAvailable?: boolean;
   diskRestoreAvailable?: boolean;
   diskRestoreStorageAvailable?: boolean;
+  diskRestoreOffsiteAvailable?: boolean;
 };
 type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
@@ -180,9 +181,9 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && <SnapshotPlans key={"snapshots:" + host.id} host={host} canManage={canCreate} canRestore={canRestore}
       csrf={csrf} revision={revision} date={date} openJob={openJob} t={t} />}
     {host && repo?.kind && <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
-      kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} host={host}
+      kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} canRestore={canRestore} host={host}
       repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
-      csrf={csrf} date={date} size={size} t={t} />}
+      csrf={csrf} date={date} size={size} t={t} openJob={openJob} openDiskImport={openDiskImport} />}
     {repo && !repo.kind && <section className="surface" aria-label={t("Gendannelsespunkter", "Recovery points")}>
       <header className="section-heading"><h2>{t("Gendannelsespunkter", "Recovery points")}</h2><span>{repo.name}</span></header>
       {error(points?.failure)}
@@ -296,16 +297,17 @@ function BackupDiskOptions({ systemBytes, dataDisks, size, t }: {
   systemBytes?: number; dataDisks?: PointDataDisk[]; size: (bytes?: number) => string; t: Translate;
 }) {
   return <>
-    <option value="">{t("Systemdisk", "System disk")} · {size(systemBytes)}</option>
+    <option value="">{t("Systemdisk", "System disk")}{systemBytes ? " · " + size(systemBytes) : ""}</option>
     {dataDisks?.map(disk => <option key={disk.id} value={disk.id}>
       {t("Datadisk", "Data disk")} {disk.slot} · {size(disk.sizeGiB * 2 ** 30)}
     </option>)}
   </>;
 }
 
-function BackupDiskRestore({ path, point, digest, host, size, csrf, t, openJob, openDiskImport }: {
+function BackupDiskRestore({ path, point, digest, host, size, csrf, t, openJob, openDiskImport, verificationPath }: {
   path: string; point: Point; digest: string; host: BackupHost; size: (bytes?: number) => string;
   csrf: string; t: Translate; openJob?: (id: string) => void; openDiskImport?: (host: string, disk: string) => void;
+  verificationPath?: string;
 }) {
   const [open, setOpen] = useState(false);
   return <>
@@ -313,15 +315,22 @@ function BackupDiskRestore({ path, point, digest, host, size, csrf, t, openJob, 
       {t("Gendan disk", "Restore disk")}
     </button>
     {open && <BackupDiskRestoreForm path={path} point={point} digest={digest} host={host} size={size}
-      csrf={csrf} t={t} openJob={openJob} openDiskImport={openDiskImport} />}
+      csrf={csrf} t={t} openJob={openJob} openDiskImport={openDiskImport} verificationPath={verificationPath} />}
   </>;
 }
 
-function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJob, openDiskImport }: {
+function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJob, openDiskImport, verificationPath }: {
   path: string; point: Point; digest: string; host: BackupHost; size: (bytes?: number) => string;
   csrf: string; t: Translate; openJob?: (id: string) => void; openDiskImport?: (host: string, disk: string) => void;
+  verificationPath?: string;
 }) {
-  const { jobs, setJobs, failure } = useBackupHistory<BackupDiskRestoreJob>(path);
+  const offsite = verificationPath !== undefined;
+  const { jobs, setJobs, failure } = useBackupHistory<BackupDiskRestoreJob>(offsite ? path + "?offsite=true" : path);
+  const verification = useBackupHistory<BackupVerificationJob>(verificationPath ? verificationPath + "?offsite=true" : "");
+  const verifiedDisks = verification.jobs?.find(job => job.request.manifestSha256 === digest &&
+    job.status === "completed" && job.result?.disks)?.result?.disks;
+  const dataDisks = offsite ? verifiedDisks?.dataDisks : point.dataDisks;
+  const diskBytes = offsite ? verifiedDisks?.systemBytes : point.virtualBytes;
   const [diskId, setDiskId] = useState("");
   const [storageId, setStorageId] = useState("");
   const [storageRefresh, setStorageRefresh] = useState(0);
@@ -330,7 +339,7 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
   const missingStorage = !!storageId && !destinations.some(item => item.id === storageId);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
-  const pending = useRef<{ id: string; manifestSha256: string; diskId?: string; storageId?: string } | null>(null);
+  const pending = useRef<{ id: string; manifestSha256: string; diskId?: string; storageId?: string; offsite?: boolean } | null>(null);
   const currentJobs = jobs?.filter(job => job.request.manifestSha256 === digest);
   const running = currentJobs?.some(job => (job.request.diskId ?? "") === diskId && (job.request.storageId ?? "") === storageId &&
     ["queued", "running", "retrying"].includes(job.status));
@@ -340,7 +349,7 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
     event.preventDefault();
     if (!canSubmit || busy) return;
     const input = pending.current ?? {id: crypto.randomUUID(), manifestSha256: digest, diskId: diskId || undefined,
-      storageId: storageId || undefined};
+      storageId: storageId || undefined, offsite: offsite || undefined};
     pending.current = input;
     setBusy(true);
     setSubmitError(null);
@@ -360,7 +369,7 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
         <select value={diskId} disabled={busy} onChange={event => {
           setDiskId(event.target.value); setSubmitError(null); pending.current = null;
         }}>
-          <BackupDiskOptions systemBytes={point.virtualBytes} dataDisks={point.dataDisks} size={size} t={t} />
+          <BackupDiskOptions systemBytes={diskBytes} dataDisks={dataDisks} size={size} t={t} />
         </select>
       </label>
       {(host.diskRestoreStorageAvailable || storageId) ? <label>{t("Destination", "Destination")}
@@ -384,7 +393,10 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
         </button>}
       </>}
     </form> : <p className="field-note">{errorText(new RequestError(409, "backup_disk_restore_unavailable"), t)}</p>}
-    {point.dataDiskMetadataInvalid && <p className="field-note">
+    {offsite && !verifiedDisks && <p className="field-note">
+      {t("Brug Kontrollér backup for at se gendannelsespunktets datadiske.", "Use Verify backup to see the recovery point’s data disks.")}
+    </p>}
+    {(offsite ? verifiedDisks?.dataDiskMetadataInvalid : point.dataDiskMetadataInvalid) && <p className="field-note">
       {t("Datadiskene kunne ikke bekræftes i backuppunktet.", "The data disks could not be verified in this recovery point.")}
     </p>}
     {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
@@ -392,7 +404,7 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
     {!jobs && failure === null && <p className="empty" role="status">{t("Henter diskopgaver…", "Loading disk jobs…")}</p>}
     {!!currentJobs?.length && <ul className="backup-disk-results" aria-live="polite">
       {currentJobs.map(job => {
-        const disk = point.dataDisks?.find(item => item.id === job.request.diskId);
+        const disk = dataDisks?.find(item => item.id === job.request.diskId);
         const name = disk ? t("Datadisk", "Data disk") + " " + disk.slot : job.request.diskId || t("Systemdisk", "System disk");
         const restored = job.result;
         return <li key={job.id} className="filters">
@@ -471,6 +483,7 @@ function useBackupHistory<T>(path: string, revision = 0) {
   const [jobs, setJobs] = useState<T[]>();
   const [failure, setFailure] = useState<unknown>(null);
   useEffect(() => {
+    if (!path) return;
     let active = true;
     let next: ReturnType<typeof setTimeout>;
     async function read() {
@@ -762,10 +775,12 @@ function BackupRetentionSchedules({ path, currentVM, defaultPolicy, csrf, date, 
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
 
-function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, host, repositories, csrf, date, size, t }: {
+function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, canRestore, host, repositories, csrf, date, size, t, openJob, openDiskImport }: {
   kind: OffsiteKind; available: boolean;
-  path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; host: BackupHost; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
+  path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; canRestore: boolean;
+  host: BackupHost; repositories: Repository[]; csrf?: string; date: Intl.DateTimeFormat;
   size: (bytes: number | undefined) => string; t: Translate;
+  openJob?: (id: string) => void; openDiskImport?: (host: string, disk: string) => void;
 }) {
   const [point, setPoint] = useState("");
   const [digest, setDigest] = useState("");
@@ -788,6 +803,10 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
           <input value={digest} maxLength={64} onChange={event => setDigest(event.target.value)} />
         </label>
       </div>
+      {valid && canRestore && csrf && <BackupDiskRestore key={"disk:" + pointKey} path={url + "/disk-restores"}
+        point={{id: pointID, readable: true}} digest={sha256} verificationPath={url + "/verifications"}
+        host={{...host, diskRestoreAvailable: available && host.diskRestoreOffsiteAvailable === true}} size={size}
+        csrf={csrf} t={t} openJob={openJob} openDiskImport={openDiskImport} />}
     </section>
     {valid && <BackupVerification key={"verify:" + pointKey} path={url + "/verifications"} digest={sha256}
       available={available && host.offsiteVerificationAvailable === true} canVerify={canVerify} offsite csrf={csrf} date={date} t={t} />}

@@ -1,0 +1,18 @@
+[Unit]
+Description=BBHyper isolated disk restore from off-site backup %i
+AssertPathExists=!/run/bbh-update-reboot
+Requires=bbhyper-backup-disk-restore-fetch@%i.service
+After=local-fs.target bbhyper-backup-disk-restore-fetch@%i.service
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=1h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-disk-restore-job %i
+ProtectSystem=strict
+ReadWritePaths=/etc/bbhyper/vms/.backup-disk-restores /var/lib/bbhyper/content/disk-import -/var/lib/bbhyper/backups -/mnt/bbhyper-backup-volumes
+StateDirectory=bbhyper/disk-restore-downloads
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

@@ -30,12 +30,16 @@ async function check(browser, language, width) {
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
   const pointList = repositoryPath + "/lab-repository/points";
   const pointPath = pointList + "/lab-point";
+  const offsitePointID = "396af6c5-67f5-4afa-a389-9a8175d1bedd";
+  const offsitePointPath = repositoryPath + "/lab-sftp/points/" + offsitePointID;
   const exportedBackupDisks = [];
   const diskRestoreRequests = [];
   const diskRestoreStorageID = "12b1910b-9a9f-49ac-b577-de82eea0afef";
   const diskStoragePath = "/mnt/bbhyper-backup-volumes/ci-usb/.bbhyper-restored-disks";
   let restoredDiskJob;
   let restoredStorageJob;
+  let verifiedOffsite;
+  let restoredOffsite;
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -53,7 +57,7 @@ async function check(browser, language, width) {
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
-          ...(canReadRecoveryDisks ? ["backups.restore"] : []), ...(canCreateRecovery ? ["vms.create"] : [])] } });
+          ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify"] : []), ...(canCreateRecovery ? ["vms.create"] : [])] } });
       if (pathname === "/api/v1/hosts/host/storage/recovery-disks") {
         assert.equal(request.method(), "GET");
         if (++recoveryReads === 1) return reply({ error: { code: "recovery_disks_unavailable" } }, 503);
@@ -121,11 +125,38 @@ async function check(browser, language, width) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
-      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true, diskRestoreStorageAvailable: true }]);
+      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true,
+        diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true }]);
       if (pathname === "/api/v1/hosts/host/backup-disk-restore-targets") return reply([
         { id: diskRestoreStorageID, name: "CI USB", freeBytes: 4 * 2 ** 30, capacityBytes: 8 * 2 ** 30, externalDrive: true }
       ]);
-      if (pathname === repositoryPath) return reply({ repositories: [{ id: "lab-repository", name: "Lab backup", available: true }] });
+      if (pathname === repositoryPath) return reply({ repositories: [
+        { id: "lab-repository", name: "Lab backup", available: true },
+        { id: "lab-sftp", name: "Lab SFTP", kind: "sftp", available: true },
+      ] });
+      if (pathname === offsitePointPath + "/verifications" || pathname === offsitePointPath + "/disk-restores") {
+        const verification = pathname.endsWith("/verifications");
+        if (request.method() === "GET") {
+          assert.equal(new URL(request.url()).searchParams.get("offsite"), "true");
+          return reply([verification ? verifiedOffsite : restoredOffsite].filter(Boolean));
+        }
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const input = request.postDataJSON();
+        assert.equal(input.offsite, true);
+        assert.equal(input.manifestSha256, gen("b"));
+        const source = { repositoryId: "lab-sftp", pointId: offsitePointID, manifestSha256: input.manifestSha256, offsite: true };
+        if (verification) {
+          verifiedOffsite = { id: input.id, status: "completed", request: source, createdAt: "2026-02-01T10:00:00Z",
+            result: { ...source, verifiedAt: "2026-02-01T10:01:00Z", files: 2,
+              disks: { systemBytes: 2 ** 32, dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] } } };
+          return reply(verifiedOffsite, 202);
+        }
+        assert.equal(input.diskId, dataDiskID);
+        restoredOffsite = { id: input.id, status: "completed", request: { ...source, diskId: input.diskId },
+          result: { diskName: "restore-" + input.id + ".qcow2", restoredAt: "2026-02-01T10:02:00Z", virtualBytes: 8 * 2 ** 30 } };
+        return reply(restoredOffsite, 202);
+      }
       if (pathname === pointList) return reply({ points: [{ id: "lab-point", vmName: "Backup VM",
         createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true,
         dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] }] });
@@ -576,6 +607,23 @@ async function check(browser, language, width) {
     await completeDisk.filter({ hasText: restoredDefaultPath }).getByRole("button", { name: t("Åbn diskimport", "Open disk import") }).press("Enter");
     await page.locator('input[name="disk-file"]').waitFor();
     assert.equal(await page.locator('input[name="disk-file"]').inputValue(), restoredDiskJob.result.diskName);
+
+    await backupNav.click();
+    await page.getByRole("button", { name: "Lab SFTP", exact: true }).click();
+    const offsite = page.getByRole("region", { name: t("SFTP-gendannelsespunkt", "SFTP recovery point") });
+    await offsite.getByLabel(t("Gendannelsespunktets id", "Recovery point ID")).fill(offsitePointID);
+    await offsite.getByLabel(t("Manifestets SHA-256", "Manifest SHA-256")).fill(gen("b"));
+    await offsite.getByRole("button", { name: t("Gendan disk", "Restore disk"), exact: true }).press("Enter");
+    const offsiteRecovery = offsite.getByRole("region", { name: t("Diskgendannelse", "Disk recovery") });
+    const offsiteDisk = offsiteRecovery.getByRole("combobox", { name: t("Disk, der skal gendannes", "Disk to restore") });
+    assert.deepEqual(await offsiteDisk.locator("option").evaluateAll(options => options.map(option => option.value)), [""]);
+    await page.getByRole("button", { name: t("Kontrollér backup", "Verify backup"), exact: true }).press("Enter");
+    await offsiteDisk.selectOption(dataDiskID);
+    await offsiteRecovery.getByRole("button", { name: t("Klargør QCOW2", "Prepare QCOW2"), exact: true }).press("Enter");
+    await offsiteRecovery.getByRole("listitem").filter({ hasText: t("Datadisk", "Data disk") + " 2" })
+      .getByText(/^restore-[a-f0-9-]{36}\.qcow2$/).waitFor();
+    assert.equal(restoredOffsite.request.pointId, offsitePointID);
+    console.log(`BBHYPER_OFFSITE_DISK_RESTORE_PANEL_OK ${language} ${width}px`);
 
     canCreateRecovery = false;
     await page.reload();

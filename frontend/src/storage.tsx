@@ -26,9 +26,9 @@ function PoolStatus({ health, t }: { health?: string; t: Translate }) {
   </span>;
 }
 
-export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, multipathCSRF, canReadRecoveryDisks, onQueued }: {
+export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, multipathCSRF, canReadRecoveryDisks, recoveryCSRF, onQueued }: {
   hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
-  csrf?: string; policyCSRF?: string; multipathCSRF?: string; canReadRecoveryDisks: boolean; onQueued: (id: string) => void;
+  csrf?: string; policyCSRF?: string; multipathCSRF?: string; canReadRecoveryDisks: boolean; recoveryCSRF?: string; onQueued: (id: string) => void;
 }) {
   const [hostId, setHostId] = useState("");
   const [creationHost, setCreationHost] = useState<string>();
@@ -81,7 +81,9 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
         {!current && <p className="empty">{t("Viser senest kendte lagerinventar. Den aktuelle sundhed er ukendt.",
           "Showing the last known storage inventory. Current health is unknown.")}</p>}
         {canReadRecoveryDisks && host.capabilities.recoveryDiskInventory &&
-          <RecoveryDisks hostId={host.id} current={current} capacity={capacity} t={t} />}
+          <RecoveryDisks hostId={host.id} current={current} capacity={capacity} t={t}
+            csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
+            uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />}
         {host.capabilities.multipath && <Multipath inventory={host.capabilities.multipath} hostId={host.id}
           current={current} csrf={multipathCSRF} capacity={capacity} t={t} onQueued={onQueued} />}
         {canCreate && creationHost === host.id && <ZFSPoolCreate key={host.id} hostId={host.id} hostName={host.name}

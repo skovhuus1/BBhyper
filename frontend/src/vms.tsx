@@ -797,7 +797,8 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "network.uplink.change") return job.request.after ? t("Konfigurér fysisk port", "Configure physical port") : t("Frakobl fysisk port", "Disconnect physical port");
   if (job.kind === "iso.download") return t("ISO-download", "ISO download");
   if (job.kind === "iso.delete") return t("Slet ISO", "Delete ISO");
-  if (job.kind === "vm.import") return t("VM-import", "VM import");
+  if (job.kind === "vm.import") return job.request.source.recovery ?
+    t("Gendan VM fra disk", "Recover VM from disk") : t("VM-import", "VM import");
   if (job.kind === "vm.export") return t("OVA-eksport", "OVA export");
   if (job.kind === "backup.verify") return t("Kontrollér backupintegritet", "Verify backup integrity");
   if (job.kind === "backup.retention") {
@@ -1146,6 +1147,10 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         {detail.kind === "vm.import" && <>
           <dl className="properties">
             <dt>{t("Kildedisk", "Source disk")}</dt><dd className="digest">{detail.request.source.name}</dd>
+            {detail.request.source.recovery && <>
+              <dt>{t("Tidligere VM-id", "Previous VM ID")}</dt><dd className="mono digest">{detail.request.source.recovery.vmId}</dd>
+              <dt>{t("Netværk efter gendannelse", "Network after recovery")}</dt><dd>{t("Frakoblet", "Disconnected")}</dd>
+            </>}
             {detail.request.source.export?.hostId && <>
               <dt>{t("Eksportvært", "Export host")}</dt>
               <dd>{hosts.find(host => host.id === detail.request.source.export?.hostId)?.name ?? detail.request.source.export.hostId}</dd>
@@ -1166,9 +1171,9 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
             {detail.result && <><dt>VM UUID</dt><dd className="mono">{detail.result.vmId}</dd></>}
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
-          {canCreateVM && detail.status === "recovery_required" &&
+          {canCreateVM && (!detail.request.source.recovery || canRestoreSnapshots) && detail.status === "recovery_required" &&
             <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
-              {t("Genoptag VM-import", "Resume VM import")}
+              {detail.request.source.recovery ? t("Genoptag gendannelse", "Resume recovery") : t("Genoptag VM-import", "Resume VM import")}
             </button>}
         </>}
         {detail.kind === "vm.power" && <dl className="properties">

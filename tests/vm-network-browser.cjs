@@ -17,12 +17,14 @@ async function check(browser, language, width) {
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
-      recoveryDiskInventory: true, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
+      recoveryDiskInventory: true, recoveryDiskImport: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
   let canReadRecoveryDisks = true;
+  let canCreateRecovery = false;
+  const recoveryRequests = [];
   let recoveryReads = 0;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
@@ -33,14 +35,22 @@ async function check(browser, language, width) {
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read",
-          ...(canReadRecoveryDisks ? ["backups.restore"] : [])] } });
+          ...(canReadRecoveryDisks ? ["backups.restore"] : []), ...(canCreateRecovery ? ["vms.create"] : [])] } });
       if (pathname === "/api/v1/hosts/host/storage/recovery-disks") {
         assert.equal(request.method(), "GET");
         if (++recoveryReads === 1) return reply({ error: { code: "recovery_disks_unavailable" } }, 503);
         return reply({ zfsState: "unavailable", disks: [
-          { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", name: "disk.qcow2", format: "qcow2", sizeBytes: 2 ** 32, retired: true },
+          { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", name: "disk.qcow2", format: "qcow2", sizeBytes: 2 ** 32, revision: gen("e"), retired: true },
           { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", name: "disk.qcow2", format: "qcow2", review: true },
         ] });
+      }
+      if (pathname === "/api/v1/hosts/host/disk-imports") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const recovery = request.postDataJSON();
+        recoveryRequests.push(recovery);
+        if (recoveryRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
+        return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
@@ -89,7 +99,15 @@ async function check(browser, language, width) {
         vm.configurationRevision = gen((requests.length % 16).toString(16));
         return reply({ id: change.id }, 202);
       }
-      if (pathname.startsWith("/api/v1/jobs/")) return reply({ id: pathname.split("/").at(-1), status: "completed" });
+      if (pathname.startsWith("/api/v1/jobs/")) {
+        const id = pathname.split("/").at(-1);
+        const recovery = recoveryRequests.find(job => job.id === id);
+        return reply(recovery ? { id, kind: "vm.import", status: "completed", hostId: host.id,
+          createdAt: new Date().toISOString(), attempts: 1, events: [], request: recovery,
+          result: { state: "completed", vmId: id, virtualBytes: recovery.source.virtualBytes } } :
+          { id, kind: "vm.edit", status: "completed", hostId: host.id,
+            createdAt: new Date().toISOString(), attempts: 1, events: [], request: { vmId: vm.externalId, name: vm.name } });
+      }
       if (pathname.startsWith("/api/")) return reply({});
       const file = pathname === "/" ? "index.html" : pathname.slice(1);
       try { return await route.fulfill({ body: await readFile(resolve(dist, file)), contentType: types[extname(file)] }); }
@@ -98,7 +116,7 @@ async function check(browser, language, width) {
 
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
+    page.on("pageerror", error => errors.push(error.stack ?? error.message));
     await page.goto(origin);
     await page.getByRole("button", { name: vm.name, exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: vm.name });
@@ -291,6 +309,7 @@ async function check(browser, language, width) {
     await diskSection.getByText(t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.",
       "Local data disks can be added to VMs with local ownership."), { exact: true }).waitFor();
     assert.equal(await addDisk.count(), 0);
+    canCreateRecovery = true;
     await page.reload();
     const storagePage = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
       .getByRole("button", { name: t("Lager", "Storage"), exact: true });
@@ -307,12 +326,39 @@ async function check(browser, language, width) {
     assert.equal(await recovery.getByText(t("Kræver analyse", "Needs inspection"), { exact: true }).count(), 1);
     assert.equal(await recovery.getByRole("row").count(), 3);
     assert.equal(recoveryReads, 2);
+    const recover = retired.getByRole("button", { name: t("Gendan som ny VM", "Recover as a new VM"), exact: true });
+    assert.equal(await recovery.getByRole("button", { name: t("Gendan som ny VM", "Recover as a new VM"), exact: true }).count(), 1);
+    await recover.press("Enter");
+    const restore = recovery.getByRole("form", { name: t("Gendan som ny VM", "Recover as a new VM") });
+    await restore.getByLabel(t("Navn på ny VM", "New VM name")).fill("Recovered disk");
+    await restore.getByLabel("Firmware").selectOption("uefi");
+    await restore.getByRole("button", { name: t("Opret VM fra kopi", "Create VM from copy") }).click();
+    const queuedRecovery = page.waitForResponse(response => response.url().endsWith("/disk-imports") && response.status() === 202);
+    await restore.getByRole("button", { name: t("Prøv samme gendannelse igen", "Retry the same recovery") }).click();
+    await queuedRecovery;
+    assert.equal(recoveryRequests.length, 2);
+    assert.deepEqual(recoveryRequests[0], recoveryRequests[1]);
+    const { id: recoveryID, ...options } = recoveryRequests[1];
+    assert.match(recoveryID, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(options, {
+      name: "Recovered disk", vcpus: 2, memoryMiB: 2048, diskBus: "sata", guestFirmware: { mode: "uefi" },
+      source: { name: "disk.qcow2", revision: gen("e"), virtualBytes: 2 ** 32,
+        recovery: { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7" } },
+    });
+
+    canCreateRecovery = false;
+    await page.reload();
+    await storagePage.click();
+    await scan.click();
+    await recovery.getByText("4 GiB", { exact: true }).waitFor();
+    assert.equal(await recover.count(), 0);
     canReadRecoveryDisks = false;
     await page.reload();
     await storagePage.click();
     await page.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
     assert.equal(await recovery.count(), 0);
     assert.deepEqual(errors, []);
+    console.log(`BBHYPER_RECOVERY_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {
     await context.close();

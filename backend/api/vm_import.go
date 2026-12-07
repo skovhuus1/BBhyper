@@ -82,7 +82,7 @@ func (s *Server) resumeVMImport(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.jobs.ResumeVMImport(r.Context(), user, r.PathValue("id"))
 	switch {
-	case errors.Is(err, jobs.ErrVMImportExportPermission):
+	case errors.Is(err, jobs.ErrVMImportExportPermission), errors.Is(err, jobs.ErrVMRecoveryPermission):
 		replyVMImportError(w, err)
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "job_not_found", "The VM import job was not found.")
@@ -98,7 +98,7 @@ func (s *Server) resumeVMImport(w http.ResponseWriter, r *http.Request) {
 func replyVMImportError(w http.ResponseWriter, err error) {
 	var failure agent.VMError
 	switch {
-	case errors.Is(err, jobs.ErrVMImportExportPermission):
+	case errors.Is(err, jobs.ErrVMImportExportPermission), errors.Is(err, jobs.ErrVMRecoveryPermission):
 		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm_import", "Check the selected disk and VM settings.")

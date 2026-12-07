@@ -17,6 +17,7 @@ type RecoveryDisk struct {
 	Name        string              `json:"name"`
 	Format      string              `json:"format"`
 	SizeBytes   uint64              `json:"sizeBytes,omitempty"`
+	Revision    string              `json:"revision,omitempty"`
 	Review      bool                `json:"review,omitempty"`
 	Retired     bool                `json:"retired,omitempty"`
 	ZFSVolume   storage.VMVolumeRef `json:"zfsVolume,omitzero"`
@@ -40,7 +41,8 @@ func (i RecoveryDiskInventory) Valid() bool {
 	seen := make(map[[3]string]bool, len(i.Disks))
 	for _, disk := range i.Disks {
 		key := [3]string{disk.VMID, disk.Format, disk.Name}
-		if !ValidID(disk.VMID) || disk.SizeBytes == 0 && !disk.Review || seen[key] {
+		if !ValidID(disk.VMID) || disk.SizeBytes == 0 && !disk.Review ||
+			(disk.Revision != "" && !ValidMediaDigest(disk.Revision)) || seen[key] {
 			return false
 		}
 		seen[key] = true

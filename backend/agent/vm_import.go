@@ -17,7 +17,8 @@ type DiskImportQuery struct {
 }
 
 func (query DiskImportQuery) matches(source compute.DiskImportSource) bool {
-	return source.Valid() && source.Name == query.Name && source.Export == query.Export
+	return source.Valid() && source.Recovery == (compute.RecoverySystemDisk{}) &&
+		source.Name == query.Name && source.Export == query.Export
 }
 
 func (l Linux) PreviewDiskImport(ctx context.Context, _ string, query DiskImportQuery) (compute.DiskImportSource, error) {

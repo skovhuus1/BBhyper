@@ -821,6 +821,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
             canReadRecoveryDisks={user.permissions.includes("backups.restore")}
+            recoveryCSRF={canCreateVM && canReadJobs && user.permissions.includes("backups.restore") ? csrf : undefined}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""} language={language} t={t} />

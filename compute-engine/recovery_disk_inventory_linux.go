@@ -4,8 +4,10 @@ package compute
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,7 +78,8 @@ func collectRecoveryDisks(ctx context.Context, definitions, stateRoot, runtimeRo
 		}
 		for _, volume := range zfsDisks[id] {
 			disks = append(disks, RecoveryDisk{VMID: id, Name: volume.Dataset, Format: "zvol",
-				SizeBytes: volume.SizeBytes, Review: volume.MigrationRecord, Retired: retired, ZFSVolume: volume.Ref, ZFSReadOnly: volume.ReadOnly})
+				SizeBytes: volume.SizeBytes, Revision: recoveryVolumeRevision(volume), Review: volume.MigrationRecord,
+				Retired: retired, ZFSVolume: volume.Ref, ZFSReadOnly: volume.ReadOnly})
 		}
 	}
 	slices.SortFunc(disks, func(a, b RecoveryDisk) int {
@@ -171,13 +174,25 @@ func readRecoveryQCOW2Files(ctx context.Context, state *os.Root, directory, vmID
 			return nil, err
 		}
 		size, review := inspectRecoveryQCOW2(file, diskID)
+		var info unix.Stat_t
+		statErr := unix.Fstat(int(file.Fd()), &info)
 		if err := file.Close(); err != nil {
 			return nil, err
 		}
+		if statErr != nil {
+			return nil, statErr
+		}
 		disks = append(disks, RecoveryDisk{VMID: vmID, DiskID: diskID, Name: name, Format: "qcow2",
-			SizeBytes: size, Review: review, Retired: retired})
+			SizeBytes: size, Revision: importDiskRevision(info), Review: review, Retired: retired})
 	}
 	return disks, nil
+}
+
+func recoveryVolumeRevision(volume storage.RecoveryVMVolume) string {
+	stamp := fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%t\x00%t",
+		volume.Ref.PoolGUID, volume.Ref.VolumeGUID, volume.Dataset, volume.SizeBytes,
+		volume.ReadOnly, volume.MigrationRecord)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(stamp)))
 }
 
 func recoveryDataDiskID(name string) (string, bool) {

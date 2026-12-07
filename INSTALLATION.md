@@ -750,7 +750,9 @@ Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde,
 
 ### Gendan en systemdisk som en ny VM
 
-Kør `bbhyper-compute recovery-import` som root på den vært, hvor disken blev fundet. Vælg et nyt UUID med `uuidgen`, og gem det sammen med kommandoen. Brug samme UUID og indstillinger ved et afbrudt forsøg. Sæt firmware og diskcontroller til de værdier, gæsten tidligere brugte.
+Vælg **Gendan som ny VM** ud for systemdisken i lagerpanelet. Handlingen kræver rettigheder til at oprette VM’er og gendanne backups. Angiv navn, vCPU, RAM, firmware og diskcontroller, og følg kopieringen i **Opgaver**. Hvis diskens identitet eller kapacitet er ændret siden søgningen, skal du søge igen. Ved en migrationsmarkør skal den identificerede ZFS-kilde være skrivebeskyttet, og du skal bekræfte den i formularen.
+
+Du kan også køre `bbhyper-compute recovery-import` som root på den vært, hvor disken blev fundet. Vælg et nyt UUID med `uuidgen`, og gem det sammen med kommandoen. Brug samme UUID og indstillinger ved et afbrudt forsøg. Sæt firmware og diskcontroller til de værdier, gæsten tidligere brugte.
 
 ```bash
 sudo bbhyper-compute recovery-import --source-vm "$TIDLIGERE_VM_ID" \

@@ -85,6 +85,9 @@ func openRecoverableSystemDisk(ctx context.Context, input RecoverySystemDisk, de
 		if candidate.Review && (!input.ConfirmMigrationRecord || !candidate.ZFSReadOnly) {
 			return ErrRecoverySourceReview
 		}
+		if input.ExpectedRevision != "" && (candidate.Revision != input.ExpectedRevision || candidate.SizeBytes != input.ExpectedBytes) {
+			return ErrImportChanged
+		}
 		size = candidate.SizeBytes
 		disk, err = openRecoveryCandidate(ctx, candidate, state)
 		return err
@@ -136,6 +139,10 @@ func openRecoveryCandidate(ctx context.Context, candidate RecoveryDisk, state st
 	file, info, err := openImportDisk(layout.diskPath)
 	if err != nil {
 		return openDiskImport{}, err
+	}
+	if importDiskRevision(info) != candidate.Revision {
+		_ = file.Close()
+		return openDiskImport{}, ErrImportChanged
 	}
 	disk := diskConverterInput(file, info)
 	disk.managedSnapshots = true

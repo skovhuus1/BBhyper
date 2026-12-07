@@ -286,7 +286,7 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Datadiske** under VM’ens lagerfane tilføjer lokal kapacitet under drift efter klargøring af diskkontrolleren. En kold backup inkluderer VM’ens lokale datadiske. [Tilføj en lokal datadisk](INSTALLATION.md#tilføj-en-lokal-datadisk)
 
-Under **Lager → VM-diske til gendannelse** kan en administrator finde BBHyper-diske uden aktiv VM-konfiguration og se deres tidligere VM-id. Søgningen bevarer kildefiler og puljeindstillinger. På værten kan `bbhyper-compute recovery-import` kopiere en udvalgt systemdisk til en ny, stoppet VM med frakoblet netværk. [Find VM-diske til gendannelse](INSTALLATION.md#find-vm-diske-til-gendannelse) · [Gendan en systemdisk som en ny VM](INSTALLATION.md#gendan-en-systemdisk-som-en-ny-vm)
+Under **Lager → VM-diske til gendannelse** kan en administrator finde BBHyper-diske uden aktiv VM-konfiguration og se deres tidligere VM-id. Søgningen bevarer kildefiler og puljeindstillinger. Vælg **Gendan som ny VM** i panelet eller brug `bbhyper-compute recovery-import` på værten for at kopiere systemdisken til en ny, stoppet VM med frakoblet netværk. [Find VM-diske til gendannelse](INSTALLATION.md#find-vm-diske-til-gendannelse) · [Gendan en systemdisk som en ny VM](INSTALLATION.md#gendan-en-systemdisk-som-en-ny-vm)
 
 **Udvid systemdisk** giver lager- og superadministratorer adgang til at øge en kørende VM’s lokale QCOW2-disk. Værtsagenten verificerer kapaciteten hos QEMU, før opgaven afsluttes. [Udvid en systemdisk](INSTALLATION.md#udvid-en-systemdisk)
 

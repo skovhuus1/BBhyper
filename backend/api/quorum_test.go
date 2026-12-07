@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -109,10 +110,34 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 	var blocked atomic.Bool
 	var recoveries, dispatched atomic.Int32
 	var waitingForNode atomic.Bool
+	localVM, archivedVM, foreignVM := compute.NewID(), compute.NewID(), compute.NewID()
+	var recoveryVerified atomic.Bool
 	register := func(account auth.User, agentID, name string, observation func(context.Context, string) cluster.QuorumObservation) string {
 		t.Helper()
 		operations := agent.NativeOperations{QuorumObservation: observation}
 		if agentID == localAgent {
+			operations.QuorumRecovery = func(_ context.Context, node string, _ struct{}) (cluster.RecoveryObservation, error) {
+				if node != localAgent {
+					t.Error("recovery report requested from an unexpected host")
+				}
+				observed := cluster.RecoveryObservedVM{ID: localVM, Owner: localAgent, State: "awaiting-verification"}
+				total := 0
+				if recoveryVerified.Load() {
+					observed.State, observed.VerifiedAt, total = "verified", time.Now().UTC(), 1
+				}
+				rows := []cluster.RecoveryObservedVM{observed, {ID: archivedVM, State: "awaiting-recovery"},
+					{ID: foreignVM, Owner: foreignAgent, State: "restart-held"}}
+				slices.SortFunc(rows, func(a, b cluster.RecoveryObservedVM) int { return strings.Compare(a.ID, b.ID) })
+				return cluster.RecoveryObservation{State: "recovering", ClusterID: clusterID, Total: len(rows), Verified: total, VMs: rows}, nil
+			}
+			operations.VerifyQuorumRecovery = func(_ context.Context, node string, request agent.RecoveryVerificationRequest) (agent.RecoveryVerificationReceipt, error) {
+				if node != localAgent || request.ClusterID != clusterID || request.VMID != localVM {
+					t.Error("verification was sent to an incorrect VM, host or cluster")
+					return agent.RecoveryVerificationReceipt{}, agent.VMError{Code: "quorum_recovery_writer_changed"}
+				}
+				recoveryVerified.Store(true)
+				return agent.RecoveryVerificationReceipt{ClusterID: clusterID, VMID: localVM, VerifiedAt: time.Now().UTC()}, nil
+			}
 			operations.QuorumCertificates = func(_ context.Context, node string, request cluster.QuorumKeyRequest) (cluster.QuorumCertificateRequests, error) {
 				if node != localAgent || request.ClusterID != clusterID || request.MemberID != "0000000000000004" ||
 					request.PeerURL != peerURL {
@@ -183,7 +208,15 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		return result
 	})
 	legacy := register(owner, legacyAgent, "Ældre værtsagent", nil)
-	register(otherOwner, foreignAgent, "Privat fremmed vært", nil)
+	foreign := register(otherOwner, foreignAgent, "Privat fremmed vært", nil)
+	for _, vm := range []struct {
+		host, id, name string
+		present        bool
+	}{{local, localVM, "VM til kontrol", true}, {local, archivedVM, "Tidligere lokal VM", false}, {foreign, foreignVM, "Skjult fremmed VM", true}} {
+		_, err := db.Exec(ctx, `INSERT INTO host_resources (host_id,kind,external_id,observed_state,observed_at,present)
+			VALUES ($1,'vm',$2,jsonb_build_object('name',$3::text),now(),$4)`, vm.host, vm.id, vm.name, vm.present)
+		must(err)
+	}
 
 	web := httptest.NewUnstartedServer(nil)
 	origin := "http://" + web.Listener.Addr().String()
@@ -266,6 +299,59 @@ func TestQuorumOrganizationAccess(t *testing.T) {
 		}
 		return data
 	}
+	readRecovery := func(session, id string, expected int) inventory.QuorumRecovery {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/v1/hosts/"+id+"/quorum-recovery", nil)
+		must(err)
+		request.AddCookie(&http.Cookie{Name: "bbhyper-loopback-session", Value: session})
+		response, err := web.Client().Do(request)
+		must(err)
+		defer response.Body.Close()
+		data, err := io.ReadAll(response.Body)
+		must(err)
+		if response.StatusCode != expected {
+			t.Fatalf("recovery response %d, want %d: %s", response.StatusCode, expected, data)
+		}
+		var report inventory.QuorumRecovery
+		if expected == http.StatusOK {
+			must(json.Unmarshal(data, &report))
+			if bytes.Contains(data, []byte(foreignVM)) || bytes.Contains(data, []byte(foreignAgent)) ||
+				bytes.Contains(data, []byte("Skjult fremmed VM")) {
+				t.Fatalf("the response exposed another organization's resource: %s", data)
+			}
+		}
+		return report
+	}
+	readRecovery(ownerSession, local, http.StatusForbidden)
+	readRecovery(otherSession, local, http.StatusNotFound)
+	readRecovery(administratorSession, legacy, http.StatusNotImplemented)
+	currentReport := readRecovery(administratorSession, local, http.StatusOK)
+	if currentReport.Total != 3 || currentReport.Verified != 0 || currentReport.Unlisted != 1 || len(currentReport.VMs) != 2 {
+		t.Fatalf("incorrect recovery counts: %+v", currentReport)
+	}
+	for _, vm := range currentReport.VMs {
+		if vm.ID == localVM && (!vm.CanVerify || vm.OwnerHostID != local || vm.Name != "VM til kontrol") ||
+			vm.ID == archivedVM && (vm.CanVerify || vm.State != "awaiting-recovery" || vm.Name != "Tidligere lokal VM") {
+			t.Fatalf("incorrect recovery row: %+v", vm)
+		}
+	}
+	verifyPath := "/api/v1/hosts/" + local + "/quorum-recovery/verify"
+	verifyRequest := agent.RecoveryVerificationRequest{ClusterID: clusterID, VMID: localVM}
+	post(ownerSession, verifyPath, verifyRequest, true, http.StatusForbidden)
+	post(administratorSession, verifyPath, verifyRequest, false, http.StatusForbidden)
+	post(otherSession, verifyPath, verifyRequest, true, http.StatusNotFound)
+	post(administratorSession, verifyPath, agent.RecoveryVerificationRequest{ClusterID: clusterID, VMID: foreignVM}, true, http.StatusNotFound)
+	post(administratorSession, verifyPath, agent.RecoveryVerificationRequest{ClusterID: clusterID, VMID: archivedVM}, true, http.StatusNotFound)
+	if recoveryVerified.Load() {
+		t.Fatal("an unauthorized verification reached the selected agent")
+	}
+	var verification agent.RecoveryVerificationReceipt
+	must(json.Unmarshal(post(administratorSession, verifyPath, verifyRequest, true, http.StatusOK), &verification))
+	if verification.VMID != localVM || verification.VerifiedAt.IsZero() ||
+		readRecovery(administratorSession, local, http.StatusOK).Verified != 1 {
+		t.Fatalf("verification was not recorded on the selected host: %+v", verification)
+	}
+
 	jobID := compute.NewID()
 	operation := cluster.MembershipRequest{ClusterID: clusterID,
 		MembershipAction: cluster.MembershipAction{ID: jobID, Kind: cluster.RemoveMember, MemberID: "0000000000000003"}}

@@ -1152,6 +1152,19 @@ bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
 
 Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `etcdutl snapshot restore` kontrollerer checksummen og tildeler den gendannede instans en ny identitet. Gennemgå de gendannede ejerskabsdata, og bekræft lageridentitet, aktuel ejer og fencing før en produktionsgenaktivering. [etcd-gendannelse](https://etcd.io/docs/v3.6/op-guide/recovery/)
 
+### Genregistrér en lokal VM med et bevaret OpenZFS-volumen
+
+Brug denne vej på en virtualiseringsvært efter geninstallation. Find VM-id og kildeværtens node-id i den betroede metadata, og identificér den oprindelige pulje ved dens GUID. Start gennemgangen med puljen importeret skrivebeskyttet. Kommandoen kan læse den oprindelige VM-definition direkte fra det krypterede arkiv. Den kontrollerer volumenets GUID, størrelse, ejer og snapshot-GUID’er. Den kontrollerer også tilgængelige datadiske og firmwarefiler, som definitionen kræver.
+
+```bash
+bbhyper-compute metadata recover-vm --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --vm "$VM_ID" --source-node "$KILDE_NODE_ID"
+```
+
+Når den oprindelige vært er slukket og afskåret fra lageret, kan den eksisterende pulje importeres skrivbart på erstatningsværten. Bekræft volumen og netværkskonfiguration før registrering. Gentag kommandoen med `--apply --source-stopped`. BBHyper bruger samme VM-id og volumen og registrerer VM’en stoppet med automatisk opstart slået fra. Kontroller tilslutningerne i inventaret, før du starter VM’en manuelt. Den krypterede backup forbliver tilgængelig hvis registreringen skal gentages.
+
+Flowet gælder lokale OpenZFS-VM’er. En VM med quorumbaseret ejerskab skal genaktiveres med verificeret ejerskab og fencing. Volumener med en bevaret migrationsmarkør eller en klonafhængighed kræver særskilt gennemgang. Hvis den lokale EFI-, TPM- eller datadisktilstand er gået tabt, skal de krævede filer gendannes, før registreringen kan gennemføres.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

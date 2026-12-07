@@ -12,10 +12,11 @@ import (
 	"filippo.io/age"
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/host-os"
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -24,6 +25,8 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return capturePlatformMetadata(ctx, args[1:])
 	case "verify", "stage":
 		return examinePlatformMetadata(ctx, args[0], args[1:])
+	case "recover-vm":
+		return recoverPlatformVM(ctx, args[1:])
 	case "fetch-mounted", "fetch-sftp", "fetch-s3", "fetch-backup-node":
 		return fetchPlatformMetadata(ctx, args[0], args[1:])
 	case "schedule":
@@ -174,6 +177,52 @@ func configureScheduledPlatformMetadata(ctx context.Context, args []string) erro
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"repository": repository, "transport": transport, "scheduled": true})
 }
 
+func recoverPlatformVM(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata recover-vm", flag.ContinueOnError)
+	input := flags.String("input", "", "Encrypted BBHyper metadata archive")
+	digest := flags.String("sha256", "", "Trusted SHA-256 from the original capture receipt")
+	keyFile := flags.String("identity-file", "", "Private age identity file")
+	vmID := flags.String("vm", "", "VM UUID in the backup")
+	source := flags.String("source-node", "", "Source node UUID in the trusted backup receipt")
+	apply := flags.Bool("apply", false, "Register the verified stopped VM on this host")
+	sourceStopped := flags.Bool("source-stopped", false, "Confirm the original host is stopped and cannot access the pool")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *input == "" || !compute.ValidMediaDigest(*digest) || *keyFile == "" ||
+		!compute.ValidID(*vmID) || !compute.ValidID(*source) {
+		return errors.New("provide an archive, its trusted SHA-256, the identity file, the VM UUID and the source node UUID")
+	}
+	if *apply && !*sourceStopped {
+		return errors.New("--apply requires --source-stopped after taking the original host offline")
+	}
+	if !hostos.GuestRuntimeAllowed(hostos.InstallationRole()) || !compute.ZFSSystemDiskReady() {
+		return errors.New("this host cannot run guests on OpenZFS volumes")
+	}
+	identities, err := readPlatformIdentity(*keyFile)
+	if err != nil {
+		return err
+	}
+	result, err := compute.RecoverArchivedVM(ctx, *input, *digest, *vmID, *source, *apply, identities...)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func readPlatformIdentity(path string) ([]age.Identity, error) {
+	keys, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer keys.Close()
+	identities, err := age.ParseIdentities(keys)
+	if err != nil {
+		return nil, errors.New("the private age identity file is invalid")
+	}
+	return identities, nil
+}
+
 func examinePlatformMetadata(ctx context.Context, action string, args []string) error {
 	flags := flag.NewFlagSet("metadata "+action, flag.ContinueOnError)
 	input := flags.String("input", "", "Encrypted BBHyper metadata archive")
@@ -189,14 +238,9 @@ func examinePlatformMetadata(ctx context.Context, action string, args []string) 
 	if flags.NArg() != 0 || *input == "" || *digest == "" || *keyFile == "" || output != nil && *output == "" {
 		return errors.New("provide the archive, its trusted SHA-256 and the identity file, plus a new directory when staging")
 	}
-	keys, err := os.Open(*keyFile)
+	identities, err := readPlatformIdentity(*keyFile)
 	if err != nil {
 		return err
-	}
-	defer keys.Close()
-	identities, err := age.ParseIdentities(keys)
-	if err != nil {
-		return errors.New("the private age identity file is invalid")
 	}
 
 	var result backup.PlatformMetadataReceipt

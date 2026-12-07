@@ -348,6 +348,10 @@ GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra De
 - Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
 - Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
 
+## Test af genregistrering fra et krypteret platformarkiv
+
+`TestPlatformMetadataReadVMDefinition` kontrollerer, at den valgte definition først bliver tilgængelig efter fuld integritetskontrol, og at en slettet konfiguration afvises. `TestNativeRegisterArchivedZFSVM` bruger den normale metadata-CLI, et disponibelt OpenZFS-spejl og systemd. Den opretter et krypteret arkiv i en separat monteringsnamespace, genimporterer den originale pulje under et nyt navn, kontrollerer afvisning ved skrivebeskyttet adgang, registrerer samme VM-id og starter gæsten fra den bevarede disk. Prøven kontrollerer snapshot-GUID’en og genbrug ved en gentaget registrering.
+
 ## Test af ZFS-systemdiske
 
 - Chrome-prøven med et isoleret API viste den skrivbare pulje med 42 GiB ledig. Skrivebeskyttede og degraderede puljer kunne ikke vælges. En disk på 64 GiB blev afvist, og efter rettelse sendte guiden én anmodning med 20 GiB, puljens GUID og den tidligere valgte Debian-ISO. Opgaven viste **Afventer ISO**.

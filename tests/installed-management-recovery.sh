@@ -69,7 +69,12 @@ lost_credentials=(
 for entry in "${lost_credentials[@]}"; do
     mv -T -- "$entry" "$work/lost/${entry//\//_}"
 done
+# The surrounding appliance test already registered a repository on this
+# listener. Its credentials belong to that fixture, outside this recovery.
+backup_tls=/var/lib/bbhyper/credentials/backup-node
+cp -a -- "$backup_tls" "$work/backup-node-tls"
 /usr/lib/bbhyper/bbhyper-init
+cp -a -- "$work/backup-node-tls/." "$backup_tls/"
 test "$(< /etc/bbhyper-agent/agent-id)" != "$source_node"
 systemctl start bbh-agent.service bbh-manager.service bbh-web.service
 wait_for true

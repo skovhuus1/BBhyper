@@ -45,6 +45,9 @@ if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
 elif [[ ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
     input_modules=()
     touch "$root/etc/measure-hardware-hotplug"
+elif [[ ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
+    input_modules=(virtio_pci virtio_scsi sd_mod)
+    touch "$root/etc/measure-data-disk-hotplug"
 else
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
 fi
@@ -107,6 +110,25 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
+if [ -f /etc/measure-data-disk-hotplug ]; then
+    read -r boot < /proc/sys/kernel/random/boot_id
+    marker='BBHyper data disk OK'
+    while true; do
+        if [ -b /dev/sda ]; then
+            data=$(/bin/busybox dd if=/dev/sda bs=20 count=1 2>/dev/null | /bin/busybox tr -d '\000')
+            if [ "$data" = "$marker" ]; then
+                printf 'BBH_DISK_DATA_PRESENT %s\n' "$boot"
+            elif [ -z "$data" ]; then
+                printf '%s' "$marker" | /bin/busybox dd of=/dev/sda bs=512 count=1 conv=sync 2>/dev/null
+                /bin/busybox sync
+                printf 'BBH_DISK_DATA_WRITTEN %s\n' "$boot"
+            fi
+        else
+            printf 'BBH_DISK_WAITING %s\n' "$boot"
+        fi
+        /bin/busybox sleep 0.3
+    done
+fi
 if [ -f /etc/measure-hardware-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
     while true; do
@@ -173,7 +195,7 @@ EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
-if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
+if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
     mkdir -p "$output"
     install -m 0644 "$boot/vmlinuz" "$boot/guest.img" "$output"
     exit 0

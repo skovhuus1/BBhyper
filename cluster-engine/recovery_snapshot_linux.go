@@ -36,6 +36,12 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 	defer db.Close()
 	state := ArchivedQuorumState{ClusterID: config.ClusterID, EtcdCluster: config.EtcdClusterID}
 	claims := make(map[string]ArchivedQuorumClaim)
+	type recoveredEntry struct {
+		writer   RecoveryActivation
+		revision int64
+	}
+	writers := make(map[string]recoveredEntry)
+	var seal QuorumRecoveryHold
 	err = db.View(func(tx *bolt.Tx) error {
 		keys := tx.Bucket([]byte("key"))
 		if keys == nil {
@@ -51,17 +57,40 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 				return ErrQuorumRecoverySnapshot
 			}
 			id, matched := strings.CutPrefix(string(row.Key), prefix)
-			if !matched || id == clusterRecoverySealName {
+			if !matched {
 				return nil
-			}
-			if !uuidPattern.MatchString(id) {
-				return ErrQuorumRecoverySnapshot
 			}
 			main, tombstone, err := archivedQuorumRevision(revision)
 			if err != nil {
 				return err
 			}
 			state.LastRevision = max(state.LastRevision, main)
+			if id == clusterRecoverySealName {
+				if tombstone {
+					seal = QuorumRecoveryHold{}
+				} else if row.ModRevision != main || row.Lease != 0 || json.Unmarshal(row.Value, &seal) != nil {
+					return ErrQuorumRecoverySnapshot
+				}
+				return nil
+			}
+			if vmID, recovered := strings.CutPrefix(id, recoveredWriterPath); recovered {
+				if !uuidPattern.MatchString(vmID) {
+					return ErrQuorumRecoverySnapshot
+				}
+				if tombstone {
+					delete(writers, vmID)
+					return nil
+				}
+				var writer RecoveryActivation
+				if row.ModRevision != main || row.Lease != 0 || json.Unmarshal(row.Value, &writer) != nil {
+					return ErrQuorumRecoverySnapshot
+				}
+				writers[vmID] = recoveredEntry{writer: writer, revision: main}
+				return nil
+			}
+			if !uuidPattern.MatchString(id) {
+				return ErrQuorumRecoverySnapshot
+			}
 			if tombstone {
 				delete(claims, id)
 				return nil
@@ -80,6 +109,20 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 	})
 	if err != nil {
 		return ArchivedQuorumState{}, err
+	}
+	for id, release := range writers {
+		writer := release.writer
+		old, found := claims[id]
+		vm := VM{ClusterID: config.ClusterID, ID: id}
+		if !found || !recoveredSealValid(seal, vm.ClusterID, config.EtcdClusterID) ||
+			!writer.valid(vm, seal) || writer.Previous != old.Ownership.Claim || release.revision <= old.Revision {
+			return ArchivedQuorumState{}, ErrQuorumRecoverySnapshot
+		}
+		// In the next disaster this writer is the historical owner, and
+		// its prior owner remains part of the old-writer evidence.
+		move := Handoff{ID: writer.ReceiptID, Previous: writer.Previous, Destination: writer.Claim.Owner}
+		claims[id] = ArchivedQuorumClaim{Revision: release.revision, Ownership: Ownership{Claim: writer.Claim,
+			Fenced: &FenceProof{Handoff: move, Evidence: "quorum-recovery:" + writer.ReceiptID}}}
 	}
 	state.Claims = make([]ArchivedQuorumClaim, 0, len(claims))
 	for _, claim := range claims {

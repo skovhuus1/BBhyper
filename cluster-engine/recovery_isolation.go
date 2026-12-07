@@ -94,6 +94,8 @@ func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, invento
 	var rawSeal []byte
 	var seal QuorumRecoveryHold
 	records := 0
+	claims := make(map[string]Claim)
+	writers := make(map[string]RecoveryActivation)
 	for _, kv := range response.Kvs {
 		if kv.Lease != 0 {
 			return nil, ErrQuorumRecoveryIsolation
@@ -105,8 +107,17 @@ func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, invento
 			rawSeal = kv.Value
 			continue
 		}
+		id := strings.TrimPrefix(string(kv.Key), prefix)
+		if vmID, recovered := strings.CutPrefix(id, recoveredWriterPath); recovered {
+			var writer RecoveryActivation
+			if !uuidPattern.MatchString(vmID) || len(kv.Value) > 8192 || json.Unmarshal(kv.Value, &writer) != nil {
+				return nil, ErrQuorumRecoveryIsolation
+			}
+			writers[vmID] = writer
+			continue
+		}
 		var record clusterRecoveryRecord
-		vm := VM{ClusterID: inventory.ClusterID, ID: strings.TrimPrefix(string(kv.Key), prefix)}
+		vm := VM{ClusterID: inventory.ClusterID, ID: id}
 		if len(kv.Value) > 8192 || json.Unmarshal(kv.Value, &record) != nil ||
 			record.Version != 1 || record.Claim.Revision <= 0 || !record.Claim.Ownership.valid(vm) {
 			return nil, ErrQuorumRecoveryIsolation
@@ -124,12 +135,20 @@ func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, invento
 				return nil, fmt.Errorf("%w: node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node.NodeID)
 			}
 		}
+		claims[id] = ownership.Claim
 		records++
 	}
 	if !seal.Complete || seal.Version != 1 || seal.ClusterID != inventory.ClusterID ||
 		seal.ArchiveSHA256 != inventory.ArchiveSHA256 || seal.SourceEtcd != inventory.SourceEtcd ||
 		seal.TargetEtcd != inventory.TargetEtcd || seal.Claims != records {
 		return nil, ErrOwnershipRecoveryHeld
+	}
+	for id, writer := range writers {
+		// A VM already recovered into the new quorum is not an old
+		// storage writer. Its original owner was checked with the archive.
+		if !writer.valid(VM{ClusterID: inventory.ClusterID, ID: id}, seal) || writer.Previous != claims[id] {
+			return nil, ErrQuorumRecoveryIsolation
+		}
 	}
 	return rawSeal, nil
 }

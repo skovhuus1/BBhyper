@@ -193,14 +193,19 @@ func recoverPlatformVM(ctx context.Context, args []string) error {
 	vmID := flags.String("vm", "", "VM UUID in the backup")
 	source := flags.String("source-node", "", "Source node UUID in the trusted backup receipt")
 	handoff := flags.String("handoff", "", "Completed fencing handoff UUID for a clustered VM")
+	recovery := flags.String("isolation-receipt", "", "Isolation receipt UUID for restoring a VM after total quorum loss")
 	apply := flags.Bool("apply", false, "Register the verified stopped VM on this host")
 	sourceStopped := flags.Bool("source-stopped", false, "Confirm the original host is stopped and cannot access the pool")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *input == "" || !compute.ValidMediaDigest(*digest) || *keyFile == "" ||
-		!compute.ValidID(*vmID) || !compute.ValidID(*source) || (*handoff != "" && !compute.ValidID(*handoff)) {
+		!compute.ValidID(*vmID) || !compute.ValidID(*source) || (*handoff != "" && !compute.ValidID(*handoff)) ||
+		(*recovery != "" && !compute.ValidID(*recovery)) {
 		return errors.New("provide an archive, its trusted SHA-256, the identity file, the VM UUID and the source node UUID")
+	}
+	if *handoff != "" && *recovery != "" {
+		return errors.New("choose either --handoff or --isolation-receipt")
 	}
 	if *apply && !*sourceStopped {
 		return errors.New("--apply requires --source-stopped after taking the original host offline")
@@ -212,7 +217,7 @@ func recoverPlatformVM(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	result, err := compute.RecoverArchivedVM(ctx, *input, *digest, *vmID, *source, *handoff, *apply, identities...)
+	result, err := compute.RecoverArchivedVM(ctx, *input, *digest, *vmID, *source, *handoff, *recovery, *apply, identities...)
 	if err != nil {
 		return err
 	}

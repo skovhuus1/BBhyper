@@ -27,22 +27,22 @@ jobs:
           set -euo pipefail
           umask 077
           export GOMAXPROCS=2 CGO_ENABLED=0
-          test -x /usr/bin/qemu-img && test -x /usr/bin/qemu-nbd && test -x /usr/bin/bwrap
+          test -x /usr/bin/qemu-img && test -x /usr/bin/qemu-nbd && test -x /usr/bin/bwrap && test -x /usr/bin/guestfish
           work=$(mktemp -d /var/tmp/bbh-r.XXXXXX)
           trap 'rm -rf -- "$work"' EXIT
           mkdir "$work/gotmp"
           export GOTMPDIR="$work/gotmp"
           cd "$work"
-          revision=2dc5de589e16218230ca899d2eff377e54871bfc
+          revision=1ad38f74a143898ef8bc0d16647e5616aed156d1
           git init -q source
           cd source
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$revision"
           printf 'BBHyper source %s on %s\n' "$revision" "$(hostname)"
-          BBHYPER_TEST_BOOT_CONTROL=1 go test -p 2 -count=1 -v ./backend/agent -run '^TestNativeBootControlWithoutSystemBus$'
+          BBHYPER_TEST_BOOT_CONTROL=1 go test -p 2 -count=1 -v ./backend/agent -run '^TestNative(BootControlWithoutSystemBus|CancelledRecoveryWorkerStops)$'
           go test -p 2 -count=1 ./backend/api -run '^TestBackupCatalogOrganizationAccess$'
-          BBHYPER_TEST_RECOVERY_DISKS=1 go test -p 2 -count=1 -v ./compute-engine -run '^(TestNativeRecoveryQCOW2Analysis|TestNativeRecoveryDiskInventory|TestNativeReconstructVMFromLocalRecoveryDisk|TestRecoveryGPT|TestRecoveryGPTCopiesDisagree|TestRecoveryExtendedMBR|TestWaitDiskView.*)$'
+          BBHYPER_TEST_RECOVERY_DISKS=1 BBHYPER_TEST_BACKUP_FILES=1 go test -p 2 -count=1 -v ./compute-engine -run '^(TestNativeRecoveryQCOW2Analysis|TestNativeRecoveryDiskInventory|TestNativeReconstructVMFromLocalRecoveryDisk|TestNativeRecoverPreservedQCOW2Files|TestRecoveryGPT|TestRecoveryGPTCopiesDisagree|TestRecoveryExtendedMBR|TestWaitDiskView.*)$'
           bash -n tests/installed-appliance.sh
           bash -n tests/iso_install_smoke.sh
           echo BBHYPER_GAMER_DISK_RECOVERY_COMPLETED

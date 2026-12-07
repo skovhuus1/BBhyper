@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const (
@@ -50,8 +52,46 @@ func CheckVMOwnership(ctx context.Context, d Definition) error {
 	if err != nil {
 		return err
 	}
-	if err := cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership); err != nil {
+	err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership)
+	if errors.Is(err, cluster.ErrOwnershipRecoveryHeld) {
+		err = checkRecoveredDiskOwnership(ctx, node, d)
+		if errors.Is(err, cluster.ErrOwnershipRecoveryHeld) {
+			// The seal can be removed between the two ownership reads.
+			err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership)
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("%w: %w", ErrVMOwnership, err)
+	}
+	return nil
+}
+
+func checkRecoveredDiskOwnership(ctx context.Context, node cluster.NodeBoot, d Definition) error {
+	writer, err := cluster.AuthorizeRecoveredNodeClaim(ctx, ownershipDirectory, node, d.Ownership)
+	if err != nil {
+		return err
+	}
+	if d.ZFSVolume.Valid() {
+		if writer.Disk.Volume != d.ZFSVolume {
+			return cluster.ErrRecoveryDiskUnconfirmed
+		}
+		return nil
+	}
+	if writer.Disk.LocalDiskIdentity == "" {
+		return cluster.ErrRecoveryDiskUnconfirmed
+	}
+	layout, err := InspectVMState("/var/lib", d.ID)
+	if err != nil || !layout.Disk {
+		return errors.Join(cluster.ErrRecoveryDiskUnconfirmed, err)
+	}
+	file, _, err := openImportDisk(layout.diskPath)
+	if err != nil {
+		return errors.Join(cluster.ErrRecoveryDiskUnconfirmed, err)
+	}
+	defer file.Close()
+	identity, err := storage.LocalDiskIdentity(ctx, file)
+	if err != nil || identity != writer.Disk.LocalDiskIdentity {
+		return errors.Join(cluster.ErrRecoveryDiskUnconfirmed, err)
 	}
 	return nil
 }

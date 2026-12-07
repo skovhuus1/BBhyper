@@ -313,7 +313,10 @@ async function check(browser, language, width) {
     await page.reload();
     const storagePage = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
       .getByRole("button", { name: t("Lager", "Storage"), exact: true });
-    await storagePage.click();
+    const recoveryPage = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
+      .getByRole("button", { name: t("Gendannelsescenter", "Recovery Center"), exact: true });
+    if (language === "da") await storagePage.click();
+    else await recoveryPage.click();
     const recovery = page.getByRole("region", { name: t("VM-diske til gendannelse", "VM disks for recovery") });
     const scan = recovery.getByRole("button", { name: t("Find VM-diske", "Find VM disks"), exact: true });
     assert.equal(recoveryReads, 0);
@@ -336,6 +339,7 @@ async function check(browser, language, width) {
     const queuedRecovery = page.waitForResponse(response => response.url().endsWith("/disk-imports") && response.status() === 202);
     await restore.getByRole("button", { name: t("Prøv samme gendannelse igen", "Retry the same recovery") }).click();
     await queuedRecovery;
+    await restore.waitFor({ state: "hidden" });
     assert.equal(recoveryRequests.length, 2);
     assert.deepEqual(recoveryRequests[0], recoveryRequests[1]);
     const { id: recoveryID, ...options } = recoveryRequests[1];

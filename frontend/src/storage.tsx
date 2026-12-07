@@ -81,7 +81,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
         {!current && <p className="empty">{t("Viser senest kendte lagerinventar. Den aktuelle sundhed er ukendt.",
           "Showing the last known storage inventory. Current health is unknown.")}</p>}
         {canReadRecoveryDisks && host.capabilities.recoveryDiskInventory &&
-          <RecoveryDisks hostId={host.id} current={current} capacity={capacity} t={t}
+          <RecoveryDisks key={host.id} hostId={host.id} current={current} capacity={capacity} t={t}
             csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
             uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />}
         {host.capabilities.multipath && <Multipath inventory={host.capabilities.multipath} hostId={host.id}

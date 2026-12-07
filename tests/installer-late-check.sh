@@ -32,6 +32,9 @@ umask 022
 cp /bbh-ci-test /target/usr/lib/bbhyper/bbh-ci-test
 chmod 0755 /target/usr/lib/bbhyper/bbh-ci-test
 install -m 0755 /bbh-ci-boot-update /target/usr/lib/bbhyper/bbh-ci-boot-update
+if [ -f /bbh-ci-management-recovery ]; then
+    install -m 0755 /bbh-ci-management-recovery /target/usr/lib/bbhyper/bbh-ci-management-recovery
+fi
 install -m 0600 /bbh-ci-boot-package.tar.zst /target/usr/lib/bbhyper/bbh-ci-boot-package.tar.zst
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso
 if [ -f /bbh-ci-managed-join ]; then
@@ -104,5 +107,14 @@ StandardError=journal+console
 [Install]
 WantedBy=multi-user.target
 UNIT
+if [ -f /bbh-ci-role ]; then
+    install -d /target/etc/systemd/system/bbh-ci-test.service.d
+    cat > /target/etc/systemd/system/bbh-ci-test.service.d/90-ci-result-port.conf <<'UNIT'
+[Service]
+StandardOutput=tty
+StandardError=inherit
+TTYPath=/dev/ttyS1
+UNIT
+fi
 mkdir -p /target/etc/systemd/system/multi-user.target.wants
 ln -s ../bbh-ci-test.service /target/etc/systemd/system/multi-user.target.wants/bbh-ci-test.service

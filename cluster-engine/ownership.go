@@ -220,6 +220,18 @@ func (s *OwnershipStore) read(ctx context.Context, vm VM) (Ownership, int64, err
 	if result.Header == nil || result.Header.ClusterId != s.clusterID {
 		return Ownership{}, 0, ErrConsensusIdentity
 	}
+	// Inspect the seal at the same linearizable revision as the claim.
+	// Use range reads so the client can retry during a member failure.
+	seal, err := s.kv.Get(ctx, clusterRecoverySeal(vm.ClusterID), clientv3.WithRev(result.Header.Revision), clientv3.WithCountOnly())
+	if err != nil {
+		return Ownership{}, 0, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+	}
+	if seal.Header == nil || seal.Header.ClusterId != s.clusterID {
+		return Ownership{}, 0, ErrConsensusIdentity
+	}
+	if seal.Count != 0 {
+		return Ownership{}, 0, ErrOwnershipRecoveryHeld
+	}
 	return decodeOwnership(vm, result.Kvs)
 }
 
@@ -248,7 +260,9 @@ func (s *OwnershipStore) writeOwnership(ctx context.Context, entry Ownership, re
 	key := entry.Claim.VM.key()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	conditions = append(conditions, clientv3.Compare(clientv3.ModRevision(key), "=", revision))
+	conditions = append(conditions,
+		clientv3.Compare(clientv3.Version(clusterRecoverySeal(entry.Claim.VM.ClusterID)), "=", 0),
+		clientv3.Compare(clientv3.ModRevision(key), "=", revision))
 	changes := append([]clientv3.Op{clientv3.OpPut(key, string(body))}, effects...)
 	result, err := s.kv.Txn(ctx).If(conditions...).Then(changes...).Commit()
 	if err != nil {

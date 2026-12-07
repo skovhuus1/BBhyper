@@ -43,6 +43,13 @@ export function errorText(error: unknown, t: Translate) {
       "The gateway change could not be confirmed. Check its status before trying again.");
     case "management_gateway_local_only": return t("Brug den lokale værtskonsol på denne vært.", "Use the local console on this host.");
     case "management_gateway_unavailable": return t("Værtens gatewaystatus kunne ikke hentes.", "The host gateway status could not be retrieved.");
+    case "quorum_recovery_unsupported": return t("Opdatér værtens agent for at læse klyngegendannelse.", "Update the host agent to read quorum recovery.");
+    case "quorum_recovery_unavailable": return t("Værten kunne ikke bekræfte klyngegendannelsen. Prøv igen eller vælg en anden vært.", "The host could not confirm quorum recovery. Try again or select another host.");
+    case "quorum_recovery_administrator_required": return t("Vælg en vært med quorumadministration.", "Select a quorum administration host.");
+    case "quorum_recovery_writer_changed": return t("VM’ens ejerskab er ændret. Opdatér status, og kontrollér den aktuelle ejer.", "The VM ownership changed. Refresh the status and verify the current owner.");
+    case "quorum_recovery_disk_unconfirmed": return t("Den oprindelige skrivbare disk kunne ikke bekræftes.", "The original writable disk could not be confirmed.");
+    case "quorum_recovery_vm_unavailable": return t("Den gendannede VM blev ikke fundet på værten.", "The recovered VM was not found on this host.");
+    case "quorum_recovery_finalizing": return t("Quorum afslutter gendannelsen. Opdatér status om lidt.", "Quorum is finalizing recovery. Refresh the status shortly.");
     case "quorum_status_unsupported": return t("Værtsagenten understøtter endnu ikke quorumstatus.", "This host agent does not support quorum status yet.");
     case "quorum_host_unavailable": return t("Værtsagentens quorumstatus kunne ikke hentes.", "The host agent could not provide its quorum status.");
     case "invalid_quorum_membership": return t("Kontrollér klynge, medlemsoplysninger og bekræftelse.", "Check the cluster, member details and confirmation.");
@@ -156,6 +163,7 @@ export function errorText(error: unknown, t: Translate) {
     case "host_restart_update_pending": return t("Der ligger en opdatering klar til næste opstart. Vælg Genstart og installér under Værternes opstartopdateringer.", "An update is ready for the next boot. Choose Reboot and install under Host boot updates.");
     case "host_restart_backup_active": return t("En backupoverførsel er i gang. Når den er færdig, kan du bede om genstart igen.", "A backup transfer is in progress. Request another restart when it finishes.");
     case "host_restart_workloads_active": return t("Aktive eller ventende gæster blokerer genstart. Luk gæsterne ned og opret en ny genstart.", "Active or pending guests prevent restarting. Shut them down and request a new restart.");
+    case "management_recovered": return t("Opgaven blev sat i bero, da management blev gendannet. Kontrollér status på værten, før du genoptager opgaven.", "The job was held when management was recovered. Check the host status before resuming the job.");
     case "host_restart_unconfirmed": return t("BBHyper afventer en bekræftet ny opstart fra værten.", "BBHyper is waiting for the host to confirm a new boot.");
     case "host_restart_failed": return t("Værten kunne ikke gennemføre genstarten.", "The host could not complete the restart.");
     case "host_restart_unavailable":
@@ -190,6 +198,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
     case "vm_storage_balance_changed": return t("Betingelserne for automatisk flytning ændrede sig, før flytningen begyndte.", "The conditions for automatic balancing changed before the move began.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
+    case "vm_ownership_recovery_held": return t("Klyngens VM-ejerskab gennemgås efter gendannelse. Kontrollér lager og fencing, før VM’en startes.", "The cluster’s VM ownership is under recovery review. Verify storage and fencing before starting the VM.");
     case "vm_ownership_unconfirmed": return t("Klyngen kunne ikke bekræfte, at denne vært må betjene VM’en.", "The cluster could not confirm that this host can operate the VM.");
     case "vm_storage_live_inactive": return t("Start VM’en før liveflytning af systemdisken.", "Start the VM before moving its system disk live.");
     case "vm_storage_live_cancel_committed": return t("Værten var begyndt at skifte systemdisk, da annulleringen kom frem.", "The host had started switching the system disk when cancellation arrived.");

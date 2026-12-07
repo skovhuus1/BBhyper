@@ -23,6 +23,7 @@ type s3ArchiveWriter struct {
 	key        string
 	file       *os.File
 	partSize   int64
+	growParts  bool
 	pending    int64
 	uploadID   string
 	parts      []types.CompletedPart
@@ -43,7 +44,7 @@ func (r *s3Repository) uploadArchive(id string, maximumBytes uint64, write func(
 		return s3ArchiveRef{}, err
 	}
 	partSize := max(uint64(s3MinimumPartBytes), min(uint64(s3MaximumPartBytes), maximumBytes/9500+1))
-	writer := &s3ArchiveWriter{repository: r, key: r.archiveKey(id), file: file, partSize: int64(partSize)}
+	writer := &s3ArchiveWriter{repository: r, key: r.archiveKey(id), file: file, partSize: int64(partSize), growParts: maximumBytes == 0}
 	defer writer.abort()
 	if err := write(writer); err != nil {
 		return s3ArchiveRef{}, err
@@ -108,6 +109,11 @@ func (w *s3ArchiveWriter) flush() error {
 		return ErrS3Repository
 	}
 	w.parts = append(w.parts, types.CompletedPart{ETag: result.ETag, PartNumber: number})
+	// Grow the part size when the source has no size estimate, such as a
+	// streamed database dump. Small archives still use a small local spool.
+	if w.growParts && len(w.parts)%32 == 0 {
+		w.partSize = min(w.partSize*2, int64(s3MaximumPartBytes))
+	}
 	if err := w.file.Truncate(0); err != nil {
 		return err
 	}

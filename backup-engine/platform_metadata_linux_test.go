@@ -40,6 +40,46 @@ func platformMetadataTestRoot(t *testing.T, database bool) (string, PlatformMeta
 	return root, header
 }
 
+func TestPlatformMetadataReadVMDefinition(t *testing.T) {
+	root, header := platformMetadataTestRoot(t, false)
+	active := "baf59d20-6301-428d-bbed-f42256d92eb1"
+	retired := "c7dc2e79-84a9-448e-88fb-f0883b7465ce"
+	definitions := filepath.Join(root, "etc/bbhyper/vms")
+	if err := os.Mkdir(filepath.Join(definitions, ".deleted"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		active + ".json":                "the selected VM definition",
+		retired + ".json":               "the retired VM definition",
+		".deleted/" + retired + ".json": "{}",
+	} {
+		if err := os.WriteFile(filepath.Join(definitions, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "backup.age")
+	receipt, err := capturePlatformMetadata(t.Context(), root, bundle, header, identity.Recipient(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, receipt.SHA256, active, identity)
+	if read != receipt || string(vm.Config) != "the selected VM definition" || vm.LocalDiskIdentity != "" || err != nil {
+		t.Fatalf("read a single verified definition: %+v, %q, %v", read, vm.Config, err)
+	}
+	if _, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, receipt.SHA256, retired, identity); vm.Config != nil ||
+		!errors.Is(err, ErrPlatformVMDefinitionUnavailable) {
+		t.Fatalf("retired VM definition was available: %q, %v", vm.Config, err)
+	}
+	if _, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, strings.Repeat("0", 64), active, identity); vm.Config != nil ||
+		!errors.Is(err, ErrPlatformMetadataIntegrity) {
+		t.Fatalf("returned unauthenticated VM definition: %q, %v", vm.Config, err)
+	}
+}
+
 func TestPlatformMetadataEncryptedAndStaged(t *testing.T) {
 	root, header := platformMetadataTestRoot(t, true)
 	if err := os.Symlink("/etc/passwd", filepath.Join(root, "etc/bbhyper/vms/skipped.link")); err != nil {

@@ -15,6 +15,5 @@ Restart=on-failure
 RestartSec=10min
 ExecStart=/usr/lib/bbhyper/bbhyper-compute metadata run-scheduled
 ProtectSystem=full
-PrivateNetwork=yes
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

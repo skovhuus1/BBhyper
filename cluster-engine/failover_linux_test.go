@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -35,10 +36,16 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
 	t.Run("automatic HA recovery", func(t *testing.T) { testNativeVMFailover(t, "automatic") })
+	t.Run("quorum archive recovery", func(t *testing.T) { testNativeVMFailover(t, "quorum") })
+	t.Run("quorum recovered VM restart", func(t *testing.T) { testNativeVMFailover(t, "quorum_restart") })
+	t.Run("quorum recovered VM takeover", func(t *testing.T) { testNativeVMFailover(t, "quorum_takeover") })
+	t.Run("quorum recovered VM verification", func(t *testing.T) { testNativeVMFailover(t, "quorum_readiness") })
+	t.Run("quorum recovered VM finalization", func(t *testing.T) { testNativeVMFailover(t, "quorum_finalize") })
 }
 
 func testNativeVMFailover(t *testing.T, mode string) {
-	ha := mode != "manual"
+	quorumRecovery := strings.HasPrefix(mode, "quorum")
+	ha := mode == "approved" || mode == "automatic"
 	automatic := mode == "automatic"
 	checkAdapters := mode == "approved" && os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"
 	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
@@ -50,12 +57,12 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		identity    = "/etc/bbhyper-agent"
 		ownership   = "/etc/bbhyper/ownership"
 	)
-	for _, directory := range []string{identity, ownership} {
+	for _, directory := range []string{identity, ownership, hostQuorumAdminDir, "/etc/bbhyper/fencing"} {
 		if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("the failover fixture requires an unused directory %s: %v", directory, err)
 		}
 	}
-	store, _, _, authority, configuration, nodeCert := newOwnershipTestClusterWithObserver(t, etcd)
+	store, members, _, authority, configuration, nodeCert := newOwnershipTestClusterWithObserver(t, etcd)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	run := func(name string, args ...string) []byte {
@@ -73,7 +80,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	}
 	source := NodeBoot{NodeID: fixtureID(73), BootID: fixtureID(74)}
 	destination := NodeBoot{NodeID: fixtureID(75), BootID: strings.TrimSpace(string(boot))}
-	if ha {
+	if ha || quorumRecovery {
 		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
 	}
 	previous, err := store.Bootstrap(ctx, vm, source)
@@ -140,6 +147,12 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		"version": 3, "id": vm.ID, "name": "Fenced ZFS takeover", "vcpus": 1,
 		"memoryMiB": 128, "diskGiB": 1, "zfsVolume": volume.Ref, "ownership": previous,
 	}
+	if quorumRecovery {
+		machine["startPolicy"] = map[string]any{"autostart": true}
+		archive := captureClusterRecoveryArchive(t, run, compute, files, source.NodeID, vm.ID, machine)
+		testNativeVMQuorumArchive(t, ctx, run, etcd, compute, archive, definition, unit, volume, configuration, members, previous, destination, mode)
+		return
+	}
 	const additionalVLAN = 3425
 	destinationGroup := network.PortGroup{VLAN: additionalVLAN, Name: "Failover fixture", Generation: network.GroupRevision("ha-secondary")}
 	groupFile := filepath.Join(network.GroupsDir, fmt.Sprintf("%d.json", additionalVLAN))
@@ -156,13 +169,41 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		machine["networkGeneration"] = network.GroupRevision("builtin:1")
 		machine["additionalNetworkAdapters"] = []network.VMPort{{Slot: 1, VLAN: additionalVLAN, Generation: destinationGroup.Generation}}
 	}
+	var archiveArgs []string
+	handoff := Handoff{ID: fixtureID(76), Previous: previous, Destination: destination}
+	var rejectArchive func(string, ...string)
+	if !ha {
+		original := maps.Clone(machine)
+		original["startPolicy"] = map[string]any{"autostart": true}
+		archiveArgs = captureClusterRecoveryArchive(t, run, compute, files, source.NodeID, vm.ID, original)
+		rejectArchive = func(want string, args ...string) {
+			t.Helper()
+			arguments := append(append([]string{}, archiveArgs...), "--apply", "--source-stopped")
+			out, err := exec.CommandContext(ctx, compute, append(arguments, args...)...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), want) {
+				t.Fatalf("expected archive registration to fail with %q: %v\n%s", want, err, out)
+			}
+			if _, err := os.Stat(definition); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("rejected archive registration published a definition: %v", err)
+			}
+		}
+		var preview struct {
+			State           string
+			SourceOwnership Claim
+		}
+		if err := json.Unmarshal(run(compute, archiveArgs...), &preview); err != nil ||
+			preview.State != "awaiting-fenced-handoff" || preview.SourceOwnership != previous {
+			t.Fatalf("archive did not report the verified source ownership: %+v, %v", preview, err)
+		}
+		rejectArchive("requires --handoff")
+		rejectArchive(ErrFencingUnconfirmed.Error(), "--handoff", handoff.ID)
+	}
 	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	revision := func() string {
 		t.Helper()
 		return strings.TrimSpace(string(run(compute, "definition-revision", vm.ID)))
 	}
 	before := revision()
-	handoff := Handoff{ID: fixtureID(76), Previous: previous, Destination: destination}
 	args := []string{"vm-ownership-activate", "--vm", vm.ID, "--cluster", vm.ClusterID, "--handoff", handoff.ID, "--previous-revision"}
 	reject := func(want string, rev string) {
 		t.Helper()
@@ -419,26 +460,54 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		}
 		t.Log("BBHYPER_HA_MULTIPLE_ADAPTERS_OK")
 	}
-	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer serial.Close()
-	if err := serial.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	reader := bufio.NewReader(io.LimitReader(serial, 8192))
-	for {
-		frame, err := reader.ReadString('!')
+	if !ha {
+		run("systemctl", "stop", unit)
+		if err := os.Remove(definition); err != nil {
+			t.Fatal(err)
+		}
+		rejectArchive(ErrOwnershipConflict.Error(), "--handoff", fixtureID(78))
+		writeQuorumFixture(t, identity+"/agent-id", []byte(fixtureID(78)+"\n"))
+		rejectArchive(ErrOwnershipConflict.Error(), "--handoff", handoff.ID)
+		writeQuorumFixture(t, identity+"/agent-id", []byte(destination.NodeID+"\n"))
+		run("zfs", "set", "readonly=on", volume.Dataset)
+		rejectArchive("read-write", "--handoff", handoff.ID)
+		run("zfs", "set", "readonly=off", volume.Dataset)
+
+		apply := append(archiveArgs, "--apply", "--source-stopped", "--handoff", handoff.ID)
+		for _, want := range []string{"registered", "already-registered"} {
+			var got struct {
+				State           string
+				HandoffID       string
+				Ownership       Claim
+				SourceOwnership Claim
+			}
+			err := json.Unmarshal(run(compute, apply...), &got)
+			if err != nil || got.State != want || got.HandoffID != handoff.ID || got.Ownership != claim || got.SourceOwnership != previous {
+				t.Fatalf("archive registration %s: %+v, %v", want, got, err)
+			}
+		}
+		body, err := os.ReadFile(definition)
 		if err != nil {
-			t.Fatalf("the original disk did not boot: %v", err)
+			t.Fatal(err)
 		}
-		if frame == "BBH!" {
-			break
+		var recovered struct {
+			Ownership   Claim
+			StartPolicy struct{ Autostart bool }
 		}
+		if err := json.Unmarshal(body, &recovered); err != nil || recovered.StartPolicy.Autostart || recovered.Ownership != claim {
+			t.Fatalf("restored definition retained autostart or lost the adopted claim: %+v, %v", recovered, err)
+		}
+		if got := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", unit))); got != "0" {
+			t.Fatalf("registering archived metadata started the VM: PID %s", got)
+		}
+		run(compute, "start", vm.ID)
 	}
+	verifyNativeGuestBoot(t, ctx, vm.ID)
 	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the source claim regained write access: %v", err)
+	}
+	if !ha {
+		t.Log("BBHYPER_ARCHIVED_CLUSTER_VM_BOOTED_WITH_FENCED_OWNERSHIP")
 	}
 	if ha {
 		state, err := store.Observe(ctx, vm)
@@ -463,6 +532,60 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			t.Fatalf("retry restarted a deliberately stopped HA guest: %s", actual)
 		}
 	}
+}
+
+func verifyNativeGuestBoot(t *testing.T, ctx context.Context, vmID string) {
+	t.Helper()
+	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vmID+"/serial.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serial.Close()
+	if err := serial.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(io.LimitReader(serial, 8192))
+	for {
+		frame, err := reader.ReadString('!')
+		if err != nil {
+			t.Fatalf("the original disk did not boot: %v", err)
+		}
+		if frame == "BBH!" {
+			return
+		}
+	}
+}
+
+func captureClusterRecoveryArchive(t *testing.T, run func(string, ...string) []byte,
+	compute, directory, source, vm string, machine map[string]any) []string {
+	t.Helper()
+	config := filepath.Join(directory, "original")
+	agent := filepath.Join(directory, "original-agent")
+	for _, dir := range []string{filepath.Join(config, "vms"), agent} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeQuorumFixture(t, filepath.Join(config, "vms", vm+".json"), quorumFixtureJSON(t, machine))
+	writeQuorumFixture(t, filepath.Join(config, "compute-only"), nil)
+	writeQuorumFixture(t, filepath.Join(config, "version"), []byte("BBHyper 0.1.0\n"))
+	writeQuorumFixture(t, filepath.Join(agent, "agent-id"), []byte(source+"\n"))
+	key, archive := filepath.Join(directory, "identity"), filepath.Join(directory, "archive.age")
+	recipient := strings.TrimSpace(string(run(compute, "backup", "offsite-keygen", "--file", key)))
+	output := run("unshare", "--mount", "--propagation", "private", "bash", "-ec",
+		`mount --bind "$1" /etc/bbhyper
+mount --bind "$2" /etc/bbhyper-agent
+shift 2
+exec "$@"`, "archived-cluster-fixture", config, agent, compute, "metadata", "capture", "--output", archive, "--recipient", recipient)
+	var receipt struct {
+		Node   string
+		SHA256 string
+	}
+	if err := json.Unmarshal(output, &receipt); err != nil || receipt.Node != source || len(receipt.SHA256) != 64 {
+		t.Fatalf("capture from original cluster host: %+v, %v", receipt, err)
+	}
+	return []string{"metadata", "recover-vm", "--input", archive, "--sha256", receipt.SHA256,
+		"--identity-file", key, "--vm", vm, "--source-node", source}
 }
 
 func installNativeHATimerFixture(t *testing.T, timer, service string) {

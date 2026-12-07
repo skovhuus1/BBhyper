@@ -65,7 +65,7 @@ func collectRecoveryDisks(ctx context.Context, definitions, stateRoot, runtimeRo
 		if err != nil {
 			return nil, err
 		}
-		directory, err := managedVMStateDirectory(root, stateRoot, id)
+		directory, err := storage.ManagedVMStateDirectory(root, stateRoot, id)
 		if err != nil && !errors.Is(err, ErrVMStateLayout) {
 			return nil, err
 		}

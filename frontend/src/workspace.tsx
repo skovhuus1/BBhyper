@@ -38,8 +38,9 @@ const PXERegistration = lazy(() => import("./managed-host-profile").then(module 
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
 const Quorum = lazy(() => import("./quorum"));
+const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
+type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -129,6 +130,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const supportCSRF = user.permissions.includes("hosts.support.download") ? csrf : undefined;
   const canOpenHostConsole = user.permissions.includes("hosts.console.root");
   const canManageQuorum = user.permissions.includes("clusters.quorum.manage");
+  const canReadRecoveryDisks = user.permissions.includes("backups.restore");
+  const canOpenRecovery = canRead && (canManageQuorum || canReadRecoveryDisks);
   const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
@@ -157,6 +160,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canImport = user.permissions.includes("media.import");
   const canDeleteISO = user.permissions.includes("media.delete");
   const canReadJobs = user.permissions.includes("tasks.read");
+  const recoveryCSRF = canReadRecoveryDisks && canCreateVM && canReadJobs ? csrf : undefined;
   const canReadBackups = user.permissions.includes("backups.read");
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -695,6 +699,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <div className="nav-group">
           <h2>{t("Drift", "Operations")}</h2>
           {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
+          {canOpenRecovery && <button className="nav-item" aria-current={activeView === "recovery" ? "page" : undefined} onClick={() => navigate("recovery")}>{glyph("list")}{t("Gendannelsescenter", "Recovery Center")}</button>}
           {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {canReadJobs && <button className="nav-item" aria-current={showingJobs ? "page" : undefined} onClick={() => {
@@ -820,8 +825,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
-            canReadRecoveryDisks={user.permissions.includes("backups.restore")}
-            recoveryCSRF={canCreateVM && canReadJobs && user.permissions.includes("backups.restore") ? csrf : undefined}
+            canReadRecoveryDisks={canReadRecoveryDisks} recoveryCSRF={recoveryCSRF}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""} language={language} t={t} />
@@ -835,6 +839,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canRetain={user.permissions.includes("backups.retention")}
               canManageRepositories={user.permissions.includes("backups.repositories.manage")}
               openJob={canReadJobs ? showJob : undefined} />
+          </Suspense> :
+          view === "recovery" && canOpenRecovery ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser gendannelsescenter…", "Loading Recovery Center…")}</p>}>
+            <RecoveryCenter hosts={hosts} loaded={data !== null} canReadQuorum={canManageQuorum}
+              canReadDisks={canReadRecoveryDisks} language={language} t={t} csrf={csrf}
+              recoveryCSRF={recoveryCSRF} onQueued={showJob} />
           </Suspense> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />

@@ -4,6 +4,13 @@ umask 077
 
 probe=$1
 [[ -x $probe ]]
+metadata=()
+if [[ -n ${2:-} ]]; then
+    binary=$(realpath -- "$2")
+    test -x "$binary"
+    script=$(realpath -- "$(dirname -- "$0")/platform-metadata-systemd.sh")
+    metadata+=(--setenv="BBHYPER_TEST_METADATA_COMPUTE=$binary" --setenv="BBHYPER_TEST_METADATA_TIMER=$script")
+fi
 user=bbhcifsfixture
 if id "$user" >/dev/null 2>&1; then
     echo 'The SMB repository test requires a disposable host without the fixture account.' >&2
@@ -81,5 +88,5 @@ systemd-run --unit "$unit" --quiet --collect --wait --pipe --service-type=exec \
     --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectControlGroups=yes \
     '--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
     --setenv="BBHYPER_TEST_SMB_SETUP_CREDENTIALS=$work/password" --setenv="BBHYPER_TEST_SMB_SETUP_SERVER_DIR=$work/share" \
-    "$work/probe.test" -test.v -test.run '^Test(SMBConnectionRequest|NativeSMBRepositorySetup)$' -test.timeout 65s
+    "${metadata[@]}" "$work/probe.test" -test.v -test.run '^Test(SMBConnectionRequest|NativeSMBRepositorySetup)$' -test.timeout 150s
 echo BBHYPER_NATIVE_SMB_SETUP_SYSTEMD_OK

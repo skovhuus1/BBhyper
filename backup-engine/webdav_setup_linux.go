@@ -35,6 +35,21 @@ func RegisterWebDAVRepository(ctx context.Context, request WebDAVRegistrationReq
 	return registerWebDAVRepository(ctx, ManagedRepositoriesDir, request)
 }
 
+func RegisterNativeBackupRepositoryFile(ctx context.Context, filename string) (WebDAVRepositoryCheck, error) {
+	raw, err := readPrivateConfig(filename, WebDAVConnectionRequestLimit)
+	if err != nil {
+		return WebDAVRepositoryCheck{}, err
+	}
+	defer clear(raw)
+	var request WebDAVRegistrationRequest
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || !request.Native {
+		return WebDAVRepositoryCheck{}, ErrNativeBackupNode
+	}
+	return RegisterWebDAVRepository(ctx, request)
+}
+
 func registerWebDAVRepository(ctx context.Context, config string, request WebDAVRegistrationRequest) (WebDAVRepositoryCheck, error) {
 	if !request.Valid() {
 		return WebDAVRepositoryCheck{}, ErrWebDAVRepository

@@ -185,6 +185,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/network/management-gateway", s.hostManagementGateway)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/management-gateway", s.hostManagementGateway)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/quorum", s.getQuorumObservation)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/quorum-recovery", s.getQuorumRecovery)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/quorum-recovery/verify", s.verifyQuorumRecovery)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/quorum-membership", s.submitQuorumMembership)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-quorum-membership", s.resumeQuorumMembership)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/provision-quorum-member", s.submitQuorumProvision)

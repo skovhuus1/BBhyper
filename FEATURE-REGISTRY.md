@@ -244,12 +244,14 @@ CPU- og RAM-reservationer, prioritering og grænser.
 
 Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
-- Implementering — In development
-- Test — KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.
+- Implementering — Implemented
+- Test — Den versionsbundne KVM-installationsprøve verificerede hotplug gennem management-API, jobkø og værtsagent med målinger inde i den kørende Linux-gæst.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
 - Rolle — Infrastructure Operator
+- Verificerede versioner — 0.1.0-dev.145
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/13)
+- Verifikationsbevis — Den signerede dev.145-kilde bestod den installerede KVM-prøve. Samme Linux-opstart registrerede flere vCPU’er, 128 MiB ekstra RAM, et nyt netkort og to SCSI-datadiske. Prøven afviste hotplug på en VM uden understøttelse og læste begge diskes skrivninger efter kold opstart. [Versionsbundet installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)
 - Verifikationsbevis — Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.
 - Verifikationsbevis — Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.
 - Verifikationsbevis — Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.
@@ -264,12 +266,14 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 Dynamisk hukommelsesstyring.
 
-- Implementering — In development
-- Test — På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.
+- Implementering — Implemented
+- Test — Versionsbundet QEMU/KVM-test verificerede ændring via QMP og inde i samme kørende Linux-gæst samt afslag under konfigureret minimum.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæstedriver og VirtIO-balloon
 - Rolle — Infrastructure Operator
+- Verificerede versioner — 0.1.0-dev.145
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/14)
+- Verifikationsbevis — I dev.145 bekræftede TestNativeMemoryBalloon, at RAM kunne sænkes og hæves i samme opstart, at et mål under minimum blev afvist, og at det gemte mål blev brugt ved næste opstart. [Versionsbundet KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)
 - Verifikationsbevis — TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30.
 
 **Acceptkriterier**
@@ -1314,7 +1318,7 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Skrivebeskyttet diskidentifikation, manuel gendannelse fra panelet og opstart fra en verificeret diskkopi er afprøvet. Krypteret backup til et registreret lokalt mål og offline-klargøring er afprøvet. Fuld genaktivering fra metadata på en geninstalleret vært afventer.
+- Test — Skrivebeskyttet diskidentifikation, gendannelse fra panelet, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Lokal genregistrering af bevarede OpenZFS-volumener og lokale QCOW2-diske er afprøvet. Den lokale master kan gendannes fra database og nøgler med en vedvarende genoptagelsestilstand. En erstatningsvært kan genregistrere en klynge-VM med et fencing-bevis fra det fungerende quorum. Ejerskabsdata fra et snapshot kan gennemgås offline og opbevares under spærring i et nyt, autentificeret quorum. Det nye quorum kan gemme en tidsbegrænset isoleringskvittering fra et uafhængigt adgangsinventar og fysiske Redfish-kontroller. Under quorumgendannelse kan en erstatningsvært genregistrere en enkelt VM med den oprindelige disk og nyt skriveejerskab for sin aktuelle opstart. En planlagt genstart kan spærre VM’en på den aktuelle opstart og genåbne den på samme vært efter nyt isoleringsbevis. En ny erstatningsvært kan efter et uplanlagt udfald overtage en allerede gendannet VM med den seneste ejers arkiv, den oprindelige disk og en isoleringskvittering bundet til den aktuelle ejerskabsrevision. Den aktuelle ejer kan verificere en gendannet VM og dens oprindelige disk, mens gæsten kører. En revisionsfast quorumrapport viser de verificerede VM’er og dem, der stadig mangler genregistrering eller kontrol. Når alle ejere er verificeret, kan klyngen vende tilbage til normal ejerskabsstyring med en frisk isoleringskvittering og genoptagelige klargøringsbatch. Gendannelsescentret viser rapporten og sender kontrollen til den VM-ejer, management har registreret i organisationen. Samlet præproduktionstest med fysisk Redfish og lagerisolation afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
@@ -1322,11 +1326,20 @@ Backup af hele platformens konfiguration.
 - Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
 - Verifikationsbevis — Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).
 - Verifikationsbevis — På gamer-pc’en startede QEMU en ny VM uden netværk fra en selvstændig kopi af en lokal systemdisk. Prøven bekræftede uændret kilde og sikker gentagelse med samme nye UUID.
+- Verifikationsbevis — Gamer-PC’en genregistrerede den samme VM fra arkivet på OpenZFS, ext4 og XFS og startede en KVM-gæst fra originaldisken. Den native ISO-kørsel bestod med den seneste QCOW2-kandidat. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47771953320/job/146470241576).
 - Verifikationsbevis — Chromium på Gamer-PC’en afprøvede dansk desktop og engelsk mobil. Panelet sendte den valgte systemdisk og dens revision med samme opgave-id ved genforsøg. En rolle uden VM-oprettelsesrettighed kunne stadig søge, og panelprøven brugte test-API. Linux-prøven afviste forældet diskrevision og ændret kapacitet, før den kopierede og startede en VM med netværket frakoblet.
+- Verifikationsbevis — Den samlede ISO-prøve med quorumsnapshot bestod offlineinstallation og genstart af alle fire værtsroller samt RAID 1 i BIOS og UEFI. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47760746563/job/146434369324).
+- Verifikationsbevis — På Gamer-PC’en afprøvede Chromium den nye quorumrapport på dansk desktop og engelsk mobil med test-API. En separat PostgreSQL 17-prøve med testagent over mTLS afviste forkert organisation og rolle, manglende CSRF samt kontrol af en VM, der ikke var registreret hos ejeren.
+- Verifikationsbevis — GitHubs native OpenZFS-prøve læste værtsagentens quorumrapport før og efter kontrol af den kørende VM, bekræftede begrænsningen for en vært uden administratorprofil og læste inaktiv status efter frigivelse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47807868755/job/146590375844).
 - Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.
 - Verifikationsbevis — Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.
 - Verifikationsbevis — Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt.
 - Verifikationsbevis — På gamer-pc’en startede en rigtig systemd-timer backupen på et registreret mål. Da målet var optaget, prøvede systemd igen. En gentagelse samme UTC-dag genbrugte den verificerede generation, og VM-definitionen blev gendannet fra den krypterede kopi.
+- Verifikationsbevis — Gamer-pc’en publicerede via en rigtig systemd-timer til OpenSSH SFTP og genbrugte generationen ved gentagelse. En særskilt SSH-adgang hentede den krypterede backup, og prøven afviste forkert checksum og ændret arkiv.
+- Verifikationsbevis — Gamer-pc’en brugte et registreret NFS 4.2-mål og et krypteret SMB 3.1.1-mål med Samba. Den rigtige systemd-timer publicerede én generation pr. mål ved genforsøg. CLI’en hentede, verificerede og dekrypterede begge kopier. Prøverne afviste afbrudt publicering, ændrede bytes og ændret kvittering.
+- Verifikationsbevis — På Gamer-pc’en verificerede en TLS-forbindelse til MinIO multipart-upload, samtidige genforsøg, afbrudt overførsel og gendannelse fra en betroet kvittering. Med Object Lock overlevede den beskyttede generation en slettemarkør. Den faktiske systemd-timer publicerede én S3-generation ved to gennemførte kørsler.
+- Verifikationsbevis — Gamer-pc’en afprøvede backupnodens TLS-modtager, eksporttoken og lagergrænse. Samme backup kunne hentes efter genforsøg fra en selvstændig registrering. Modtageren afviste overskrivning og et token fra en anden eksport. CLI’en afviste ændrede bytes og verificerede en daglig generation oprettet af den faktiske systemd-timer.
+- Verifikationsbevis — Gamer-PC’en tog et krypteret snapshot fra en autentificeret quorumleder med to af tre medlemmer tilgængelige. Både etcd 3.5.16 og 3.6.16 bevarede VM’ens ejerskab efter gendannelse i en uafhængig instans. Prøven afviste en ny generation, da kun én stemme var tilbage.
 
 **Acceptkriterier**
 

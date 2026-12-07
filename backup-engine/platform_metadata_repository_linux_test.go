@@ -15,14 +15,17 @@ import (
 
 func TestPlatformMetadataGenerationIsStablePerNodeAndUTCDay(t *testing.T) {
 	now := time.Date(2026, 12, 7, 23, 55, 0, 0, time.UTC)
-	id := scheduledPlatformMetadataID("node-a", "repository", "recipient", now)
-	if !ValidID(id) || id != scheduledPlatformMetadataID("node-a", "repository", "recipient", now.Add(-time.Hour)) ||
-		id != scheduledPlatformMetadataID("node-a", "repository", "recipient", now.In(time.FixedZone("elsewhere", 7200))) {
+	node := PlatformMetadataHeader{Node: "node-a"}
+	clustered := PlatformMetadataHeader{Node: "node-a", Quorum: true}
+	id := scheduledPlatformMetadataID(node, "repository", "recipient", now)
+	if !ValidID(id) || id != scheduledPlatformMetadataID(node, "repository", "recipient", now.Add(-time.Hour)) ||
+		id != scheduledPlatformMetadataID(node, "repository", "recipient", now.In(time.FixedZone("elsewhere", 7200))) {
 		t.Fatal("rescheduling on the same UTC day changed the backup generation")
 	}
-	if id == scheduledPlatformMetadataID("node-a", "repository", "recipient", now.Add(time.Hour)) ||
-		id == scheduledPlatformMetadataID("node-b", "repository", "recipient", now) ||
-		id == scheduledPlatformMetadataID("node-a", "repository", "new-recipient", now) {
+	if id == scheduledPlatformMetadataID(node, "repository", "recipient", now.Add(time.Hour)) ||
+		id == scheduledPlatformMetadataID(PlatformMetadataHeader{Node: "node-b"}, "repository", "recipient", now) ||
+		id == scheduledPlatformMetadataID(node, "repository", "new-recipient", now) ||
+		id == scheduledPlatformMetadataID(clustered, "repository", "recipient", now) {
 		t.Fatal("another date, node or destination key reused the backup generation")
 	}
 }

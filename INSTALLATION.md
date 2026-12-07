@@ -744,7 +744,7 @@ Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, in
 
 ### Find VM-diske til gendannelse
 
-Åbn **Lager**, vælg værten, og tryk **Find VM-diske** under **VM-diske til gendannelse**. Brug en konto med gendannelsesrettighed. Listen viser BBHyper-administrerede QCOW2-filer og VM-volumener på importerede OpenZFS-puljer med deres tidligere VM-id. En disk, hvis VM fortsat har en konfiguration eller et runtime-område på værten, udelades.
+Åbn **Drift → Gendannelsescenter** eller **Lager**, vælg værten, og tryk **Find VM-diske** under **VM-diske til gendannelse**. Brug en konto med gendannelsesrettighed. Listen viser BBHyper-administrerede QCOW2-filer og VM-volumener på importerede OpenZFS-puljer med deres tidligere VM-id. En disk, hvis VM fortsat har en konfiguration eller et runtime-område på værten, udelades.
 
 Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header, en uklar datadiskidentitet eller historik fra ZFS-diskflytning viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
 
@@ -1095,7 +1095,9 @@ bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTA
 
 Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
 
-For et registreret lokalt eller monteret backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
+Planlæg platformbackup på den vært, hvor quorumadministratorens legitimationsoplysninger er registreret, for at medtage et snapshot af den aktive klyngetilstand. BBHyper henter snapshot fra klyngens aktuelle leder over den registrerede mTLS-forbindelse og verificerer etcd’s checksum. Hvis quorum eller lederskab ikke kan bekræftes, afbryder tjenesten den generation og prøver igen. Kvitteringen angiver `quorum` og `quorumBytes`, når arkivet indeholder et snapshot.
+
+For et registreret lokalt backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
 
 ```bash
 bbhyper-compute metadata capture --repository "$BACKUPMÅL_ID" --id "$GENERATION_ID" \
@@ -1110,15 +1112,182 @@ systemctl list-timers bbh-platform-metadata.timer
 journalctl -u bbh-platform-metadata.service
 ```
 
-Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
+Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel. Hvis værten har den tidligere standardtjeneste til lokal platformbackup, opgraderer `metadata schedule` tjenesten ved valg af det nye mål. En ændret tjenestefil kræver, at administratoren gennemgår sin lokale konfiguration.
 
-Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
+Brug samme `--repository`-valg med UUID’et fra et registreret NFS- eller SMB-mål. BBHyper kontrollerer monteringen og lageridentiteten og publicerer den krypterede generation med dens kvittering i én fil med endelsen `.bbh-metadata`. Hent det krypterede arkiv på en gendannelsesvært, der har registreret samme mål. Brug generations-id og SHA-256 fra den oprindelige kvittering.
+
+```bash
+bbhyper-compute metadata fetch-mounted --repository "$NAS_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Til ekstern backup over SSH kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering.
+
+```bash
+bbhyper-compute metadata schedule --sftp "$SFTP_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --sftp "$SFTP_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+```
+
+Gem generations-id og SHA-256 fra den oprindelige kvittering et sted, du kan nå efter tab af værten. Registrér SFTP-målet på gendannelsesværten med den adgang, der skal bruges til gendannelse. Webpanelet behøver ikke at køre for at hente arkivet. Kommandoen verificerer checksum, inden den gemmer filen.
+
+```bash
+bbhyper-compute metadata fetch-sftp --sftp "$SFTP_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Et registreret S3-mål kan bruges med `--s3`. BBHyper verificerer det krypterede arkiv på målet, inden kvitteringen publiceres. Hvis målet har S3 Object Lock, beskytter BBHyper de konkrete versioner af arkivet og kvitteringen med den registrerede opbevaringsperiode.
+
+```bash
+bbhyper-compute metadata schedule --s3 "$S3_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --s3 "$S3_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata fetch-s3 --s3 "$S3_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+En [registreret BBHyper-backupnode](#aktivér-en-bbhyper-backupnode) kan modtage platformbackup over samme TLS-forbindelse og med samme eksporttoken som almindelige backups. Eksportens lagergrænse inkluderer metadata. Det krypterede arkiv og kvitteringen bliver publiceret som én generation. Gendannelsesværten kan [registrere eksporten fra CLI](#registrér-en-backupnode-uden-managementpanelet).
+
+```bash
+bbhyper-compute metadata schedule --backup-node "$NODE_EXPORT_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --backup-node "$NODE_EXPORT_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata fetch-backup-node --backup-node "$NODE_EXPORT_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json`, et eventuelt PostgreSQL-udtræk i `management.pgcustom` og et eventuelt quorumsnapshot i `quorum.etcd.db`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash
 bbhyper-compute metadata verify --input "$ARKIV" --sha256 "$SHA256" --identity-file "$PRIVAT_NØGLE"
 bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
   --identity-file "$PRIVAT_NØGLE" --output "$NY_GENDANNELSESMAPPE"
 ```
+
+### Gendan ejerskabsdata efter tab af quorum
+
+Gennemgå et autentificeret quorumsnapshot med arkivet, SHA-256-kvitteringen og den oprindelige nodes id. Rapporten viser det logiske klynge-id, kildens etcd-id og ejerskab ved snapshotrevisionen. Kommandoen kan læse arkivet offline og tager højde for slettede ejerskabsnøgler.
+
+```bash
+bbhyper-compute metadata recover-quorum --input "$ARKIV" --sha256 "$SHA256" \
+    --identity-file /media/recovery/offline.age --source-node "$KILDENODE"
+```
+
+Klargør et nyt, separat quorum med frisk mTLS-tillid, samme logiske klynge-id og eget etcd-id. Brug den nye administratoradgang fra en tilsluttet værts aktuelle installation. Gentag kommandoen med `--apply --target-etcd-cluster "$NYT_ETCD_ID"`. ID’et er heltallet fra den nye tilslutningskonfiguration. Importen kræver tomt ejerskabsområde og gemmer arkivets oplysninger i det nye quorum med status `ownership-held`. Samme arkiv og kontrolsum kan bruges til at fortsætte efter en afbrydelse.
+
+Spærringen omfatter de berørte VM’ers opstart samt klyngens overdragelser og nye ejerskaber. En ny etcd-identitet beskytter mod gamle quorumforbindelser. Du kan frigive opstart af en enkelt VM efter kontrol af dens oprindelige disk og tidligere diskbrugeres isolation. [Etcds gendannelsesvejledning](https://etcd.io/docs/v3.6/op-guide/recovery/)
+
+#### Bekræft tidligere diskbrugeres isolation
+
+Brug lagerets uafhængige adgangsinventar til at samle alle pensionerede værter, som kunne have skriveadgang, også værter der blev tilføjet efter snapshotdatoen. Gem et JSON-dokument i en root-ejet mappe med tilladelse 0700, og sæt filen til 0600. Angiv `version` som 1, `clusterId`, `archiveSha256`, `sourceEtcdClusterId` og `targetEtcdClusterId` fra importkvitteringen samt `storageIsolationReference` til den udførte lagerisolation. Listen `retiredWriters` angiver hvert tidligere `nodeId` og dets fysiske `systemUuid`.
+
+Registrér en Redfish-konto med læseadgang for hver af de pensionerede værter under `/etc/bbhyper/fencing`. BBHyper sammenholder listen med de historiske ejerskaber og læser de fysiske systemers UUID, strømpolitik og slukket status to gange. BBHyper gemmer en kvittering, der er gyldig i fem minutter. Gentag en udløbet kontrol med et nyt opgave-id. Kør kontrollen på den erstatningsvært, der skal genregistrere og starte VM’en. Kvitteringen gælder for erstatningsværtens aktuelle opstart. [Registrér en Redfish-vært](#manuel-overtagelse-med-redfish-fencing)
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$OPGAVE_ID"
+```
+
+#### Genregistrér en VM efter tab af hele quorum
+
+Brug metadataarkivet fra VM’ens senest kendte ejer, dets betroede SHA-256 og den oprindelige disk. Brug isoleringskvitteringens opgave-id fra erstatningsværtens aktuelle opstart. Gennemgå først arkivet med lageret skrivebeskyttet.
+
+```bash
+bbhyper-compute metadata recover-vm --input "$VM_ARKIV" --sha256 "$VM_SHA256" \
+    --identity-file "$PRIVAT_NØGLE" --vm "$VM_ID" --source-node "$KILDE_NODE_ID" \
+    --isolation-receipt "$OPGAVE_ID"
+```
+
+Afskær de tidligere værter fra lageret som angivet i adgangsinventaret. Montér eller importér det verificerede lager skrivbart på erstatningsværten. Gentag kommandoen med `--source-stopped --apply`, mens isoleringskvitteringen er gyldig. BBHyper validerer den oprindelige disk og dens afhængigheder og gentager Redfish-kontrollen, før det nye quorum tildeler skriveejerskab for VM’en. VM’en registreres stoppet med automatisk opstart slået fra. Kontrollér dens tilslutninger, og start den manuelt.
+
+Hvis registreringen blev afbrudt efter tildeling, kan du gentage den samme kommando på den samme opstart, også efter kvitteringens udløb. Nyt skriveejerskab kan kun bruges fra den validerede opstart og med den oprindelige disk. De øvrige VM’er, almindelige ejerskifter og automatisk overtagelse forbliver under klyngens gendannelsesspærring.
+
+#### Genstart en erstatningsvært efter quorumgendannelse
+
+Luk den gendannede VM ned. BBHyper kræver, at VM-tjenesten er stoppet eller afsluttet efter en opstartsfejl. Forbered et vedvarende genstartspunkt pr. gendannet VM, og gem hvert opgave-id før værtsgenstart. Kommandoen viser den forventede ændring uden `--apply`. Med `--apply` spærrer quorum for, at den aktuelle opstart kan starte VM’en igen.
+
+```bash
+bbhyper-compute metadata restart-recovered-vm --vm "$VM_ID" \
+    --operation "$GENSTART_ID" --phase prepare --apply
+```
+
+Efter værtsgenstart skal lager og VM-definition stadig matche. Gentag isoleringskontrollen med et nyt opgave-id fra erstatningsværtens aktuelle opstart. Gennemgå derefter genoptagelsen, og tilføj `--apply`, når den er klar.
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$NY_ISOLATION"
+bbhyper-compute metadata restart-recovered-vm --vm "$VM_ID" \
+    --operation "$GENSTART_ID" --phase resume --isolation-receipt "$NY_ISOLATION"
+```
+
+Ved genoptagelse kontrollerer BBHyper isolation og disk igen. Quorum bruger samme node med et nyt opstarts-id og næste ejerskabsgeneration. Gentag den anvendte genoptagelseskommando efter en afbrydelse, og start derefter VM’en manuelt. Hvis værten stadig er på den oprindelige opstart, og genstarten er aflyst, kan `--phase cancel --apply` med samme genstart-id genåbne det tidligere ejerskab. Efter et uplanlagt udfald uden genstartspunkt kan en anden erstatningsvært overtage VM’en med den seneste ejers arkiv.
+
+#### Overtag en gendannet VM efter værtsudfald
+
+Brug en anden erstatningsvært, som er tilmeldt det fungerende gendannelsesquorum. Find metadataarkivet fra VM’ens seneste ejer. Gem den oprindelige disk og den betroede SHA-256 for arkivet. Afskær den seneste ejer fra lageret, og kontrollér, at den forbliver slukket.
+
+Lav en kopi af det uafhængige adgangsinventar. Tilføj `takeoverVm` med VM’ens UUID, og medtag den seneste ejer med node-id og fysisk Redfish-system-id i `retiredWriters`. Bevar alle tidligere diskbrugere og angiv referencen til den udførte lagerisolation. Kør en ny isoleringskontrol på erstatningsværten.
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/takeover-writers.json --operation "$NY_ISOLATION"
+```
+
+Kvitteringen viser den aktuelle ejer og ejerskabsrevision i quorum. BBHyper afviser den, hvis ejerskabet har ændret sig undervejs. Brug proceduren for genregistrering med `metadata recover-vm --isolation-receipt "$NY_ISOLATION"` og VM’ens nyeste arkiv fra den seneste ejer. Tilføj `--source-stopped --apply`, når lager og tilslutninger er klar. Quorum kontrollerer isoleringen igen og tildeler den næste ejerskabsgeneration. VM’en registreres stoppet til manuel opstart på erstatningsværten. Andre VM’er følger hver deres ejerskab og gendannelsesstatus.
+
+#### Gennemgå VM’erne før normal drift
+
+Åbn **Drift → Gendannelsescenter** med rettigheden `clusters.quorum.manage`. Vælg den værtsagent, der har quorumadministration for den gendannede klynge. Oversigten viser antallet af verificerede VM’er og status for hver VM, som organisationens inventar kender. Vælg **Kontrollér VM** for at køre kontrollen på den aktuelle skriveejer. Hvis kun optællingen viser VM’en, eller den aktuelle ejer endnu ikke er i inventaret, kan du fortsætte fra værtskonsollen. **Opdatér status** henter en ny rapport.
+
+Fra konsollen bruges værten med den aktuelle skriveadgang til at registrere en kontrol af VM’ens definition, netværk og oprindelige skrivbare systemdisk. Kontrollen kan køres med gæsten i drift. Quorum gemmer værtens opstarts-id, ejerskabsrevisionen og tidspunktet for kontrollen.
+
+```bash
+bbhyper-compute metadata verify-recovered-vm --vm "$VM_ID"
+bbhyper-compute metadata recovery-readiness --cluster "$KLYNGE_ID"
+```
+
+Rapporten viser alle VM’er fra quorumsnapshottet. `awaiting-recovery` betyder, at VM’en stadig mangler en gendannet ejer. `restart-held` viser et aktivt genstartspunkt, og `awaiting-verification` betyder, at den aktuelle ejer eller revision mangler sin kontrol. `verified` betyder, at quorum har en kvittering for den aktuelle ejer og revision. En ændring af ejerskabet kræver en ny kontrol. Kør kontrollen igen efter en lokal ændring af VM-definitionen. Gendannelsesspærringen gælder, indtil overgangen er bekræftet. Når alle VM’er i rapporten er verificeret, bruges en frisk isoleringskvittering for hele klyngen fra værten, der gennemfører overgangen. Brug inventaret uden `takeoverVm`, og medtag alle tidligere diskbrugere. Gem opgave-id’et til genoptagelse.
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$NY_ISOLATION"
+bbhyper-compute metadata finalize-quorum-recovery --cluster "$KLYNGE_ID" \
+    --operation "$AFSLUTNING_ID" --isolation-receipt "$NY_ISOLATION"
+```
+
+Status `ready` viser, at gennemgangen er bestået. Gentag med `--apply` for at klargøre de almindelige ejerskabsregistre og frigive quorum. En kørende VM beholder sin aktuelle ejer og kan fortsætte under overgangen. Ved afbrydelse bruges samme afslutnings-id igen. Hent en frisk isoleringskvittering, hvis den gamle er udløbet. Status `finalized` betyder, at normal ejerskabsstyring er genoptaget. Genopret relevante HA-politikker særskilt og gennemgå fysisk afskæring, før værter fra den oprindelige klynge får adgang til lageret igen.
+
+### Gendan management på en ny installation
+
+Installér Alt-i-én på den nye systemdisk med samme BBHyper-version som arkivet eller en nyere version. Lad installationskontoen være uregistreret i panelet. Sørg for, at den mistede master er slukket. Brug arkivets betroede SHA-256, offline-nøglen og det oprindelige node-id.
+
+```bash
+bbhyper-compute metadata recover-management --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --source-node "$KILDE_NODE_ID"
+```
+
+Når gennemgangen viser `ready`, gentag med `--apply --source-stopped`. BBHyper gendanner PostgreSQL, brugere, roller og værtsregistreringer med den oprindelige masternøgle og de tilhørende agentcertifikater. Den nye installations webadresse og HTTPS-konfiguration bevares. Den oprindelige tomme installationsdatabase bevares under navnet, som kvitteringen viser.
+
+Under genaktiveringen holdes manager, web og lokal agent stoppet, også efter en afbrydelse eller genstart. Gentag kommandoen med samme arkiv ved en afbrudt gendannelse. Når panelet kommer op, kan du logge ind med din tidligere konto. Gamle sessioner er udløbet, og tidligere opgaver og driftsplaner kræver gennemgang. Midlertidige ISO-filer bevares, hvis de stod til automatisk oprydning i arkivet. En klynge med genoprettet quorum kræver særskilt verificering af ejerskab og fencing før VM-genaktivering.
+
+### Genregistrér en lokal VM fra bevaret lager
+
+Brug denne vej på en virtualiseringsvært efter geninstallation. Find VM-id og kildeværtens node-id i den betroede metadata. Importér den oprindelige OpenZFS-pulje ved dens GUID, eller montér det oprindelige lokale filsystem, så VM’ens bevarede tilstand er tilgængelig i BBHypers sædvanlige mappe under `/var/lib`. Start gennemgangen med lageret skrivebeskyttet.
+
+Kommandoen læser VM-definitionen direkte fra det krypterede arkiv. For OpenZFS kontrollerer den volumenets GUID, størrelse, ejer og snapshot-GUID’er. For QCOW2 kontrollerer den identiteten af det oprindelige filsystem og den oprindelige fil, den virtuelle kapacitet og den interne snapshottabel. En nyere metadata-backup optager filidentiteten, når filsystemet leverer UUID og oprettelsestid. Ved flere Btrfs-subvolumener bruges også det oprindelige subvolumens id. Ved begge lagertyper kontrollerer kommandoen de datadiske og firmwarefiler, som definitionen kræver.
+
+```bash
+bbhyper-compute metadata recover-vm --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --vm "$VM_ID" --source-node "$KILDE_NODE_ID"
+```
+
+Når den oprindelige vært er slukket og afskåret fra lageret, kan erstatningsværten importere puljen eller montere filsystemet skrivbart. Bekræft disk og netværkskonfiguration før registrering. Gentag kommandoen med `--apply --source-stopped`. BBHyper bruger samme VM-id og systemdisk og registrerer VM’en stoppet med automatisk opstart slået fra. Kontrollér tilslutningerne i inventaret, før du starter VM’en manuelt. Gentag samme kommando, hvis kvitteringen fra en tidligere registrering gik tabt.
+
+En QCOW2-backup fra før arkivet gemte filidentiteter kan stadig bruges til at læse konfigurationen. Brug diskgenfinding og gendannelse som en ny VM, hvis du mangler en verificerbar identitet til den oprindelige disk. OpenZFS-volumener med en bevaret migrationsmarkør eller en klonafhængighed kræver særskilt gennemgang. Hvis den lokale EFI-, TPM- eller datadisktilstand er gået tabt, skal de krævede filer gendannes, før registreringen kan gennemføres.
+
+For en klynge-VM tilslutter du først erstatningsværten til det fungerende quorum med dens eget node-id. Kør arkivgennemgangen uden `--apply`. Status `awaiting-fenced-handoff` betyder, at lageret er genkendt, og at quorum stadig bekræfter ejeren vist i `sourceOwnership`. Møder du en nyere ejer eller en igangværende overdragelse i quorum, skal den gennemgås og afsluttes før registrering.
+
+Brug `sourceOwnership.vm.clusterId`, `owner.nodeId`, `owner.bootId` og `generation` fra gennemgangen ved den administrative overdragelse med `vm-ownership-handoff`. Gem handoffets UUID. Når overdragelsen har bekræftet fencing, gentager du `metadata recover-vm` med `--handoff <uuid> --apply --source-stopped`. BBHyper bekræfter overdragelsen i quorum for den aktuelle destinationsopstart, kontrollerer lager og portgrupper og gemmer VM'en med den nye ejer og automatisk opstart slået fra. Start den derefter via det almindelige VM-flow. Ved tab af hele quorum bruges proceduren for [genregistrering efter tab af quorum](#genregistrér-en-vm-efter-tab-af-hele-quorum).
 
 ## Lokal VM-backup og gendannelse
 
@@ -1397,6 +1566,24 @@ Registrér samme eksport på en gendannelsesvært med den relevante gendannelses
 Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
 
 Aktive overførsler gennem backupmodtageren blokerer en anmodning om genstart via BBHyper. Panelet viser, hvornår en overførsel spærrer. Under en godkendt genstart afviser modtageren midlertidigt nye overførsler, så igangværende arbejde kan nå at afslutte.
+
+### Registrér en backupnode uden managementpanelet
+
+Gem eksportens adresse, UUID, token og det betroede TLS-certifikat separat fra afsenderen. Opret en root-ejet JSON-fil med rettigheder `0600`. Brug samme eksport-UUID og den komplette adresse til eksporten, inklusive `/v1/repositories/<UUID>/`. Felterne `certificateAuthority` og `recoveryIdentity` indeholder henholdsvis certifikatets PEM-tekst og age-identiteten til backupmålet. Platformbackup kan bruge en særskilt offline age-identitet.
+
+```json
+{
+  "native": true,
+  "repositoryId": "<eksportens UUID>",
+  "endpoint": "https://192.0.2.90:9452/v1/repositories/<eksportens UUID>/",
+  "token": "<eksportens token>",
+  "certificateAuthority": "<backupnodens PEM-certifikat>",
+  "name": "BBHyper-backupnode",
+  "recoveryIdentity": "<backupmålets private age-identitet>"
+}
+```
+
+Kør `bbhyper-compute backup native-register --file /sikker/sti/backupnode.json` som root. Hent derefter den ønskede platformbackup med det oprindelige generations-id og den betroede kvitterings SHA-256.
 
 ### Registrér WebDAV som backupmål
 

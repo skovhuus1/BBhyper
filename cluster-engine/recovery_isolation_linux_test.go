@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *OwnershipStore, hold QuorumRecoveryHold, former Claim) {
+func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *OwnershipStore, hold QuorumRecoveryHold, former Claim) RecoveryActivation {
 	t.Helper()
 	directory := t.TempDir()
 	if err := os.Chmod(directory, 0700); err != nil {
@@ -114,8 +114,63 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	if err := store.Authorize(ctx, former); !errors.Is(err, ErrOwnershipRecoveryHeld) {
 		t.Fatalf("the isolation check implicitly authorized the old writer: %v", err)
 	}
+	request := RecoveryActivationRequest{
+		Previous: former, Destination: inspector, ReceiptID: operation,
+		VMArchiveSHA256: strings.Repeat("a", 64),
+		Disk:            RecoveryDisk{LocalDiskIdentity: strings.Repeat("b", 64)},
+	}
+	if _, err := store.recoverWriter(ctx, request, true, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+		t.Fatalf("an expired receipt activated a writer: %v", err)
+	}
+	request.ReceiptID = fixtureID(547)
+	if _, err := store.attestQuorumIsolation(ctx, inventory, inspector, request.ReceiptID, verify); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := store.recoverWriter(ctx, request, false, nil)
+	if err != nil || preview.Claim != request.Claim() {
+		t.Fatalf("preview rejected a valid writer: %+v, %v", preview, err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, request.Claim()); !errors.Is(err, ErrOwnershipRecoveryHeld) {
+		t.Fatalf("preview changed write ownership: %v", err)
+	}
+	wrongBoot := request
+	wrongBoot.Destination.BootID = fixtureID(548)
+	if _, err := store.recoverWriter(ctx, wrongBoot, true, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+		t.Fatalf("accepted a receipt from a different destination boot: %v", err)
+	}
+	secondPoweredOff.Store(false)
+	if _, err := store.recoverWriter(ctx, request, true, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) || !strings.Contains(err.Error(), "is On") {
+		t.Fatalf("granted ownership after a retired writer powered on: %v", err)
+	}
+	secondPoweredOff.Store(true)
+	activated, err := store.recoverWriter(ctx, request, true, verify)
+	if err != nil || activated != preview {
+		t.Fatalf("activate recovered writer: %+v, %v", activated, err)
+	}
+	if current, err := store.authorizeRecoveredWriter(ctx, request.Claim()); err != nil || current != activated {
+		t.Fatalf("recovered ownership is unavailable: %+v, %v", current, err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, wrongBoot.Claim()); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("different boot can use recovered ownership: %v", err)
+	}
+	if err := store.Authorize(ctx, former); !errors.Is(err, ErrOwnershipRecoveryHeld) {
+		t.Fatalf("releasing one VM cleared the ordinary cluster hold: %v", err)
+	}
+	rejectReplay := func(context.Context, []RecoveryWriter) error {
+		return errors.New("committed recovery must not depend on repeating Redfish")
+	}
+	if current, err := store.recoverWriter(ctx, request, true, rejectReplay); err != nil || current != activated {
+		t.Fatalf("exact committed recovery is not resumable: %+v, %v", current, err)
+	}
+	swappedDisk := request
+	swappedDisk.Disk.LocalDiskIdentity = strings.Repeat("c", 64)
+	if _, err := store.recoverWriter(ctx, swappedDisk, true, verify); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("accepted a different system disk for an already activated writer: %v", err)
+	}
 	if mutations.Load() != 0 || requests.Load() < 8 {
 		t.Fatalf("unexpected observations or attempted Redfish mutations: observed=%d changes=%d", requests.Load(), mutations.Load())
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_PRIOR_WRITERS_ATTESTED_OK")
+	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_ACTIVATED_OK")
+	return activated
 }

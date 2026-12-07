@@ -124,5 +124,22 @@ func testNativeQuorumRecoveryHold(t *testing.T, ctx context.Context, etcd, node,
 		t.Fatalf("a backup taken during recovery lost the original claim: %+v, %v", heldEvidence, err)
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_OWNERSHIP_HELD_OK")
-	testNativeQuorumIsolation(t, ctx, store, held, claim)
+	activated := testNativeQuorumIsolation(t, ctx, store, held, claim)
+	activatedSnapshot := filepath.Join(t.TempDir(), "activated-quorum.db")
+	file, err = os.OpenFile(activatedSnapshot, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(writeQuorumSnapshot(ctx, config, file), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	currentEvidence, err := ReadArchivedQuorumState(ctx, activatedSnapshot, configJSON)
+	if err != nil || len(currentEvidence.Claims) != 1 {
+		t.Fatalf("recovered writer is missing from the next quorum snapshot: %+v, %v", currentEvidence, err)
+	}
+	current := currentEvidence.Claims[0].Ownership
+	if current.Claim != activated.Claim || current.Fenced == nil || current.Fenced.Handoff.Previous != claim {
+		t.Fatalf("the next quorum snapshot lost the recovered owner or the prior writer: %+v", current)
+	}
+	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_SNAPSHOT_OK")
 }

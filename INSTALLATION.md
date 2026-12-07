@@ -1173,18 +1173,32 @@ bbhyper-compute metadata recover-quorum --input "$ARKIV" --sha256 "$SHA256" \
 
 Klargør et nyt, separat quorum med frisk mTLS-tillid, samme logiske klynge-id og eget etcd-id. Brug den nye administratoradgang fra en tilsluttet værts aktuelle installation. Gentag kommandoen med `--apply --target-etcd-cluster "$NYT_ETCD_ID"`. ID’et er heltallet fra den nye tilslutningskonfiguration. Importen kræver tomt ejerskabsområde og gemmer arkivets oplysninger i det nye quorum med status `ownership-held`. Samme arkiv og kontrolsum kan bruges til at fortsætte efter en afbrydelse.
 
-Spærringen omfatter opstart, overdragelse og nye VM-ejerskaber i den berørte klynge. En ny etcd-identitet beskytter mod gamle quorumforbindelser. [Etcds gendannelsesvejledning](https://etcd.io/docs/v3.6/op-guide/recovery/)
+Spærringen omfatter de berørte VM’ers opstart samt klyngens overdragelser og nye ejerskaber. En ny etcd-identitet beskytter mod gamle quorumforbindelser. Du kan frigive opstart af en enkelt VM efter kontrol af dens oprindelige disk og tidligere diskbrugeres isolation. [Etcds gendannelsesvejledning](https://etcd.io/docs/v3.6/op-guide/recovery/)
 
 #### Bekræft tidligere diskbrugeres isolation
 
 Brug lagerets uafhængige adgangsinventar til at samle alle pensionerede værter, som kunne have skriveadgang, også værter der blev tilføjet efter snapshotdatoen. Gem et JSON-dokument i en root-ejet mappe med tilladelse 0700, og sæt filen til 0600. Angiv `version` som 1, `clusterId`, `archiveSha256`, `sourceEtcdClusterId` og `targetEtcdClusterId` fra importkvitteringen samt `storageIsolationReference` til den udførte lagerisolation. Listen `retiredWriters` angiver hvert tidligere `nodeId` og dets fysiske `systemUuid`.
 
-Registrér en Redfish-konto med læseadgang for hver af de pensionerede værter under `/etc/bbhyper/fencing`. BBHyper sammenholder listen med de historiske ejerskaber og læser de fysiske systemers UUID, strømpolitik og slukket status to gange. BBHyper gemmer en kvittering, der er gyldig i fem minutter. Gentag en udløbet kontrol med et nyt opgave-id. Bekræftelse af original disk og tildeling af nyt skriveejerskab er særskilte trin. [Registrér en Redfish-vært](#manuel-overtagelse-med-redfish-fencing)
+Registrér en Redfish-konto med læseadgang for hver af de pensionerede værter under `/etc/bbhyper/fencing`. BBHyper sammenholder listen med de historiske ejerskaber og læser de fysiske systemers UUID, strømpolitik og slukket status to gange. BBHyper gemmer en kvittering, der er gyldig i fem minutter. Gentag en udløbet kontrol med et nyt opgave-id. Kør kontrollen på den erstatningsvært, der skal genregistrere og starte VM’en. Kvitteringen gælder for erstatningsværtens aktuelle opstart. [Registrér en Redfish-vært](#manuel-overtagelse-med-redfish-fencing)
 
 ```bash
 bbhyper-compute metadata attest-quorum-isolation \
     --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$OPGAVE_ID"
 ```
+
+#### Genregistrér en VM efter tab af hele quorum
+
+Brug metadataarkivet fra VM’ens senest kendte ejer, dets betroede SHA-256 og den oprindelige disk. Brug isoleringskvitteringens opgave-id fra erstatningsværtens aktuelle opstart. Gennemgå først arkivet med lageret skrivebeskyttet.
+
+```bash
+bbhyper-compute metadata recover-vm --input "$VM_ARKIV" --sha256 "$VM_SHA256" \
+    --identity-file "$PRIVAT_NØGLE" --vm "$VM_ID" --source-node "$KILDE_NODE_ID" \
+    --isolation-receipt "$OPGAVE_ID"
+```
+
+Afskær de tidligere værter fra lageret som angivet i adgangsinventaret. Montér eller importér det verificerede lager skrivbart på erstatningsværten. Gentag kommandoen med `--source-stopped --apply`, mens isoleringskvitteringen er gyldig. BBHyper validerer den oprindelige disk og dens afhængigheder og gentager Redfish-kontrollen, før det nye quorum tildeler skriveejerskab for VM’en. VM’en registreres stoppet med automatisk opstart slået fra. Kontrollér dens tilslutninger, og start den manuelt.
+
+Hvis registreringen blev afbrudt efter tildeling, kan du gentage den samme kommando på den samme opstart, også efter kvitteringens udløb. Nyt skriveejerskab kan kun bruges fra den validerede opstart og med den oprindelige disk. De øvrige VM’er, almindelige ejerskifter og automatisk overtagelse forbliver under klyngens gendannelsesspærring.
 
 ### Gendan management på en ny installation
 
@@ -1216,7 +1230,7 @@ En QCOW2-backup fra før arkivet gemte filidentiteter kan stadig bruges til at l
 
 For en klynge-VM tilslutter du først erstatningsværten til det fungerende quorum med dens eget node-id. Kør arkivgennemgangen uden `--apply`. Status `awaiting-fenced-handoff` betyder, at lageret er genkendt, og at quorum stadig bekræfter ejeren vist i `sourceOwnership`. Møder du en nyere ejer eller en igangværende overdragelse i quorum, skal den gennemgås og afsluttes før registrering.
 
-Brug `sourceOwnership.vm.clusterId`, `owner.nodeId`, `owner.bootId` og `generation` fra gennemgangen ved den administrative overdragelse med `vm-ownership-handoff`. Gem handoffets UUID. Når overdragelsen har bekræftet fencing, gentager du `metadata recover-vm` med `--handoff <uuid> --apply --source-stopped`. BBHyper bekræfter overdragelsen i quorum for den aktuelle destinationsopstart, kontrollerer lager og portgrupper og gemmer VM'en med den nye ejer og automatisk opstart slået fra. Start den derefter via det almindelige VM-flow. Ved tab af hele quorum bruges arkivgennemgangen og det nye quorums gendannelsesspærring ovenfor. Tildeling af nyt skriveejerskab kræver særskilt afklaring af fencing og lager.
+Brug `sourceOwnership.vm.clusterId`, `owner.nodeId`, `owner.bootId` og `generation` fra gennemgangen ved den administrative overdragelse med `vm-ownership-handoff`. Gem handoffets UUID. Når overdragelsen har bekræftet fencing, gentager du `metadata recover-vm` med `--handoff <uuid> --apply --source-stopped`. BBHyper bekræfter overdragelsen i quorum for den aktuelle destinationsopstart, kontrollerer lager og portgrupper og gemmer VM'en med den nye ejer og automatisk opstart slået fra. Start den derefter via det almindelige VM-flow. Ved tab af hele quorum bruges proceduren for [genregistrering efter tab af quorum](#genregistrér-en-vm-efter-tab-af-hele-quorum).
 
 ## Lokal VM-backup og gendannelse
 

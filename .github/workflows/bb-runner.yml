@@ -33,7 +33,7 @@ jobs:
           mkdir "$work/gotmp"
           export GOTMPDIR="$work/gotmp"
           cd "$work"
-          revision=e8f8b5ae9a868622a861d6f8e994ca30d9ddd82c
+          revision=7d9a04f52418e738d666f3aa478a41a7cda686b4
           git init -q source
           cd source
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"

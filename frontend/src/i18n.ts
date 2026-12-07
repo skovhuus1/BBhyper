@@ -566,6 +566,7 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_disk_restore_conflict": return t("Gendannelsesopgaven eller destinationsfilen findes allerede.", "The restore job or destination file is already in use.");
     case "backup_disk_restore_failed": return t("Værten kunne ikke gendanne den valgte disk.", "The host could not restore the selected disk.");
     case "backup_disk_restore_storage_unavailable": return t("Destinationslageret er utilgængeligt eller er blevet skiftet. Kontrollér lageret og prøv igen.", "The destination storage is unavailable or has changed. Check the storage and retry.");
+    case "backup_disk_restore_offsite_cleanup_failed": return t("Værten kunne ikke rydde op efter hentning af den krypterede backup.", "The host could not clean up after fetching the encrypted backup.");
     case "invalid_backup_check": return t("Kontrollér tidsgrænsen og den valgfri gæstekommando.", "Check the timeout and optional guest command.");
     case "backup_check_unavailable": return t("Værten kan ikke køre isolerede gendannelsestest.", "The host cannot run isolated recovery checks.");
     case "backup_check_busy": return t("Der kører allerede en gendannelsestest på værten.", "A recovery check is already active on the host.");

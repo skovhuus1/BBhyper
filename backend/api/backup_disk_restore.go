@@ -29,7 +29,12 @@ func (s *Server) getBackupDiskRestoreHistory(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	result, err := s.jobs.BackupDiskRestoreHistory(r.Context(), user.OrganizationID, r.PathValue("id"), r.PathValue("repository"), r.PathValue("point"))
+	source := r.URL.Query().Get("offsite")
+	if source != "" && source != "false" && source != "true" {
+		writeError(w, http.StatusBadRequest, "invalid_backup_disk_restore", "Provide a valid backup source.")
+		return
+	}
+	result, err := s.jobs.BackupDiskRestoreHistory(r.Context(), user.OrganizationID, r.PathValue("id"), r.PathValue("repository"), r.PathValue("point"), source == "true")
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_backup_disk_restore", "Provide a valid host, repository and recovery point.")
@@ -50,13 +55,14 @@ func (s *Server) submitBackupDiskRestore(w http.ResponseWriter, r *http.Request)
 		ManifestSHA256 string `json:"manifestSha256"`
 		DiskID         string `json:"diskId,omitempty"`
 		StorageID      string `json:"storageId,omitempty"`
+		Offsite        bool   `json:"offsite,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
 	job, err := s.jobs.SubmitBackupDiskRestore(r.Context(), user, r.PathValue("id"), input.ID, backup.DiskRestoreRequest{
 		VerificationRequest: backup.VerificationRequest{
-			RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256,
+			RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256, Offsite: input.Offsite,
 		},
 		DiskID: input.DiskID, StorageID: input.StorageID,
 	})

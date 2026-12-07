@@ -623,6 +623,13 @@ test -n "$csrf"
 if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup && ! -c /dev/kvm ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"
 fi
+if [[ -x /usr/lib/bbhyper/bbh-ci-offsite-disk-restore ]]; then
+    BBHYPER_TEST_OFFSITE_DISK_RESTORE=1 BBHYPER_TEST_OFFSITE_MANAGEMENT_HOST="$host" \
+        BBHYPER_TEST_OFFSITE_MANAGEMENT_COOKIE="$cookiejar" BBHYPER_TEST_OFFSITE_MANAGEMENT_CSRF="$csrf" \
+        /usr/lib/bbhyper/bbh-ci-offsite-disk-restore \
+        -test.v -test.run '^TestNativeSFTPDiskRestore$' -test.timeout 4m
+    echo BBHYPER_INSTALLED_OFFSITE_DISK_RESTORE_OK
+fi
 test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$cookiejar" \
     -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{}' \
     "$origin/api/v1/jobs/$host/provision-quorum-member")" = 400

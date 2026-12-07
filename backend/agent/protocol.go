@@ -104,6 +104,7 @@ type Capabilities struct {
 	VMRestoreNetworkMapping   bool                               `json:"vmRestoreNetworkMapping,omitempty"`
 	BackupDiskRestore         bool                               `json:"backupDiskRestore,omitempty"`
 	BackupDiskRestoreStorage  bool                               `json:"backupDiskRestoreStorage,omitempty"`
+	BackupDiskRestoreOffsite  bool                               `json:"backupDiskRestoreOffsite,omitempty"`
 	VMBackupCheck             bool                               `json:"vmBackupCheck,omitempty"`
 	VMBackupCheckSchedule     bool                               `json:"vmBackupCheckSchedule,omitempty"`
 	VMBackupRemoteCheck       bool                               `json:"vmBackupRemoteCheck,omitempty"`
@@ -384,6 +385,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.Capabilities.BackupDiskRestoreStorage && !s.Capabilities.BackupDiskRestore {
+		return ErrProtocol
+	}
+	if s.Capabilities.BackupDiskRestoreOffsite && !s.Capabilities.BackupDiskRestore {
 		return ErrProtocol
 	}
 	nested := s.Capabilities.VMNestedVirtualization

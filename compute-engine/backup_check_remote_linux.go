@@ -45,7 +45,12 @@ func RunBackupCheckFetch(ctx context.Context, id string) error {
 				return os.RemoveAll(work)
 			}
 		}
-		err := fetchRemoteBackupCheck(ctx, work, input.VerificationRequest)
+		var err error
+		if !VMBackupRemoteCheckReady() {
+			err = ErrBackupJobUnavailable
+		} else {
+			err = stageVerifiedOffsiteBackup(ctx, work, input.VerificationRequest)
+		}
 		if err == nil {
 			return nil
 		}
@@ -64,9 +69,9 @@ func RunBackupCheckFetch(ctx context.Context, id string) error {
 	})
 }
 
-func fetchRemoteBackupCheck(ctx context.Context, work string, source backup.VerificationRequest) error {
-	if !VMBackupRemoteCheckReady() {
-		return ErrBackupJobUnavailable
+func stageVerifiedOffsiteBackup(ctx context.Context, work string, source backup.VerificationRequest) error {
+	if !source.Offsite || !source.Valid() {
+		return ErrBackupJobConflict
 	}
 	if err := os.Mkdir(work, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err

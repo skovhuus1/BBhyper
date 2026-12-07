@@ -41,6 +41,12 @@ func DispatchBackupDiskRestore(ctx context.Context, id string, input backup.Disk
 		}
 		unit = backupDiskRestoreStorageUnit
 	}
+	if input.Offsite {
+		if !BackupDiskRestoreOffsiteReady() {
+			return backup.DiskRestoreStatus{}, ErrBackupJobUnavailable
+		}
+		unit = backupDiskRestoreOffsiteUnit
+	}
 	return dispatchBackupJob(ctx, backupDiskRestoreJobs, unit, id, input, backup.DiskRestoreStatus{State: "pending"},
 		func(status backup.DiskRestoreStatus) bool {
 			return status.State != "pending" && status.Valid(id, input)
@@ -53,12 +59,19 @@ func RunBackupDiskRestore(ctx context.Context, id string) error {
 			return status.State != "pending" && status.Valid(id, input)
 		},
 		func(input backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error) {
-			receipt, err := restoreDiskToDestination(ctx, id, input)
-			if err != nil {
-				return backup.DiskRestoreStatus{State: "failed", ErrorCode: backupDiskRestoreError(err)}, nil
+			if input.Offsite {
+				return completeOffsiteDiskRestore(ctx, id, input)
 			}
-			return backup.DiskRestoreStatus{State: "completed", Receipt: &receipt}, nil
+			return diskRestoreResult(ctx, id, input), nil
 		})
+}
+
+func diskRestoreResult(ctx context.Context, id string, input backup.DiskRestoreRequest) backup.DiskRestoreStatus {
+	receipt, err := restoreDiskToDestination(ctx, id, input)
+	if err != nil {
+		return backup.DiskRestoreStatus{State: "failed", ErrorCode: backupDiskRestoreError(err)}
+	}
+	return backup.DiskRestoreStatus{State: "completed", Receipt: &receipt}
 }
 
 func restoreDiskToDestination(ctx context.Context, id string, input backup.DiskRestoreRequest) (backup.DiskRestoreReceipt, error) {
@@ -105,7 +118,7 @@ func restoreDiskToPath(ctx context.Context, id string, input backup.DiskRestoreR
 		return backup.DiskRestoreReceipt{}, ErrBackupJobConflict
 	}
 	name := backup.RestoredDiskName(id)
-	stamp := fmt.Sprintf("%x", sha256.Sum256([]byte(id+input.RepositoryID+input.PointID+input.ManifestSHA256+input.DiskID+input.StorageID)))
+	stamp := backupDiskRestoreStamp(id, input)
 	receipt := backup.DiskRestoreReceipt{DiskRestoreRequest: input, DiskName: name}
 	replayed, err := readPublishedBackupDisk(ctx, target, stamp)
 	if !errors.Is(err, os.ErrNotExist) {
@@ -115,7 +128,7 @@ func restoreDiskToPath(ctx context.Context, id string, input backup.DiskRestoreR
 		receipt.RestoredAt, receipt.VirtualBytes = replayed.RestoredAt, replayed.VirtualBytes
 		return receipt, err
 	}
-	repository, err := backup.OpenRegisteredRepository(input.RepositoryID)
+	repository, err := openBackupDiskRestoreSource(id, input)
 	if err != nil {
 		return receipt, errors.Join(backup.ErrManagedRepository, err)
 	}
@@ -143,6 +156,14 @@ func restoreDiskToPath(ctx context.Context, id string, input backup.DiskRestoreR
 	}
 	receipt.VirtualBytes, receipt.RestoredAt = result.VirtualBytes, time.Now().UTC()
 	return receipt, nil
+}
+
+func backupDiskRestoreStamp(id string, input backup.DiskRestoreRequest) string {
+	coordinate := id + input.RepositoryID + input.PointID + input.ManifestSHA256 + input.DiskID + input.StorageID
+	if input.Offsite {
+		coordinate += "/offsite"
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(coordinate)))
 }
 
 func readPublishedBackupDisk(ctx context.Context, path, stamp string) (backup.DiskRestoreReceipt, error) {
@@ -177,6 +198,10 @@ func backupDiskRestoreError(err error) string {
 		return "backup_disk_restore_conflict"
 	case errors.Is(err, backup.ErrIntegrity), errors.Is(err, ErrImportChanged):
 		return "backup_catalog_integrity"
+	case errors.Is(err, backup.ErrSFTPHostKey):
+		return "backup_sftp_host_key"
+	case errors.Is(err, backup.ErrRsyncHostKey):
+		return "backup_rsync_host_key"
 	case errors.Is(err, backup.ErrManagedRepository):
 		return "backup_repository_unavailable"
 	case errors.Is(err, backup.ErrLocalBackupStorage):

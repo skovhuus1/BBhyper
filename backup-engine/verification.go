@@ -1,6 +1,9 @@
 package backup
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 type VerificationRequest struct {
 	RepositoryID   string `json:"repositoryId"`
@@ -15,9 +18,21 @@ func (input VerificationRequest) Valid() bool {
 
 type VerificationReceipt struct {
 	VerificationRequest
-	VerifiedAt     time.Time `json:"verifiedAt"`
-	Files          int       `json:"files"`
-	ProtectedUntil time.Time `json:"protectedUntil,omitzero"`
+	VerifiedAt     time.Time            `json:"verifiedAt"`
+	Files          int                  `json:"files"`
+	ProtectedUntil time.Time            `json:"protectedUntil,omitzero"`
+	Disks          *VerifiedBackupDisks `json:"disks,omitempty"`
+}
+
+type VerifiedBackupDisks struct {
+	SystemBytes             uint64          `json:"systemBytes"`
+	DataDisks               []PointDataDisk `json:"dataDisks,omitempty"`
+	DataDiskMetadataInvalid bool            `json:"dataDiskMetadataInvalid,omitempty"`
+}
+
+func (disks *VerifiedBackupDisks) valid() bool {
+	return disks == nil || (disks.SystemBytes > 0 && disks.SystemBytes <= math.MaxInt64 &&
+		(!disks.DataDiskMetadataInvalid || len(disks.DataDisks) == 0) && validPointDataDisks("", disks.DataDisks))
 }
 
 type VerificationStatus struct {
@@ -35,7 +50,7 @@ func (status VerificationStatus) Valid(input VerificationRequest) bool {
 	case "completed":
 		return status.Receipt != nil && status.ErrorCode == "" && input.Valid() &&
 			status.Receipt.VerificationRequest == input && !status.Receipt.VerifiedAt.IsZero() &&
-			status.Receipt.Files >= 1 && status.Receipt.Files <= 34
+			status.Receipt.Files >= 1 && status.Receipt.Files <= 34 && status.Receipt.Disks.valid()
 	}
 	return false
 }

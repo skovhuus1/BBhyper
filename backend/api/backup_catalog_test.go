@@ -157,7 +157,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMRestoreNetworkMapping: true, VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true,
+				VMRestoreNetworkMapping: true, VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true, BackupDiskRestoreOffsite: true,
 				BackupFileRecovery:    true,
 				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
@@ -359,6 +359,12 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}}, nil
 		},
 		RestoreBackupDisk: func(_ context.Context, id string, input backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error) {
+			if input.Offsite && input.RepositoryID == sftpRepositoryID && input.PointID == pointID && input.ManifestSHA256 == manifestDigest &&
+				input.DiskID == dataDiskID && input.StorageID == "" {
+				return backup.DiskRestoreStatus{State: "completed", Receipt: &backup.DiskRestoreReceipt{
+					DiskRestoreRequest: input, DiskName: backup.RestoredDiskName(id), RestoredAt: time.Now().UTC(), VirtualBytes: 2 << 30,
+				}}, nil
+			}
 			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest {
 				return backup.DiskRestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
 			}
@@ -905,6 +911,12 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	missingDiskRestoreID := compute.NewID()
 	diskRestore["id"] = missingDiskRestoreID
 	postPath(diskRestoreURL, backupSession, diskRestore, true, http.StatusAccepted)
+	offsiteDiskRestoreURL := catalogURL + "/" + sftpRepositoryID + "/points/" + pointID + "/disk-restores"
+	offsiteDiskRestoreID := compute.NewID()
+	offsiteDiskRestore := map[string]any{"id": offsiteDiskRestoreID, "manifestSha256": manifestDigest, "diskId": dataDiskID, "offsite": true}
+	postPath(offsiteDiskRestoreURL, readOnlySession, offsiteDiskRestore, true, http.StatusForbidden)
+	postPath(offsiteDiskRestoreURL, backupSession, offsiteDiskRestore, true, http.StatusAccepted)
+	postPath(offsiteDiskRestoreURL, backupSession, offsiteDiskRestore, true, http.StatusAccepted)
 	checkURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/checks"
 	checkID, appFailureID := compute.NewID(), compute.NewID()
 	check := func(id, argument string, timeout int) map[string]any {
@@ -1080,6 +1092,34 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}
 			if time.Now().After(until) {
 				t.Fatalf("disk restore jobs did not settle: %+v", history)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	t.Run("restore disk from offsite through management", func(t *testing.T) {
+		var history []jobs.Job
+		must(json.Unmarshal(read(offsiteDiskRestoreURL, backupSession, http.StatusOK), &history))
+		if len(history) != 0 {
+			t.Fatalf("local history included an offsite operation: %+v", history)
+		}
+		must(json.Unmarshal(read(offsiteDiskRestoreURL+"?offsite=true", otherSession, http.StatusOK), &history))
+		if len(history) != 0 {
+			t.Fatalf("offsite history crossed the organization boundary: %+v", history)
+		}
+		for until := time.Now().Add(15 * time.Second); ; {
+			must(json.Unmarshal(read(offsiteDiskRestoreURL+"?offsite=true", backupSession, http.StatusOK), &history))
+			if len(history) == 1 && history[0].ID == offsiteDiskRestoreID && history[0].Status == "completed" {
+				var receipt backup.DiskRestoreReceipt
+				must(json.Unmarshal(history[0].Result, &receipt))
+				if !receipt.Offsite || receipt.RepositoryID != sftpRepositoryID || receipt.PointID != pointID ||
+					receipt.ManifestSHA256 != manifestDigest || receipt.DiskID != dataDiskID ||
+					receipt.DiskName != backup.RestoredDiskName(offsiteDiskRestoreID) || receipt.VirtualBytes != 2<<30 {
+					t.Fatalf("unexpected offsite disk restore receipt: %+v", receipt)
+				}
+				return
+			}
+			if time.Now().After(until) {
+				t.Fatalf("offsite disk restore did not settle: %+v", history)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}

@@ -115,6 +115,11 @@ if [[ -n $s3_minio ]]; then
     install -m 0755 "$tests/installed-s3-setup.sh" "$work/overlay/bbh-ci-s3-setup"
     overlay+=(bbh-ci-s3-minio bbh-ci-s3-setup)
 fi
+offsite_disk_restore=${BBHYPER_TEST_INSTALLED_OFFSITE_DISK_RESTORE:-}
+if [[ -n $offsite_disk_restore ]]; then
+    install -m 0755 "$offsite_disk_restore" "$work/overlay/bbh-ci-offsite-disk-restore"
+    overlay+=(bbh-ci-offsite-disk-restore)
+fi
 installed_network=()
 if [[ -n $snapshot_web_driver ]]; then
     browser_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
@@ -264,9 +269,9 @@ PYTHON
 }
 first_f2_sent=false
 second_f2_sent=false
-# Includes the graphical guest's first boot and the ordered guest boots after restart.
+# Includes the graphical guest, ordered guest boots after restart, and a signed update reboot.
 installed_timeout=990
-if [[ -n $hotplug_guest ]]; then installed_timeout=1080; fi
+if [[ -n $hotplug_guest ]]; then installed_timeout=1350; fi
 for ((waited=0; waited<installed_timeout; waited+=2)); do
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result" 2>/dev/null; then
         grep -F "BBHYPER_INSTALLED_ZFS_HOST_ID $node_role " "$role_result"
@@ -333,6 +338,9 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
             if [[ $acceleration == kvm ]]; then
                 grep -F 'BBHYPER_INSTALLED_S3_OBJECT_LOCK_OK' "$work/installed.log"
             fi
+        fi
+        if [[ -n $offsite_disk_restore ]]; then
+            grep -F 'BBHYPER_INSTALLED_OFFSITE_DISK_RESTORE_OK' "$work/installed.log"
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK' "$work/installed.log"
@@ -419,9 +427,13 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
     fi
     sleep 2
 done
+if (( waited >= installed_timeout )); then
+    printf 'Installed appliance timed out after %s seconds while waiting for the smoke checks.\n' "$installed_timeout" >&2
+fi
 if [[ -n $node_role && -f $role_result ]]; then
     tail -120 "$role_result" >&2
 fi
 tail -120 "$work/installed.log" | sed '/BBHYPER_GRAPHICAL_TEST:/d' >&2
+grep -E 'bbh-ci-test.*BBHYPER_[A-Z0-9_]+_(OK|READY|RECONCILED|FAILED)' "$work/installed.log" | tail -80 >&2 || true
 grep -F 'BBHYPER_GRAPHICAL_TEST:' "$work/installed.log" >&2 || true
 exit 1

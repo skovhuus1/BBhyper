@@ -1352,6 +1352,8 @@ I webpanelet åbner du et lokalt gendannelsespunkt under **Backup og gendannelse
 
 Vælg et tilgængeligt lokalt lager, hvis kopien skal gemmes separat. Panelet viser ledig plads på hvert lager. Værten gemmer den verificerede QCOW2 under `.bbhyper-restored-disks` på det valgte lager og viser den fulde sti samt virtuel størrelse i opgaven. Værten kontrollerer lagerets identitet igen ved publicering. Hvis disken er frakoblet eller monteringen er udskiftet, viser opgaven en lagerfejl.
 
+Fra et krypteret offsite-lager kan du også åbne **Gendan disk**. Angiv gendannelsespunktets id og backupmanifestets SHA-256. Systemdisken kan vælges direkte. Tryk **Kontrollér backup** for at se datadiskene i det bekræftede manifest. Gendannelsesværten henter og verificerer backupen igen med lagerets registrerede gendannelsesnøgle. Værten klargør den valgte QCOW2 og fjerner derefter den midlertidigt dekrypterede backup. Der skal være ledig plads på værten til det midlertidige arbejdsområde ud over pladsen på destinationen.
+
 Brug `filesystems`, `browse` og `restore-file` til at finde og hente en enkelt almindelig fil. Vælg `device` fra det første svar, og brug de viste fil- og mappenavne med deres nøjagtige stavning. Stierne i gæsten starter ved roden af det valgte filsystem.
 
 ```bash

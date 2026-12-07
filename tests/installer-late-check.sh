@@ -45,6 +45,9 @@ if [ -f /bbh-ci-s3-minio ]; then
     install -m 0755 /bbh-ci-s3-minio /target/usr/lib/bbhyper/bbh-ci-s3-minio
     install -m 0755 /bbh-ci-s3-setup /target/usr/lib/bbhyper/bbh-ci-s3-setup
 fi
+if [ -f /bbh-ci-offsite-disk-restore ]; then
+    install -m 0755 /bbh-ci-offsite-disk-restore /target/usr/lib/bbhyper/bbh-ci-offsite-disk-restore
+fi
 if [ -f /bbh-ci-media ]; then
     cp /bbh-ci-media /target/usr/lib/bbhyper/bbh-ci-media
     chmod 0755 /target/usr/lib/bbhyper/bbh-ci-media

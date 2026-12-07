@@ -12,13 +12,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rolling-update-lab:
+  recovery-disk-lab:
     if: github.repository == 'skovhuus1/BBhyper' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/bb-dev129-runner'
-    name: Afprøv klyngeopdatering på Gamer-PC’en
+    name: Afprøv skrivebeskyttet diskanalyse på Gamer-PC
     runs-on: [self-hosted, Windows, X64, gamer, bbhyper-wsl]
-    timeout-minutes: 75
+    timeout-minutes: 20
     steps:
-      - name: Byg og afprøv den godkendte testkilde i BBHyperBuild
+      - name: Afprøv den præcise gendannelseskode i BBHyperBuild
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -26,55 +26,26 @@ jobs:
           $program = @'
           set -euo pipefail
           umask 077
-          export DEBIAN_FRONTEND=noninteractive
-          test -c /dev/kvm && test -c /dev/net/tun
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends docker-cli docker-buildx linux-image-amd64 mtools ovmf openssl python3
-          systemctl start docker
-          docker version --format '{{.Server.Version}}'
-          work=$(mktemp -d /var/tmp/bbh-gamer-rolling.XXXXXXXX)
-          echo "Gamer-PC build workspace: $work"
-          revision=cd7cc84aa5b0508909a1098a8bc6affc06b415e7
-          prior_revision=2389323186ebf542462895061efe07ca944920ee
-          prior_work=/var/tmp/bbh-gamer-rolling.vpd4fgq8
-          git init -q "$work/source"
-          cd "$work/source"
+          export GOMAXPROCS=2 CGO_ENABLED=0
+          test -x /usr/bin/qemu-img && test -x /usr/bin/qemu-nbd && test -x /usr/bin/bwrap
+          work=$(mktemp -d /var/tmp/bbh-gamer-disk-recovery.XXXXXXXX)
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir "$work/gotmp"
+          export GOTMPDIR="$work/gotmp"
+          cd "$work"
+          revision=2dc5de589e16218230ca899d2eff377e54871bfc
+          git init -q source
+          cd source
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$revision"
-          go test ./backend/inventory ./backend/jobs -run 'Test(BootUpdateHealth|RollingUpdate)'
-          bash tests/rolling-guest-smoke.sh
-          export BBHYPER_VERSION=0.1.0-dev.9001
-          # The earlier run built the same product. Reuse the image only after
-          # checking the stored source, release checksums and test-only Git diff.
-          image_work=$work
-          if test -s "$prior_work/image/BBHyper-amd64.iso" &&
-            test -x "$prior_work/appliance/bbhyper-agent" &&
-            test "$(git -C "$prior_work/source" rev-parse HEAD)" = "$prior_revision" &&
-            (cd "$prior_work/image" && sha256sum --strict --check SHA256SUMS); then
-            git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$prior_revision"
-            if git diff --quiet "$prior_revision" "$revision" -- . ':!tests' ':!**/*_test.go'; then
-              image_work=$prior_work
-              echo "BBHYPER_GAMER_REUSED_PRODUCT_BUILD $prior_revision (test source $revision)"
-            fi
-          fi
-          if test "$image_work" = "$work"; then
-            docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts \
-              --output "type=local,dest=$work/appliance" .
-            mkdir "$work/image"
-            docker build -f iso-builder/Dockerfile -t bbh-gamer-iso-builder .
-            docker run --rm --privileged --env BBHYPER_VERSION \
-              --mount "type=bind,src=$PWD,dst=/src,readonly" \
-              --mount "type=bind,src=$work/appliance,dst=/appliance,readonly" \
-              --mount "type=bind,src=$work/image,dst=/output" bbh-gamer-iso-builder
-            (cd "$work/image" && sha256sum --check SHA256SUMS)
-          fi
-          bash tests/build-rolling-lab-update.sh "$image_work/appliance" "$work/package" "$BBHYPER_VERSION"
-          bash tests/rolling-update-lab.sh "$image_work/image/BBHyper-amd64.iso" --guest -- \
-            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --apply
-          bash tests/rolling-update-lab.sh "$image_work/image/BBHyper-amd64.iso" --guest -- \
-            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$work/package" --expect-kernel-failure
-          echo BBHYPER_GAMER_ROLLING_LAB_COMPLETED
+          printf 'BBHyper source %s on %s\n' "$revision" "$(hostname)"
+          BBHYPER_TEST_BOOT_CONTROL=1 go test -p 2 -count=1 -v ./backend/agent -run '^TestNativeBootControlWithoutSystemBus$'
+          go test -p 2 -count=1 ./backend/api -run '^TestBackupCatalogOrganizationAccess$'
+          BBHYPER_TEST_RECOVERY_DISKS=1 go test -p 2 -count=1 -v ./compute-engine -run '^(TestNativeRecoveryQCOW2Analysis|TestNativeRecoveryDiskInventory|TestNativeReconstructVMFromLocalRecoveryDisk|TestRecoveryGPT|TestRecoveryGPTCopiesDisagree|TestRecoveryExtendedMBR|TestWaitDiskView.*)$'
+          bash -n tests/installed-appliance.sh
+          bash -n tests/iso_install_smoke.sh
+          echo BBHYPER_GAMER_DISK_RECOVERY_COMPLETED
           '@
           $program = $program.Replace([string][char]13, '')
           $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($program))
@@ -83,8 +54,8 @@ jobs:
           $execution = 'printf %s ' + $encodedLauncher + ' | base64 -d | bash -s -- ' + $payload
           $confirmed = $false
           & wsl.exe --distribution BBHyperBuild --user root --exec bash -c $execution | ForEach-Object {
-              if ($_ -ceq 'BBHYPER_GAMER_ROLLING_LAB_COMPLETED') { $confirmed = $true }
+              if ($_ -ceq 'BBHYPER_GAMER_DISK_RECOVERY_COMPLETED') { $confirmed = $true }
               Write-Output $_
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!$confirmed) { throw 'The cluster test did not report completion.' }
+          if (!$confirmed) { throw 'The disk recovery test did not report completion.' }

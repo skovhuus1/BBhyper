@@ -587,6 +587,8 @@ Ved succes viser sidste JSON-linje `result: passed`, VM- og opgave-id, de to pul
 
 ### Acceptprøve for klyngeopdatering med en aktiv VM
 
+Den native ZFS-prøve `TestNativeLiveMigrationDiskReservation` fjerner den disponible VM-disks udev-link efter omdøbning og kontrollerer, at BBHyper kan genåbne disken via den verificerede kernelidentitet. Prøven sammenligner data fra den åbne zvol før og efter overtagelsen.
+
 `sudo bash tests/rolling-update-lab.sh /sti/BBHyper-amd64.iso` installerer management og de to virtualiseringsværter fra samme ISO på en Linux-testmaskine med nested KVM, OpenSSL og `etcdctl`. Værterne har deres egne installationsdiske, SSH-værtsnøgler, system-UUID’er og opstarts-id’er. Installationen vælger compute-rollen via `bbhyper.role=compute`. Efter opstart aktiverer prøven den første administrator med de midlertidige legitimationsoplysninger fra installationen gennem det almindelige web-API. Derefter opretter den en tom klynge i den disponible managementdatabase og tilmelder hver virtualiseringsvært med PXE-registreringskoder. Efterfølgende prøvetrin logger ind på den oprettede konto. Prøven kontrollerer mTLS-forbindelse, klyngeplacering i inventaret, KVM og begge særskilte OpenZFS-puljer. QEMU-værterne og deres netværk fjernes ved afslutning.
 
 [ISO-kørsel 47669852699](https://github.com/skovhuus1/BBhyper/actions/runs/47669852699) bekræftede tre installerede værter, hver virtualiseringsværts OpenZFS-spejl og HTTPS-forbindelsen til management. Prøven stoppede ved login før førstegangsopsætning. Gennemført tilmelding, quorum og begge klyngeopdateringsforløb afventer en ny ISO-kørsel.

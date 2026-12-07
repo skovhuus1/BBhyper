@@ -190,25 +190,29 @@ def create_linux_guest(api, hosts, addresses, image, groups):
     require(job["id"] == operation and job["kind"] == "vm.edit" and job["hostId"] == source.id,
             "The secondary adapter change did not identify this VM and host")
     api.await_job("/api/v1/jobs/" + operation, 80)
-    backup["verify_guest_backup"](api, source, addresses[0])
+    backup["create_guest_backup"](api, source, addresses[0])
     admission["prove_reserve_and_start"](api, hosts, addresses, request)
 
 
 def wait_guest_ssh(address, ssh_config):
     ssh = acceptance["ssh_python"](address, timeout=2, config_file=ssh_config)
-    deadline = time.monotonic() + 120
+    # The first boot provisions cloud-init and SSH while the outer hosts are
+    # sharing a nested KVM runner. Keep the final connection error visible.
+    deadline = time.monotonic() + 180
+    last_error = "no reply"
     while time.monotonic() < deadline:
         try:
             status = subprocess.run([*ssh, "sudo -n true"], stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, timeout=12, check=False)
         except subprocess.TimeoutExpired:
-            continue
-        if status.returncode == 0:
-            break
-        require("Host key verification failed" not in status.stderr, "The SSH guest host key did not match")
+            last_error = "the SSH command timed out"
+        else:
+            if status.returncode == 0:
+                return
+            last_error = status.stderr.strip().splitlines()[-1] if status.stderr.strip() else f"SSH exit {status.returncode}"
+            require("Host key verification failed" not in status.stderr, "The SSH guest host key did not match")
         time.sleep(1)
-    else:
-        raise TimeoutError(f"The SSH guest did not become available at {address}")
+    raise TimeoutError(f"The SSH guest did not become available at {address}: {last_error}")
 
 
 def confirm_guest_adapters(api, host, groups):
@@ -234,9 +238,113 @@ def confirm_guest_adapters(api, host, groups):
             "The guest did not report the expected MAC and IP for each adapter")
 
 
+def report_guest_startup(api, source):
+    print("BBHYPER_ROLLING_LAB_GUEST_STARTUP_DIAGNOSTICS", source.vm, flush=True)
+    try:
+        report, _ = api.request(source.path + "/guest-agent")
+        print(json.dumps({key: report.get(key) for key in ("state", "adapterMac", "adapterAddresses", "additionalAdapters")}),
+              flush=True)
+    except (ManagementError, OSError) as exc:
+        print(f"Guest agent diagnostics unavailable: {exc}", flush=True)
+
+    program = """
+import base64
+import gzip
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+vm = sys.argv[1]
+runtime = Path(f"/run/bbhyper-guest-{vm}")
+unit = f"bbhyper-vm@{vm}.service"
+for command in (
+    ["systemctl", "show", unit, "-p", "ActiveState", "-p", "Result", "-p", "MainPID"],
+    ["journalctl", "--boot", "--no-pager", "-n", "25", "-u", unit],
+    ["ip", "-brief", "address"],
+    ["ovs-vsctl", "--timeout=3", "show"],
+):
+    try:
+        subprocess.run(command, check=False, timeout=4)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"{command[0]} diagnostics unavailable: {exc}")
+
+def qmp_command(channel, name, arguments=None):
+    request = {"execute": name, "id": name}
+    if arguments is not None:
+        request["arguments"] = arguments
+    channel.write(json.dumps(request).encode() + bytes([10]))
+    while line := channel.readline():
+        response = json.loads(line)
+        if response.get("id") != name:
+            continue
+        if "error" in response:
+            raise ValueError(f"{name}: {response['error']}")
+        return response["return"]
+    raise EOFError(f"no QMP response for {name}")
+
+try:
+    with socket.socket(socket.AF_UNIX) as qmp:
+        qmp.settimeout(2)
+        qmp.connect(str(runtime / "qmp.sock"))
+        with qmp.makefile("rwb", buffering=0) as channel:
+            json.loads(channel.readline())
+            qmp_command(channel, "qmp_capabilities")
+            for name in ("query-status", "query-kvm", "query-block"):
+                result = qmp_command(channel, name)
+                if name == "query-block":
+                    result = [{key: entry.get(key) for key in ("removable", "io-status")} |
+                              {"file": entry.get("inserted", {}).get("file")} for entry in result]
+                print(f"BBHYPER_ROLLING_LAB_GUEST_QMP {name} {json.dumps(result)}", flush=True)
+            registers = qmp_command(channel, "human-monitor-command", {"command-line": "info registers"})
+            for line in registers.splitlines():
+                if line.startswith(("RIP=", "EIP=", "CS =", "CR0=")):
+                    print("BBHYPER_ROLLING_LAB_GUEST_REGISTER", line, flush=True)
+            screenshot = runtime / "rolling-ci-boot.ppm"
+            try:
+                qmp_command(channel, "screendump", {"filename": str(screenshot)})
+                encoded = base64.b64encode(gzip.compress(screenshot.read_bytes())).decode()
+                if len(encoded) <= 32768:
+                    for offset in range(0, len(encoded), 1200):
+                        print(f"BBHYPER_ROLLING_LAB_GUEST_SCREEN {offset // 1200:03d} "
+                              f"{encoded[offset:offset + 1200]}", flush=True)
+            finally:
+                screenshot.unlink(missing_ok=True)
+except (OSError, ValueError, EOFError) as exc:
+    print(f"Guest QMP diagnostics unavailable: {exc}", flush=True)
+
+try:
+    end = time.monotonic() + 4
+    with socket.socket(socket.AF_UNIX) as serial:
+        serial.settimeout(0.5)
+        serial.connect(str(runtime / "serial.sock"))
+        while time.monotonic() < end:
+            try:
+                data = serial.recv(4096)
+            except TimeoutError:
+                continue
+            if not data:
+                break
+            print(data.decode(errors="replace"), end="")
+except OSError as exc:
+    print(f"Guest serial diagnostics unavailable: {exc}")
+"""
+    try:
+        subprocess.run(acceptance["remote_python"](source.ssh, program, source.vm),
+                       stdin=subprocess.DEVNULL, timeout=42, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Source host diagnostics unavailable: {exc}", flush=True)
+
+
 def confirm_guest(api, source, target, destination_pool, ssh_config, groups):
-    for address in (GUEST_IP, SECONDARY_IP):
-        wait_guest_ssh(address, ssh_config)
+    try:
+        for address in (GUEST_IP, SECONDARY_IP):
+            wait_guest_ssh(address, ssh_config)
+    except TimeoutError:
+        report_guest_startup(api, source)
+        raise
     with GuestWitness(GUEST_IP, source.vm, str(uuid4()), 12, ssh_config) as witness:
         witness.wait_next()
         require(witness.sequence >= 2, "The Linux guest did not acknowledge two durable writes")

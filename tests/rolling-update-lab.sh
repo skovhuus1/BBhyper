@@ -215,14 +215,18 @@ set -euo pipefail
 test -e /etc/bbhyper/compute-only
 test -c /dev/kvm
 udevadm settle --timeout=10
-disks=$(lsblk -dnp -o PATH,SERIAL)
-first=$(awk '$2 == "bbh-lab-pool-a" {print $1}' <<< "$disks")
-second=$(awk '$2 == "bbh-lab-pool-b" {print $1}' <<< "$disks")
+first=/dev/disk/by-id/ata-QEMU_HARDDISK_bbh-lab-pool-a
+second=/dev/disk/by-id/ata-QEMU_HARDDISK_bbh-lab-pool-b
 test -b "$first"
 test -b "$second"
-test "$first" != "$second"
-zpool create -o ashift=12 -O mountpoint=none -O compression=lz4 bbhroll mirror "$first" "$second"
-zpool status bbhroll | grep -Eq 'mirror-0[[:space:]]+ONLINE'
+test "$(lsblk -dn -o SERIAL "$first")" = bbh-lab-pool-a
+test "$(lsblk -dn -o SERIAL "$second")" = bbh-lab-pool-b
+# Linux may enumerate the same ATA disks in a different order after reboot.
+zpool create -o cachefile=/etc/zfs/zpool.cache -o ashift=12 -O mountpoint=none -O compression=lz4 bbhroll mirror "$first" "$second"
+status=$(zpool status -P bbhroll)
+grep -Eq 'mirror-0[[:space:]]+ONLINE' <<< "$status"
+grep -Fq "$first" <<< "$status"
+grep -Fq "$second" <<< "$status"
 HOST
     ssh -F "$work/ssh-config" "$subnet.$node" 'sudo -n zpool list -Hp -o guid bbhroll' > "$work/$node/pool-guid"
 done
@@ -245,6 +249,9 @@ python3 -B "$tests/fixtures/rolling-update-lab-quorum.py"
 if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
     export BBHYPER_LAB_GUEST_SSH=10.77.35.2
     python3 -B "$tests/fixtures/rolling-update-lab-guest.py" "$BBHYPER_LAB_GUEST_DIR/disk/guest.qcow2"
+    # The rollout requires a successful restore check for the active guest.
+    # Publish that proof before asking management for an eligible plan.
+    python3 -B "$tests/fixtures/rolling-update-lab-backup.py"
 fi
 
 printf '%s\n' BBHYPER_ROLLING_LAB_READY

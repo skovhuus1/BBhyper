@@ -1,6 +1,8 @@
 """Verify an isolated restore of the rolling lab's guest before it starts."""
 
 from contextlib import suppress
+import json
+import os
 import re
 import runpy
 import shlex
@@ -64,8 +66,8 @@ def complete_backup_job(api, endpoint, kind, host, operation, body):
     return api.await_job("/api/v1/jobs/" + operation, 300)["result"]
 
 
-def verify_guest_backup(api, source, address):
-    repository, point, check = (str(uuid4()) for _ in range(3))
+def create_guest_backup(api, source, address):
+    repository, point = (str(uuid4()) for _ in range(2))
     register_repository(address, repository)
     api.refresh(source)
     root = f"/api/v1/hosts/{source.id}"
@@ -81,6 +83,19 @@ def verify_guest_backup(api, source, address):
             and created["vmId"] == source.vm and re.fullmatch(r"[a-f0-9]{64}", digest)
             and created["virtualBytes"] > 0 and created["storedBytes"] > 0,
             "The backup did not produce the expected recoverable guest disk")
+    proof = Path(os.environ["BBHYPER_LAB_GUEST_DIR"]) / "backup-point.json"
+    proof.write_text(json.dumps({"repository": repository, "point": point, "digest": digest}), encoding="ascii")
+
+
+def verify_guest_backup(api, source, address):
+    proof = Path(os.environ["BBHYPER_LAB_GUEST_DIR"]) / "backup-point.json"
+    saved = json.loads(proof.read_text(encoding="ascii"))
+    repository, point = (str(UUID(saved[key])) for key in ("repository", "point"))
+    digest = saved["digest"]
+    require(re.fullmatch(r"[a-f0-9]{64}", digest), "The recorded backup digest is invalid")
+    check = str(uuid4())
+    api.refresh(source)
+    location = f"/api/v1/hosts/{source.id}/backup-repositories/{repository}"
     point_url = f"{location}/points/{point}"
     try:
         report = complete_backup_job(api, point_url + "/checks", "backup.check", source.id, check, {
@@ -124,3 +139,13 @@ def verify_guest_backup(api, source, address):
         for result in results["reports"]
     ), "The backup catalog did not publish the matching restore check")
     print("BBHYPER_ROLLING_LAB_BACKUP_RESTORED", source.vm, point, check, flush=True)
+
+
+if __name__ == "__main__":
+    address = os.environ["BBHYPER_LAB_FIRST"]
+    require(address == "10.77.34.3", "The restore check requires the disposable source host")
+    source = lab["acceptance"]["Host"](
+        address, str(UUID(os.environ["BBHYPER_LAB_FIRST_HOST"])), str(UUID(os.environ["BBHYPER_LAB_GUEST_ID"])),
+        os.environ["BBHYPER_LAB_FIRST_POOL"], Path(os.environ["BBHYPER_LAB_SSH_CONFIG"]),
+    )
+    verify_guest_backup(lab["management"](), source, address)

@@ -68,6 +68,57 @@ def pool_name(guid):
     return names[0]
 
 
+def rolling_storage_health(guid):
+    result = {"identity": boot_identity(), "cachePresent": Path("/etc/zfs/zpool.cache").is_file()}
+    units = ("zfs-import-cache.service", "zfs-import.target", "bbhyper-vm-disk.socket")
+    result["units"] = command("systemctl", "show", "-p", "Id", "-p", "ActiveState", "-p", "Result", *units)
+    try:
+        pool = pool_name(guid)
+    except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        result["poolError"] = type(error).__name__
+        return result
+    probes = {
+        "poolStatus": ("zpool", "status", "-Pp", pool),
+        "devices": ("lsblk", "-pno", "PATH,SERIAL,PARTUUID"),
+        "poolProperties": ("zpool", "get", "-Hp", "-o", "property,value", "health,readonly,cachefile", pool),
+        "rootDataset": ("zfs", "list", "-Hp", "-d", "0", "-t", "filesystem", "-o", "name,available,readonly", pool),
+    }
+    for key, args in probes.items():
+        try:
+            result[key] = command(*args)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            result[key] = type(error).__name__
+    return result
+
+
+def rolling_activation_health(vm, operation):
+    require(str(uuid.UUID(operation)) == operation, "Expected a canonical migration op")
+    journal = Path("/etc/bbhyper/vms")
+    marker = journal / f".live-destination-{vm}-{operation}.json"
+    adopted = journal / f".live-disk-adoption-{operation}.json"
+    output = command("journalctl", "--no-pager", "-o", "cat", "-u", "bbh-agent.service", "-n", "200")
+    attempts = []
+    for line in output.splitlines():
+        if "Live migration destination activation failed" in line and f"handoff={operation}" in line:
+            fields = re.search(r" stage=([a-z-]+) cause=([A-Za-z0-9._*-]+)", line)
+            if fields:
+                attempts.append({"stage": fields[1], "cause": fields[2]})
+    record = json.loads(marker.read_text()) if marker.is_file() else {}
+    volumes = []
+    relevant = {f"bbhyper-vm-{vm}", f"bbhyper-incoming-{operation}"}
+    for line in command("zfs", "list", "-Hpt", "volume", "-o", "name,guid,volsize,readonly").splitlines():
+        name, guid, size, readonly = line.split("\t")
+        if name.rsplit("/", 1)[-1] in relevant:
+            link = Path("/dev/zvol") / name.replace(" ", "+")
+            volumes.append({"name": name, "guid": guid, "size": size, "readonly": readonly,
+                            "link": str(link.resolve()) if link.is_symlink() else None,
+                            "devicePresent": link.is_block_device()})
+    return {"running": destination_running(Path(f"/run/bbhyper-guest-{vm}")),
+            "unit": unit_status(vm)["ActiveState"], "diskAdoptionWritten": adopted.is_file(),
+            "activationMarked": bool(record), "activationConfirmed": record.get("confirmed") is True,
+            "attempts": attempts, "volumes": volumes}
+
+
 def managed_disk(vm, pool, guid, definition, capacity=1 << 30):
     expected = definition["zfsVolume"]
     dataset = f"{pool}/bbhyper-vm-{vm}"
@@ -230,6 +281,12 @@ def main(options):
     require(str(uuid.UUID(vm)) == vm, "Expected a canonical UUID")
     if options["action"] == "workload":
         workload(Path(f"/run/bbhyper-guest-{vm}"), options["role"], options["timeout"])
+        return
+    if options["action"] == "rolling-storage-health":
+        print(json.dumps(rolling_storage_health(options["pool"])))
+        return
+    if options["action"] == "rolling-activation-health":
+        print(json.dumps(rolling_activation_health(vm, options["operation"])))
         return
     if options["action"] == "boot":
         version = command("/usr/lib/bbhyper/bbhyper-agent", "--version")

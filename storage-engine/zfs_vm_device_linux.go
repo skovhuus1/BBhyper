@@ -60,52 +60,116 @@ func openVerifiedVMVolumeDevice(ctx context.Context, bytes uint64, writable bool
 		return nil, ErrVMVolumeChanged
 	}
 	link := "/dev/zvol/" + strings.ReplaceAll(volume.Dataset, " ", "+")
-	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	var path string
-	for {
-		path, err = filepath.EvalSymlinks(link)
-		if !errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		select {
-		case <-probe.Done():
-			return nil, ErrZFSUnavailable
-		case <-ticker.C:
-		}
-	}
-	if err != nil || !zvolDevice.MatchString(path) {
-		return nil, ErrZFSUnavailable
-	}
 	mode := unix.O_RDONLY
 	if writable {
 		mode = unix.O_RDWR
 	}
-	fd, err := unix.Open(path, mode|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := waitForVMVolumePath(ctx, func() (*os.File, error) {
+		return openVMVolumePath(link, volume.Dataset, bytes, mode)
+	})
+	if errors.Is(err, ErrZFSUnavailable) && ctx.Err() == nil {
+		// After a rename the dataset can exist while udev has no alias for
+		// its block device. Only accept the kernel's matching dataset name.
+		file, err = findVMVolumeBlockDevice(ctx, volume.Dataset, bytes, mode)
+	}
 	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(fd), volume.Dataset)
-	if err := checkVMVolumeDevice(file, bytes, mode); err != nil {
-		file.Close()
-		return nil, err
-	}
-	var dataset [256]byte
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), zvolNameRequest, uintptr(unsafe.Pointer(&dataset[0])))
-	if errno != 0 || unix.ByteSliceToString(dataset[:]) != volume.Dataset {
-		file.Close()
-		return nil, ErrVMVolumeChanged
-	}
-	if err := unix.SetNonblock(fd, false); err != nil {
-		file.Close()
 		return nil, err
 	}
 	current, err := read()
 	if err != nil || current.Ref != volume.Ref || current.Dataset != volume.Dataset || current.SizeBytes != bytes || (writable && current.ReadOnly) {
 		file.Close()
 		return nil, ErrVMVolumeChanged
+	}
+	return file, nil
+}
+
+// An existing udev link can still point to the old zvol while rename events
+// are being processed. Accept a descriptor only after its kernel identity is
+// verified and recheck the dataset GUID before returning it to the caller.
+func waitForVMVolumePath(ctx context.Context, open func() (*os.File, error)) (*os.File, error) {
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := probe.Err(); err != nil {
+			return nil, errors.Join(ErrZFSUnavailable, err)
+		}
+		file, err := open()
+		if err == nil {
+			return file, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrVMVolumeChanged) &&
+			!errors.Is(err, unix.ENODEV) && !errors.Is(err, unix.ENXIO) {
+			return nil, err
+		}
+		select {
+		case <-probe.Done():
+			if ctx.Err() != nil {
+				return nil, errors.Join(ErrZFSUnavailable, ctx.Err())
+			}
+			return nil, errors.Join(ErrZFSUnavailable, err)
+		case <-ticker.C:
+		}
+	}
+}
+
+func openVMVolumePath(link, name string, bytes uint64, mode int) (*os.File, error) {
+	path, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return nil, err
+	}
+	return openVMVolumeBlockDevice(path, name, bytes, mode)
+}
+
+func findVMVolumeBlockDevice(ctx context.Context, name string, bytes uint64, mode int) (*os.File, error) {
+	paths, err := filepath.Glob("/dev/zd*")
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !zvolDevice.MatchString(path) {
+			continue
+		}
+		file, err := openVMVolumeBlockDevice(path, name, bytes, unix.O_RDONLY)
+		if err != nil {
+			continue
+		}
+		if mode == unix.O_RDONLY {
+			return file, nil
+		}
+		writable, err := openVMVolumeBlockDevice(path, name, bytes, mode)
+		file.Close()
+		return writable, err
+	}
+	return nil, ErrZFSUnavailable
+}
+
+func openVMVolumeBlockDevice(path, name string, bytes uint64, mode int) (*os.File, error) {
+	if !zvolDevice.MatchString(path) {
+		return nil, ErrZFSUnavailable
+	}
+	fd, err := unix.Open(path, mode|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	if err := checkVMVolumeDevice(file, bytes, mode); err != nil {
+		file.Close()
+		return nil, err
+	}
+	var dataset [256]byte
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), zvolNameRequest, uintptr(unsafe.Pointer(&dataset[0])))
+	if errno != 0 || unix.ByteSliceToString(dataset[:]) != name {
+		file.Close()
+		return nil, ErrVMVolumeChanged
+	}
+	if err := unix.SetNonblock(fd, false); err != nil {
+		file.Close()
+		return nil, err
 	}
 	return file, nil
 }

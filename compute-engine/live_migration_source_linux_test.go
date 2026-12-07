@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"virtualization-platform/cluster-engine"
 )
@@ -313,10 +314,13 @@ func TestNativeLiveMigrationDestinationActivation(t *testing.T) {
 		if fixture.action != "activate" || adopted {
 			t.Fatal("the target tried to adopt its definition outside its initial activation")
 		}
+		// The production callback can run ZFS and persist the adopted
+		// definition after confirming the disk over the initial monitor.
+		time.Sleep(3500 * time.Millisecond)
 		adopted = true
 		return nil
 	}
-	err := resumeLiveMigrationDestination(t.Context(), fixture.input, fixture.journal, fixture.socket, fixture.unit, adopt)
+	err := resumeLiveMigrationDestination(t.Context(), fixture.input, fixture.journal, fixture.socket, fixture.unit, adopt, func(string) {})
 	switch fixture.action {
 	case "before-completion", "wrong-invocation", "wrong-operation":
 		if !errors.Is(err, ErrLiveMigrationDestination) {

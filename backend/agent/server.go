@@ -50,6 +50,7 @@ type NativeOperations struct {
 	HostRestart              HostRestartControl
 	HostConsole              HostConsoleDial
 	RestoreBackup            func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	RestoreBackupDisk        func(context.Context, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
 	CheckBackup              func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	CopyBackup               func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
 	CreateBackup             func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
@@ -137,6 +138,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.RestoreBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-restores/{id}", backupRestoreHandler(agentID, operations.RestoreBackup))
+	}
+	if operations.RestoreBackupDisk != nil {
+		mux.HandleFunc("PUT /v1/backup-disk-restores/{id}", backupDiskRestoreHandler(agentID, operations.RestoreBackupDisk))
 	}
 	if operations.CheckBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-checks/{id}", backupCheckHandler(agentID, operations.CheckBackup))

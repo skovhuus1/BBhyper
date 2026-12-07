@@ -15,3 +15,11 @@ func DispatchBackupRestore(context.Context, string, backup.RestoreRequest) (back
 }
 
 func RunBackupRestore(context.Context, string) error { return ErrBackupJobUnavailable }
+
+func BackupDiskRestoreReady() bool { return false }
+
+func DispatchBackupDiskRestore(context.Context, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error) {
+	return backup.DiskRestoreStatus{}, ErrBackupJobUnavailable
+}
+
+func RunBackupDiskRestore(context.Context, string) error { return ErrBackupJobUnavailable }

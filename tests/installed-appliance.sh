@@ -1959,6 +1959,28 @@ assert point["dataDisks"] == [{"id": sys.argv[2], "slot": 1, "sizeGiB": 1}], poi
 print(point["manifestSha256"])
 ' "$backup_file_point" "$backup_file_data_disk")
     backup_file_base="$backup_file_catalog/$backup_file_point"
+    backup_disk_restore=$(< /proc/sys/kernel/random/uuid)
+    printf '{"id":"%s","manifestSha256":"%s","diskId":"%s"}' "$backup_disk_restore" "$backup_file_manifest" "$backup_file_data_disk" \
+        > "$temp/backup-disk-restore-request"
+    network_request --data-binary "@$temp/backup-disk-restore-request" "$backup_file_base/disk-restores" > "$temp/backup-disk-restore-accepted"
+    wait_job "$backup_disk_restore" "$temp/backup-disk-restore-completed"
+    backup_disk_restore_name="restore-$backup_disk_restore.qcow2"
+    request -b "$cookiejar" "$backup_file_base/disk-restores" | python3 -c '
+import json
+import sys
+job, = (job for job in json.load(sys.stdin) if job["id"] == sys.argv[1])
+assert job["status"] == "completed" and job["request"]["diskId"] == sys.argv[2], job
+assert job["result"]["diskName"] == sys.argv[3] and job["result"]["virtualBytes"] == 2**30, job
+' "$backup_disk_restore" "$backup_file_data_disk" "$backup_disk_restore_name"
+    qemu-img compare -f raw -F qcow2 "$temp/backup-data-files.raw" "/var/lib/bbhyper/content/disk-import/$backup_disk_restore_name"
+    network_request --data-binary "$(printf '{"name":"%s"}' "$backup_disk_restore_name")" \
+        "$origin/api/v1/hosts/$host/disk-imports/preview" | python3 -c '
+import json
+import sys
+source = json.load(sys.stdin)
+assert source["name"] == sys.argv[1] and source["virtualBytes"] == 2**30, source
+' "$backup_disk_restore_name"
+    echo BBHYPER_INSTALLED_BACKUP_DISK_RESTORE_OK
     recover_backup_proof() {
         local disk_id=$1 expected=$2 download
         printf '{"manifestSha256":"%s","diskId":"%s","action":"filesystems"}' \

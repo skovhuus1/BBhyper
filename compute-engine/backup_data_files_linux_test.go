@@ -195,6 +195,51 @@ func TestNativeBackupDataDiskFileRecovery(t *testing.T) {
 			checkRestoredDataDisk(t, filepath.Join(work, first.fileName()+".raw"), target)
 		})
 	}
+	t.Run("restore into managed import", func(t *testing.T) {
+		inbox := t.TempDir()
+		if err := os.Chmod(inbox, 0700); err != nil {
+			t.Fatal(err)
+		}
+		jobID := NewID()
+		input := backup.DiskRestoreRequest{VerificationRequest: source, DiskID: second.ID}
+		target := filepath.Join(inbox, backup.RestoredDiskName(jobID))
+		result, err := restoreDiskToInbox(t.Context(), jobID, input, inbox)
+		status := backup.DiskRestoreStatus{State: "completed", Receipt: &result}
+		if err != nil || !status.Valid(jobID, input) || result.VirtualBytes != second.SizeGiB<<30 {
+			t.Fatalf("restore into managed import: %+v, %v", result, err)
+		}
+		checkRestoredDataDisk(t, filepath.Join(work, second.fileName()+".raw"), target)
+		original, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replayed, err := restoreDiskToInbox(t.Context(), jobID, input, inbox)
+		if err != nil || replayed.VirtualBytes != result.VirtualBytes || replayed.DiskName != result.DiskName {
+			t.Fatalf("receipt recovery did not reuse the completed disk: %+v, %v", replayed, err)
+		}
+		if after, err := os.Stat(target); err != nil || !os.SameFile(original, after) {
+			t.Fatalf("the replay replaced the disk: %v", err)
+		}
+		input.DiskID = first.ID
+		if _, err := restoreDiskToInbox(t.Context(), jobID, input, inbox); !errors.Is(err, ErrBackupJobConflict) {
+			t.Fatalf("a reused job with a different disk was accepted: %v", err)
+		}
+		conflict := NewID()
+		if err := os.Symlink(target, filepath.Join(inbox, backup.RestoredDiskName(conflict))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := restoreDiskToInbox(t.Context(), conflict, input, inbox); !errors.Is(err, ErrBackupJobConflict) {
+			t.Fatalf("the destination symlink was accepted: %v", err)
+		}
+		input.ManifestSHA256 = strings.Repeat("0", 64)
+		rejected := NewID()
+		if _, err := restoreDiskToInbox(t.Context(), rejected, input, inbox); !errors.Is(err, backup.ErrIntegrity) {
+			t.Fatalf("wrong manifest was accepted: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(inbox, backup.RestoredDiskName(rejected))); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a failed restore left a public disk: %v", err)
+		}
+	})
 	if err := sealed.Verify(ctx); err != nil {
 		t.Fatalf("recovering guest files or disks altered the backup: %v", err)
 	}

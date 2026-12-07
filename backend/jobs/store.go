@@ -63,6 +63,7 @@ type Detail struct {
 
 type Service struct {
 	restoreBackup      func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	restoreBackupDisk  func(context.Context, string, string, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
 	checkBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	copyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
 	createBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
@@ -108,6 +109,7 @@ type Service struct {
 
 type NativeWorkerOperations struct {
 	RestoreBackup      func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	RestoreBackupDisk  func(context.Context, string, string, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
 	CheckBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
 	CopyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
 	CreateBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
@@ -155,6 +157,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		finishInstallation: finishInstallation, cleanupISO: cleanupISO, verifyUbuntu: verifyUbuntu, applyPortGroup: applyPortGroup}
 	if len(native) > 0 {
 		s.restoreBackup = native[0].RestoreBackup
+		s.restoreBackupDisk = native[0].RestoreBackupDisk
 		s.checkBackup = native[0].CheckBackup
 		s.copyBackup = native[0].CopyBackup
 		s.createBackup = native[0].CreateBackup

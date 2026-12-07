@@ -48,6 +48,7 @@ type openDiskImport struct {
 	managedSnapshots   bool
 	sandbox            diskToolSandbox
 	checkBeforePublish func() error
+	prepareOutput      func(*os.File) error
 }
 
 func convertDisk(ctx context.Context, origin diskImportOrigin, targetPath string) (DiskConversion, error) {
@@ -165,6 +166,11 @@ func convertOpenDiskAt(ctx context.Context, source openDiskImport, capacity uint
 	}
 	if importDiskRevision(after) != importDiskRevision(source.info) {
 		return DiskConversion{}, ErrImportChanged
+	}
+	if source.prepareOutput != nil {
+		if err := source.prepareOutput(temp); err != nil {
+			return DiskConversion{}, err
+		}
 	}
 	if err := temp.Sync(); err != nil {
 		return DiskConversion{}, err

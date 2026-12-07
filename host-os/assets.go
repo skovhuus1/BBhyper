@@ -8,6 +8,7 @@ import "embed"
 //
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-import@.service rootfs/etc/systemd/system/bbhyper-vm-export@.service rootfs/etc/systemd/system/bbhyper-backup-verify@.service rootfs/etc/systemd/system/bbhyper-backup-create@.service rootfs/etc/systemd/system/bbhyper-backup-restore@.service rootfs/etc/systemd/system/bbhyper-backup-check@.service rootfs/etc/systemd/system/bbhyper-backup-copy@.service rootfs/etc/systemd/system/bbhyper-backup-copy-remote@.service rootfs/etc/tmpfiles.d/bbhyper-disk-import.conf
 //go:embed rootfs/etc/systemd/system/bbhyper-backup-verify-offsite@.service rootfs/etc/systemd/system/bbhyper-backup-retention@.service rootfs/etc/systemd/system/bbhyper-backup-check-fetch@.service rootfs/etc/systemd/system/bbhyper-backup-check-remote@.service
+//go:embed rootfs/etc/systemd/system/bbhyper-backup-disk-restore@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-disk.socket rootfs/etc/systemd/system/bbhyper-vm-disk@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-guest-filesystem@.service

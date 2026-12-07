@@ -103,7 +103,7 @@ func supportJobKind(value string) string {
 		"container.change", "network.portgroup.create", "network.portgroup.remove", "network.portgroup.rename",
 		"network.vxlan.change", "cluster.quorum.membership",
 		"cluster.quorum.provision", "update.download", "update.deliver", "update.plan", "update.prepare", "update.boot",
-		"backup.create", "backup.copy", "backup.verify", "backup.restore", "backup.check", "backup.retention",
+		"backup.create", "backup.copy", "backup.verify", "backup.restore", "backup.restore-disk", "backup.check", "backup.retention",
 		"storage.zfs.dataset.change", "storage.zfs.scrub", "storage.zfs.pool.create", "storage.multipath.path",
 		"iso.download", "iso.delete")
 }

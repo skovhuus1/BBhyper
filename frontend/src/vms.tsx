@@ -17,10 +17,11 @@ const QuorumProvision = lazy(() => import("./quorum-provision"));
 
 import { policyAllowsPool } from "./storage-policies";
 
-export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, onCreated, canImport }: {
+export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
   isoSources: Host[];
   exportSource?: { hostID: string; exportID: string };
+  restoredDisk?: { hostID: string; diskName: string };
   csrf?: string;
   t: Translate;
   onClose: () => void;
@@ -29,7 +30,7 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
 }) {
   const memoryLabelID = useId();
   const networkLabelID = useId();
-  const [hostID, setHostID] = useState(exportSource?.hostID ?? hosts[0]?.id ?? "");
+  const [hostID, setHostID] = useState(exportSource?.hostID ?? restoredDisk?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [iso, setISO] = useState("");
   const [externalISO, setExternalISO] = useState<ExternalISO>();
@@ -45,13 +46,13 @@ export function CreateVM({ hosts, isoSources, exportSource, csrf, t, onClose, on
   const [start, setStart] = useState<boolean>();
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
-  const [importing, setImporting] = useState(Boolean(exportSource));
+  const [importing, setImporting] = useState(Boolean(exportSource || restoredDisk));
   const [zfsPoolGuid, setZFSPoolGuid] = useState("");
   const [storagePolicies, setStoragePolicies] = useState<VMStoragePolicy[]>([]);
   const [storagePolicyId, setStoragePolicyId] = useState("");
   const [storagePoliciesError, setStoragePoliciesError] = useState<unknown>(null);
   const [storagePolicyRefresh, setStoragePolicyRefresh] = useState(0);
-  const [diskName, setDiskName] = useState("");
+  const [diskName, setDiskName] = useState(restoredDisk?.diskName ?? "");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [importNetworkSelections, setImportNetworkSelections] = useState<Record<number, string>>({});
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
@@ -773,7 +774,7 @@ function jobState(job: Job) {
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
   }
-  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.restore-disk" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -810,6 +811,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.filesystem.snapshot") return t("Tag VM-snapshot", "Take VM snapshot");
   if (job.kind === "vm.filesystem.restore") return t("Gendan VM fra snapshot", "Restore VM from snapshot");
   if (job.kind === "backup.restore") return t("Gendan VM", "Restore VM");
+  if (job.kind === "backup.restore-disk") return t("Gendan disk", "Restore disk");
   if (job.kind === "backup.check") return t("Gendannelsestest", "Recovery check");
   if (job.kind === "backup.copy") return t("Backupkopi", "Backup copy");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
@@ -923,6 +925,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "backup.retention") return job.request.operation === "protect" ? job.request.change.pointId : job.request.repositoryId;
     if (job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
+    if (job.kind === "backup.restore-disk") return job.result?.diskName ?? job.request.pointId;
     if (job.kind === "update.download" || job.kind === "update.deliver") return job.result?.manifest.version ?? t("Opdateringspakke", "Update package");
     if (job.kind === "update.plan" || job.kind === "update.prepare") return job.result?.version ?? t("Nodeopdatering", "Node update");
     if (job.kind === "update.boot") return job.result?.version ?? t("Opstartopdatering", "Boot update");
@@ -1437,6 +1440,12 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
           <dt>{t("Destinationsnetværk", "Destination network")}</dt><dd>{detail.request.networkVlan ? `VLAN ${detail.request.networkVlan}` : t("Frakoblet", "Disconnected")}</dd>
           {detail.result && <><dt>{t("Gendannet VM", "Restored VM")}</dt><dd>{detail.result.vmName} · <code>{detail.result.vmId}</code></dd></>}
+        </dl>}
+        {detail.kind === "backup.restore-disk" && <dl className="properties">
+          <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
+          <dt>{t("Disk", "Disk")}</dt><dd>{detail.request.diskId ?? t("Systemdisk", "System disk")}</dd>
+          <dt>{t("Destination", "Destination")}</dt><dd>{t("Diskimport på værten", "Disk import on host")}</dd>
+          {detail.result && <><dt>{t("Gendannet fil", "Restored file")}</dt><dd className="mono">{detail.result.diskName}</dd></>}
         </dl>}
         {detail.kind === "backup.check" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>

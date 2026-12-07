@@ -23,7 +23,7 @@ async function check(browser, language, width) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
+    capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
@@ -31,6 +31,8 @@ async function check(browser, language, width) {
   const pointList = repositoryPath + "/lab-repository/points";
   const pointPath = pointList + "/lab-point";
   const exportedBackupDisks = [];
+  const diskRestoreRequests = [];
+  let restoredDiskJob;
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -116,7 +118,7 @@ async function check(browser, language, width) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
-      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true }]);
+      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true }]);
       if (pathname === repositoryPath) return reply({ repositories: [{ id: "lab-repository", name: "Lab backup", available: true }] });
       if (pathname === pointList) return reply({ points: [{ id: "lab-point", vmName: "Backup VM",
         createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true,
@@ -142,6 +144,21 @@ async function check(browser, language, width) {
         exportedBackupDisks.push(diskId);
         return reply({ id: diskId === dataDiskID ? dataFileID : fileID, name: "bevis.bin", bytes: 3, sha256: gen("c"),
           expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, 201);
+      }
+      if (pathname === pointPath + "/disk-restores") {
+        if (request.method() === "GET") return reply(restoredDiskJob ? [restoredDiskJob] : []);
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const input = request.postDataJSON();
+        diskRestoreRequests.push(input);
+        assert.equal(input.diskId, dataDiskID);
+        assert.equal(input.manifestSha256, gen("a"));
+        if (diskRestoreRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
+        const job = { id: input.id, kind: "backup.restore-disk", status: "running",
+          request: { repositoryId: "lab-repository", pointId: "lab-point", manifestSha256: input.manifestSha256, diskId: input.diskId } };
+        restoredDiskJob = { ...job, status: "completed", result: { diskName: "restore-" + input.id + ".qcow2",
+          restoredAt: "2026-02-01T10:01:00Z", virtualBytes: 8 * 2 ** 30 } };
+        return reply(job, 202);
       }
       if (pathname === "/api/v1/recovery-files/" + dataFileID) {
         assert.equal(request.method(), "GET");
@@ -524,6 +541,22 @@ async function check(browser, language, width) {
     await backupFiles.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
     assert.equal(await browseBackup.evaluate(button => button === document.activeElement), true);
 
+    const diskRestoreButton = backupPoints.getByRole("button", { name: t("Gendan disk", "Restore disk"), exact: true });
+    await diskRestoreButton.press("Enter");
+    const diskRestore = backupPoints.getByRole("region", { name: t("Diskgendannelse", "Disk recovery") });
+    await diskRestore.getByRole("combobox", { name: t("Disk, der skal gendannes", "Disk to restore") }).selectOption(dataDiskID);
+    const prepareDisk = diskRestore.getByRole("button", { name: t("Klargør QCOW2", "Prepare QCOW2"), exact: true });
+    await prepareDisk.click();
+    await diskRestore.getByRole("alert").waitFor();
+    await prepareDisk.click();
+    const completeDisk = diskRestore.getByRole("listitem").filter({ hasText: t("Datadisk", "Data disk") + " 2" });
+    await completeDisk.getByText(/^restore-[a-f0-9-]{36}\.qcow2$/).waitFor();
+    assert.equal(diskRestoreRequests.length, 2);
+    assert.deepEqual(diskRestoreRequests[0], diskRestoreRequests[1]);
+    await completeDisk.getByRole("button", { name: t("Åbn diskimport", "Open disk import") }).press("Enter");
+    await page.locator('input[name="disk-file"]').waitFor();
+    assert.equal(await page.locator('input[name="disk-file"]').inputValue(), restoredDiskJob.result.diskName);
+
     canCreateRecovery = false;
     await page.reload();
     await storagePage.click();
@@ -539,8 +572,10 @@ async function check(browser, language, width) {
     assert.equal(await recovery.count(), 0);
     await openPoint();
     assert.equal(await browseBackup.count(), 0);
+    assert.equal(await diskRestoreButton.count(), 0);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_BACKUP_FILE_PANEL_OK ${language} ${width}px`);
+    console.log(`BBHYPER_BACKUP_DISK_RESTORE_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_RECOVERY_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

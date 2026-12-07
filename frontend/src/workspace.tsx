@@ -180,8 +180,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [networkJobs, setNetworkJobs] = useState(() => new Map<string, string>());
   const [resourceMenu, setResourceMenu] = useState<{ kind: "vm" | "host"; id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
-  const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string }>(false);
-  const vmExportSource = typeof showVM === "object" ? showVM : undefined;
+  const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string } | { hostID: string; diskName: string }>(false);
+  const vmExportSource = typeof showVM === "object" && "exportID" in showVM ? showVM : undefined;
+  const vmDiskSource = typeof showVM === "object" && "diskName" in showVM ? showVM : undefined;
   const [showContainer, setShowContainer] = useState(false);
   const [jobID, setJobID] = useState("");
   const [runningJobs, setRunningJobs] = useState(0);
@@ -566,8 +567,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   const createForms = <>
-          {showVM && canCreateVM && <CreateVM hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
-            exportSource={vmExportSource}
+          {showVM && canCreateVM && <CreateVM key={vmDiskSource?.diskName ?? vmExportSource?.exportID ?? "create"}
+            hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
+            exportSource={vmExportSource} restoredDisk={vmDiskSource}
             isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
             csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob} canImport={canImport} />}
           {showContainer && canManageContainers && <ContainerCreation hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.containerManagement)}
@@ -839,7 +841,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canCheck={user.permissions.includes("backups.test")} canCopy={user.permissions.includes("backups.copy")}
               canRetain={user.permissions.includes("backups.retention")}
               canManageRepositories={user.permissions.includes("backups.repositories.manage")}
-              openJob={canReadJobs ? showJob : undefined} />
+              openJob={canReadJobs ? showJob : undefined} openDiskImport={canCreateVM && canRead ? (hostID, diskName) => {
+                chooseScope(all);
+                setShowVM({hostID, diskName});
+              } : undefined} />
           </Suspense> :
           view === "recovery" && canOpenRecovery ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser gendannelsescenter…", "Loading Recovery Center…")}</p>}>
             <RecoveryCenter hosts={hosts} loaded={data !== null} canReadQuorum={canManageQuorum}

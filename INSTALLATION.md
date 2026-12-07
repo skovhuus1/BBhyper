@@ -1348,6 +1348,8 @@ sudo "$compute" backup restore-disk --repository-id "$repository_id" \
   --target /mnt/restore/gendannet-datadisk.qcow2
 ```
 
+I webpanelet åbner du et lokalt gendannelsespunkt under **Backup og gendannelse** og vælger **Gendan disk**. Vælg systemdisken eller en datadisk og tryk **Klargør QCOW2**. Opgaven gemmer disken i værtsmaskinens diskimportområde og viser filnavn og størrelse, når den er verificeret. En bruger med adgang til VM-oprettelse kan åbne diskimporten med vært og filnavn udfyldt. Diskgendannelse opretter ingen VM og bruger et nyt filnavn for hver opgave.
+
 Brug `filesystems`, `browse` og `restore-file` til at finde og hente en enkelt almindelig fil. Vælg `device` fra det første svar, og brug de viste fil- og mappenavne med deres nøjagtige stavning. Stierne i gæsten starter ved roden af det valgte filsystem.
 
 ```bash

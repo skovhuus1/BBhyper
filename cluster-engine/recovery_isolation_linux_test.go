@@ -96,6 +96,16 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	if err != nil || !replayed.ExpiresAt.Equal(receipt.ExpiresAt) || replayed.InventorySHA256 != receipt.InventorySHA256 {
 		t.Fatalf("replayed receipt changed its original deadline: %+v, %v", replayed, err)
 	}
+	expired := receipt
+	expired.VerifiedAt = time.Now().UTC().Add(-10 * time.Minute)
+	expired.ExpiresAt = expired.VerifiedAt.Add(recoveryIsolationValidity)
+	key := recoveryIsolationPrefix + inventory.ClusterID + "/" + operation
+	if _, err := store.kv.Put(ctx, key, string(quorumFixtureJSON(t, expired))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.attestQuorumIsolation(ctx, inventory, inspector, operation, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+		t.Fatalf("the same operation revived its expired evidence: %v", err)
+	}
 	if err := store.Authorize(ctx, former); !errors.Is(err, ErrOwnershipRecoveryHeld) {
 		t.Fatalf("the isolation check implicitly authorized the old writer: %v", err)
 	}

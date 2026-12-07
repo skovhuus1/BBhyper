@@ -46,7 +46,7 @@ func TestNativeQEMUNetworkHotplugTopology(t *testing.T) {
 		cancel()
 		_ = process.Wait()
 	}()
-	serial := waitGuestNetworkSerial(t, ctx, serialSocketForMonitor(socket))
+	serial := waitGuestProbeSerial(t, ctx, serialSocketForMonitor(socket))
 	defer serial.Close()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = serial.SetReadDeadline(deadline)
@@ -81,7 +81,7 @@ func TestNativeQEMUNetworkHotplugTopology(t *testing.T) {
 	t.Logf("The running Linux guest boot %s detected VirtIO NIC %s in slot %d", after, mac, slot)
 }
 
-func waitGuestNetworkSerial(t *testing.T, ctx context.Context, socket string) net.Conn {
+func waitGuestProbeSerial(t *testing.T, ctx context.Context, socket string) net.Conn {
 	t.Helper()
 	dialer := net.Dialer{}
 	for ctx.Err() == nil {

@@ -254,6 +254,8 @@ Kør derefter `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` 
 
 På en disponibel Linux-vært med systemd kan `tests/platform-metadata-systemd.sh` starte hele forløbet med en nybygget `bbhyper-compute` som argument. Prøven registrerer et lokalt mål, sætter timerintervallet midlertidigt ned, holder målet optaget under første forsøg og kontrollerer, at systemd prøver igen. Den verificerer det krypterede arkiv og bekræfter én publiceret generation efter to vellykkede kørsler samme dag.
 
+Kør `BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server go test -v ./backup-engine -run '^TestNativePlatformMetadataSFTP$'` på en disponibel Linux-vært. Prøven publicerer et krypteret arkiv via OpenSSH, henter med et separat login og afviser forkert checksum og ændrede bytes. Angiv også `BBHYPER_TEST_METADATA_TIMER` som den absolutte sti til `tests/platform-metadata-systemd.sh` og `BBHYPER_TEST_METADATA_COMPUTE` som den absolutte sti til den nye compute-binær. Systemd-prøven registrerer SFTP-målet med CLI, publicerer via timeren og verificerer, at et genforsøg bruger samme generation.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

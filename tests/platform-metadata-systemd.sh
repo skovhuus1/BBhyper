@@ -2,10 +2,12 @@
 set -euo pipefail
 umask 077
 
-test "$#" = 1
+test "$#" -ge 1
+test "$#" -le 2
 test "$EUID" = 0
 binary=$(realpath -- "$1")
 test -x "$binary"
+sftp_profile=${2:-}
 
 # This fixture uses the normal installed paths on a disposable Linux runner.
 units=/etc/systemd/system
@@ -53,11 +55,19 @@ printf '%s\n' 'BBHyper 0.1.0-dev.145' > /etc/bbhyper/version
 printf '%s\n' "$fixture" > /etc/bbhyper-agent/agent-id
 printf '%s\n' '{"name":"test","disk":"preserved"}' > /etc/bbhyper/vms/fixture.json
 
-repository=$(< /proc/sys/kernel/random/uuid)
-"$compute" backup init --repository "$work/repository"
-"$compute" backup register --repository "$work/repository" --id "$repository" --name "Metadata fixture"
 public=$("$compute" backup offsite-keygen --file "$work/offline.age-key")
-"$compute" metadata schedule --repository "$repository" --recipient "$public"
+if [[ -z $sftp_profile ]]; then
+    repository=$(< /proc/sys/kernel/random/uuid)
+    "$compute" backup init --repository "$work/repository"
+    "$compute" backup register --repository "$work/repository" --id "$repository" --name "Metadata fixture"
+    "$compute" metadata schedule --repository "$repository" --recipient "$public"
+    receipt_directory="$work/repository/platform-metadata"
+else
+    repository=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$sftp_profile")
+    receipt_directory=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["remotePath"])' "$sftp_profile")
+    "$compute" backup sftp-register --file "$sftp_profile"
+    "$compute" metadata schedule --sftp "$repository" --recipient "$public"
+fi
 systemctl is-enabled --quiet "$timer"
 systemctl is-active --quiet "$timer"
 test "$(stat -c '%a' /etc/bbhyper/metadata-backup.json)" = 600
@@ -73,33 +83,47 @@ Persistent=no
 RandomizedDelaySec=0
 TIMER
 systemctl daemon-reload
-exec {repository_lock}<"$work/repository"
-flock --exclusive "$repository_lock"
-systemctl start "$timer"
-state=
-for ((attempt=0; attempt<60; attempt++)); do
-    state=$(systemctl show --property=SubState --value "$service")
-    if [[ $state == auto-restart ]]; then break; fi
-    sleep 0.2
-done
-test "$state" = auto-restart
-flock --unlock "$repository_lock"
-exec {repository_lock}<&-
+if [[ -z $sftp_profile ]]; then
+    exec {repository_lock}<"$work/repository"
+    flock --exclusive "$repository_lock"
+    systemctl start "$timer"
+    state=
+    for ((attempt=0; attempt<60; attempt++)); do
+        state=$(systemctl show --property=SubState --value "$service")
+        if [[ $state == auto-restart ]]; then break; fi
+        sleep 0.2
+    done
+    test "$state" = auto-restart
+    flock --unlock "$repository_lock"
+    exec {repository_lock}<&-
+else
+    systemctl start "$timer"
+fi
 
 shopt -s nullglob
 for ((attempt=0; attempt<60; attempt++)); do
-    receipts=("$work"/repository/platform-metadata/*/receipt.json)
+    receipts=("$receipt_directory"/*/receipt.json)
     if (( ${#receipts[@]} == 1 )); then break; fi
     sleep 1
 done
 test "${#receipts[@]}" = 1
 systemctl stop "$timer"
 systemctl start "$service"
-receipts=("$work"/repository/platform-metadata/*/receipt.json)
+receipts=("$receipt_directory"/*/receipt.json)
 test "${#receipts[@]}" = 1
 published=$(dirname -- "${receipts[0]}")
 sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "${receipts[0]}")
-"$compute" metadata stage --input "$published/metadata.age" --sha256 "$sha" \
+archive="$published/metadata.age"
+if [[ -n $sftp_profile ]]; then
+    generation=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["generation"])' "${receipts[0]}")
+    archive="$work/recovered.age"
+    "$compute" metadata fetch-sftp --sftp "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
+fi
+"$compute" metadata stage --input "$archive" --sha256 "$sha" \
     --identity-file "$work/offline.age-key" --output "$work/recovered"
 cmp /etc/bbhyper/vms/fixture.json "$work/recovered/node/etc/bbhyper/vms/fixture.json"
-echo BBHYPER_METADATA_TIMER_REPOSITORY_OK
+if [[ -n $sftp_profile ]]; then
+    echo BBHYPER_METADATA_TIMER_SFTP_OK
+else
+    echo BBHYPER_METADATA_TIMER_REPOSITORY_OK
+fi

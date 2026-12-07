@@ -24,25 +24,42 @@ const platformMetadataScheduleFile = "/etc/bbhyper/metadata-backup.json"
 
 var platformMetadataUnitNames = []string{"bbh-platform-metadata.service", "bbh-platform-metadata.timer"}
 
+type PlatformMetadataTransport string
+
+const (
+	PlatformMetadataLocal PlatformMetadataTransport = ""
+	PlatformMetadataSFTP  PlatformMetadataTransport = "sftp"
+)
+
 type platformMetadataSchedule struct {
-	Repository string `json:"repository"`
-	Recipient  string `json:"recipient"`
+	Repository string                    `json:"repository"`
+	Recipient  string                    `json:"recipient"`
+	Transport  PlatformMetadataTransport `json:"transport,omitempty"`
 }
 
-func ConfigureScheduledPlatformMetadata(ctx context.Context, repository string, recipient *age.X25519Recipient) error {
+func ConfigureScheduledPlatformMetadata(ctx context.Context, repository string, transport PlatformMetadataTransport, recipient *age.X25519Recipient) error {
 	if os.Geteuid() != 0 {
 		return errors.New("configuring a platform metadata backup requires root")
 	}
 	if !ValidID(repository) || recipient == nil {
 		return backup.ErrPlatformMetadataIntegrity
 	}
-	destination, err := backup.OpenRegisteredRepository(repository)
-	if err != nil {
-		return err
+	switch transport {
+	case PlatformMetadataLocal:
+		destination, err := backup.OpenRegisteredRepository(repository)
+		if err != nil {
+			return err
+		}
+		destination.Close()
+	case PlatformMetadataSFTP:
+		if err := backup.ValidateSFTPPlatformMetadataTarget(ctx, repository); err != nil {
+			return err
+		}
+	default:
+		return backup.ErrPlatformMetadataIntegrity
 	}
-	destination.Close()
 
-	schedule := platformMetadataSchedule{Repository: repository, Recipient: recipient.String()}
+	schedule := platformMetadataSchedule{Repository: repository, Recipient: recipient.String(), Transport: transport}
 	return WithDefinitionLock(ctx, filepath.Dir(platformMetadataScheduleFile), true, func() error {
 		if err := installPlatformMetadataUnits("/"); err != nil {
 			return err
@@ -62,6 +79,9 @@ func RunScheduledPlatformMetadata(ctx context.Context) (backup.RepositoryMetadat
 	schedule, recipient, err := readPlatformMetadataSchedule(platformMetadataScheduleFile)
 	if err != nil {
 		return backup.RepositoryMetadataReceipt{}, err
+	}
+	if schedule.Transport == PlatformMetadataSFTP {
+		return backup.CaptureSFTPPlatformMetadata(ctx, schedule.Repository, "", recipient)
 	}
 	return backup.CaptureScheduledPlatformMetadata(ctx, schedule.Repository, recipient, time.Now())
 }
@@ -124,7 +144,8 @@ func readPlatformMetadataSchedule(path string) (platformMetadataSchedule, *age.X
 	if err != nil {
 		return schedule, nil, err
 	}
-	if len(data) > 4096 || json.Unmarshal(data, &schedule) != nil || !ValidID(schedule.Repository) {
+	if len(data) > 4096 || json.Unmarshal(data, &schedule) != nil || !ValidID(schedule.Repository) ||
+		(schedule.Transport != PlatformMetadataLocal && schedule.Transport != PlatformMetadataSFTP) {
 		return platformMetadataSchedule{}, nil, backup.ErrPlatformMetadataIntegrity
 	}
 	recipient, err := age.ParseX25519Recipient(schedule.Recipient)

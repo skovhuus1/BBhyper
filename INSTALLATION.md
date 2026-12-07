@@ -1084,6 +1084,21 @@ journalctl -u bbh-platform-metadata.service
 
 Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
 
+Til ekstern backup kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering.
+
+```bash
+bbhyper-compute metadata schedule --sftp "$SFTP_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --sftp "$SFTP_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+```
+
+Gem generations-id og SHA-256 fra den oprindelige kvittering et sted, du kan nå efter tab af værten. Registrér SFTP-målet på gendannelsesværten med den adgang, der skal bruges til gendannelse. Webpanelet behøver ikke at køre for at hente arkivet. Kommandoen verificerer checksum, inden den gemmer filen.
+
+```bash
+bbhyper-compute metadata fetch-sftp --sftp "$SFTP_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
 Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash

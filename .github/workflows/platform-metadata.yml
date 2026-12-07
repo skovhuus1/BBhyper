@@ -36,3 +36,13 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           sudo bash tests/platform-metadata-systemd.sh "$RUNNER_TEMP/bbhyper-compute"
+      - name: Afprøv krypteret metadata-backup og daglig kørsel via OpenSSH SFTP
+        run: |
+          if [ ! -x /usr/lib/openssh/sftp-server ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends openssh-sftp-server
+          fi
+          sudo env BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server \
+            BBHYPER_TEST_METADATA_TIMER="$PWD/tests/platform-metadata-systemd.sh" \
+            BBHYPER_TEST_METADATA_COMPUTE="$RUNNER_TEMP/bbhyper-compute" \
+            "$RUNNER_TEMP/metadata.test" -test.v -test.run '^TestNativePlatformMetadataSFTP$' -test.timeout 2m

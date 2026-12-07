@@ -32,6 +32,12 @@ type RepositoryMetadataReceipt struct {
 	CapturedAt time.Time `json:"capturedAt"`
 }
 
+func (receipt RepositoryMetadataReceipt) validFor(repository, generation string) bool {
+	return receipt.PlatformMetadataHeader.valid() && receipt.Generation == generation && receipt.Repository == repository &&
+		receipt.Recipient != "" && !receipt.CapturedAt.IsZero() && receipt.Files >= 2 && receipt.DatabaseBytes >= 0 &&
+		receipt.Database == (receipt.DatabaseBytes > 0) && digestPattern.MatchString(receipt.SHA256)
+}
+
 func CaptureRegisteredPlatformMetadata(ctx context.Context, repositoryID, generation string,
 	recipient *age.X25519Recipient) (RepositoryMetadataReceipt, error) {
 	header, dump, err := localPlatformMetadataSource(ctx)
@@ -236,10 +242,8 @@ func readPlatformRepositoryGeneration(ctx context.Context, shelf *os.Root, repos
 		return RepositoryMetadataReceipt{}, err
 	}
 	var receipt RepositoryMetadataReceipt
-	if json.Unmarshal(raw, &receipt) != nil || !receipt.PlatformMetadataHeader.valid() || receipt.Generation != generation ||
-		receipt.Repository != repositoryID || receipt.Node != node || receipt.Recipient != recipient ||
-		receipt.CapturedAt.IsZero() || receipt.Files < 2 || receipt.DatabaseBytes < 0 ||
-		receipt.Database != (receipt.DatabaseBytes > 0) || !digestPattern.MatchString(receipt.SHA256) {
+	if json.Unmarshal(raw, &receipt) != nil || !receipt.validFor(repositoryID, generation) ||
+		receipt.Node != node || receipt.Recipient != recipient {
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
 	file, err := root.OpenFile(platformMetadataBundle, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)

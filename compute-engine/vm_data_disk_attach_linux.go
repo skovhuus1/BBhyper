@@ -47,11 +47,22 @@ func attachLocalVMDataDisk(ctx context.Context, definitions, stateRoot, socket s
 		if runtime == "running" {
 			return Definition{}, ErrVMStateLayout
 		}
-		state = filepath.Join(stateRoot, "bbhyper-guest-"+vm.ID)
+		private := filepath.Join(stateRoot, "private")
+		if err := os.Mkdir(private, 0700); err == nil {
+			if err := SyncDefinitions(stateRoot); err != nil {
+				return Definition{}, err
+			}
+		} else if !errors.Is(err, os.ErrExist) {
+			return Definition{}, err
+		}
+		if err := requirePrivateVMStateRoot(private); err != nil {
+			return Definition{}, err
+		}
+		state = filepath.Join(private, "bbhyper-guest-"+vm.ID)
 		if err := os.Mkdir(state, 0700); err != nil {
 			return Definition{}, err
 		}
-		if err := SyncDefinitions(stateRoot); err != nil {
+		if err := SyncDefinitions(private); err != nil {
 			return Definition{}, err
 		}
 	}

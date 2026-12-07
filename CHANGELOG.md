@@ -2,6 +2,7 @@
 
 ## 0.1.0-dev.147
 
+- Opdateringscenteret bruger GitHubs offentlige releasefiler, når det anonyme API rammer forespørgselsgrænsen. Signatur og pakkens kontrolsum verificeres stadig.
 - Panelet får fælles navigation, datacenter- og værtsoversigter og et filtreret VM-inventar. Lager, backup, netværk, overvågning, opdateringer og de øvrige administrationssider bruger samme layout på desktop og mobil.
 - VM-guiden viser valg og ressourcebehov under oprettelsen. VM-vinduet samler indstillinger, netværk, lager, statistik, konsol og snapshots.
 - Åbn **Snapshots** i VM-vinduet for at se bevarede generationer og gendanne en valgt generation som en ny VM.

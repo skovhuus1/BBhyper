@@ -168,6 +168,105 @@ func TestGitHubCanceledTransferLeavesNoPackage(t *testing.T) {
 	}
 }
 
+func TestGitHubRateLimitedDuringPublicPackageDownload(t *testing.T) {
+	release, key, files := gitHubReleaseFixture(t, "1.2.0", "stable", 10)
+	client := gitHubFixture(t, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/example/BBHyper/releases":
+			_ = json.NewEncoder(w).Encode([]gitHubRelease{release})
+		case "/repos/example/BBHyper/releases/assets/12":
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+		case "/example/BBHyper/releases/download/" + release.Tag + "/" + Package:
+			_, _ = w.Write(files[12])
+		default:
+			writeGitHubAsset(t, w, r, files)
+		}
+	}))
+	staged, err := client.Fetch(t.Context(), t.TempDir(), Policy{InstalledVersion: "1.1.9"}, []ed25519.PublicKey{key}, "")
+	if err != nil || staged == nil || staged.Manifest.Version != "1.2.0" {
+		t.Fatalf("public package download failed: %+v, %v", staged, err)
+	}
+}
+
+func TestGitHubRateLimitedPublicRelease(t *testing.T) {
+	for _, invalid := range []bool{false, true} {
+		t.Run(fmt.Sprintf("invalid-signature-%t", invalid), func(t *testing.T) {
+			release, key, files := gitHubReleaseFixture(t, "1.2.0-dev.10", "development", 10)
+			var apiCalls, downloads atomic.Int32
+			client := gitHubFixture(t, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					t.Fatal("sent a credential to a public release resource")
+				}
+				switch {
+				case r.Host == "api.github.com":
+					apiCalls.Add(1)
+					w.Header().Set("X-RateLimit-Remaining", "0")
+					w.WriteHeader(http.StatusForbidden)
+				case strings.HasSuffix(r.URL.Path, "/releases.atom"):
+					fmt.Fprint(w, `<feed xmlns="http://www.w3.org/2005/Atom">
+						<entry><link rel="alternate" href="https://other.invalid/example/BBHyper/releases/tag/v9.0.0-dev.1" /></entry>
+						<entry><link rel="alternate" href="https://github.com/example/BBHyper/releases/tag/v1.2.0-dev.10" />
+							<content type="html">&lt;p&gt;Public release notes&lt;/p&gt;</content></entry>
+					</feed>`)
+				case r.URL.Path == "/example/BBHyper/releases/download/"+release.Tag+"/"+ManifestFile:
+					_, _ = w.Write(files[10])
+				case r.URL.Path == "/example/BBHyper/releases/download/"+release.Tag+"/"+SignatureFile:
+					if invalid {
+						_, _ = w.Write([]byte("invalid signature"))
+					} else {
+						_, _ = w.Write(files[11])
+					}
+				case r.URL.Path == "/example/BBHyper/releases/download/"+release.Tag+"/"+Package:
+					downloads.Add(1)
+					_, _ = w.Write(files[12])
+				default:
+					t.Errorf("unexpected GitHub request: %s %s", r.Host, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			policy := Policy{InstalledVersion: "1.2.0-dev.2", Channel: "development"}
+			keys := []ed25519.PublicKey{key}
+			result, err := client.Check(t.Context(), policy, keys)
+			if invalid {
+				if err == nil || result != nil || downloads.Load() != 0 {
+					t.Fatalf("invalid signature was accepted: %+v, %v", result, err)
+				}
+				return
+			}
+			if err != nil || result == nil || result.Tag != release.Tag || result.Notes != "Public release notes" {
+				t.Fatalf("unexpected public release: %+v, %v", result, err)
+			}
+			cache := t.TempDir()
+			staged, err := client.Fetch(t.Context(), cache, policy, keys, result.ID)
+			if err != nil || staged == nil || apiCalls.Load() != 1 || downloads.Load() != 1 {
+				t.Fatalf("public package staging returned %+v, %v (API calls %d, downloads %d)", staged, err, apiCalls.Load(), downloads.Load())
+			}
+		})
+	}
+}
+
+func TestGitHubRateLimitedPrivateRelease(t *testing.T) {
+	var calls atomic.Int32
+	client := gitHubFixture(t, "scoped-token", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Host != "api.github.com" || r.Header.Get("Authorization") != "Bearer scoped-token" {
+			t.Error("private update check did not use only the authenticated API")
+		}
+		w.Header().Set("Retry-After", "90")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	for range 2 {
+		result, err := client.Check(t.Context(), Policy{InstalledVersion: "1.0.0"}, []ed25519.PublicKey{make([]byte, ed25519.PublicKeySize)})
+		if !errors.Is(err, ErrGitHubRateLimited) || result != nil {
+			t.Fatalf("expected the rate limit error, got %+v and %v", result, err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("the rate-limited API was called %d times", calls.Load())
+	}
+}
+
 func gitHubReleaseFixture(t *testing.T, version, channel string, base int64) (gitHubRelease, ed25519.PublicKey, map[int64][]byte) {
 	t.Helper()
 	root, key, _ := signedFixture(t, version, channel)
@@ -210,7 +309,7 @@ type gitHubFixtureTransport struct {
 }
 
 func (t gitHubFixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.Host != "api.github.com" && req.URL.Host != "release-assets.githubusercontent.com" {
+	if req.URL.Host != "api.github.com" && req.URL.Host != "github.com" && req.URL.Host != "release-assets.githubusercontent.com" {
 		return nil, fmt.Errorf("unapproved fixture host: %s", req.URL.Host)
 	}
 	copy := req.Clone(req.Context())

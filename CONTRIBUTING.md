@@ -165,7 +165,7 @@ sudo -u bbhyper /usr/lib/bbhyper/bbhyper-release fetch \
 
 Sæt `MANIFEST_ID` til feltet `id` fra svaret på `check` for at godkende den konkrete udgivelse. Begge kommandoer bruger `stable` som standard og `skovhuus1/BBhyper` som kilde. Med `--channel` vælger administratoren kanal, og med `--repository` vælges et andet GitHub-repository.
 
-For private repositories skal tokenfilen have afgrænset læseadgang til det valgte repository med *Contents: Read*. Gem den i en mappe med begrænset adgang og f.eks. filrettighed `0600` på Debian. Offentlige repositories kan læses uden tokenfil. [GitHubs adgangskrav for releasefiler](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)
+For private repositories skal tokenfilen have afgrænset læseadgang til det valgte repository med *Contents: Read*. Gem den i en mappe med begrænset adgang og f.eks. filrettighed `0600` på Debian. Offentlige repositories kan læses uden tokenfil. Hvis GitHub midlertidigt begrænser de anonyme API-kald, bruger BBHyper det offentlige releasefeed og de direkte releasefiler. BBHyper verificerer stadig manifestets signatur samt pakkens størrelse og SHA-256. [GitHubs adgangskrav for releasefiler](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)
 
 GitHub-tagget skal svare til den signerede version med valgfrit `v`-præfiks. Udgivelsen skal indeholde `release-manifest.json`, `release-manifest.sig` og `bbhyper-update-amd64.tar.zst`. Beta- og udviklingsudgivelser markeres som prerelease på GitHub. Manifestet angiver kanalen.
 

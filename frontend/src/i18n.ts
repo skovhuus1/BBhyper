@@ -139,6 +139,7 @@ export function errorText(error: unknown, t: Translate) {
     case "update_source_invalid": return t("Kontrollér repository og adgangsoplysninger på managementserveren.", "Check the repository and credentials on the management server.");
     case "invalid_update_request": return t("Kontrollér kanal, udgivelse og handling.", "Check the channel, release and action.");
     case "update_check_busy": return t("Der kører allerede en søgning efter opdateringer.", "An update check is already running.");
+    case "update_source_rate_limited": return t("GitHubs API har nået sin forespørgselsgrænse. Prøv igen, når grænsen er nulstillet.", "GitHub's API request limit has been reached. Try again after the limit resets.");
     case "update_check_failed": return t("Udgivelseskilden eller signaturen kunne ikke verificeres.", "The release source or signature could not be verified.");
     case "update_job_not_found": return t("Opdateringsopgaven eller destinationsnoden blev ikke fundet.", "The update job or destination node was not found.");
     case "update_job_conflict": return t("Opgaven er ændret. Prøv igen, når status er opdateret.", "The job changed. Retry after its status refreshes.");

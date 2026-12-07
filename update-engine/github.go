@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 const (
@@ -25,11 +27,13 @@ const (
 var gitHubRepository = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
 
 var ErrReleaseChanged = errors.New("available update has changed; check the release again")
+var ErrGitHubRateLimited = errors.New("GitHub release API rate limit reached")
 
 type GitHub struct {
-	repository string
-	token      string
-	client     *http.Client
+	repository   string
+	token        string
+	client       *http.Client
+	limitedUntil atomic.Int64
 }
 
 type GitHubUpdate struct {
@@ -84,7 +88,11 @@ func (g *GitHub) Fetch(ctx context.Context, directory string, policy Policy, key
 		return nil, nil
 	}
 	result, err := stageVerified(ctx, directory, candidate.update, keys, func() (io.ReadCloser, error) {
-		return g.openAsset(ctx, candidate.pkg)
+		body, err := g.openAsset(ctx, candidate.pkg)
+		if errors.Is(err, ErrGitHubRateLimited) && g.token == "" && candidate.pkg.publicURL == "" {
+			return g.openAsset(ctx, g.publicPackage(candidate.release.Tag, candidate.update))
+		}
+		return body, err
 	})
 	if err != nil {
 		return nil, err
@@ -102,10 +110,11 @@ type gitHubRelease struct {
 }
 
 type gitHubReleaseAsset struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Size  int64  `json:"size"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	Size      int64  `json:"size"`
+	publicURL string
 }
 
 func (r gitHubRelease) asset(name string) gitHubReleaseAsset {
@@ -135,6 +144,14 @@ func (g *GitHub) latest(ctx context.Context, policy Policy, keys []ed25519.Publi
 	if !ValidChannel(channel) {
 		return nil, errors.New("invalid BBHyper update channel")
 	}
+	candidate, err := g.latestAPI(ctx, current, channel, keys)
+	if errors.Is(err, ErrGitHubRateLimited) && g.token == "" {
+		return g.latestPublic(ctx, current, channel, keys)
+	}
+	return candidate, err
+}
+
+func (g *GitHub) latestAPI(ctx context.Context, current semanticVersion, channel string, keys []ed25519.PublicKey) (*gitHubCandidate, error) {
 	releases, err := g.eligibleReleases(ctx, current, channel != "stable")
 	if err != nil {
 		return nil, err
@@ -241,7 +258,13 @@ func (g *GitHub) readAsset(ctx context.Context, asset gitHubReleaseAsset, limit 
 }
 
 func (g *GitHub) openAsset(ctx context.Context, asset gitHubReleaseAsset) (io.ReadCloser, error) {
-	response, err := g.get(ctx, "/releases/assets/"+strconv.FormatInt(asset.ID, 10), gitHubAsset)
+	var response *http.Response
+	var err error
+	if asset.publicURL != "" {
+		response, err = g.request(ctx, asset.publicURL, gitHubAsset, false)
+	} else {
+		response, err = g.get(ctx, "/releases/assets/"+strconv.FormatInt(asset.ID, 10), gitHubAsset)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -253,15 +276,24 @@ func (g *GitHub) openAsset(ctx context.Context, asset gitHubReleaseAsset) (io.Re
 }
 
 func (g *GitHub) get(ctx context.Context, path, accept string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gitHubAPI+g.repository+path, nil)
+	if time.Now().Unix() < g.limitedUntil.Load() {
+		return nil, ErrGitHubRateLimited
+	}
+	return g.request(ctx, gitHubAPI+g.repository+path, accept, true)
+}
+
+func (g *GitHub) request(ctx context.Context, url, accept string, api bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, errors.New("could not construct a GitHub release request")
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("X-GitHub-Api-Version", gitHubVersion)
-	if g.token != "" {
-		req.Header.Set("Authorization", "Bearer "+g.token)
+	if api {
+		req.Header.Set("X-GitHub-Api-Version", gitHubVersion)
+		if g.token != "" {
+			req.Header.Set("Authorization", "Bearer "+g.token)
+		}
 	}
 	response, err := g.client.Do(req)
 	if err != nil {
@@ -276,9 +308,31 @@ func (g *GitHub) get(ctx context.Context, path, accept string) (*http.Response, 
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
+		if api && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusForbidden &&
+			(response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != "")) {
+			g.rememberRateLimit(response.Header, time.Now())
+			return nil, ErrGitHubRateLimited
+		}
+		if !api && response.StatusCode == http.StatusNotFound {
+			return nil, errGitHubPublicMissing
+		}
 		return nil, fmt.Errorf("GitHub release request returned HTTP %d", response.StatusCode)
 	}
 	return response, nil
+}
+
+func (g *GitHub) rememberRateLimit(headers http.Header, now time.Time) {
+	reset, _ := strconv.ParseInt(headers.Get("X-RateLimit-Reset"), 10, 64)
+	wait, _ := strconv.ParseInt(headers.Get("Retry-After"), 10, 32)
+	until := max(reset, now.Unix()+wait)
+	if until <= now.Unix() {
+		until = now.Add(time.Minute).Unix()
+	}
+	for previous := g.limitedUntil.Load(); until > previous; previous = g.limitedUntil.Load() {
+		if g.limitedUntil.CompareAndSwap(previous, until) {
+			return
+		}
+	}
 }
 
 var errGitHubRedirect = errors.New("GitHub release redirected outside its HTTPS asset hosts")

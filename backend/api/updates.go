@@ -164,6 +164,8 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "updates_unavailable", "Configure the update source and signing trust first.")
 	case errors.Is(err, updatecenter.ErrBusy):
 		writeError(w, http.StatusConflict, "update_check_busy", "An update check is already running.")
+	case errors.Is(err, update.ErrGitHubRateLimited):
+		writeError(w, http.StatusServiceUnavailable, "update_source_rate_limited", "GitHub has temporarily limited requests to the release API.")
 	case err != nil:
 		s.log.Warn("check signed update", "error", err.Error())
 		writeError(w, http.StatusBadGateway, "update_check_failed", "The release source or its signature could not be verified.")

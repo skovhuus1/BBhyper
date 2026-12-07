@@ -1,9 +1,13 @@
 const assert = require("node:assert/strict");
 const { readFile } = require("node:fs/promises");
+const { once } = require("node:events");
+const { createServer } = require("node:http");
 const { extname, resolve } = require("node:path");
 const { chromium } = require("playwright-core");
 
-const origin = "http://127.0.0.1:18087";
+let origin;
+const fileID = "9ceb8321-3980-4895-8efa-7f6a26975c05";
+const recoveredBytes = Buffer.from([0, 0xff, 0x7f]);
 const dist = resolve(process.argv[2] ?? "frontend/dist");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const gen = character => character.repeat(64);
@@ -26,7 +30,6 @@ async function check(browser, language, width) {
   let canReadRecoveryDisks = true;
   let canCreateRecovery = false;
   const recoveryRequests = [];
-  const fileID = "9ceb8321-3980-4895-8efa-7f6a26975c05";
   let firstFileBrowse = true;
   let recoveryReads = 0;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
@@ -104,9 +107,7 @@ async function check(browser, language, width) {
       }
       if (pathname === "/api/v1/recovery-files/" + fileID) {
         assert.equal(request.method(), "GET");
-        return route.fulfill({ body: Buffer.from([0, 0xff, 0x7f]), headers: {
-          "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=bevis.bin",
-        } });
+        return route.continue();
       }
       if (pathname === "/api/v1/hosts/host/disk-imports") {
         assert.equal(request.method(), "POST");
@@ -415,7 +416,7 @@ async function check(browser, language, width) {
     await files.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).press("Enter");
     const restoredFile = await saved;
     assert.equal(restoredFile.suggestedFilename(), "bevis.bin");
-    assert.deepEqual(await readFile(await restoredFile.path()), Buffer.from([0, 0xff, 0x7f]));
+    assert.deepEqual(await readFile(await restoredFile.path()), recoveredBytes);
     await files.getByRole("button", { name: t("Næste side", "Next page"), exact: true }).press("Enter");
     await files.getByRole("button", { name: "sidste.txt", exact: true }).waitFor();
     await files.getByRole("button", { name: t("Forrige side", "Previous page"), exact: true }).press("Enter");
@@ -472,11 +473,28 @@ async function check(browser, language, width) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
+  const server = createServer((request, response) => {
+    if (request.method !== "GET" || request.url !== "/api/v1/recovery-files/" + fileID) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=bevis.bin",
+      "Content-Length": recoveredBytes.length,
+    }).end(recoveredBytes);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  origin = "http://127.0.0.1:" + server.address().port;
   try {
-    await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
+    const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
+    try {
+      await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
+    } finally {
+      await browser.close();
+    }
   } finally {
-    await browser.close();
+    server.close();
   }
 })().catch(error => {
   console.error(error);

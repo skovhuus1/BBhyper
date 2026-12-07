@@ -20,7 +20,7 @@ func (l Linux) BrowseRecoveryDisk(ctx context.Context, _ string, query compute.R
 	if err != nil {
 		return compute.RecoveryDiskFilePage{}, err
 	}
-	sandbox := &systemServiceSandbox{privateTmp: true, cacheDirectory: compute.GuestRecoveryCacheDirectory,
+	sandbox := &systemServiceSandbox{privateTmp: true, cacheDirectory: compute.GuestRecoveryCacheDirectory, stopOnCancel: true,
 		resultLimit: recoveryFileResultLimit}
 	output, reason, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, input,
 		RecoveryDiskBrowseTimeout-4*time.Second, sandbox, "/usr/lib/bbhyper/bbhyper-compute", "recovery-browse")

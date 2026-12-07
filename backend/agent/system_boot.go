@@ -28,6 +28,7 @@ type systemServiceSandbox struct {
 	writablePaths  []string
 	privateTmp     bool
 	cacheDirectory string
+	stopOnCancel   bool
 	resultLimit    int64
 }
 
@@ -52,6 +53,7 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 		"--property=PrivateNetwork=yes", "--property=TimeoutStartSec=" + timeout.String(),
 		"--property=StandardInput=file:" + request, "--property=StandardOutput=file:" + result,
 		"--property=StandardError=file:" + diagnostics}
+	var unit string
 	if sandbox != nil {
 		writable := append([]string{work}, sandbox.writablePaths...)
 		dispatch = append(dispatch, "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
@@ -62,9 +64,18 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 		if sandbox.cacheDirectory != "" {
 			dispatch = append(dispatch, "--property=CacheDirectory="+sandbox.cacheDirectory, "--property=CacheDirectoryMode=0700")
 		}
+		if sandbox.stopOnCancel {
+			unit = "bbhyper-" + strings.TrimPrefix(filepath.Base(work), ".") + ".service"
+			dispatch = append(dispatch, "--unit="+unit, "--property=TimeoutStopSec=5s")
+		}
 	}
 	dispatch = append(dispatch, "--", program)
 	output, runErr := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(dispatch, args...)...).CombinedOutput()
+	if unit != "" && ctx.Err() != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		_ = exec.CommandContext(cleanup, "/usr/bin/systemctl", "stop", unit).Run()
+		cancel()
+	}
 	stderr, logErr := readBootServiceFile(diagnostics, 1024)
 	reason := strings.TrimSpace(string(stderr))
 	if reason == "" && runErr != nil {

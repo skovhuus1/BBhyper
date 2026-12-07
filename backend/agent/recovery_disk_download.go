@@ -22,7 +22,8 @@ func (l Linux) PrepareRecoveryDownload(ctx context.Context, _ string, input comp
 	if err != nil {
 		return compute.RecoveryDownload{}, err
 	}
-	sandbox := &systemServiceSandbox{privateTmp: true, cacheDirectory: compute.GuestRecoveryCacheDirectory + " " + compute.RecoveryDownloadCacheDirectory}
+	sandbox := &systemServiceSandbox{privateTmp: true, stopOnCancel: true,
+		cacheDirectory: compute.GuestRecoveryCacheDirectory + " " + compute.RecoveryDownloadCacheDirectory}
 	output, reason, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, data,
 		RecoveryPreparationTimeout-5*time.Second, sandbox, "/usr/lib/bbhyper/bbhyper-compute", "recovery-prepare-download")
 	if err != nil {

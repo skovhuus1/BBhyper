@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 var (
@@ -102,8 +103,7 @@ func ActivateLiveMigrationDestination(ctx context.Context, input LiveMigrationVM
 				if exported, err := receiverDisk.exported(monitor); err != nil || exported {
 					return errors.Join(ErrLiveMigrationDestination, err)
 				}
-				stage = "adopt-disk"
-				return diskAdoption.commit(ctx, DefinitionsDir, current)
+				return diskAdoption.commit(ctx, DefinitionsDir, current, func(name string) { stage = name })
 			}
 			stage = "write-definition"
 			if current.Ownership == adopted.Ownership {
@@ -160,6 +160,14 @@ func liveMigrationActivationCause(err error) string {
 		return "connection-closed"
 	case errors.As(err, &rejected):
 		return "qmp-rejected"
+	case errors.Is(err, storage.ErrVMVolumeChanged):
+		return "volume-identity"
+	case errors.Is(err, storage.ErrVMVolumeNotFound):
+		return "volume-missing"
+	case errors.Is(err, storage.ErrZFSUnavailable):
+		return "zfs-unavailable"
+	case errors.Is(err, storage.ErrZFSUnconfirmed):
+		return "zfs-unconfirmed"
 	case errors.Is(err, cluster.ErrOwnershipConflict):
 		return "ownership"
 	case errors.Is(err, ErrLiveMigrationActivationUnknown):

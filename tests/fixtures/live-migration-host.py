@@ -104,10 +104,19 @@ def rolling_activation_health(vm, operation):
             if fields:
                 attempts.append({"stage": fields[1], "cause": fields[2]})
     record = json.loads(marker.read_text()) if marker.is_file() else {}
+    volumes = []
+    relevant = {f"bbhyper-vm-{vm}", f"bbhyper-incoming-{operation}"}
+    for line in command("zfs", "list", "-Hpt", "volume", "-o", "name,guid,volsize,readonly").splitlines():
+        name, guid, size, readonly = line.split("\t")
+        if name.rsplit("/", 1)[-1] in relevant:
+            link = Path("/dev/zvol") / name.replace(" ", "+")
+            volumes.append({"name": name, "guid": guid, "size": size, "readonly": readonly,
+                            "link": str(link.resolve()) if link.is_symlink() else None,
+                            "devicePresent": link.is_block_device()})
     return {"running": destination_running(Path(f"/run/bbhyper-guest-{vm}")),
             "unit": unit_status(vm)["ActiveState"], "diskAdoptionWritten": adopted.is_file(),
             "activationMarked": bool(record), "activationConfirmed": record.get("confirmed") is True,
-            "attempts": attempts}
+            "attempts": attempts, "volumes": volumes}
 
 
 def managed_disk(vm, pool, guid, definition, capacity=1 << 30):

@@ -365,7 +365,7 @@ func testNativeAdoptMigrationDefinition(t *testing.T, ctx context.Context, disk 
 	if _, err := disk.Adopt(ctx, reserved.VolumeGUID); err != nil {
 		t.Fatal(err)
 	}
-	if err := adoption.commit(ctx, journal, source); err != nil {
+	if err := adoption.commit(ctx, journal, source, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	current, err := Load(journal, source.ID)

@@ -78,7 +78,8 @@ def rolling_storage_health(guid):
         result["poolError"] = type(error).__name__
         return result
     probes = {
-        "poolStatus": ("zpool", "status", "-LPp", pool),
+        "poolStatus": ("zpool", "status", "-Pp", pool),
+        "devices": ("lsblk", "-pno", "PATH,SERIAL,PARTUUID"),
         "poolProperties": ("zpool", "get", "-Hp", "-o", "property,value", "health,readonly,cachefile", pool),
         "rootDataset": ("zfs", "list", "-Hp", "-d", "0", "-t", "filesystem", "-o", "name,available,readonly", pool),
     }

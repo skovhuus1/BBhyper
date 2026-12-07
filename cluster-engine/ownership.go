@@ -213,25 +213,26 @@ func (s *OwnershipStore) read(ctx context.Context, vm VM) (Ownership, int64, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.kv.Txn(ctx).Then(clientv3.OpGet(clusterRecoverySeal(vm.ClusterID)), clientv3.OpGet(vm.key())).Commit()
+	result, err := s.kv.Get(ctx, vm.key())
 	if err != nil {
 		return Ownership{}, 0, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
 	if result.Header == nil || result.Header.ClusterId != s.clusterID {
 		return Ownership{}, 0, ErrConsensusIdentity
 	}
-	if len(result.Responses) != 2 {
-		return Ownership{}, 0, ErrConsensusUnavailable
+	// Inspect the seal at the same linearizable revision as the claim.
+	// Use range reads so the client can retry during a member failure.
+	seal, err := s.kv.Get(ctx, clusterRecoverySeal(vm.ClusterID), clientv3.WithRev(result.Header.Revision), clientv3.WithCountOnly())
+	if err != nil {
+		return Ownership{}, 0, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
-	seal := result.Responses[0].GetResponseRange()
-	record := result.Responses[1].GetResponseRange()
-	if seal == nil || record == nil {
-		return Ownership{}, 0, ErrConsensusUnavailable
+	if seal.Header == nil || seal.Header.ClusterId != s.clusterID {
+		return Ownership{}, 0, ErrConsensusIdentity
 	}
-	if len(seal.Kvs) != 0 {
+	if seal.Count != 0 {
 		return Ownership{}, 0, ErrOwnershipRecoveryHeld
 	}
-	return decodeOwnership(vm, record.Kvs)
+	return decodeOwnership(vm, result.Kvs)
 }
 
 func decodeOwnership(vm VM, records []*mvccpb.KeyValue) (Ownership, int64, error) {

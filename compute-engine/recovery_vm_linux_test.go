@@ -37,7 +37,10 @@ func TestNativeReconstructVMFromLocalRecoveryDisk(t *testing.T) {
 	if err := os.Chmod(disk, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if os.Geteuid() == 0 {
+	if os.Getenv("BBHYPER_TEST_RECOVERY_DISKS_OWNER") == "1" {
+		if os.Geteuid() != 0 {
+			t.Fatal("the DynamicUser disk fixture requires root")
+		}
 		// systemd's DynamicUser state survives removal of the guest definition.
 		if err := os.Chown(disk, 61715, 61715); err != nil {
 			t.Fatal(err)

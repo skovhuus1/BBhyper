@@ -340,6 +340,8 @@ GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra De
 - Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
 - Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
 
+Kør `TestNativeReconstructVMFromLocalRecoveryDisk` på Debian med `BBHYPER_TEST_RECOVERY_DISKS=1` og `BBHYPER_TEST_RECOVERY_DISKS_OWNER=1` som root for at afprøve en privat disk ejet af VM’ens tidligere systemd-bruger. Den installerede ISO-prøve bruger en disk bevaret efter sletning af en rigtig VM og kører gendannelsen gennem HTTPS og jobkøen.
+
 ## Test af ZFS-systemdiske
 
 - Chrome-prøven med et isoleret API viste den skrivbare pulje med 42 GiB ledig. Skrivebeskyttede og degraderede puljer kunne ikke vælges. En disk på 64 GiB blev afvist, og efter rettelse sendte guiden én anmodning med 20 GiB, puljens GUID og den tidligere valgte Debian-ISO. Opgaven viste **Afventer ISO**.

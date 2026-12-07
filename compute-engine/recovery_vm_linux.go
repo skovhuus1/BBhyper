@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,7 +64,7 @@ func reconstructVM(ctx context.Context, vm Definition, source RecoverySystemDisk
 // Use a read-only NBD view opened by that owner. The conversion sandbox can
 // then write its root-owned output without changing permissions on the source.
 func convertRecoveredDisk(ctx context.Context, disk openDiskImport, size uint64, target string) (DiskConversion, error) {
-	if disk.driver != "qcow2" || disk.info.Uid == 0 {
+	if disk.driver != "qcow2" || disk.info.Uid == uint32(os.Geteuid()) {
 		return convertOpenDisk(ctx, disk, size, target)
 	}
 	image, err := inspectBackupQCOW2(ctx, disk)

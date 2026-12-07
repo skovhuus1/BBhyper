@@ -256,6 +256,12 @@ sudo env BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 go test -v ./compute-engine -run '^
 
 Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken.
 
+## Find VM-diske til gendannelse
+
+Kør `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativeRecoveryDiskInventory$'` på Linux med QEMU-værktøjer. Prøven opretter rigtige QCOW2-filer, læser en bevaret systemdisk og datadisk, udelader en VM med konfiguration og en VM med aktivt runtime-område og afviser symbolske disklinks. Et QCOW2-image med en manglende backing-fil markeres til analyse. Prøven sammenligner kildediskens bytes før og efter søgningen.
+
+Go-prøven for ZFS kontrollerer, at volumen-id og pulje-id bevares, og at migrationskopier, arkiverede migreringskilder og volumener uden BBHyper-ejer udelades. PostgreSQL-prøven `TestBackupCatalogOrganizationAccess` bruger en TLS-vært til at afprøve godkendt opslag, manglende session, manglende gendannelsesrettighed og fremmed organisation.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

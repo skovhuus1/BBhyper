@@ -47,7 +47,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|backup|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	if args[0] == "prepare-management-gateway-runtime" {
 		if len(args) != 1 {
@@ -296,6 +296,15 @@ func run(ctx context.Context, args []string) error {
 		return importVM(ctx, args[1:])
 	case "export-vm":
 		return exportVM(ctx, args[1:])
+	case "recovery-disks":
+		if len(args) != 1 {
+			return errors.New("usage: bbhyper-compute recovery-disks")
+		}
+		inventory, err := compute.ReadRecoveryDisks(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(inventory)
 	case "backup":
 		return runBackup(ctx, args[1:])
 	case "convert-disk":

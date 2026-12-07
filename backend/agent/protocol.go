@@ -84,6 +84,7 @@ type Capabilities struct {
 	VMMemoryHotplug           bool                               `json:"vmMemoryHotplug,omitempty"`
 	VMDataDisks               bool                               `json:"vmDataDisks,omitempty"`
 	VMCPUHotplug              bool                               `json:"vmCpuHotplug,omitempty"`
+	RecoveryDiskInventory     bool                               `json:"recoveryDiskInventory,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
 	VMPackageImport           bool                               `json:"vmPackageImport,omitempty"`

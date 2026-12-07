@@ -742,6 +742,12 @@ En kold VM-backup med en lokal QCOW2-systemdisk inkluderer datadiskene. En kold 
 
 Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, inventarets konfigurationsrevision i `revision` og én af felterne `diskGiB` eller `controller`. Gentag samme opgave-id og værdier, hvis svaret udebliver.
 
+### Find VM-diske til gendannelse
+
+Åbn **Lager**, vælg værten, og tryk **Find VM-diske** under **VM-diske til gendannelse**. Brug en konto med gendannelsesrettighed. Listen viser BBHyper-administrerede QCOW2-filer og VM-volumener på importerede OpenZFS-puljer med deres tidligere VM-id. En disk, hvis VM fortsat har en konfiguration eller et runtime-område på værten, udelades.
+
+Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header eller en uklar datadiskidentitet viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
+
 ### Indstil I/O-grænser for en systemdisk
 
 Vælg en VM i **Inventar** som lager- eller superadministrator, og åbn **I/O-grænser for systemdisk**. Angiv, hvor mange byte og I/O-operationer gæsten må læse og skrive pr. sekund på sin lokale QCOW2-systemdisk. Brug værdien `0` for ubegrænset i det enkelte felt. QEMU håndhæver de valgte grænser på diskens blok-I/O. Ændringer på en kørende eller pauset VM verificeres direkte hos QEMU, og gemte grænser bliver anvendt, før gæsten kører ved næste opstart. Færdiggør en igangværende Ubuntu Autoinstall, før du indstiller grænserne.

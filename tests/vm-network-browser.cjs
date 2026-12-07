@@ -15,13 +15,15 @@ async function check(browser, language, width) {
     networkGeneration: gen("b"), networkMac: "52:54:00:d6:03:92" };
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
-  const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
+  const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
-      kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
+      recoveryDiskInventory: true, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
+  let canReadRecoveryDisks = true;
+  let recoveryReads = 0;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
@@ -30,7 +32,16 @@ async function check(browser, language, width) {
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read"] } });
+        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read",
+          ...(canReadRecoveryDisks ? ["backups.restore"] : [])] } });
+      if (pathname === "/api/v1/hosts/host/storage/recovery-disks") {
+        assert.equal(request.method(), "GET");
+        if (++recoveryReads === 1) return reply({ error: { code: "recovery_disks_unavailable" } }, 503);
+        return reply({ zfsState: "unavailable", disks: [
+          { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", name: "disk.qcow2", format: "qcow2", sizeBytes: 2 ** 32, retired: true },
+          { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", name: "disk.qcow2", format: "qcow2", review: true },
+        ] });
+      }
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
@@ -280,6 +291,27 @@ async function check(browser, language, width) {
     await diskSection.getByText(t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.",
       "Local data disks can be added to VMs with local ownership."), { exact: true }).waitFor();
     assert.equal(await addDisk.count(), 0);
+    await page.reload();
+    const storagePage = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
+      .getByRole("button", { name: t("Lager", "Storage"), exact: true });
+    await storagePage.click();
+    const recovery = page.getByRole("region", { name: t("VM-diske til gendannelse", "VM disks for recovery") });
+    const scan = recovery.getByRole("button", { name: t("Find VM-diske", "Find VM disks"), exact: true });
+    assert.equal(recoveryReads, 0);
+    await scan.press("Enter");
+    await recovery.getByRole("alert").waitFor();
+    await scan.press("Enter");
+    const retired = recovery.getByRole("row").filter({ hasText: "d1799ea2-7622-4c12-8795-5f5a92855fa7" });
+    await retired.getByText(t("VM slettet", "VM deleted"), { exact: true }).waitFor();
+    assert.equal(await retired.getByText("4 GiB", { exact: true }).count(), 1);
+    assert.equal(await recovery.getByText(t("Kræver analyse", "Needs inspection"), { exact: true }).count(), 1);
+    assert.equal(await recovery.getByRole("row").count(), 3);
+    assert.equal(recoveryReads, 2);
+    canReadRecoveryDisks = false;
+    await page.reload();
+    await storagePage.click();
+    await page.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
+    assert.equal(await recovery.count(), 0);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

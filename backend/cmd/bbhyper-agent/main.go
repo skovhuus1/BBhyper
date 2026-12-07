@@ -155,6 +155,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
 		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
+		ReadRecoveryDisks:     provider.ReadRecoveryDisks,
 		ReadZFSDatasets:       provider.ReadZFSDatasets,
 		ChangeMultipathPath:   provider.ChangeMultipathPath,
 		ChangeZFSDataset:      provider.ChangeZFSDataset,

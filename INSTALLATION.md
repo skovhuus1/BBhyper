@@ -1330,7 +1330,7 @@ Brug `--network-adapter 1:203 --network-adapter 2:0` for at tilslutte det ekstra
 
 Destinationen skal understøtte privat filadgang, låsning, synkronisering og atomisk omdøbning. Den skal have plads til en selvstændig kopi af VM-disken. Backup- og gendannelseskommandoerne kører lokalt på værten uden management.
 
-Brug `restore-disk`, når du kun skal bruge systemdisken. Angiv en ny `.qcow2`-fil i en eksisterende mappe på destinationslageret.
+Brug `restore-disk` til at gendanne systemdisken eller én datadisk. Angiv en ny `.qcow2`-fil i en eksisterende mappe på destinationslageret. Udelad `--disk-id` for systemdisken. Brug UUID’et fra `manifest.definition.dataDisks` i svaret fra `backup list` for en datadisk.
 
 ```bash
 sudo "$compute" backup restore-disk --repository "$repo" \
@@ -1339,6 +1339,14 @@ sudo "$compute" backup restore-disk --repository "$repo" \
 ```
 
 Kommandoen kontrollerer manifestet og diskens checksum. Den gemmer en selvstændig QCOW2-fil uden at registrere en VM. En eksisterende destinationsfil bevares, og resultatet kan senere bruges som kilde til `import-vm`. Ved fuld kontrol af alle filer i gendannelsespunktet bruges `backup verify`.
+
+På værten med et registreret lokalt backuplager kan du angive lagerets UUID sammen med gendannelsespunktets SHA-256.
+
+```bash
+sudo "$compute" backup restore-disk --repository-id "$repository_id" \
+  --id "$point_id" --expect-manifest "$manifest_sha256" --disk-id "$disk_id" \
+  --target /mnt/restore/gendannet-datadisk.qcow2
+```
 
 Brug `filesystems`, `browse` og `restore-file` til at finde og hente en enkelt almindelig fil. Vælg `device` fra det første svar, og brug de viste fil- og mappenavne med deres nøjagtige stavning. Stierne i gæsten starter ved roden af det valgte filsystem.
 

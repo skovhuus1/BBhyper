@@ -150,7 +150,7 @@ func runBackup(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
-	var id, vmID, name, expected, target, device, guestPath, repositoryID string
+	var id, vmID, name, expected, target, device, guestPath, repositoryID, diskID string
 	var vlan uint
 	var adapterMappings []network.VMNetworkMapping
 	var check compute.RestoreCheckOptions
@@ -192,6 +192,8 @@ func runBackup(ctx context.Context, args []string) error {
 				return nil
 			})
 		case "restore-disk":
+			flags.StringVar(&repositoryID, "repository-id", "", "Registered local backup repository UUID")
+			flags.StringVar(&diskID, "disk-id", "", "Backed-up data disk UUID (omit for the system disk)")
 			flags.StringVar(&target, "target", "", "Absolute path for the new standalone .qcow2 disk")
 		case "browse", "restore-file":
 			flags.StringVar(&repositoryID, "repository-id", "", "Registered local backup repository UUID")
@@ -209,7 +211,7 @@ func runBackup(ctx context.Context, args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || vlan > network.MaxVLAN ||
+	if flags.NArg() != 0 || vlan > network.MaxVLAN || (diskID != "" && !backup.ValidID(diskID)) ||
 		(expected != "" && !compute.ValidMediaDigest(expected)) {
 		return errors.New("provide a repository and valid backup options")
 	}
@@ -314,16 +316,17 @@ func runBackup(ctx context.Context, args []string) error {
 			compute.RecoveredFile
 		}{RecoveryPointID: id, ManifestSHA256: point.SHA256, Target: target, RecoveredFile: file})
 	case "restore-disk":
-		disk, err := compute.RestoreLocalBackupDisk(ctx, point, target)
+		disk, err := compute.RestoreBackupDisk(ctx, point, diskID, target)
 		if err != nil {
 			return fmt.Errorf("restore disk from recovery point %s: %w", id, err)
 		}
 		return output.Encode(struct {
 			RecoveryPointID string `json:"recoveryPointId"`
 			ManifestSHA256  string `json:"manifestSha256"`
+			DiskID          string `json:"diskId,omitempty"`
 			Target          string `json:"target"`
 			compute.DiskConversion
-		}{RecoveryPointID: id, ManifestSHA256: point.SHA256, Target: target, DiskConversion: disk})
+		}{RecoveryPointID: id, ManifestSHA256: point.SHA256, DiskID: diskID, Target: target, DiskConversion: disk})
 	}
 	if vmID == "" {
 		vmID = compute.NewID()

@@ -100,6 +100,9 @@ func (s *OwnershipStore) finalizeRecovery(ctx context.Context, clusterID string,
 	}
 	catalog, proofs, err := s.recoveryFinalizationPlan(ctx, clusterID, operation)
 	if err != nil {
+		if apply {
+			err = s.thawUnreadyRecovery(ctx, catalog, operation, err)
+		}
 		return RecoveryFinalization{}, err
 	}
 	isolation, receiptKV, err := s.finalizationIsolation(ctx, catalog, node, receiptID)
@@ -169,7 +172,9 @@ func (s *OwnershipStore) recoveryFinalizationPlan(ctx context.Context, clusterID
 		id := entry.Ownership.Claim.VM.ID
 		writer, present := catalog.activated[id]
 		if !present || writer.activation.RestartHold != (RecoveryRestart{}) ||
-			!proofs[id].proof.matches(catalog.seal, writer.activation, writer.revision) {
+			!proofs[id].proof.matches(catalog.seal, writer.activation, writer.revision) ||
+			!writer.activation.standardOwnership().valid(entry.Ownership.Claim.VM) ||
+			!validPriorWriters(recoveryRetiredWriters(entry, writer.activation)) {
 			return catalog, nil, fmt.Errorf("%w: VM %s does not have a verified active writer", ErrQuorumRecoveryVerification, id)
 		}
 	}
@@ -221,14 +226,28 @@ func (s *OwnershipStore) freezeRecovery(ctx context.Context, catalog recoveryCat
 	// A writer or verification could have changed immediately before the seal
 	// was frozen. Recheck all proofs before staging any normal ownership.
 	fresh, proofs, err := s.recoveryFinalizationPlan(ctx, frozen.ClusterID, operation)
-	if errors.Is(err, ErrQuorumRecoveryVerification) && fresh.seal.Finalizing == operation && len(fresh.staged) == 0 {
-		_, thawErr := s.recoveryTxn(ctx, []clientv3.Cmp{
-			clientv3.Compare(clientv3.ModRevision(key), "=", fresh.sealRecord.ModRevision),
-			clientv3.Compare(clientv3.Version(recoveryOriginalPrefix(frozen.ClusterID)), "=", 0).WithPrefix(),
-		}, []clientv3.Op{clientv3.OpPut(key, string(catalog.sealRecord.Value))}, nil)
-		return empty, nil, errors.Join(err, thawErr)
+	return fresh, proofs, s.thawUnreadyRecovery(ctx, fresh, operation, err)
+}
+
+// A crash immediately after freezing can leave the cluster waiting on a
+// verification that raced with the freeze. With no staged records, return to
+// the original seal so owners can publish their updated verifications.
+func (s *OwnershipStore) thawUnreadyRecovery(ctx context.Context, catalog recoveryCatalog, operation string, cause error) error {
+	if !errors.Is(cause, ErrQuorumRecoveryVerification) || catalog.seal.Finalizing != operation || len(catalog.staged) != 0 {
+		return cause
 	}
-	return fresh, proofs, err
+	live := catalog.seal
+	live.Version, live.Finalizing = 1, ""
+	value, err := json.Marshal(live)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	key := string(catalog.sealRecord.Key)
+	_, err = s.recoveryTxn(ctx, []clientv3.Cmp{
+		clientv3.Compare(clientv3.ModRevision(key), "=", catalog.sealRecord.ModRevision),
+		clientv3.Compare(clientv3.Version(recoveryOriginalPrefix(live.ClusterID)), "=", 0).WithPrefix(),
+	}, []clientv3.Op{clientv3.OpPut(key, string(value))}, nil)
+	return errors.Join(cause, err)
 }
 
 func (s *OwnershipStore) stageRecoveryOwners(ctx context.Context, catalog recoveryCatalog, proofs map[string]recoveryVerificationEntry, batch []ArchivedQuorumClaim) error {

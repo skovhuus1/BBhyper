@@ -111,7 +111,7 @@ func runGuestFilesystemSnapshot(ctx context.Context, job filesystemSnapshotJob) 
 		if job.revision != "" && d.Revision() != job.revision {
 			return errFilesystemSnapshotRevision
 		}
-		if !d.GuestAgentEnabled || d.ZFSVolume.Valid() || d.UbuntuAutoinstall {
+		if !d.GuestAgentEnabled || d.ZFSVolume.Valid() || d.UbuntuAutoinstall || d.DataDisks != (VMDataDisks{}) {
 			return errFilesystemSnapshotUnavailable
 		}
 		if err := EnsureVMStorageMoveIdle(DefinitionsDir, vm); err != nil {

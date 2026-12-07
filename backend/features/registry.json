@@ -416,12 +416,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Prøver for VirtIO og vCPU er bestået i KVM. Værtsprøven for netværk bekræfter VLAN og genstart. RAM, disk og samlet accept afventer.",
+      "testStatus": "KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.",
       "validationEvidence": [
         "Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.",
         "Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.",
         "Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.",
-        "Gamer-PC’ens KVM-prøve tilføjede to CPU’er til en Debian-baseret Linux-gæst med samme opstarts-id. En ny VM-opstart havde samme gemte kapacitet."
+        "Gamer-PC’ens KVM-prøve tilføjede to CPU’er til en Debian-baseret Linux-gæst med samme opstarts-id. En ny VM-opstart havde samme gemte kapacitet.",
+        "På gamer-pc’en registrerede samme kørende Linux-gæst to ekstra vCPU’er, 128 MiB ekstra RAM, et VirtIO-netkort og to SCSI-datadiske med uændret opstarts-id. Værten rapporterede begge diske som tilsluttet. Gæsten læste begge diskskrivninger efter en kold opstart. QEMU afviste netkortet på Q35-rodbussen. [Samlet hotplug-prøve](https://github.com/skovhuus1/BBhyper/pull/341)"
       ],
       "deliveryTrack": "Product",
       "compatibility": "Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion",

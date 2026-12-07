@@ -12,6 +12,51 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+func TestVMDataDiskEditResumesTheReservedSlot(t *testing.T) {
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Data disk guest",
+		VCPUs: 2, MemoryMiB: 1024, DataDiskController: true}
+	vm.DataDisks[0] = compute.VMDataDisk{ID: compute.NewID(), Slot: 1, SizeGiB: 4}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: vm.Revision(), DataDiskGiB: new(uint64(16))}}
+	invalid := input.VMEdit
+	invalid.DataDiskController = new(true)
+	if !input.Valid(vm.ID) || invalid.Valid(vm.ID) {
+		t.Fatal("data disk changes must be submitted individually")
+	}
+	state := func(context.Context, string) (string, error) { return "running", nil }
+	var reserved compute.VMDataDisk
+	_, err := editVMDataDisk(t.Context(), vm, input, state,
+		func(_ context.Context, next compute.Definition, disk compute.VMDataDisk, _ string) (compute.Definition, error) {
+			reserved = disk
+			next.DataDisks[1] = disk
+			vm = next
+			return next, compute.ErrVMDataDiskPending
+		})
+	if !errors.Is(err, VMError{Code: "vm_data_disk_pending"}) ||
+		reserved != (compute.VMDataDisk{ID: input.OperationID, Slot: 2, SizeGiB: 16}) {
+		t.Fatalf("reservation = %+v, error = %v", reserved, err)
+	}
+	finish := func(_ context.Context, next compute.Definition, disk compute.VMDataDisk, _ string) (compute.Definition, error) {
+		if disk != reserved {
+			t.Fatalf("retry selected a different disk: %+v", disk)
+		}
+		return next, nil
+	}
+	result, err := editVMDataDisk(t.Context(), vm, input, state, finish)
+	if err != nil || result.Revision != vm.Revision() {
+		t.Fatalf("resume = %+v, error = %v", result, err)
+	}
+	conflict := input
+	conflict.DataDiskGiB = new(uint64(24))
+	if _, err := planLocalVMDataDisk(vm, conflict); !errors.Is(err, VMError{Code: "vm_edit_conflict"}) {
+		t.Fatalf("mismatched retry returned %v", err)
+	}
+	stale := input
+	stale.OperationID = compute.NewID()
+	if _, err := planLocalVMDataDisk(vm, stale); !errors.Is(err, VMError{Code: "vm_revision_changed"}) {
+		t.Fatalf("new operation at stale revision returned %v", err)
+	}
+}
+
 func TestEditVMStartDependenciesRejectsCyclesAndMissingGuests(t *testing.T) {
 	dir := t.TempDir()
 	provider := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Gateway",

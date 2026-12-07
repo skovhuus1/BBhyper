@@ -114,7 +114,7 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 	} else if !errors.Is(err, os.ErrExist) {
 		return Definition{}, err
 	}
-	if err := requirePrivateImportDirectory(private); err != nil {
+	if err := requirePrivateVMStateRoot(private); err != nil {
 		return Definition{}, err
 	}
 	var result Definition
@@ -218,7 +218,7 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 }
 
 func stageImportedDisk(vm Definition, request, stage string, build func(string) (DiskConversion, error)) (err error) {
-	if err := requirePrivateImportDirectory(stage); err == nil {
+	if err := requirePrivateVMStateRoot(stage); err == nil {
 		// The import lock excludes any live writer of this operation's staging directory.
 		if err := os.RemoveAll(stage); err != nil {
 			return err
@@ -257,7 +257,7 @@ func stageImportedDisk(vm Definition, request, stage string, build func(string) 
 	return SyncDefinitions(stage)
 }
 
-func requirePrivateImportDirectory(path string) error {
+func requirePrivateVMStateRoot(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err

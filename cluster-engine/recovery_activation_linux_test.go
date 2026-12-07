@@ -183,7 +183,9 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 		if out, err := exec.CommandContext(ctx, compute, "start", previous.VM.ID).CombinedOutput(); err == nil {
 			t.Fatalf("the current boot reused another boot's write ownership: %s", out)
 		}
-		run("systemctl", "stop", unit)
+		if state := strings.TrimSpace(string(run("systemctl", "show", "-p", "ActiveState", "--value", unit))); state != "failed" {
+			t.Fatalf("expected the blocked startup to leave the stopped unit marked failed, got %q", state)
+		}
 		restartID, newReceipt := fixtureID(551), fixtureID(552)
 		base := []string{"metadata", "restart-recovered-vm", "--vm", previous.VM.ID, "--operation", restartID}
 		runForBoot(append(append([]string{}, base...), "--phase", "prepare", "--apply")...)

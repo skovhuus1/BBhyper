@@ -1202,7 +1202,7 @@ Hvis registreringen blev afbrudt efter tildeling, kan du gentage den samme komma
 
 #### Genstart en erstatningsvært efter quorumgendannelse
 
-Luk den gendannede VM ned, og bekræft, at den står som stoppet. Forbered et vedvarende genstartspunkt pr. gendannet VM, og gem hvert opgave-id før værtsgenstart. Kommandoen viser den forventede ændring uden `--apply`. Med `--apply` spærrer quorum for, at den aktuelle opstart kan starte VM’en igen.
+Luk den gendannede VM ned. BBHyper kræver, at VM-tjenesten er stoppet eller afsluttet efter en opstartsfejl. Forbered et vedvarende genstartspunkt pr. gendannet VM, og gem hvert opgave-id før værtsgenstart. Kommandoen viser den forventede ændring uden `--apply`. Med `--apply` spærrer quorum for, at den aktuelle opstart kan starte VM’en igen.
 
 ```bash
 bbhyper-compute metadata restart-recovered-vm --vm "$VM_ID" \

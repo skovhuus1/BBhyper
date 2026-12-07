@@ -84,7 +84,7 @@ func registerArchivedVM(ctx context.Context, definitions, state string, vm Defin
 				return err
 			}
 		}
-		present, err := checkArchivedVMRegistration(ctx, definitions, vm)
+		present, err := checkArchivedVMRegistration(ctx, definitions, vm, false)
 		if err != nil {
 			return err
 		}
@@ -270,7 +270,7 @@ func describeArchivedDisk(ctx context.Context, vm Definition, disk openDiskImpor
 	return info.Flags&unix.ST_RDONLY != 0, nil
 }
 
-func checkArchivedVMRegistration(ctx context.Context, definitions string, vm Definition) (bool, error) {
+func checkArchivedVMRegistration(ctx context.Context, definitions string, vm Definition, allowFailed bool) (bool, error) {
 	retired, err := DefinitionRetired(definitions, vm.ID)
 	if err != nil {
 		return false, err
@@ -285,7 +285,7 @@ func checkArchivedVMRegistration(ctx context.Context, definitions string, vm Def
 	if err != nil {
 		return false, err
 	}
-	if power != "stopped" {
+	if power != "stopped" && !(allowFailed && power == "failed") {
 		return false, ErrPowerState
 	}
 	current, err := Load(definitions, vm.ID)

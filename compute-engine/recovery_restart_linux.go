@@ -36,7 +36,7 @@ func RestartRecoveredVM(ctx context.Context, vmID, operation, isolation string, 
 		if !vm.Clustered() || vm.Ownership.Owner.NodeID != node.NodeID {
 			return cluster.ErrRecoveryRestartUnconfirmed
 		}
-		if _, err := checkArchivedVMRegistration(ctx, DefinitionsDir, vm); err != nil {
+		if _, err := checkArchivedVMRegistration(ctx, DefinitionsDir, vm, true); err != nil {
 			return err
 		}
 		layout, err := InspectVMState("/var/lib", vm.ID)

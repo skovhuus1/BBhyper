@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupFilePreparationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type Resource, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
-import { RepositorySetup } from "./backup-repository-setup";
+import { RepositorySetup, type RemoteBackupKind } from "./backup-repository-setup";
 import { NativeBackupNode } from "./native-backup-node";
 import RecoveryFileBrowser from "./recovery-file-browser";
 
@@ -18,7 +18,7 @@ type BackupHost = {
   diskRestoreStorageAvailable?: boolean;
   diskRestoreOffsiteAvailable?: boolean;
 };
-type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
+type OffsiteKind = RemoteBackupKind;
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
 type PointNetworkAdapter = { slot: number; vlan: number };
 type PointDataDisk = { id: string; slot: number; sizeGiB: number };
@@ -159,6 +159,11 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
           close={() => setSetupHost("")} onRegistered={id => {
             setSetupHost(""); setRepositoryId(id); resetPoint(); setRevision(current => current + 1);
           }} />}
+        {canManageRepositories && repo?.kind && <details>
+          <summary>{t("Backupmålets id", "Backup repository ID")}</summary>
+          <input aria-label={t("Backupmålets id", "Backup repository ID")} value={repo.id} readOnly
+            onFocus={event => event.currentTarget.select()} />
+        </details>}
         {error(repositories?.failure)}
         {!repositories && <p className="empty" role="status">{t("Henter backupmål…", "Loading backup repositories…")}</p>}
         {repositories?.data?.repositories?.length === 0 && <p className="empty">{t("Ingen backupmål er registreret på værten.", "No backup repositories are registered on this host.")}</p>}
@@ -202,7 +207,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && repo?.kind && <div className="page-section-target" tabIndex={-1} id="backup-point-catalog">
       <OffsiteRecoveryPoint key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id}
         kind={repo.kind} available={repo.available} canVerify={canVerify} canCopy={canCopy} canCheck={canCheck} canRestore={canRestore} host={host}
-        sourceRepository={repo} hosts={hosts?.data ?? []} revision={revision}
+        sourceRepository={repo} hosts={hosts?.data ?? []} revision={revision} canManageRepositories={canManageRepositories}
         repositories={(repositories?.data?.repositories ?? []).filter(item => !item.kind)}
         csrf={csrf} date={date} size={size} t={t} openJob={openJob} openDiskImport={openDiskImport} />
     </div>}
@@ -807,10 +812,10 @@ function BackupRetentionSchedules({ path, currentVM, defaultPolicy, csrf, date, 
 
 type CheckSubmission = { id: string; manifestSha256: string; timeoutSeconds: number; application?: string; arguments?: string[] };
 
-function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, canRestore, host, sourceRepository, hosts, repositories,
+function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCheck, canRestore, canManageRepositories, host, sourceRepository, hosts, repositories,
   revision, csrf, date, size, t, openJob, openDiskImport }: {
   kind: OffsiteKind; available: boolean;
-  path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; canRestore: boolean;
+  path: string; canVerify: boolean; canCopy: boolean; canCheck: boolean; canRestore: boolean; canManageRepositories: boolean;
   host: BackupHost; sourceRepository: Repository; hosts: BackupHost[]; repositories: Repository[]; revision: number;
   csrf?: string; date: Intl.DateTimeFormat;
   size: (bytes: number | undefined) => string; t: Translate;
@@ -850,7 +855,8 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
     </section>
     {valid && <BackupRestore key={"restore:" + pointKey} pointId={pointID} repository={sourceRepository} digest={sha256}
       host={host} hosts={hosts} originalName={verifiedVM?.name} sourceAdapters={verifiedVM?.additionalNetworkAdapters}
-      showVerificationNote={!verifiedVM} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
+      showVerificationNote={!verifiedVM} revision={revision} date={date} csrf={csrf} canRestore={canRestore}
+      canManageRepositories={canManageRepositories} t={t} />}
     {valid && <BackupVerification key={"verify:" + pointKey} path={url + "/verifications"} digest={sha256}
       available={available && host.offsiteVerificationAvailable === true} canVerify={canVerify} offsite csrf={csrf} date={date} t={t} />}
     {valid && canCopy && <BackupCopy key={"copy:" + pointKey} path={url + "/copies"} digest={sha256}
@@ -1859,36 +1865,48 @@ function restoreNetworkValue(selection?: RestoreSelection) {
   return selection ? selection.vlan + "/" + selection.generation : "";
 }
 
-function BackupRestore({ pointId, repository, digest, host, hosts, originalName, sourceAdapters, showVerificationNote, revision, date, csrf, canRestore, t }: {
+function BackupRestore({ pointId, repository, digest, host, hosts, originalName, sourceAdapters, showVerificationNote, revision, date, csrf, canRestore, canManageRepositories, t }: {
   pointId: string; repository: Repository; digest: string; host: BackupHost; hosts: BackupHost[];
   originalName?: string; sourceAdapters?: PointNetworkAdapter[]; showVerificationNote?: boolean; revision: number;
-  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
+  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; canManageRepositories?: boolean; t: Translate;
 }) {
   const [hostId, setHostId] = useState(host.id);
   const [repositoryId, setRepositoryId] = useState("");
+  const [showRegistration, setShowRegistration] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const otherHost = hostId !== host.id;
   const destination = otherHost ? hosts.find(item => item.id === hostId && item.vmRestoreAvailable) : host;
-  const catalog = useBackupRead<Catalog>(otherHost && destination ? "/hosts/" + destination.id + "/backup-repositories" : "", revision);
-  const repositories = (catalog?.data?.repositories ?? []).filter(item => item.available);
-  const selected = otherHost ? repositories.find(item => item.id === repositoryId) : repository;
+  const destinationPath = destination ? "/hosts/" + destination.id + "/backup-repositories" : "";
   const eligible = hosts.filter(item => item.id !== host.id && item.vmRestoreAvailable);
-  const path = destination && selected
-    ? "/hosts/" + destination.id + "/backup-repositories/" + selected.id + "/points/" + pointId + "/restores" : "";
+  const catalog = useBackupRead<Catalog>(otherHost ? destinationPath : "", revision + catalogRevision);
+  const target = useBackupRead<RestoreTarget>(canRestore && destination ? "/hosts/" + destination.id + "/backup-restore-target" : "", revision);
+  const registered = catalog?.data?.repositories ?? [];
+  const repositories = registered.filter(item => item.available);
+  const sameRepository = registered.find(item => item.id === repository.id && item.kind === repository.kind);
+  const selected = otherHost ? repositories.find(item => item.id === (repositoryId || sameRepository?.id)) : repository;
+  const existing = repository.kind ? { id: repository.id, kind: repository.kind } : undefined;
+  const needsRegistration = otherHost && !!catalog?.data && !!existing && !registered.some(item => item.id === existing.id);
+  const canRegister = needsRegistration && target?.data?.available === true && target.data.offsite === true && canManageRepositories && !!csrf;
+  const registering = showRegistration && canRegister;
+  const path = destination && selected ? destinationPath + "/" + selected.id + "/points/" + pointId + "/restores" : "";
   return <section className="surface" aria-label={t("Gendan som ny VM", "Restore as new VM")}>
     <header className="section-heading">
       <h2>{t("Gendan som ny VM", "Restore as new VM")}</h2><span>{destination?.name ?? host.name}</span>
     </header>
     {canRestore && <div className="filters">
       {eligible.length > 0 || otherHost ? <label>{t("Destinationsvært", "Destination host")}
-        <select value={hostId} onChange={event => { setHostId(event.target.value); setRepositoryId(""); }}>
+        <select aria-label={t("Destinationsvært", "Destination host")} value={hostId} disabled={registering} onChange={event => {
+          setHostId(event.target.value); setRepositoryId(""); setShowRegistration(false);
+        }}>
           <option value={host.id}>{host.datacenter} · {host.name}</option>
           {otherHost && !destination && <option value={hostId} disabled>{t("Værten er utilgængelig", "Host unavailable")}</option>}
           {eligible.map(item => <option key={item.id} value={item.id}>{item.datacenter} · {item.name}</option>)}
         </select>
       </label> : null}
       {otherHost && destination && <label>{t("Backup-lager på destinationsværten", "Backup repository on destination host")}
-        <select value={selected?.id ?? ""} onChange={event => setRepositoryId(event.target.value)} disabled={!repositories.length}>
-          <option value="">{t("Vælg lager", "Select repository")}</option>
+        <select value={selected?.id ?? ""} onChange={event => setRepositoryId(event.target.value)}
+          disabled={!repositories.length || registering}>
+          <option value="" disabled>{t("Vælg lager", "Select repository")}</option>
           {repositories.map(item => <option key={item.id} value={item.id}>{item.name}{item.kind ? " · " + backupProtocolLabel(item.kind) : ""}</option>)}
         </select>
       </label>}
@@ -1900,22 +1918,32 @@ function BackupRestore({ pointId, repository, digest, host, hosts, originalName,
         "Choose the repository where the destination can read a copy of the same recovery point.") :
         t("Destinationsværten har ingen tilgængelige backup-lagre.", "The destination host has no available backup repositories.")}
     </p>}
+    {canRestore && needsRegistration && !selected && target?.data && !target.data.offsite &&
+      <p className="field-note">{t("Destinationsværten skal opdateres for at gendanne en krypteret kopi.",
+        "Update the destination host to restore an encrypted copy.")}</p>}
+    {canRegister && existing && (registering
+      ? <RepositorySetup key={destinationPath} path={destinationPath} csrf={csrf} t={t} existing={existing}
+        close={() => setShowRegistration(false)} onRegistered={id => {
+          setRepositoryId(id); setShowRegistration(false); setCatalogRevision(current => current + 1);
+        }} />
+      : <button type="button" className="secondary" onClick={() => setShowRegistration(true)}>
+        {t("Tilslut samme backupmål", "Connect the same backup repository")}
+      </button>)}
     {canRestore && showVerificationNote && <p className="field-note">
       {t("Brug Kontrollér backup for at se ekstra netkort. Netkort uden et valg gendannes frakoblet.",
         "Use Verify backup to see additional network adapters. Adapters without a selection are restored disconnected.")}
     </p>}
-    {destination && selected && <BackupRestoreForm key={path} path={path} digest={digest} host={destination} offsite={!!selected.kind}
-      originalName={originalName} sourceAdapters={sourceAdapters} revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
+    {destination && selected && !registering && <BackupRestoreForm key={path} path={path} digest={digest} offsite={!!selected.kind}
+      originalName={originalName} sourceAdapters={sourceAdapters} target={target} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
   </section>;
 }
 
-function BackupRestoreForm({ path, digest, host, offsite, originalName, sourceAdapters = [], revision, date, csrf, canRestore, t }: {
-  path: string; digest: string; host: BackupHost; originalName?: string; revision: number;
+function BackupRestoreForm({ path, digest, target, offsite, originalName, sourceAdapters = [], date, csrf, canRestore, t }: {
+  path: string; digest: string; target?: Reading<RestoreTarget>; originalName?: string;
   offsite: boolean;
   sourceAdapters?: PointNetworkAdapter[];
   date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
 }) {
-  const target = useBackupRead<RestoreTarget>(canRestore ? "/hosts/" + host.id + "/backup-restore-target" : "", revision);
   const { jobs, setJobs, failure } = useBackupHistory<BackupRestoreJob>(path);
   const [name, setName] = useState("");
   const [primaryNetwork, setPrimaryNetwork] = useState<RestoreSelection>();

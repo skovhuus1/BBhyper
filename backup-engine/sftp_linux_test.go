@@ -61,12 +61,6 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 	if !catalog.Valid(CatalogQuery{}) || len(catalog.Repositories) != 1 || catalog.Repositories[0].Kind != "sftp" {
 		t.Fatalf("the SFTP destination is missing from the catalog: %+v", catalog)
 	}
-	// A recovery node can use a separate login and configuration registry.
-	passwordFile := filepath.Join(work, "sftp-password")
-	must(os.WriteFile(passwordFile, []byte("fixture-password\n"), 0600))
-	profile.PasswordFile, profile.SSHKeyFile = passwordFile, ""
-	must(registerSFTPRepository(ctx, receiver, profile))
-
 	makeRepository := func(config, id, leaf string) ManagedRepository {
 		t.Helper()
 		descriptor := ManagedRepository{ID: id, Path: filepath.Join(work, leaf), Name: leaf}
@@ -119,6 +113,25 @@ func TestNativeManagedSFTPBackup(t *testing.T) {
 	if !reused.Reused {
 		t.Fatal("replay did not verify and reuse the SFTP archive")
 	}
+	// The panel registers a populated export on a second node using its existing ID.
+	recoveryIdentity, err := os.ReadFile(identity)
+	must(err)
+	registration := SFTPRegistrationRequest{SFTPConnectionRequest: SFTPConnectionRequest{
+		RepositoryID: profile.ID, Host: profile.Host, Port: profile.Port, User: profile.User,
+		HostFingerprint: profile.HostFingerprint, RemotePath: profile.RemotePath,
+		Password: "fixture-password", BandwidthKiBps: profile.BandwidthKiBps,
+	}, Name: "Recovery host SFTP", RecoveryIdentity: string(recoveryIdentity)}
+	wrongID := registration
+	wrongID.RepositoryID = "9a32826d-7b67-4d12-990a-b8a135b16c5e"
+	if _, err := registerSFTPSetup(ctx, receiver, wrongID); !errors.Is(err, ErrSFTPRepository) {
+		t.Fatalf("the receiver accepted a different repository identity: %v", err)
+	}
+	check, err := registerSFTPSetup(ctx, receiver, registration)
+	must(err)
+	if !check.Ready || !check.ProbeCleaned {
+		t.Fatalf("the receiver did not verify the existing export: %+v", check)
+	}
+
 	fetch := CopyRequest{VerificationRequest: VerificationRequest{RepositoryID: profile.ID, PointID: pointID, ManifestSHA256: point.SHA256},
 		DestinationRepositoryID: target.ID}
 	verification := fetch.VerificationRequest

@@ -1,20 +1,31 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
-type RepositoryKind = "s3" | "sftp" | "nfs" | "smb" | "local" | "external" | "webdav" | "ftps" | "rsync" | "bbhyper";
+export type RemoteBackupKind = "s3" | "sftp" | "nfs" | "smb" | "webdav" | "ftps" | "rsync" | "bbhyper";
+type RepositoryKind = RemoteBackupKind | "local" | "external";
+type ExistingRepository = { id: string; kind: RemoteBackupKind };
+const repositoryIDPattern = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+const validRepositoryID = new RegExp("^" + repositoryIDPattern + "$");
 type LocalBackupStorage = { id: string; name: string; capacityBytes: number; freeBytes: number; externalDrive?: boolean };
 
-export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
+export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }: {
   path: string; csrf?: string; t: Translate; onRegistered: (id: string) => void; close: () => void;
+  existing?: ExistingRepository;
 }) {
   const [id, setId] = useState(() => crypto.randomUUID());
-  const [kind, setKind] = useState<RepositoryKind>("s3");
+  const [kind, setKind] = useState<RepositoryKind>(existing?.kind ?? "s3");
   const [tested, setTested] = useState<ConnectionResult>();
   const [pending, setPending] = useState<"test" | "register">();
   const [error, setError] = useState("");
   const isLocalStorage = kind === "local" || kind === "external";
+  const fields = useRef<HTMLFieldSetElement>(null);
+  const existingID = existing?.id;
+
+  useEffect(() => {
+    if (existingID) fields.current?.querySelector<HTMLInputElement>("input")?.focus();
+  }, [existingID]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -27,32 +38,36 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
     let connection: Record<string, string | number | boolean>;
-    let repositoryID: string = id;
+    let repositoryID = existingID ?? (value("repositoryId").toLowerCase() || id);
+    if (!validRepositoryID.test(repositoryID)) {
+      setError(t("Angiv et gyldigt backupmål-id.", "Enter a valid backup repository ID."));
+      return;
+    }
     switch (kind) {
       case "s3":
-        connection = { repositoryId: id, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
+        connection = { repositoryId: repositoryID, endpoint: value("endpoint"), bucket: value("bucket"), region: value("region"), prefix: value("prefix"),
           accessKey: raw("accessKey"), secretKey: raw("secretKey"), sessionToken: raw("sessionToken"), certificateAuthority: value("certificateAuthority"),
           immutableDays: Number(value("immutableDays")) };
         break;
       case "sftp":
       case "rsync":
-        connection = { repositoryId: id, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
+        connection = { repositoryId: repositoryID, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
           hostFingerprint: value("hostFingerprint"), password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
         break;
       case "nfs":
-        connection = { repositoryId: id, host: value("host"), export: raw("export"), version: value("version"), security: value("security") };
+        connection = { repositoryId: repositoryID, host: value("host"), export: raw("export"), version: value("version"), security: value("security") };
         break;
       case "smb":
-        connection = { repositoryId: id, host: value("host"), share: raw("share"), domain: raw("domain"), user: raw("user"), password: raw("password"),
+        connection = { repositoryId: repositoryID, host: value("host"), share: raw("share"), domain: raw("domain"), user: raw("user"), password: raw("password"),
           subdirectory: raw("subdirectory"), version: value("version"), allowUnencryptedTransport: !values.has("transportEncryption") };
         break;
       case "local":
       case "external":
-        connection = { repositoryId: id, storageId: value("storageId"), directory: raw("directory"), maximumBytes: Number(value("maximumGiB")) * 1024 ** 3,
+        connection = { repositoryId: repositoryID, storageId: value("storageId"), directory: raw("directory"), maximumBytes: Number(value("maximumGiB")) * 1024 ** 3,
           ...(kind === "external" && { externalDrive: true }) };
         break;
       case "webdav":
-        connection = { repositoryId: id, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
+        connection = { repositoryId: repositoryID, endpoint: value("endpoint"), username: raw("username"), password: raw("password"), token: raw("token"),
           certificateAuthority: value("certificateAuthority") };
         break;
       case "bbhyper": {
@@ -62,12 +77,16 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           setError(t("Indsæt hele HTTPS-adressen fra BBHyper-backupnoden.", "Paste the complete HTTPS address from the BBHyper backup node."));
           return;
         }
+        if (existing && match[1] !== existing.id) {
+          setError(t("HTTPS-adressen skal pege på det valgte backupmål.", "The HTTPS address must point to the selected repository."));
+          return;
+        }
         repositoryID = match[1];
         connection = { repositoryId: repositoryID, endpoint, native: true, token: raw("token"), certificateAuthority: value("certificateAuthority") };
         break;
       }
       case "ftps":
-        connection = { repositoryId: id, host: value("host"), port: Number(value("port")), mode: value("mode"),
+        connection = { repositoryId: repositoryID, host: value("host"), port: Number(value("port")), mode: value("mode"),
           directory: raw("directory"), username: raw("username"), password: raw("password"), certificateAuthority: value("certificateAuthority") };
         break;
     }
@@ -100,8 +119,12 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
     const name = (event.target as HTMLInputElement | HTMLTextAreaElement).name;
     if (name !== "recoveryIdentity" && name !== "repositoryName") setTested(undefined);
   }}>
-    <fieldset className="repository-setup-grid" disabled={!!pending}>
-      <label className="repository-setup-wide">{t("Type af backupmål", "Repository type")}
+    <fieldset ref={fields} className="repository-setup-grid" disabled={!!pending}>
+      {existing && <p className="repository-setup-wide field-note">
+        {t("Brug samme backupplacering og gendannelsesnøgle på destinationsværten.",
+          "Use the same backup location and recovery identity on the destination host.")}
+      </p>}
+      {!existing && <label className="repository-setup-wide">{t("Type af backupmål", "Repository type")}
         <select name="kind" value={kind} onChange={event => {
           setKind(event.target.value as RepositoryKind);
           setId(crypto.randomUUID());
@@ -117,7 +140,15 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close }: {
           <option value="webdav">WebDAV / HTTPS</option>
           <option value="ftps">FTPS</option>
         </select>
-      </label>
+      </label>}
+      {!existing && !isLocalStorage && kind !== "bbhyper" && <details className="repository-setup-wide" key={kind}>
+        <summary>{t("Brug et eksisterende backupmål", "Use an existing backup repository")}</summary>
+        <label>{t("Backupmålets id", "Backup repository ID")}
+          <input name="repositoryId" pattern={repositoryIDPattern} maxLength={36} autoComplete="off" />
+          <small>{t("Indsæt id’et fra den vært, hvor målet allerede er registreret. Lad feltet stå tomt for et nyt mål.",
+            "Paste the ID from the host where the repository is already registered. Leave it empty for a new repository.")}</small>
+        </label>
+      </details>}
       {kind === "s3" && <S3SetupFields t={t} />}
       {(kind === "sftp" || kind === "rsync") && <SSHBackupSetupFields key={kind} t={t} rsync={kind === "rsync"} />}
       {kind === "nfs" && <NFSSetupFields t={t} />}

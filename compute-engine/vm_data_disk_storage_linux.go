@@ -98,6 +98,10 @@ func VerifyRetainedVMDataDisks(vm Definition) error {
 }
 
 func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
+	return openVMDataDiskWithAccess(state, disk, os.O_RDWR)
+}
+
+func openVMDataDiskWithAccess(state string, disk VMDataDisk, access int) (*os.File, error) {
 	if !disk.Valid() {
 		return nil, ErrVMDataDiskConflict
 	}
@@ -106,7 +110,7 @@ func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	file, err := root.OpenFile(disk.fileName(), os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := root.OpenFile(disk.fileName(), access|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

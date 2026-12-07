@@ -91,6 +91,16 @@ func TestNativeRegisterArchivedZFSVM(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	agentMount := "/etc/bbhyper-agent"
+	if err := os.Mkdir(agentMount, 0755); err == nil {
+		t.Cleanup(func() {
+			if err := os.Remove(agentMount); err != nil {
+				t.Errorf("remove disposable agent mountpoint: %v", err)
+			}
+		})
+	} else if !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
 	capture := run("unshare", "--mount", "--propagation", "private", "bash", "-ec",
 		`mount --bind "$1" /etc/bbhyper
 mount --bind "$2" /etc/bbhyper-agent

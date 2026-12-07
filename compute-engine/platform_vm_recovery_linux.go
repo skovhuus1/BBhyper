@@ -84,6 +84,11 @@ func registerArchivedZFSVM(ctx context.Context, definitions, state string, vm De
 		}
 		switch {
 		case present:
+			if apply {
+				if err := SyncDefinitions(definitions); err != nil {
+					return err
+				}
+			}
 			result.State = "already-registered"
 		case volume.ReadOnly && apply:
 			return errors.New("import the original OpenZFS pool read-write before registering the VM")

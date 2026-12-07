@@ -151,7 +151,7 @@ jobs:
           go test -c -o "$RUNNER_TEMP/compute-native.test" ./compute-engine
           (cd compute-engine && env BBHYPER_TEST_QEMU=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeDiskMirror$' -test.timeout 2m)
           sudo groupadd --force kvm
-          sudo install -d /etc/bbhyper/vms /etc/bbhyper-agent /usr/lib/bbhyper
+          sudo install -d /etc/bbhyper/vms /usr/lib/bbhyper
           sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
           units=(
             host-os/rootfs/etc/systemd/system/bbhyper-vm@.service

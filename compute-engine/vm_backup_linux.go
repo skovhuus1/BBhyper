@@ -237,7 +237,7 @@ func openStoppedVMSource(ctx context.Context, vm Definition, layout ManagedVMSta
 		if !layout.Directory {
 			return nil, ErrVMStateLayout
 		}
-		file, err := openVMDataDisk(layout.directoryPath, disk)
+		file, err := openVMDataDiskWithAccess(layout.directoryPath, disk, os.O_RDONLY)
 		if err != nil {
 			return nil, err
 		}

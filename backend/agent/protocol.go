@@ -89,6 +89,7 @@ type Capabilities struct {
 	RecoveryDiskFileBrowse    bool                               `json:"recoveryDiskFileBrowse,omitempty"`
 	RecoveryDiskFileDownload  bool                               `json:"recoveryDiskFileDownload,omitempty"`
 	BackupFileRecovery        bool                               `json:"backupFileRecovery,omitempty"`
+	BackupFileRecoveryOffsite bool                               `json:"backupFileRecoveryOffsite,omitempty"`
 	RecoveryDiskImport        bool                               `json:"recoveryDiskImport,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`

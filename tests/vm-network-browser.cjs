@@ -40,6 +40,8 @@ async function check(browser, language, width) {
   let restoredStorageJob;
   let verifiedOffsite;
   let restoredOffsite;
+  let preparedOffsiteFiles;
+  let expiredOffsiteFiles = false;
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -58,6 +60,7 @@ async function check(browser, language, width) {
     { id: "fixture-admin", username: "fixture", active: true, roles: ["super-admin"] },
   ];
   let directoryAccess = "";
+  let visibleJobs = [];
   const snapshotBase = "/api/v1/hosts/host/snapshot-plans";
   const revisionForSnapshot = gen("f");
   const snapshots = [
@@ -176,7 +179,8 @@ async function check(browser, language, width) {
         return route.continue();
       }
       if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true,
-        diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true }]);
+        diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true,
+        offsiteFileRecoveryAvailable: true }]);
       if (pathname === "/api/v1/hosts/host/backup-disk-restore-targets") return reply([
         { id: diskRestoreStorageID, name: "CI USB", freeBytes: 4 * 2 ** 30, capacityBytes: 8 * 2 ** 30, externalDrive: true }
       ]);
@@ -184,6 +188,37 @@ async function check(browser, language, width) {
         { id: "lab-repository", name: "Lab backup", available: true },
         { id: "lab-sftp", name: "Lab SFTP", kind: "sftp", available: true },
       ] });
+      if (pathname === offsitePointPath + "/file-preparations") {
+        if (request.method() === "GET") return reply([preparedOffsiteFiles].filter(Boolean));
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const { id, manifestSha256 } = request.postDataJSON();
+        assert.equal(manifestSha256, gen("b"));
+        const source = { repositoryId: "lab-sftp", pointId: offsitePointID, manifestSha256, offsite: true };
+        preparedOffsiteFiles = { id, status: "completed", request: source,
+          result: { id, ...source, preparedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 45 * 60 * 1000).toISOString(),
+            disks: { systemBytes: 2 ** 32, dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] } } };
+        return reply({ id, status: "running", phase: "backup_file_prepare_on_host", request: source }, 202);
+      }
+      if (pathname === offsitePointPath + "/files" || pathname === offsitePointPath + "/file-export") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const { action, offsiteStageId, diskId, manifestSha256, pathBase64 } = request.postDataJSON();
+        assert.equal(offsiteStageId, preparedOffsiteFiles.id);
+        assert.equal(manifestSha256, gen("b"));
+        if (expiredOffsiteFiles) return reply({ code: "backup_file_preparation_expired" }, 410);
+        if (action === "filesystems") return reply({ action, filesystems: [{ device: "/dev/sda1", type: "ext4" }] });
+        assert.equal(diskId, dataDiskID);
+        const path = Buffer.from(pathBase64, "base64").toString();
+        if (action === "directory") {
+          assert.equal(path, "/");
+          return reply({ action, entries: [{ name: "bevis.bin" }] });
+        }
+        assert.equal(path, "/bevis.bin");
+        if (pathname.endsWith("/files")) return reply({ action, kind: "file" });
+        return reply({ id: dataFileID, name: "bevis.bin", bytes: 3, sha256: gen("c"),
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, 201);
+      }
       if (pathname === offsitePointPath + "/verifications" || pathname === offsitePointPath + "/disk-restores") {
         const verification = pathname.endsWith("/verifications");
         if (request.method() === "GET") {
@@ -294,8 +329,8 @@ async function check(browser, language, width) {
         wizardRequest = request.postDataJSON();
         return reply({ id: wizardJobID, status: "queued" }, 202);
       }
-      if (pathname === "/api/v1/jobs") return reply([]);
-      if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
+      if (pathname === "/api/v1/jobs") return reply(visibleJobs);
+      if (pathname === "/api/v1/jobs/running-count") return reply({ running: visibleJobs.filter(job => job.status === "running").length });
       if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug", "/data-disks"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
@@ -724,6 +759,23 @@ async function check(browser, language, width) {
       .getByText(/^restore-[a-f0-9-]{36}\.qcow2$/).waitFor();
     assert.equal(restoredOffsite.request.pointId, offsitePointID);
     console.log(`BBHYPER_OFFSITE_DISK_RESTORE_PANEL_OK ${language} ${width}px`);
+    await offsite.getByRole("button", { name: t("Gennemse filer", "Browse files"), exact: true }).press("Enter");
+    const offsiteFiles = offsite.getByRole("region", { name: t("Filer fra offsite-backup", "Files from off-site backup") });
+    const prepareFiles = offsiteFiles.getByRole("button", { name: t("Klargør filbrowser", "Prepare file browser"), exact: true });
+    await prepareFiles.press("Enter");
+    const offsiteDiskSelect = offsiteFiles.getByRole("combobox", { name: t("Disk i backup", "Disk in backup") });
+    await offsiteDiskSelect.selectOption(dataDiskID);
+    await offsiteFiles.getByRole("button", { name: "/dev/sda1 · ext4", exact: true }).press("Enter");
+    await offsiteFiles.getByRole("button", { name: "bevis.bin", exact: true }).press("Enter");
+    await offsiteFiles.getByRole("button", { name: t("Klargør fil til download", "Prepare file for download"), exact: true }).press("Enter");
+    const savedOffsite = page.waitForEvent("download");
+    await offsiteFiles.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).press("Enter");
+    assert.deepEqual(await readFile(await (await savedOffsite).path()), dataRecoveredBytes);
+    expiredOffsiteFiles = true;
+    await offsiteDiskSelect.selectOption("");
+    await prepareFiles.waitFor();
+    assert.ok(await prepareFiles.isEnabled());
+    console.log(`BBHYPER_OFFSITE_FILE_RECOVERY_PANEL_OK ${language} ${width}px`);
 
     host.capabilities.isoImport = true;
     host.capabilities.isoUrl = true;
@@ -881,6 +933,29 @@ async function check(browser, language, width) {
     await page.getByRole("button", { name: "Auditor", exact: true }).click();
     await page.getByRole("complementary", { name: t("Rolledetaljer", "Role details") }).getByText("users.read", {exact: true}).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+
+    await openNavigation(workspaceNav.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }));
+    const networkSections = page.getByRole("navigation", { name: t("Netværksafsnit", "Networking sections") });
+    const uplinksLink = networkSections.getByRole("link", { name: t("Fysiske uplinks", "Physical uplinks") });
+    await uplinksLink.press("Enter");
+    assert.equal(await uplinksLink.getAttribute("aria-current"), "location");
+    assert.equal(await page.locator("#network-uplinks").evaluate(panel => panel === document.activeElement), true);
+
+    visibleJobs = [
+      { id: "fixture-edit", hostId: host.id, kind: "vm.edit", request: { vmId: vm.externalId, name: vm.name },
+        status: "completed", createdAt: "2026-12-01T10:00:00Z", startedAt: "2026-12-01T10:01:00Z", finishedAt: "2026-12-01T10:01:03Z" },
+      { id: "fixture-download", hostId: host.id, kind: "iso.download", request: { name: "setup.iso" },
+        status: "running", createdAt: "2026-12-01T10:01:00Z", startedAt: "2026-12-01T10:01:30Z", progress: { bytes: 42, total: 100 } },
+    ];
+    await openNavigation(workspaceNav.getByRole("button", { name: new RegExp("^" + t("Opgaver", "Jobs")) }));
+    await page.getByRole("cell", { name: "00:00:03", exact: true }).waitFor();
+    const finishedJob = page.getByRole("row").filter({ hasText: "00:00:03" });
+    assert.equal(await finishedJob.getByRole("progressbar", { name: t("Fremdrift", "Progress") }).getAttribute("value"), "100");
+    await page.getByText("42 %", { exact: true }).waitFor();
+    await workspaceNav.getByText("(1)", { exact: true }).waitFor({ state: "attached" });
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/opgaver-" + width + ".jpeg", type: "jpeg", quality: 81});
+    }
     console.log("BBHYPER_DESIGN_INVENTORY_ACCOUNTS_OK", language, width);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_BACKUP_FILE_PANEL_OK ${language} ${width}px`);

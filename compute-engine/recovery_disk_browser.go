@@ -17,6 +17,7 @@ const (
 
 var ErrRecoveryDiskFileFormat = errors.New("file recovery requires a standalone QCOW2 disk")
 var ErrRecoveryBackupPointMissing = errors.New("the selected backup point could not be found")
+var ErrRecoveryBackupStageExpired = errors.New("the prepared offsite backup is unavailable or expired")
 
 type BackupFilesystem struct {
 	Device string `json:"device"`
@@ -29,13 +30,14 @@ type BackupDirectoryEntry struct {
 }
 
 type RecoveryDiskFileQuery struct {
-	Source       RecoveryDiskAnalysisRequest `json:"source,omitzero"`
-	Backup       *backup.VerificationRequest `json:"backup,omitempty"`
-	BackupDiskID string                      `json:"backupDiskId,omitempty"`
-	Action       string                      `json:"action"`
-	Device       string                      `json:"device,omitempty"`
-	PathBase64   string                      `json:"pathBase64,omitempty"`
-	Offset       int                         `json:"offset,omitempty"`
+	Source         RecoveryDiskAnalysisRequest `json:"source,omitzero"`
+	Backup         *backup.VerificationRequest `json:"backup,omitempty"`
+	BackupDiskID   string                      `json:"backupDiskId,omitempty"`
+	OffsiteStageID string                      `json:"offsiteStageId,omitempty"`
+	Action         string                      `json:"action"`
+	Device         string                      `json:"device,omitempty"`
+	PathBase64     string                      `json:"pathBase64,omitempty"`
+	Offset         int                         `json:"offset,omitempty"`
 }
 
 func (q RecoveryDiskFileQuery) guestPath() string {
@@ -51,10 +53,11 @@ func (q RecoveryDiskFileQuery) guestPath() string {
 
 func (q RecoveryDiskFileQuery) Valid() bool {
 	if q.Backup == nil {
-		if !q.Source.Valid() || q.BackupDiskID != "" {
+		if !q.Source.Valid() || q.BackupDiskID != "" || q.OffsiteStageID != "" {
 			return false
 		}
-	} else if q.Source != (RecoveryDiskAnalysisRequest{}) || !q.Backup.Valid() || q.Backup.Offsite ||
+	} else if q.Source != (RecoveryDiskAnalysisRequest{}) || !q.Backup.Valid() ||
+		q.Backup.Offsite != (q.OffsiteStageID != "") || (q.OffsiteStageID != "" && !backup.ValidID(q.OffsiteStageID)) ||
 		(q.BackupDiskID != "" && !backup.ValidID(q.BackupDiskID)) {
 		return false
 	}

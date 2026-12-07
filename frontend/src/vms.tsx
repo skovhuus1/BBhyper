@@ -834,6 +834,7 @@ const states: Record<string, [string, string]> = {
   filesystem_snapshot_on_host: ["Værten tager snapshot", "Creating snapshot on host"],
   filesystem_restore_on_host: ["Værten gendanner VM fra snapshot", "Restoring VM from snapshot"],
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
+  backup_file_prepare_on_host: ["Henter og verificerer backup", "Fetching and verifying backup"],
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
   host_restart_waiting: ["Afventer værtsopstart", "Waiting for host startup"],
@@ -856,7 +857,7 @@ function jobState(job: Job) {
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
   }
-  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.restore-disk" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.restore-disk" || job.kind === "backup.prepare-files" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -894,6 +895,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.filesystem.restore") return t("Gendan VM fra snapshot", "Restore VM from snapshot");
   if (job.kind === "backup.restore") return t("Gendan VM", "Restore VM");
   if (job.kind === "backup.restore-disk") return t("Gendan disk", "Restore disk");
+  if (job.kind === "backup.prepare-files") return t("Klargør offsite-filer", "Prepare off-site files");
   if (job.kind === "backup.check") return t("Gendannelsestest", "Recovery check");
   if (job.kind === "backup.copy") return t("Backupkopi", "Backup copy");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
@@ -1050,7 +1052,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "network.uplink.change") return job.request.device.interface;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
-    if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
+    if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy" || job.kind === "backup.prepare-files") return job.request.pointId;
     if (job.kind === "backup.retention") return job.request.operation === "protect" ? job.request.change.pointId : job.request.repositoryId;
     if (job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
@@ -1108,17 +1110,33 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
         </div>
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
         <div className="table-wrap">
-          <table>
-            <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
-            <tbody>{filtered?.map(job => <tr key={job.id} data-selected={id === job.id}>
-              <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
-                <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
-              </button></td>
-              <td>{job.kind === "network.portgroup.create-shared" ? t(`${job.request.hosts.length} værter`, `${job.request.hosts.length} hosts`) :
-                job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}
-                {job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
-              <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
-            </tr>)}</tbody>
+          <table className="resource-table">
+            <thead><tr><th scope="col">{t("Oprettet", "Created")}</th><th scope="col">{t("Opgave", "Job")}</th>
+              <th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th>
+              <th scope="col">{t("Fremdrift", "Progress")}</th><th scope="col">{t("Varighed", "Duration")}</th></tr></thead>
+            <tbody>{filtered?.map(job => {
+              const transfer = job.kind === "iso.download" || job.kind === "vm.create-with-media" ? job.progress : undefined;
+              const percent = job.status === "completed" ? 100 : transfer?.total && transfer.total > 0
+                ? Math.min(100, Math.round(100 * transfer.bytes / transfer.total)) : undefined;
+              const elapsed = job.startedAt && job.finishedAt
+                ? Math.round((Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 1000) : NaN;
+              const duration = elapsed >= 0 ? [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
+                .map(part => String(part).padStart(2, "0")).join(":") : "—";
+              return <tr key={job.id} data-selected={id === job.id}>
+                <td><time dateTime={job.createdAt}>{format(job.createdAt)}</time></td>
+                <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
+                  <span><strong>{jobLabel(job,t)}</strong><small>{title(job)}</small></span>
+                </button></td>
+                <td>{job.kind === "network.portgroup.create-shared" ? t(`${job.request.hosts.length} værter`, `${job.request.hosts.length} hosts`) :
+                  job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}
+                  {job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
+                <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
+                <td>{percent === undefined ? "—" : <span className="job-table-progress">
+                  <progress aria-label={t("Fremdrift", "Progress")} value={percent} max={100} /> <span>{percent} %</span>
+                </span>}</td>
+                <td>{duration}</td>
+              </tr>;
+            })}</tbody>
           </table>
         </div>
         {!filtered?.length && failure === null && <p className="empty">{!rows ? t("Indlæser opgaver…", "Loading jobs…") :

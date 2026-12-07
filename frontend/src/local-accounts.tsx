@@ -103,7 +103,7 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
   const status = (active: boolean) => <span className="status" data-state={active ? "available" : "unknown"}><i aria-hidden="true" />
     {active ? t("Aktiv", "Active") : t("Deaktiveret", "Disabled")}
   </span>;
-  const permissions = selected && [...new Set(roles.filter(role => selected.roles.includes(role.id)).flatMap(role => role.permissions))].sort();
+  const permissions = selected?.active ? [...new Set(roles.filter(role => selected.roles.includes(role.id)).flatMap(role => role.permissions))].sort() : [];
 
   return <>
     <header className="page-heading">
@@ -200,8 +200,9 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
               </>}
             </div>}
             <header className="section-heading"><h3>{t("Effektive organisationsrettigheder", "Effective organization permissions")}</h3></header>
-            {permissions?.length ? <ul className="account-permissions">{permissions.map(permission => <li key={permission}><code>{permission}</code></li>)}</ul> :
-              <p className="empty">{t("Ingen tildelte organisationsrettigheder.", "No assigned organization permissions.")}</p>}
+            {permissions.length ? <ul className="account-permissions">{permissions.map(permission => <li key={permission}><code>{permission}</code></li>)}</ul> :
+              <p className="empty">{selected.active ? t("Ingen tildelte organisationsrettigheder.", "No assigned organization permissions.") :
+                t("En deaktiveret konto har ingen adgang.", "A disabled account has no access.")}</p>}
           </> : <p className="empty">{t("Vælg en bruger for at se rollen og adgangen.", "Select a user to view roles and access.")}</p>}
         </aside>
       </div>

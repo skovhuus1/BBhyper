@@ -162,6 +162,16 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup disk restore job id")
 		}
 		return compute.RunBackupDiskRestoreFetch(ctx, args[1])
+	case "backup-file-prepare-job":
+		if len(args) != 2 {
+			return errors.New("provide a backup file preparation job id")
+		}
+		return compute.RunBackupFilePreparation(ctx, args[1])
+	case "backup-file-expire":
+		if len(args) != 1 {
+			return errors.New("backup file expiration takes no arguments")
+		}
+		return compute.ExpireBackupFilePreparations()
 	case "backup-create-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup creation job id")

@@ -135,7 +135,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
-			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != hostRestartWaiting &&
+			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != backupFilePrepareOnHost && job.Phase != hostRestartWaiting &&
 			job.Phase != filesystemSnapshotOnHost && job.Phase != filesystemRestoreOnHost {
 			return event(ctx, tx, job.ID, "running", "")
 		}
@@ -306,6 +306,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == RestoreBackupDisk {
 		return s.runBackupDiskRestore(ctx, job)
+	}
+	if job.Kind == PrepareBackupFiles {
+		return s.runBackupFilePreparation(ctx, job)
 	}
 	if job.Kind == CheckBackup {
 		return s.runBackupCheck(ctx, job)
@@ -478,6 +481,9 @@ func unknownResult(kind string) string {
 	if kind == RestoreBackup || kind == RestoreBackupDisk {
 		return "backup_restore_unknown"
 	}
+	if kind == PrepareBackupFiles {
+		return "backup_file_preparation_unknown"
+	}
 	if kind == CheckBackup {
 		return "backup_check_unknown"
 	}
@@ -620,6 +626,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == RestoreBackupDisk && backup.DiskRestoreFailure(input.Code) {
 			return input.Code, false
 		}
+		if kind == PrepareBackupFiles && backup.FilePreparationFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == CheckBackup && backup.RestoreCheckFailure(input.Code) {
 			return input.Code, false
 		}
@@ -650,6 +659,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout":
 			return input.Code, false
 		case "invalid_backup_disk_restore", "backup_disk_restore_unavailable":
+			return input.Code, false
+		case "invalid_backup_file_preparation", "backup_file_preparation_unavailable",
+			"backup_file_preparation_conflict", "backup_file_preparation_timeout":
 			return input.Code, false
 		case "invalid_backup_check", "backup_check_conflict", "backup_check_unknown":
 			return input.Code, false

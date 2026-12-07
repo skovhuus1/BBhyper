@@ -38,7 +38,7 @@ func (l Linux) PrepareRecoveryDownload(ctx context.Context, _ string, input comp
 		if result.Download == nil {
 			switch result.ErrorCode {
 			case "recovery_disk_analysis_changed", "recovery_disk_files_format", "recovery_download_not_regular",
-				"backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_data_disk_missing":
+				"backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_data_disk_missing", "backup_file_preparation_expired":
 				return compute.RecoveryDownload{}, VMError{result.ErrorCode}
 			}
 		}

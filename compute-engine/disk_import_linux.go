@@ -304,7 +304,7 @@ func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, to
 		args = append(args, "--as-pid-1", "--setenv", "LISTEN_PID", "1", "--setenv", "LISTEN_FDS", "1")
 	}
 	if sandbox.readOnlySource {
-		args = append(args, "--ro-bind", importSource, diskToolReadOnlySource, "--ro-bind", "/usr/bin/dash", "/usr/bin/dash")
+		args = append(args, "--ro-bind-fd", "3", diskToolReadOnlySource, "--ro-bind", "/usr/bin/dash", "/usr/bin/dash")
 	}
 	args = append(args, "--remount-ro", "/", "--")
 	if sandbox.readOnlySource {

@@ -248,4 +248,14 @@ if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
 fi
 
 printf '%s\n' BBHYPER_ROLLING_LAB_READY
-if [[ $# != 0 ]]; then "$@"; fi
+rollout_status=0
+if [[ $# != 0 ]]; then "$@" || rollout_status=$?; fi
+
+# Test the verified cold backup after the rollout. A restore timeout must not
+# hide the result of the signed update or the guest's migration.
+restore_status=0
+if [[ -n ${BBHYPER_LAB_GUEST_DIR:-} ]]; then
+    python3 -B "$tests/fixtures/rolling-update-lab-backup.py" || restore_status=$?
+fi
+if (( rollout_status != 0 )); then exit "$rollout_status"; fi
+exit "$restore_status"

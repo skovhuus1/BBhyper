@@ -190,7 +190,7 @@ def create_linux_guest(api, hosts, addresses, image, groups):
     require(job["id"] == operation and job["kind"] == "vm.edit" and job["hostId"] == source.id,
             "The secondary adapter change did not identify this VM and host")
     api.await_job("/api/v1/jobs/" + operation, 80)
-    backup["verify_guest_backup"](api, source, addresses[0])
+    backup["create_guest_backup"](api, source, addresses[0])
     admission["prove_reserve_and_start"](api, hosts, addresses, request)
 
 

@@ -6,6 +6,8 @@ import (
 	"path"
 	"strings"
 	"unicode/utf8"
+
+	"virtualization-platform/backup-engine"
 )
 
 const (
@@ -14,6 +16,7 @@ const (
 )
 
 var ErrRecoveryDiskFileFormat = errors.New("file recovery requires a standalone QCOW2 disk")
+var ErrRecoveryBackupPointMissing = errors.New("the selected backup point could not be found")
 
 type BackupFilesystem struct {
 	Device string `json:"device"`
@@ -26,7 +29,8 @@ type BackupDirectoryEntry struct {
 }
 
 type RecoveryDiskFileQuery struct {
-	Source     RecoveryDiskAnalysisRequest `json:"source"`
+	Source     RecoveryDiskAnalysisRequest `json:"source,omitzero"`
+	Backup     *backup.VerificationRequest `json:"backup,omitempty"`
 	Action     string                      `json:"action"`
 	Device     string                      `json:"device,omitempty"`
 	PathBase64 string                      `json:"pathBase64,omitempty"`
@@ -45,7 +49,14 @@ func (q RecoveryDiskFileQuery) guestPath() string {
 }
 
 func (q RecoveryDiskFileQuery) Valid() bool {
-	if !q.Source.Valid() || q.Offset < 0 || q.Offset > 16<<20 {
+	if q.Backup == nil {
+		if !q.Source.Valid() {
+			return false
+		}
+	} else if q.Source != (RecoveryDiskAnalysisRequest{}) || !q.Backup.Valid() || q.Backup.Offsite {
+		return false
+	}
+	if q.Offset < 0 || q.Offset > 16<<20 {
 		return false
 	}
 	switch q.Action {

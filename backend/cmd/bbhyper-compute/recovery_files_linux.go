@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 )
 
@@ -60,12 +61,11 @@ func recoveryBrowse(ctx context.Context, args []string) error {
 	switch {
 	case err == nil && page.ValidFor(query):
 		result.Page = &page
-	case errors.Is(err, compute.ErrImportChanged), errors.Is(err, compute.ErrRecoverySourceMissing):
-		result.ErrorCode = "recovery_disk_analysis_changed"
-	case errors.Is(err, compute.ErrRecoveryDiskFileFormat):
-		result.ErrorCode = "recovery_disk_files_format"
 	case err != nil:
-		return err
+		result.ErrorCode = recoveryGuestError(query, err)
+		if result.ErrorCode == "" {
+			return err
+		}
 	default:
 		return errors.New("invalid recovery file page")
 	}
@@ -87,14 +87,32 @@ func recoveryPrepareDownload(ctx context.Context, args []string) error {
 	switch {
 	case err == nil:
 		result.Download = &download
-	case errors.Is(err, compute.ErrImportChanged), errors.Is(err, compute.ErrRecoverySourceMissing):
-		result.ErrorCode = "recovery_disk_analysis_changed"
-	case errors.Is(err, compute.ErrRecoveryDiskFileFormat):
-		result.ErrorCode = "recovery_disk_files_format"
-	case errors.Is(err, compute.ErrRecoveryNotRegularFile):
-		result.ErrorCode = "recovery_download_not_regular"
 	default:
-		return err
+		result.ErrorCode = recoveryGuestError(input.Query, err)
+		if result.ErrorCode == "" {
+			return err
+		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func recoveryGuestError(query compute.RecoveryDiskFileQuery, err error) string {
+	switch {
+	case errors.Is(err, compute.ErrRecoveryNotRegularFile):
+		return "recovery_download_not_regular"
+	case query.Backup != nil:
+		switch {
+		case errors.Is(err, backup.ErrIntegrity):
+			return "backup_catalog_integrity"
+		case errors.Is(err, backup.ErrManagedRepository):
+			return "backup_repository_unavailable"
+		case errors.Is(err, compute.ErrRecoveryBackupPointMissing):
+			return "backup_catalog_missing"
+		}
+	case errors.Is(err, compute.ErrImportChanged), errors.Is(err, compute.ErrRecoverySourceMissing):
+		return "recovery_disk_analysis_changed"
+	case errors.Is(err, compute.ErrRecoveryDiskFileFormat):
+		return "recovery_disk_files_format"
+	}
+	return ""
 }

@@ -34,20 +34,20 @@ func (s *Server) prepareRecoveryDownload(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var query compute.RecoveryDiskFileQuery
-	if !decodeBody(w, r, &query, 12<<10) {
+	query, ok := readRecoveryFileQuery(w, r)
+	if !ok {
 		return
 	}
 	host := r.PathValue("id")
 	input := compute.RecoveryDownloadRequest{ID: compute.NewID(), Query: query}
 	if !agent.ValidID(host) || !input.Valid() {
-		writeError(w, http.StatusBadRequest, "invalid_recovery_download", "Select an observed recovery disk and a guest file.")
+		writeError(w, http.StatusBadRequest, "invalid_recovery_download", "Select a regular guest file from the recovery source.")
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(agent.RecoveryPreparationTimeout + 10*time.Second))
 	download, err := s.inventory.PrepareRecoveryDownload(r.Context(), user.OrganizationID, host, input)
 	if err != nil {
-		writeRecoveryPreparationError(w, err)
+		writeRecoveryPreparationError(w, err, query.Backup != nil)
 		return
 	}
 	grant := recoveryDownloadGrant{Host: host, Download: download}
@@ -68,9 +68,12 @@ func (s *Server) prepareRecoveryDownload(w http.ResponseWriter, r *http.Request)
 	}{download, time.Now().Add(recoveryDownloadLifetime).UTC()})
 }
 
-func writeRecoveryPreparationError(w http.ResponseWriter, err error) {
+func writeRecoveryPreparationError(w http.ResponseWriter, err error, fromBackup bool) {
 	var failure agent.VMError
 	if errors.As(err, &failure) {
+		if fromBackup && writeBackupFileError(w, failure.Code) {
+			return
+		}
 		switch failure.Code {
 		case "host_not_found":
 			writeError(w, http.StatusNotFound, failure.Code, "The host was not found.")
@@ -85,6 +88,10 @@ func writeRecoveryPreparationError(w http.ResponseWriter, err error) {
 	}
 	var response *agent.HTTPError
 	if errors.As(err, &response) && response.Status == http.StatusNotFound {
+		if fromBackup {
+			writeError(w, http.StatusConflict, "backup_file_recovery_unsupported", "The agent does not support recovering files from backups.")
+			return
+		}
 		writeError(w, http.StatusConflict, "recovery_download_unsupported", "The host agent does not support recovered file downloads.")
 		return
 	}

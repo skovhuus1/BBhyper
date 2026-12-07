@@ -14,12 +14,16 @@ import (
 const recoveryDownloadRoot = "/var/cache/" + RecoveryDownloadCacheDirectory
 
 func PrepareRecoveryDownload(ctx context.Context, input RecoveryDownloadRequest) (RecoveryDownload, error) {
+	return prepareRecoveryDownload(ctx, recoveryDownloadRoot, input)
+}
+
+func prepareRecoveryDownload(ctx context.Context, directory string, input RecoveryDownloadRequest) (RecoveryDownload, error) {
 	if !input.Valid() {
 		return RecoveryDownload{}, ErrRecoveryAnalysisUnavailable
 	}
 	query := input.Query
-	return stageRecoveryDownload(recoveryDownloadRoot, input, func(target string) (RecoveredFile, error) {
-		return RecoverDiskFile(ctx, query.Source, query.Device, query.guestPath(), target)
+	return stageRecoveryDownload(directory, input, func(target string) (RecoveredFile, error) {
+		return recoveryQueryReader(ctx, query).recoverFile(ctx, query.Device, query.guestPath(), target)
 	})
 }
 

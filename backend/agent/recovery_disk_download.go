@@ -37,7 +37,8 @@ func (l Linux) PrepareRecoveryDownload(ctx context.Context, _ string, input comp
 		}
 		if result.Download == nil {
 			switch result.ErrorCode {
-			case "recovery_disk_analysis_changed", "recovery_disk_files_format", "recovery_download_not_regular":
+			case "recovery_disk_analysis_changed", "recovery_disk_files_format", "recovery_download_not_regular",
+				"backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable":
 				return compute.RecoveryDownload{}, VMError{result.ErrorCode}
 			}
 		}
@@ -106,7 +107,11 @@ func (c *Client) PrepareRecoveryDownload(ctx context.Context, agentID string, in
 	}
 	ctx, cancel := context.WithTimeout(ctx, RecoveryPreparationTimeout+4*time.Second)
 	defer cancel()
-	request, err := c.operationRequest(ctx, agentID, "/v1/storage/"+agentID+"/recovery-disk-file-export", input)
+	route := "/recovery-disk-file-export"
+	if input.Query.Backup != nil {
+		route = "/backup-point-file-export"
+	}
+	request, err := c.operationRequest(ctx, agentID, "/v1/storage/"+agentID+route, input)
 	if err != nil {
 		return download, err
 	}

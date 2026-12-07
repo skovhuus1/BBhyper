@@ -24,6 +24,9 @@ async function check(browser, language, width) {
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
+  const repositoryPath = "/api/v1/hosts/host/backup-repositories";
+  const pointList = repositoryPath + "/lab-repository/points";
+  const pointPath = pointList + "/lab-point";
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -40,7 +43,7 @@ async function check(browser, language, width) {
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read",
+        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
           ...(canReadRecoveryDisks ? ["backups.restore"] : []), ...(canCreateRecovery ? ["vms.create"] : [])] } });
       if (pathname === "/api/v1/hosts/host/storage/recovery-disks") {
         assert.equal(request.method(), "GET");
@@ -109,6 +112,33 @@ async function check(browser, language, width) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
+      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true }]);
+      if (pathname === repositoryPath) return reply({ repositories: [{ id: "lab-repository", name: "Lab backup", available: true }] });
+      if (pathname === pointList) return reply({ points: [{ id: "lab-point", vmName: "Backup VM",
+        createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true }] });
+      if (pathname === pointPath + "/files" || pathname === pointPath + "/file-export") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.ok(canReadRecoveryDisks);
+        const { manifestSha256, action, device, pathBase64, source } = request.postDataJSON();
+        assert.equal(manifestSha256, gen("a"));
+        assert.equal(source, undefined);
+        if (action === "filesystems") return reply({ action, filesystems: [{ device: "/dev/sda1", type: "ext4" }] });
+        assert.equal(device, "/dev/sda1");
+        const location = Buffer.from(pathBase64, "base64").toString();
+        if (action === "directory") {
+          assert.equal(location, "/");
+          return reply({ action, entries: [{ name: "bevis.bin" }] });
+        }
+        assert.equal(action, "entry");
+        assert.equal(location, "/bevis.bin");
+        if (pathname.endsWith("/files")) return reply({ action, kind: "file" });
+        return reply({ id: fileID, name: "bevis.bin", bytes: 3, sha256: gen("c"),
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, 201);
+      }
+      if (pathname === pointPath + "/test-results") return reply({ reports: [] });
+      if (pathname.startsWith(repositoryPath + "/") || pathname.startsWith("/api/v1/hosts/host/backup-") ||
+          pathname.startsWith("/api/v1/hosts/host/snapshot-")) return reply([]);
       if (pathname === "/api/v1/hosts/host/disk-imports") {
         assert.equal(request.method(), "POST");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
@@ -451,6 +481,27 @@ async function check(browser, language, width) {
         recovery: { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7" } },
     });
 
+    const backupNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
+      .getByRole("button", { name: t("Backup og gendannelse", "Backup and recovery"), exact: true });
+    const openPoint = async () => {
+      await backupNav.click();
+      await page.getByRole("button", { name: "Lab backup", exact: true }).click();
+      await page.getByRole("button", { name: t("Åbn punkt", "Open recovery point"), exact: true }).press("Enter");
+    };
+    await openPoint();
+    const backupPoints = page.getByRole("region", { name: t("Gendannelsespunkter", "Recovery points") });
+    const browseBackup = backupPoints.getByRole("button", { name: t("Gennemse filer", "Browse files"), exact: true });
+    await browseBackup.press("Enter");
+    const backupFiles = backupPoints.getByRole("region", { name: t("Filer fra backup af", "Files from backup of") + " Backup VM" });
+    await backupFiles.getByRole("button", { name: "/dev/sda1 · ext4", exact: true }).press("Enter");
+    await backupFiles.getByRole("button", { name: "bevis.bin", exact: true }).press("Enter");
+    await backupFiles.getByRole("button", { name: t("Klargør fil til download", "Prepare file for download"), exact: true }).press("Enter");
+    const savedBackup = page.waitForEvent("download");
+    await backupFiles.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).press("Enter");
+    assert.deepEqual(await readFile(await (await savedBackup).path()), recoveredBytes);
+    await backupFiles.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
+    assert.equal(await browseBackup.evaluate(button => button === document.activeElement), true);
+
     canCreateRecovery = false;
     await page.reload();
     await storagePage.click();
@@ -464,7 +515,10 @@ async function check(browser, language, width) {
     await storagePage.click();
     await page.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
     assert.equal(await recovery.count(), 0);
+    await openPoint();
+    assert.equal(await browseBackup.count(), 0);
     assert.deepEqual(errors, []);
+    console.log(`BBHYPER_BACKUP_FILE_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_RECOVERY_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

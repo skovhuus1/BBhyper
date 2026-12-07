@@ -1,12 +1,15 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, type RecoveryDisk, type RecoveryDiskDownload, type RecoveryDiskFileEntry, type RecoveryDiskFilePage } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type Folder = { device: string; parts: RecoveryDiskFileEntry[]; offset: number; page: RecoveryDiskFilePage };
 type Query = { action: RecoveryDiskFilePage["action"]; device?: string; pathBase64?: string; offset?: number };
 
-export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t, onClose }: {
-  hostId: string; disk: RecoveryDisk & { revision: string }; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void;
+type FileSource = { hostId: string; disk: RecoveryDisk & { revision: string } } |
+  { pointPath: string; manifestSha256: string; name: string };
+
+export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onClose }: {
+  source: FileSource; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void;
 }) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -19,9 +22,13 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t
   const [waiting, setWaiting] = useState(true);
   const [failure, setFailure] = useState<unknown>(null);
   const [refresh, setRefresh] = useState(0);
-  const { vmId, diskId, revision } = disk;
-  const storageURL = "/hosts/" + encodeURIComponent(hostId) + "/storage/";
-  const endpoint = storageURL + "recovery-disk-files";
+  const disk = "disk" in source ? source.disk : undefined;
+  const manifestSha256 = "pointPath" in source ? source.manifestSha256 : undefined;
+  const body = useMemo(() => disk ? {source: {vmId: disk.vmId, diskId: disk.diskId, revision: disk.revision}} :
+    {manifestSha256}, [disk, manifestSha256]);
+  const storagePath = "hostId" in source ? "/hosts/" + encodeURIComponent(source.hostId) + "/storage" : "";
+  const endpoint = "pointPath" in source ? source.pointPath + "/files" : storagePath + "/recovery-disk-files";
+  const prepareEndpoint = "pointPath" in source ? source.pointPath + "/file-export" : storagePath + "/recovery-disk-file-export";
 
   useEffect(() => {
     heading.current?.focus();
@@ -30,7 +37,7 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t
 
   useEffect(() => {
     const request = new AbortController();
-    void api<RecoveryDiskFilePage>(endpoint, "POST", { action: "filesystems", source: {vmId, diskId, revision} }, csrf,
+    void api<RecoveryDiskFilePage>(endpoint, "POST", { ...body, action: "filesystems" }, csrf,
       { signal: request.signal }).then(page => {
       if (!request.signal.aborted) setFilesystemPage(page);
     }, error => {
@@ -39,7 +46,7 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t
       if (!request.signal.aborted) setWaiting(false);
     });
     return () => request.abort();
-  }, [endpoint, csrf, vmId, diskId, revision, refresh]);
+  }, [endpoint, csrf, body, refresh]);
 
   useEffect(() => {
     if (!download) return;
@@ -56,7 +63,7 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t
     setSelected(undefined);
     setDownload(undefined);
     try {
-      await task(query => api<RecoveryDiskFilePage>(endpoint, "POST", { ...query, source: {vmId, diskId, revision} },
+      await task(query => api<RecoveryDiskFilePage>(endpoint, "POST", { ...body, ...query },
         csrf, { signal: request.signal }));
     } catch (error) {
       if (!request.signal.aborted) setFailure(error);
@@ -95,8 +102,8 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t
     setPreparing(true);
     setFailure(null);
     try {
-      const prepared = await api<RecoveryDiskDownload>(storageURL + "recovery-disk-file-export", "POST",
-        { source: {vmId, diskId, revision}, action: "entry", device: selected.device, pathBase64: selected.pathBase64 },
+      const prepared = await api<RecoveryDiskDownload>(prepareEndpoint, "POST",
+        { ...body, action: "entry", device: selected.device, pathBase64: selected.pathBase64 },
         csrf, { signal: request.signal });
       if (!request.signal.aborted) setDownload(prepared);
     } catch (error) {
@@ -110,7 +117,9 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t
   const busy = waiting || preparing;
   return <section className="recovery-disk-diagnostic" aria-labelledby={title} aria-busy={busy}>
     <header className="section-heading">
-      <h4 id={title} ref={heading} tabIndex={-1}>{t("Filer på", "Files on")} {disk.name}</h4>
+      <h4 id={title} ref={heading} tabIndex={-1}>{"pointPath" in source ?
+        <>{t("Filer fra backup af", "Files from backup of")} {source.name}</> :
+        <>{t("Filer på", "Files on")} {source.disk.name}</>}</h4>
       <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>
     </header>
     {waiting && <p role="status">{t("Læser fra værten…", "Reading from the host…")}</p>}

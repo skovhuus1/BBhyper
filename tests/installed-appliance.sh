@@ -1926,6 +1926,51 @@ PY
     rmdir -- "$file_state"
     echo BBHYPER_INSTALLED_RECOVERY_FILE_BROWSER_OK
 
+    backup_file_vm=$(< /proc/sys/kernel/random/uuid)
+    backup_file_point=$(< /proc/sys/kernel/random/uuid)
+    backup_file_repository="/var/lib/bbhyper/backups/$local_backup_directory"
+    /usr/lib/bbhyper/bbhyper-compute import-vm --id "$backup_file_vm" --name "CI backup file source" \
+        --source "$temp/recovery-files.raw" --format raw > "$temp/backup-file-vm"
+    /usr/lib/bbhyper/bbhyper-compute backup create --repository "$backup_file_repository" --vm-id "$backup_file_vm" \
+        --id "$backup_file_point" > "$temp/backup-file-point"
+    request -b "$cookiejar" "$origin/api/v1/backup-hosts" | python3 -c \
+        'import json,sys; assert any(row["id"] == sys.argv[1] and row.get("fileRecoveryAvailable") for row in json.load(sys.stdin))' "$host"
+    backup_file_catalog="$local_backup_base/$local_backup_id/points"
+    backup_file_manifest=$(request -b "$cookiejar" "$backup_file_catalog" | python3 -c \
+        'import json,sys; print(next(row["manifestSha256"] for row in json.load(sys.stdin)["points"] if row["id"] == sys.argv[1] and row["readable"]))' "$backup_file_point")
+    backup_file_base="$backup_file_catalog/$backup_file_point"
+    printf '{"manifestSha256":"%s","action":"filesystems"}' "$backup_file_manifest" > "$temp/backup-file-query"
+    network_request --max-time 126 --data-binary "@$temp/backup-file-query" "$backup_file_base/files" > "$temp/backup-file-filesystems"
+    python3 - "$temp/backup-file-filesystems" "$backup_file_manifest" > "$temp/backup-file-export" <<'PY'
+import base64
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+filesystem, = report["filesystems"]
+assert report["action"] == "filesystems" and filesystem["type"] == "ext4", report
+print(json.dumps({"action": "entry", "manifestSha256": sys.argv[2], "device": filesystem["device"],
+                  "pathBase64": base64.b64encode(b"/proof.txt").decode()}))
+PY
+    network_request --max-time 200 --data-binary "@$temp/backup-file-export" "$backup_file_base/file-export" > "$temp/backup-file-receipt"
+    backup_file_download=$(python3 - "$temp/backup-file-receipt" "$temp/recovery-tree/proof.txt" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+receipt = json.loads(Path(sys.argv[1]).read_text())
+expected = Path(sys.argv[2]).read_bytes()
+assert receipt["name"] == "proof.txt" and receipt["bytes"] == len(expected), receipt
+assert receipt["sha256"] == hashlib.sha256(expected).hexdigest(), receipt
+print(receipt["id"])
+PY
+    )
+    request -b "$cookiejar" "$origin/api/v1/recovery-files/$backup_file_download" > "$temp/backup-file-restored"
+    cmp -- "$temp/recovery-tree/proof.txt" "$temp/backup-file-restored"
+    /usr/lib/bbhyper/bbhyper-compute backup verify --repository "$backup_file_repository" --id "$backup_file_point" \
+        --expect-manifest "$backup_file_manifest" > "$temp/backup-file-verified"
+    echo BBHYPER_INSTALLED_BACKUP_POINT_FILE_DOWNLOAD_OK
+
     recovery_import_url="$origin/api/v1/hosts/$host/disk-imports"
     recovery_import_body() {
         python3 - "$temp/recovery-disks" "$vm" "$1" "$2" <<'PY'

@@ -431,10 +431,14 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-analysis", recoveryDiskAnalysisHandler(agentID, operations.InspectRecoveryDisk))
 	}
 	if operations.BrowseRecoveryDisk != nil {
-		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-files", recoveryDiskBrowseHandler(agentID, operations.BrowseRecoveryDisk))
+		browse := recoveryDiskBrowseHandler(agentID, operations.BrowseRecoveryDisk)
+		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-files", browse)
+		mux.HandleFunc("PUT /v1/storage/{id}/backup-point-files", browse)
 	}
 	if operations.PrepareRecoveryDownload != nil && operations.OpenRecoveryDownload != nil {
-		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-file-export", recoveryDownloadPreparationHandler(agentID, operations.PrepareRecoveryDownload))
+		prepare := recoveryDownloadPreparationHandler(agentID, operations.PrepareRecoveryDownload)
+		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-file-export", prepare)
+		mux.HandleFunc("PUT /v1/storage/{id}/backup-point-file-export", prepare)
 		mux.HandleFunc("GET /v1/recovery-files/{id}", recoveryDownloadHandler(agentID, operations.OpenRecoveryDownload))
 	}
 	if operations.ReadRecoveryDisks != nil {

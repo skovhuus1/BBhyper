@@ -3,9 +3,11 @@ package compute
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -143,6 +145,57 @@ func TestNativeBackupFileRecovery(t *testing.T) {
 			}
 			if err := point.Verify(t.Context()); err != nil {
 				t.Fatalf("registered file recovery changed the backup: %v", err)
+			}
+			backupSource := backup.VerificationRequest{RepositoryID: repository.ID, PointID: point.Manifest.ID, ManifestSHA256: point.SHA256}
+			query := RecoveryDiskFileQuery{Backup: &backupSource, Action: "filesystems"}
+			page, err := BrowseRecoveryDisk(t.Context(), query)
+			if err != nil || !page.ValidFor(query) || !reflect.DeepEqual(page.Filesystems, filesystems) {
+				t.Fatalf("backup file browser: %+v, %v", page, err)
+			}
+			query.Action, query.Device = "directory", device
+			query.PathBase64 = base64.StdEncoding.EncodeToString([]byte("/documents"))
+			page, err = BrowseRecoveryDisk(t.Context(), query)
+			if err != nil || !page.ValidFor(query) || !reflect.DeepEqual(page.Entries, expected) {
+				t.Fatalf("backup file browser directory: %+v, %v", page, err)
+			}
+			query.Action = "entry"
+			query.PathBase64 = base64.StdEncoding.EncodeToString([]byte("/documents/" + name))
+			page, err = BrowseRecoveryDisk(t.Context(), query)
+			if err != nil || !page.ValidFor(query) || page.Kind != "file" {
+				t.Fatalf("backup file browser entry: %+v, %v", page, err)
+			}
+			downloads := t.TempDir()
+			request := RecoveryDownloadRequest{ID: NewID(), Query: query}
+			staged, err := prepareRecoveryDownload(t.Context(), downloads, request)
+			if err != nil || !staged.Valid() || staged.RecoveredFile != restored {
+				t.Fatalf("backup file preparation: %+v, %v", staged, err)
+			}
+			reader, receipt, err := openRecoveryDownload(downloads, staged.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			saved, err := io.ReadAll(reader)
+			if err != nil || !bytes.Equal(saved, data) || receipt != staged {
+				t.Fatalf("staged backup file bytes differ: %x, %+v, %v", saved, receipt, err)
+			}
+			stale := backupSource
+			stale.ManifestSHA256 = wrongDigest
+			request.ID, request.Query.Backup = NewID(), &stale
+			if _, err := prepareRecoveryDownload(t.Context(), downloads, request); !errors.Is(err, backup.ErrIntegrity) {
+				t.Fatalf("stale manifest was not rejected: %v", err)
+			}
+			if _, _, err := openRecoveryDownload(downloads, request.ID); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("failed recovery published a download: %v", err)
+			}
+			missing := backupSource
+			missing.PointID = NewID()
+			request.Query.Backup = &missing
+			if _, err := prepareRecoveryDownload(t.Context(), downloads, request); !errors.Is(err, ErrRecoveryBackupPointMissing) {
+				t.Fatalf("missing backup point was not identified: %v", err)
+			}
+			if err := point.Verify(t.Context()); err != nil {
+				t.Fatalf("backup file browser changed the backup: %v", err)
 			}
 		})
 	}

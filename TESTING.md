@@ -275,6 +275,16 @@ Kør derefter `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` 
 
 På en disponibel Linux-vært med systemd kan `tests/platform-metadata-systemd.sh` starte hele forløbet med en nybygget `bbhyper-compute` som argument. Prøven registrerer et lokalt mål, sætter timerintervallet midlertidigt ned, holder målet optaget under første forsøg og kontrollerer, at systemd prøver igen. Den verificerer det krypterede arkiv og bekræfter én publiceret generation efter to vellykkede kørsler samme dag.
 
+Kør `BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server go test -v ./backup-engine -run '^TestNativePlatformMetadataSFTP$'` på en disponibel Linux-vært. Prøven publicerer et krypteret arkiv via OpenSSH, henter med et separat login og afviser forkert checksum og ændrede bytes. Angiv også `BBHYPER_TEST_METADATA_TIMER` som den absolutte sti til `tests/platform-metadata-systemd.sh` og `BBHYPER_TEST_METADATA_COMPUTE` som den absolutte sti til den nye compute-binær. Systemd-prøven kontrollerer opgradering fra den oprindelige tjeneste til lokal platformbackup og afviser at erstatte en ændret tjenestefil. Den registrerer SFTP-målet med CLI, publicerer via timeren og verificerer, at et genforsøg bruger samme generation.
+
+De native NFS- og SMB-prøver registrerer et mål hos en rigtig NFS 4.2-server eller på en krypteret SMB 3.1.1-forbindelse til Samba. Kør `tests/native-nfs-repository.sh` eller `tests/native-smb-repository.sh` på en disponibel Linux-vært med testbinæren fra `go test -c ./backup-engine` som første argument og den nye compute-binær som andet argument. Prøven verificerer afbrudt publicering, genforsøg, gendannelse til en ny fil og afvisning af ændrede bytes og ændret kvittering. Med compute-binæren afprøver systemd-timeren også automatisk publicering og `metadata fetch-mounted`. NFS-prøven kræver `nfs-kernel-server` og `nfs-common`. SMB-prøven kræver `samba` og `cifs-utils`.
+
+Kør `tests/platform-metadata-s3.sh` som root på en disponibel Linux-vært med backup-testbinæren, den nye compute-binær og den checksumkontrollerede MinIO-binær fra `.github/workflows/platform-metadata.yml` som argumenter. Prøven afprøver TLS, multipart-upload, to samtidige forsøg med samme generation, afbrudt upload og gendannelse. Object Lock-prøven skjuler kvitteringen med en slettemarkør og henter den beskyttede version. Systemd-timeren publicerer og verificerer en S3-generation ved to kørsler samme dag.
+
+Kør `sudo /sti/til/metadata.test -test.v -test.run '^TestNativePlatformMetadataBackupNode$'` med testbinæren fra `go test -c ./backup-engine`. Prøven bruger backupnodens TLS-modtager, eksporttoken og lagergrænse. Den afprøver genforsøg, gendannelse fra en særskilt registrering og afvisning af overskrivning, beskadigede bytes og adgang fra en anden eksport. Med `BBHYPER_TEST_METADATA_COMPUTE` og `BBHYPER_TEST_METADATA_TIMER` afprøves også CLI-registrering og den faktiske systemd-timer. ISO-prøven gemmer et PostgreSQL-udtræk på den installerede backupmodtager og genstarter tjenesten. Derefter læser den arkivet tilbage, gendanner udtrækket i en disponibel database og finder den første administrator, som panelet oprettede med installationsloginet.
+
+Prøven `TestNativeQuorumMetadataSnapshot` bruger tre disponerede etcd-medlemmer med mTLS og aktive adgangspolitikker. På samme Linux-testvært skal `BBHYPER_TEST_ETCD_BINARY`, `BBHYPER_TEST_ETCD_RESTORE` og `BBHYPER_TEST_QUORUM_METADATA_BACKUP` pege på henholdsvis `etcd`, `etcdutl` og en testbinær bygget med `go test -c ./backup-engine`. Kør derefter `go test -v ./cluster-engine -run '^TestNativeQuorumMetadataSnapshot$'` som root. Prøven afviser en fremmed værtsidentitet og et observatørcertifikat, henter snapshot efter tab af én klyngestemme, krypterer og klargør arkivet og kontrollerer ejerskab i en uafhængig gendannet klynge. Med én af tre stemmer tilbage afviser den et nyt snapshot. Gamer-PC’en gennemførte prøven med etcd 3.5.16 og 3.6.16.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.
@@ -339,6 +349,16 @@ GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra De
 - `TestNativeZFSPoolInventory` opretter spejlet med BBHypers OpenZFS-kommando, afviser genbrug med en fremmed kvittering og importerer det samme GUID fra en kopi af konfigurationscachen. Prøven fortsætter med komprimering og snapshots.
 - Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
 - Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
+
+## Test af gendannelse af management
+
+`tests/installed-management-recovery.sh` kører i den installerede Alt-i-én-testvært. Den tager et krypteret arkiv af et fungerende management, klargør en tom PostgreSQL-database og giver testværten ny agentidentitet og nye nøgler. Den kontrollerer gendannelse af det tidligere login og den samme værtsregistrering med et nyt mTLS-kald til agenten, udløb af gamle sessioner, opgaver sat i bero, bevaret ISO-cache og genbrug ved en gentaget anmodning. ISO-prøven kræver markøren `BBHYPER_INSTALLED_MANAGEMENT_RECOVERY_OK`.
+
+## Test af genregistrering fra et krypteret platformarkiv
+
+`TestPlatformMetadataReadVMDefinition` kontrollerer, at den valgte definition først bliver tilgængelig efter fuld integritetskontrol, og at en slettet konfiguration afvises. `TestNativeRegisterArchivedZFSVM` bruger den normale metadata-CLI, et disponibelt OpenZFS-spejl og systemd. Den opretter et krypteret arkiv i en separat monteringsnamespace, genimporterer den originale pulje under et nyt navn, kontrollerer afvisning ved skrivebeskyttet adgang, registrerer samme VM-id og starter gæsten fra den bevarede disk. Prøven kontrollerer snapshot-GUID’en og genbrug ved en gentaget registrering.
+
+`TestNativeRegisterArchivedQCOW2VM` bruger normalt platformarkiv, systemd og en disponibel disk med ext4 eller XFS. Prøven afviser en kopi på den samme sti, genkender originalen efter ekstra skrivninger og genmontering, kræver skrivbart lager ved registrering og starter samme VM fra den bevarede disk. Den kontrollerer interne snapshots, seneste diskbytes og genbrug ved en gentaget registrering.
 
 ## Test af ZFS-systemdiske
 

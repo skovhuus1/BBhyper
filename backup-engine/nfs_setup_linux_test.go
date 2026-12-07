@@ -138,6 +138,7 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 	}
 	RefreshManagedBackupMounts(ctx)
 	assertMount()
+	testMountedPlatformMetadataOnHost(t, id, serverDir)
 }
 
 func unmountBackupFixture(ctx context.Context, mount string) ([]byte, error) {

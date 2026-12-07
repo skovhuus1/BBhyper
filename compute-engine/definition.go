@@ -406,6 +406,10 @@ func Load(dir, id string) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
+	return decodeDefinition(body, id)
+}
+
+func decodeDefinition(body []byte, id string) (Definition, error) {
 	var d Definition
 	if err := json.Unmarshal(body, &d); err != nil {
 		return Definition{}, errors.New("unreadable VM definition")

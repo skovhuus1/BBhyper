@@ -21,6 +21,9 @@ import (
 
 	"filippo.io/age"
 	"golang.org/x/sys/unix"
+
+	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const (
@@ -66,6 +69,7 @@ type PlatformMetadataHeader struct {
 	Node            string `json:"node"`
 	PlatformVersion string `json:"platformVersion"`
 	Database        bool   `json:"database"`
+	Quorum          bool   `json:"quorum,omitempty"`
 }
 
 type PlatformMetadataReceipt struct {
@@ -73,15 +77,21 @@ type PlatformMetadataReceipt struct {
 	SHA256        string `json:"sha256"`
 	Files         int    `json:"files"`
 	DatabaseBytes int64  `json:"databaseBytes"`
+	QuorumBytes   int64  `json:"quorumBytes,omitempty"`
 }
 
 type platformMetadataContents struct {
 	Files         int   `json:"files"`
 	DatabaseBytes int64 `json:"databaseBytes"`
+	QuorumBytes   int64 `json:"quorumBytes,omitempty"`
 }
 
 func (header PlatformMetadataHeader) valid() bool {
-	return header.Format == platformMetadataVersion && ValidID(header.Node) &&
+	format := platformMetadataVersion
+	if header.Quorum {
+		format = platformQuorumVersion
+	}
+	return header.Format == format && ValidID(header.Node) &&
 		strings.HasPrefix(header.PlatformVersion, "BBHyper ") && len(header.PlatformVersion) <= 128 &&
 		!strings.ContainsAny(header.PlatformVersion, "\r\n\x00")
 }
@@ -96,7 +106,7 @@ func CapturePlatformMetadata(ctx context.Context, output string, recipient age.R
 }
 
 func localPlatformMetadataSource(ctx context.Context) (PlatformMetadataHeader, func(io.Writer) error, error) {
-	header, err := localPlatformMetadataHeader()
+	header, err := platformMetadataHeaderForRoot("/")
 	if err != nil || !header.Database {
 		return header, nil, err
 	}
@@ -113,23 +123,31 @@ func localPlatformMetadataSource(ctx context.Context) (PlatformMetadataHeader, f
 	}, nil
 }
 
-func localPlatformMetadataHeader() (PlatformMetadataHeader, error) {
-	node, err := os.ReadFile("/etc/bbhyper-agent/agent-id")
+func platformMetadataHeaderForRoot(root string) (PlatformMetadataHeader, error) {
+	node, err := os.ReadFile(filepath.Join(root, "etc/bbhyper-agent/agent-id"))
 	if err != nil {
 		return PlatformMetadataHeader{}, err
 	}
-	version, err := os.ReadFile("/etc/bbhyper/version")
+	version, err := os.ReadFile(filepath.Join(root, "etc/bbhyper/version"))
 	if err != nil {
 		return PlatformMetadataHeader{}, err
 	}
 	header := PlatformMetadataHeader{Format: platformMetadataVersion, Node: strings.TrimSpace(string(node)),
 		PlatformVersion: strings.TrimSpace(string(version)), Database: true}
 	for _, role := range []string{"compute-only", "backup-only", "quorum-only"} {
-		if _, err := os.Lstat("/etc/bbhyper/" + role); err == nil {
+		if _, err := os.Lstat(filepath.Join(root, "etc/bbhyper", role)); err == nil {
 			header.Database = false
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return PlatformMetadataHeader{}, err
 		}
+	}
+	if admin, err := os.Lstat(filepath.Join(root, "etc/bbhyper/quorum-admin")); err == nil {
+		if !admin.IsDir() {
+			return PlatformMetadataHeader{}, ErrPlatformMetadataIntegrity
+		}
+		header.Quorum, header.Format = true, platformQuorumVersion
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return PlatformMetadataHeader{}, err
 	}
 	return header, nil
 }
@@ -185,7 +203,7 @@ func writeEncryptedPlatformFile(ctx context.Context, target io.Writer, root stri
 		return PlatformMetadataReceipt{}, err
 	}
 	return PlatformMetadataReceipt{PlatformMetadataHeader: header, SHA256: hex.EncodeToString(digest.Sum(nil)),
-		Files: contents.Files, DatabaseBytes: contents.DatabaseBytes}, nil
+		Files: contents.Files, DatabaseBytes: contents.DatabaseBytes, QuorumBytes: contents.QuorumBytes}, nil
 }
 
 func publishPlatformMetadata(staged, output string) error {
@@ -216,18 +234,22 @@ func writePlatformMetadata(ctx context.Context, output io.Writer, root string, h
 	}
 	result := platformMetadataContents{Files: files}
 	if dump != nil {
-		chunks := platformDatabaseWriter{archive: archive}
-		stream := bufio.NewWriterSize(&chunks, platformDatabaseChunk)
-		if err := dump(stream); err != nil {
+		result.DatabaseBytes, err = writePlatformStream(archive, platformDatabasePrefix, dump)
+		if err != nil {
 			return platformMetadataContents{}, err
 		}
-		if err := stream.Flush(); err != nil {
+	}
+	if header.Quorum {
+		digest := newPlatformQuorumDigest()
+		result.QuorumBytes, err = writePlatformStream(archive, platformQuorumPrefix, func(output io.Writer) error {
+			return cluster.WriteHostQuorumSnapshot(ctx, filepath.Join(root, "etc/bbhyper"), header.Node, io.MultiWriter(output, digest))
+		})
+		if err != nil {
 			return platformMetadataContents{}, err
 		}
-		if chunks.bytes == 0 {
+		if !digest.valid() {
 			return platformMetadataContents{}, ErrPlatformMetadataIntegrity
 		}
-		result.DatabaseBytes = chunks.bytes
 	}
 	if err := writePlatformJSON(archive, platformMetadataEnd, result); err != nil {
 		return platformMetadataContents{}, err
@@ -250,17 +272,33 @@ func writePlatformJSON(archive *tar.Writer, name string, value any) error {
 	return err
 }
 
-type platformDatabaseWriter struct {
+func writePlatformStream(archive *tar.Writer, prefix string, dump func(io.Writer) error) (int64, error) {
+	chunks := platformStreamWriter{archive: archive, prefix: prefix}
+	stream := bufio.NewWriterSize(&chunks, platformDatabaseChunk)
+	if err := dump(stream); err != nil {
+		return 0, err
+	}
+	if err := stream.Flush(); err != nil {
+		return 0, err
+	}
+	if chunks.bytes == 0 {
+		return 0, ErrPlatformMetadataIntegrity
+	}
+	return chunks.bytes, nil
+}
+
+type platformStreamWriter struct {
 	archive *tar.Writer
+	prefix  string
 	index   int
 	bytes   int64
 }
 
-func (writer *platformDatabaseWriter) Write(data []byte) (int, error) {
+func (writer *platformStreamWriter) Write(data []byte) (int, error) {
 	total := 0
 	for len(data) > 0 {
 		chunk := data[:min(len(data), platformDatabaseChunk)]
-		if err := writeOffsiteHeader(writer.archive, platformDatabasePrefix+strconv.Itoa(writer.index), int64(len(chunk))); err != nil {
+		if err := writeOffsiteHeader(writer.archive, writer.prefix+strconv.Itoa(writer.index), int64(len(chunk))); err != nil {
 			return total, err
 		}
 		written, err := writer.archive.Write(chunk)
@@ -362,8 +400,15 @@ func writePlatformFile(ctx context.Context, archive *tar.Writer, directory *os.F
 		}
 		input = strings.NewReader(string(raw))
 	}
-	if err := archive.WriteHeader(&tar.Header{Name: platformFilePrefix + name, Typeflag: tar.TypeReg, Size: info.Size(),
-		Mode: int64(before.Mode & 07777), Uid: int(before.Uid), Gid: int(before.Gid)}); err != nil {
+	header := &tar.Header{Name: platformFilePrefix + name, Typeflag: tar.TypeReg, Size: info.Size(),
+		Mode: int64(before.Mode & 07777), Uid: int(before.Uid), Gid: int(before.Gid)}
+	if id, ok := platformVMDefinitionID(name); ok {
+		identity := platformLocalVMIdentity(ctx, directory, id)
+		if identity != "" {
+			header.PAXRecords = map[string]string{platformLocalDiskPAX: identity}
+		}
+	}
+	if err := archive.WriteHeader(header); err != nil {
 		return err
 	}
 	if written, err := Copy(ctx, archive, input); err != nil || written != info.Size() {
@@ -383,6 +428,36 @@ func writePlatformFile(ctx context.Context, archive *tar.Writer, directory *os.F
 		return fmt.Errorf("%w: file changed during backup", ErrPlatformMetadataIntegrity)
 	}
 	return nil
+}
+
+const platformLocalDiskPAX = "BBHyper.local-disk-identity"
+
+func platformVMDefinitionID(name string) (string, bool) {
+	file, underVMs := strings.CutPrefix(name, "etc/bbhyper/vms/")
+	id, hasSuffix := strings.CutSuffix(file, ".json")
+	return id, underVMs && hasSuffix && ValidID(id)
+}
+
+// A missing or unreadable local disk must not prevent preserving the node's
+// configuration. Recovery will require a verified disk identity before apply.
+func platformLocalVMIdentity(ctx context.Context, root *os.File, vmID string) string {
+	statePath := filepath.Join(root.Name(), "var/lib")
+	state, err := os.OpenRoot(statePath)
+	if err != nil {
+		return ""
+	}
+	defer state.Close()
+	directory, err := storage.ManagedVMStateDirectory(state, statePath, vmID)
+	if err != nil || directory == "" {
+		return ""
+	}
+	disk, err := openPlatformFile(root, filepath.Join("var/lib", directory, "disk.qcow2"))
+	if err != nil {
+		return ""
+	}
+	defer disk.Close()
+	identity, _ := storage.LocalDiskIdentity(ctx, disk)
+	return identity
 }
 
 func allowedPlatformPath(name string) bool {

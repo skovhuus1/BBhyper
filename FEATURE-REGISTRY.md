@@ -1318,7 +1318,7 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Skrivebeskyttet diskidentifikation og opstart fra en verificeret diskkopi er afprøvet. Krypteret backup til et registreret lokalt mål og offline-klargøring er afprøvet. Eksterne metadata-mål og genaktivering på en geninstalleret vært afventer.
+- Test — Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Lokal genregistrering af bevarede OpenZFS-volumener og lokale QCOW2-diske er afprøvet. Den lokale master kan gendannes fra database og nøgler med en vedvarende genoptagelsestilstand. Samlet præproduktionstest efter tab af systemdisken og genaktivering af klyngens ejerskab afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
@@ -1326,11 +1326,18 @@ Backup af hele platformens konfiguration.
 - Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
 - Verifikationsbevis — Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).
 - Verifikationsbevis — På gamer-pc’en startede QEMU en ny VM uden netværk fra en selvstændig kopi af en lokal systemdisk. Prøven bekræftede uændret kilde og sikker gentagelse med samme nye UUID.
+- Verifikationsbevis — Gamer-PC’en genregistrerede den samme VM fra arkivet på OpenZFS, ext4 og XFS og startede en KVM-gæst fra originaldisken. Den native ISO-kørsel bestod med den seneste QCOW2-kandidat. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47771953320/job/146470241576).
 - Verifikationsbevis — Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.
+- Verifikationsbevis — Den samlede ISO-prøve med quorumsnapshot bestod offlineinstallation og genstart af alle fire værtsroller samt RAID 1 i BIOS og UEFI. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47760746563/job/146434369324).
 - Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.
 - Verifikationsbevis — Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.
 - Verifikationsbevis — Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt.
 - Verifikationsbevis — På gamer-pc’en startede en rigtig systemd-timer backupen på et registreret mål. Da målet var optaget, prøvede systemd igen. En gentagelse samme UTC-dag genbrugte den verificerede generation, og VM-definitionen blev gendannet fra den krypterede kopi.
+- Verifikationsbevis — Gamer-pc’en publicerede via en rigtig systemd-timer til OpenSSH SFTP og genbrugte generationen ved gentagelse. En særskilt SSH-adgang hentede den krypterede backup, og prøven afviste forkert checksum og ændret arkiv.
+- Verifikationsbevis — Gamer-pc’en brugte et registreret NFS 4.2-mål og et krypteret SMB 3.1.1-mål med Samba. Den rigtige systemd-timer publicerede én generation pr. mål ved genforsøg. CLI’en hentede, verificerede og dekrypterede begge kopier. Prøverne afviste afbrudt publicering, ændrede bytes og ændret kvittering.
+- Verifikationsbevis — På Gamer-pc’en verificerede en TLS-forbindelse til MinIO multipart-upload, samtidige genforsøg, afbrudt overførsel og gendannelse fra en betroet kvittering. Med Object Lock overlevede den beskyttede generation en slettemarkør. Den faktiske systemd-timer publicerede én S3-generation ved to gennemførte kørsler.
+- Verifikationsbevis — Gamer-pc’en afprøvede backupnodens TLS-modtager, eksporttoken og lagergrænse. Samme backup kunne hentes efter genforsøg fra en selvstændig registrering. Modtageren afviste overskrivning og et token fra en anden eksport. CLI’en afviste ændrede bytes og verificerede en daglig generation oprettet af den faktiske systemd-timer.
+- Verifikationsbevis — Gamer-PC’en tog et krypteret snapshot fra en autentificeret quorumleder med to af tre medlemmer tilgængelige. Både etcd 3.5.16 og 3.6.16 bevarede VM’ens ejerskab efter gendannelse i en uafhængig instans. Prøven afviste en ny generation, da kun én stemme var tilbage.
 
 **Acceptkriterier**
 

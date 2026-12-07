@@ -1093,7 +1093,9 @@ bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTA
 
 Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
 
-For et registreret lokalt eller monteret backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
+Planlæg platformbackup på den vært, hvor quorumadministratorens legitimationsoplysninger er registreret, for at medtage et snapshot af den aktive klyngetilstand. BBHyper henter snapshot fra klyngens aktuelle leder over den registrerede mTLS-forbindelse og verificerer etcd’s checksum. Hvis quorum eller lederskab ikke kan bekræftes, afbryder tjenesten den generation og prøver igen. Kvitteringen angiver `quorum` og `quorumBytes`, når arkivet indeholder et snapshot.
+
+For et registreret lokalt backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
 
 ```bash
 bbhyper-compute metadata capture --repository "$BACKUPMÅL_ID" --id "$GENERATION_ID" \
@@ -1108,15 +1110,87 @@ systemctl list-timers bbh-platform-metadata.timer
 journalctl -u bbh-platform-metadata.service
 ```
 
-Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
+Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel. Hvis værten har den tidligere standardtjeneste til lokal platformbackup, opgraderer `metadata schedule` tjenesten ved valg af det nye mål. En ændret tjenestefil kræver, at administratoren gennemgår sin lokale konfiguration.
 
-Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
+Brug samme `--repository`-valg med UUID’et fra et registreret NFS- eller SMB-mål. BBHyper kontrollerer monteringen og lageridentiteten og publicerer den krypterede generation med dens kvittering i én fil med endelsen `.bbh-metadata`. Hent det krypterede arkiv på en gendannelsesvært, der har registreret samme mål. Brug generations-id og SHA-256 fra den oprindelige kvittering.
+
+```bash
+bbhyper-compute metadata fetch-mounted --repository "$NAS_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Til ekstern backup over SSH kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering.
+
+```bash
+bbhyper-compute metadata schedule --sftp "$SFTP_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --sftp "$SFTP_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+```
+
+Gem generations-id og SHA-256 fra den oprindelige kvittering et sted, du kan nå efter tab af værten. Registrér SFTP-målet på gendannelsesværten med den adgang, der skal bruges til gendannelse. Webpanelet behøver ikke at køre for at hente arkivet. Kommandoen verificerer checksum, inden den gemmer filen.
+
+```bash
+bbhyper-compute metadata fetch-sftp --sftp "$SFTP_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Et registreret S3-mål kan bruges med `--s3`. BBHyper verificerer det krypterede arkiv på målet, inden kvitteringen publiceres. Hvis målet har S3 Object Lock, beskytter BBHyper de konkrete versioner af arkivet og kvitteringen med den registrerede opbevaringsperiode.
+
+```bash
+bbhyper-compute metadata schedule --s3 "$S3_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --s3 "$S3_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata fetch-s3 --s3 "$S3_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+En [registreret BBHyper-backupnode](#aktivér-en-bbhyper-backupnode) kan modtage platformbackup over samme TLS-forbindelse og med samme eksporttoken som almindelige backups. Eksportens lagergrænse inkluderer metadata. Det krypterede arkiv og kvitteringen bliver publiceret som én generation. Gendannelsesværten kan [registrere eksporten fra CLI](#registrér-en-backupnode-uden-managementpanelet).
+
+```bash
+bbhyper-compute metadata schedule --backup-node "$NODE_EXPORT_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --backup-node "$NODE_EXPORT_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata fetch-backup-node --backup-node "$NODE_EXPORT_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
+Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json`, et eventuelt PostgreSQL-udtræk i `management.pgcustom` og et eventuelt quorumsnapshot i `quorum.etcd.db`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash
 bbhyper-compute metadata verify --input "$ARKIV" --sha256 "$SHA256" --identity-file "$PRIVAT_NØGLE"
 bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
   --identity-file "$PRIVAT_NØGLE" --output "$NY_GENDANNELSESMAPPE"
 ```
+
+Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `etcdutl snapshot restore` kontrollerer checksummen og tildeler den gendannede instans en ny identitet. Gennemgå de gendannede ejerskabsdata, og bekræft lageridentitet, aktuel ejer og fencing før en produktionsgenaktivering. [etcd-gendannelse](https://etcd.io/docs/v3.6/op-guide/recovery/)
+
+### Gendan management på en ny installation
+
+Installér Alt-i-én på den nye systemdisk med samme BBHyper-version som arkivet eller en nyere version. Lad installationskontoen være uregistreret i panelet. Sørg for, at den mistede master er slukket. Brug arkivets betroede SHA-256, offline-nøglen og det oprindelige node-id.
+
+```bash
+bbhyper-compute metadata recover-management --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --source-node "$KILDE_NODE_ID"
+```
+
+Når gennemgangen viser `ready`, gentag med `--apply --source-stopped`. BBHyper gendanner PostgreSQL, brugere, roller og værtsregistreringer med den oprindelige masternøgle og de tilhørende agentcertifikater. Den nye installations webadresse og HTTPS-konfiguration bevares. Den oprindelige tomme installationsdatabase bevares under navnet, som kvitteringen viser.
+
+Under genaktiveringen holdes manager, web og lokal agent stoppet, også efter en afbrydelse eller genstart. Gentag kommandoen med samme arkiv ved en afbrudt gendannelse. Når panelet kommer op, kan du logge ind med din tidligere konto. Gamle sessioner er udløbet, og tidligere opgaver og driftsplaner kræver gennemgang. Midlertidige ISO-filer bevares, hvis de stod til automatisk oprydning i arkivet. En klynge med genoprettet quorum kræver særskilt verificering af ejerskab og fencing før VM-genaktivering.
+
+### Genregistrér en lokal VM fra bevaret lager
+
+Brug denne vej på en virtualiseringsvært efter geninstallation. Find VM-id og kildeværtens node-id i den betroede metadata. Importér den oprindelige OpenZFS-pulje ved dens GUID, eller montér det oprindelige lokale filsystem, så VM’ens bevarede tilstand er tilgængelig i BBHypers sædvanlige mappe under `/var/lib`. Start gennemgangen med lageret skrivebeskyttet.
+
+Kommandoen læser VM-definitionen direkte fra det krypterede arkiv. For OpenZFS kontrollerer den volumenets GUID, størrelse, ejer og snapshot-GUID’er. For QCOW2 kontrollerer den identiteten af det oprindelige filsystem og den oprindelige fil, den virtuelle kapacitet og den interne snapshottabel. En nyere metadata-backup optager filidentiteten, når filsystemet leverer UUID og oprettelsestid. Ved flere Btrfs-subvolumener bruges også det oprindelige subvolumens id. Ved begge lagertyper kontrollerer kommandoen de datadiske og firmwarefiler, som definitionen kræver.
+
+```bash
+bbhyper-compute metadata recover-vm --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --vm "$VM_ID" --source-node "$KILDE_NODE_ID"
+```
+
+Når den oprindelige vært er slukket og afskåret fra lageret, kan erstatningsværten importere puljen eller montere filsystemet skrivbart. Bekræft disk og netværkskonfiguration før registrering. Gentag kommandoen med `--apply --source-stopped`. BBHyper bruger samme VM-id og systemdisk og registrerer VM’en stoppet med automatisk opstart slået fra. Kontrollér tilslutningerne i inventaret, før du starter VM’en manuelt. Gentag samme kommando, hvis kvitteringen fra en tidligere registrering gik tabt.
+
+En QCOW2-backup fra før arkivet gemte filidentiteter kan stadig bruges til at læse konfigurationen. Brug diskgenfinding og gendannelse som en ny VM, hvis du mangler en verificerbar identitet til den oprindelige disk. En VM med quorumbaseret ejerskab skal genaktiveres med verificeret ejerskab og fencing. OpenZFS-volumener med en bevaret migrationsmarkør eller en klonafhængighed kræver særskilt gennemgang. Hvis den lokale EFI-, TPM- eller datadisktilstand er gået tabt, skal de krævede filer gendannes, før registreringen kan gennemføres.
 
 ## Lokal VM-backup og gendannelse
 
@@ -1395,6 +1469,24 @@ Registrér samme eksport på en gendannelsesvært med den relevante gendannelses
 Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
 
 Aktive overførsler gennem backupmodtageren blokerer en anmodning om genstart via BBHyper. Panelet viser, hvornår en overførsel spærrer. Under en godkendt genstart afviser modtageren midlertidigt nye overførsler, så igangværende arbejde kan nå at afslutte.
+
+### Registrér en backupnode uden managementpanelet
+
+Gem eksportens adresse, UUID, token og det betroede TLS-certifikat separat fra afsenderen. Opret en root-ejet JSON-fil med rettigheder `0600`. Brug samme eksport-UUID og den komplette adresse til eksporten, inklusive `/v1/repositories/<UUID>/`. Felterne `certificateAuthority` og `recoveryIdentity` indeholder henholdsvis certifikatets PEM-tekst og age-identiteten til backupmålet. Platformbackup kan bruge en særskilt offline age-identitet.
+
+```json
+{
+  "native": true,
+  "repositoryId": "<eksportens UUID>",
+  "endpoint": "https://192.0.2.90:9452/v1/repositories/<eksportens UUID>/",
+  "token": "<eksportens token>",
+  "certificateAuthority": "<backupnodens PEM-certifikat>",
+  "name": "BBHyper-backupnode",
+  "recoveryIdentity": "<backupmålets private age-identitet>"
+}
+```
+
+Kør `bbhyper-compute backup native-register --file /sikker/sti/backupnode.json` som root. Hent derefter den ønskede platformbackup med det oprindelige generations-id og den betroede kvitterings SHA-256.
 
 ### Registrér WebDAV som backupmål
 

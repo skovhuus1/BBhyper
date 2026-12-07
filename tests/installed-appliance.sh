@@ -604,8 +604,12 @@ cmp "$temp/metadata-node-receipt" "$temp/metadata-node-fetch"
 /usr/lib/bbhyper/bbhyper-compute metadata stage --input "$temp/metadata-node.age" --sha256 "$metadata_node_sha" \
     --identity-file "$metadata_node_key" --output "$temp/metadata-node-restored" >/dev/null
 cmp /etc/bbhyper/version "$temp/metadata-node-restored/node/etc/bbhyper/version"
-pg_restore --list "$temp/metadata-node-restored/management.pgcustom" > "$temp/metadata-node-db"
-grep -q 'public' "$temp/metadata-node-db"
+metadata_node_probe_db=bbh_ci_metadata_recovered
+runuser -u postgres -- createdb --template template0 "$metadata_node_probe_db"
+runuser -u postgres -- pg_restore --no-owner --no-acl --exit-on-error --dbname "$metadata_node_probe_db" \
+    < "$temp/metadata-node-restored/management.pgcustom"
+test "$(runuser -u postgres -- psql -X -At "$metadata_node_probe_db" -c "SELECT count(*) FROM users WHERE username = 'bbhyper-ci'")" = 1
+runuser -u postgres -- dropdb "$metadata_node_probe_db"
 echo BBHYPER_INSTALLED_NATIVE_METADATA_OK
 backup_node_post '{"action":"disable"}' | grep -q '"serving":false'
 ! systemctl is-active --quiet bbh-backup-node.service

@@ -1890,6 +1890,37 @@ with open(sys.argv[1]) as handle:
     report = json.load(handle)
 assert report["action"] == "directory" and {"name": "proof.txt"} in report["entries"], report
 PY
+    file_download_body=$(python3 - "$file_directory_body" <<'PY'
+import base64
+import json
+import sys
+body = json.loads(sys.argv[1])
+body["action"] = "entry"
+body["pathBase64"] = base64.b64encode(b"/proof.txt").decode()
+print(json.dumps(body))
+PY
+    )
+    file_download_prepare_url="$origin/api/v1/hosts/$host/storage/recovery-disk-file-export"
+    network_request --max-time 200 --data-binary "$file_download_body" "$file_download_prepare_url" > "$temp/recovery-receipt"
+    recovered_id=$(python3 - "$temp/recovery-receipt" "$temp/recovery-tree/proof.txt" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+receipt = json.loads(Path(sys.argv[1]).read_text())
+expected = Path(sys.argv[2]).read_bytes()
+assert receipt["name"] == "proof.txt" and receipt["bytes"] == len(expected), receipt
+assert receipt["sha256"] == hashlib.sha256(expected).hexdigest(), receipt
+print(receipt["id"])
+PY
+    )
+    file_download_url="$origin/api/v1/recovery-files/$recovered_id"
+    request -b "$cookiejar" -D "$temp/recovery-file-headers" "$file_download_url" > "$temp/recovered-file"
+    grep -qi '^content-disposition: attachment; filename=proof.txt' "$temp/recovery-file-headers"
+    cmp -- "$temp/recovery-tree/proof.txt" "$temp/recovered-file"
+    test "$(request -b "$cookiejar" --range 0-8 -o "$temp/recovered-range" -w '%{http_code}' "$file_download_url")" = 206
+    cmp -- "$temp/recovered-range" <(head -c 9 "$temp/recovered-file")
+    echo BBHYPER_INSTALLED_RECOVERY_FILE_DOWNLOAD_OK
     sha256sum --status -c "$temp/recovery-file-disk.sha256"
     rm -- "$file_disk"
     rmdir -- "$file_state"

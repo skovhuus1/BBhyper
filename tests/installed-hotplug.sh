@@ -17,9 +17,14 @@ hotplug_revision() {
 }
 
 submit_hotplug() {
-    local route=$1 operation=$2 revision=$3 property=$4 value=$5
-    network_request -X PATCH --data-binary "$(printf '{"id":"%s","revision":"%s","%s":%s}' "$operation" "$revision" "$property" "$value")" \
-        "$route" > "$temp/hotplug-accepted"
+    local route=$1 operation=$2 revision=$3 property=$4 value=$5 status
+    status=$(network_request --no-fail -o "$temp/hotplug-accepted" -w '%{http_code}' -X PATCH \
+        --data-binary "$(printf '{"id":"%s","revision":"%s","%s":%s}' "$operation" "$revision" "$property" "$value")" "$route")
+    if [[ $status != 202 ]]; then
+        printf 'VM hotplug %s (%s) returned HTTP %s\n' "${route##*/}" "$property" "$status" >&2
+        cat -- "$temp/hotplug-accepted" >&2
+        return 1
+    fi
 }
 
 edit_hotplug() {
@@ -126,7 +131,7 @@ group,=(group for group in host["capabilities"]["portGroups"] if group["vlan"] =
 assert group["name"] == "Testnet" and re.fullmatch(r"[a-f0-9]{64}", group.get("generation", "")), group
 print(group["generation"])
 ' "$host")
-edit_hotplug network-hotplug adapter "$(printf '{"slot":1,"vlan":203,"generation":"%s","model":"virtio-net-pci"}' "$generation")"
+edit_hotplug network-hotplug adapter "$(printf '{"slot":1,"vlan":203,"generation":"%s"}' "$generation")"
 edit_hotplug data-disks diskGiB 2
 second_disk=$hotplug_operation
 submit_hotplug "$hotplug_url/data-disks" "$hotplug_operation" "$hotplug_previous_revision" diskGiB 2
@@ -139,6 +144,7 @@ assert vm["status"]=="running" and vm["actualVcpus"]==2 and vm["installedMemoryM
 assert vm["dataDisks"]==[{"id":sys.argv[1],"slot":1,"sizeGiB":1,"attached":True},{"id":sys.argv[2],"slot":2,"sizeGiB":2,"attached":True}],vm
 nic,=vm["additionalNetworkAdapters"]
 assert nic["slot"]==1 and nic["vlan"]==203 and nic["generation"]==sys.argv[3],nic
+assert nic.get("model","virtio-net-pci")=="virtio-net-pci",nic
 print(nic["macAddress"])
 ' "$first_disk" "$second_disk" "$generation")
 expanded_probe=$(read_hotplug_guest 0-1 "$((baseline_kib + 112 * 1024))" "$hotplug_mac" two)

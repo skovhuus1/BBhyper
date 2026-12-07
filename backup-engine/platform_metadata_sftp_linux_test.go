@@ -122,9 +122,11 @@ func TestNativePlatformMetadataSFTP(t *testing.T) {
 		must(os.WriteFile(profileFile, raw, 0600))
 		command := exec.CommandContext(ctx, "bash", script, binary, profileFile)
 		output, err := command.CombinedOutput()
-		if err != nil || !bytes.Contains(output, []byte("BBHYPER_METADATA_TIMER_SFTP_OK")) {
+		if err != nil || !bytes.Contains(output, []byte("BBHYPER_METADATA_TIMER_SFTP_OK")) ||
+			!bytes.Contains(output, []byte("BBHYPER_METADATA_LEGACY_UNIT_UPGRADE_OK")) {
 			t.Fatalf("the real metadata timer did not publish and fetch the SFTP backup: %v\n%s", err, output)
 		}
+		t.Log("BBHYPER_METADATA_LEGACY_UNIT_UPGRADE_OK Replaced the distributed local-only unit and preserved the customized copy")
 		t.Log("BBHYPER_METADATA_TIMER_SFTP_OK Real systemd timer published an SFTP backup with an idempotent retry and verified fetch")
 	}
 }

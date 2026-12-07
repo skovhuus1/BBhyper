@@ -1082,7 +1082,7 @@ systemctl list-timers bbh-platform-metadata.timer
 journalctl -u bbh-platform-metadata.service
 ```
 
-Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
+Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel. Hvis værten har den tidligere standardtjeneste til lokal platformbackup, opgraderer `metadata schedule` tjenesten ved valg af det nye mål. En ændret tjenestefil kræver, at administratoren gennemgår sin lokale konfiguration.
 
 Brug samme `--repository`-valg med UUID’et fra et registreret NFS- eller SMB-mål. BBHyper kontrollerer monteringen og lageridentiteten og publicerer den krypterede generation med dens kvittering i én fil med endelsen `.bbh-metadata`. Hent det krypterede arkiv på en gendannelsesvært, der har registreret samme mål. Brug generations-id og SHA-256 fra den oprindelige kvittering.
 

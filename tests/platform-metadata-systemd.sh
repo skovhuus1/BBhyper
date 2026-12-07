@@ -101,7 +101,42 @@ else
     repository=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$sftp_profile")
     receipt_directory=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["remotePath"])' "$sftp_profile")
     "$compute" backup sftp-register --file "$sftp_profile"
+    cat > "$work/legacy-service" <<'SERVICE'
+[Unit]
+Description=BBHyper encrypted platform metadata backup
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/etc/bbhyper/metadata-backup.json
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target remote-fs.target bbh-init.service postgresql@17-main.service
+StartLimitIntervalSec=3h
+StartLimitBurst=7
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+Restart=on-failure
+RestartSec=10min
+ExecStart=/usr/lib/bbhyper/bbhyper-compute metadata run-scheduled
+ProtectSystem=full
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+SERVICE
+    install -m 0644 -- "$work/legacy-service" "$units/$service"
+    printf '# local configuration\n' >> "$units/$service"
+    if "$compute" metadata schedule --sftp "$repository" --recipient "$public" > "$work/custom-check" 2>&1; then
+        echo 'A customized service was overwritten.' >&2
+        exit 1
+    fi
+    grep -Fq 'has local changes' "$work/custom-check"
+    grep -Fxq '# local configuration' "$units/$service"
+    test ! -e /etc/bbhyper/metadata-backup.json
+    install -m 0644 -- "$work/legacy-service" "$units/$service"
+    systemctl daemon-reload
     "$compute" metadata schedule --sftp "$repository" --recipient "$public"
+    grep -Fxq 'RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6' "$units/$service"
+    echo BBHYPER_METADATA_LEGACY_UNIT_UPGRADE_OK
 fi
 systemctl is-enabled --quiet "$timer"
 systemctl is-active --quiet "$timer"

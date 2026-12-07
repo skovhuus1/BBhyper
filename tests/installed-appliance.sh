@@ -505,7 +505,6 @@ request -b "$cookiejar" -c "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $
     -X POST "$origin/api/v1/logout"
 request -c "$cookiejar" -H "Origin: $origin" -H 'Content-Type: application/json' \
     --data-binary "@$temp/setup" "$origin/api/v1/login"
-rm -- "$temp/setup"
 echo BBHYPER_FIRST_ADMIN_OK
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/inventory"
 grep -q '"endpoint":"https://127.0.0.1:9450"' "$temp/inventory"
@@ -616,6 +615,10 @@ backup_node_post '{"action":"disable"}' | grep -q '"serving":false'
 test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backup-node/$backup_node_id")" = '0:0 700'
 ip addr del "$backup_node_address/32" dev lo
 echo BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK
+/usr/lib/bbhyper/bbh-ci-management-recovery "$origin" "$cookiejar" "$temp/setup" "$host"
+rm -- "$temp/setup"
+csrf=$(request -b "$cookiejar" "$origin/api/v1/session" | sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p')
+test -n "$csrf"
 
 if [[ -x /usr/lib/bbhyper/bbh-ci-s3-setup && ! -c /dev/kvm ]]; then
     /usr/lib/bbhyper/bbh-ci-s3-setup "$origin" "$cookiejar" "$csrf" "$host"

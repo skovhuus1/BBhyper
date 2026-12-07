@@ -1,6 +1,7 @@
 [Unit]
 Description=BBHyper local node agent
 ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/var/lib/bbhyper/management-recovery/pending.json
 Requires=bbh-init.service
 Wants=bbh-backup-node.service
 After=bbh-init.service zfs-import.target openvswitch-switch.service

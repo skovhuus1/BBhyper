@@ -1152,6 +1152,19 @@ bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
 
 Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `etcdutl snapshot restore` kontrollerer checksummen og tildeler den gendannede instans en ny identitet. Gennemgå de gendannede ejerskabsdata, og bekræft lageridentitet, aktuel ejer og fencing før en produktionsgenaktivering. [etcd-gendannelse](https://etcd.io/docs/v3.6/op-guide/recovery/)
 
+### Gendan management på en ny installation
+
+Installér Alt-i-én på den nye systemdisk med samme BBHyper-version som arkivet eller en nyere version. Lad installationskontoen være uregistreret i panelet. Sørg for, at den mistede master er slukket. Brug arkivets betroede SHA-256, offline-nøglen og det oprindelige node-id.
+
+```bash
+bbhyper-compute metadata recover-management --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --source-node "$KILDE_NODE_ID"
+```
+
+Når gennemgangen viser `ready`, gentag med `--apply --source-stopped`. BBHyper gendanner PostgreSQL, brugere, roller og værtsregistreringer med den oprindelige masternøgle og de tilhørende agentcertifikater. Den nye installations webadresse og HTTPS-konfiguration bevares. Den oprindelige tomme installationsdatabase bevares under navnet, som kvitteringen viser.
+
+Under genaktiveringen holdes manager, web og lokal agent stoppet, også efter en afbrydelse eller genstart. Gentag kommandoen med samme arkiv ved en afbrudt gendannelse. Når panelet kommer op, kan du logge ind med din tidligere konto. Gamle sessioner er udløbet, og tidligere opgaver og driftsplaner kræver gennemgang. Midlertidige ISO-filer bevares, hvis de stod til automatisk oprydning i arkivet. En klynge med genoprettet quorum kræver særskilt verificering af ejerskab og fencing før VM-genaktivering.
+
 ### Genregistrér en lokal VM fra bevaret lager
 
 Brug denne vej på en virtualiseringsvært efter geninstallation. Find VM-id og kildeværtens node-id i den betroede metadata. Importér den oprindelige OpenZFS-pulje ved dens GUID, eller montér det oprindelige lokale filsystem, så VM’ens bevarede tilstand er tilgængelig i BBHypers sædvanlige mappe under `/var/lib`. Start gennemgangen med lageret skrivebeskyttet.

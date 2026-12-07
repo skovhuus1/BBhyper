@@ -348,6 +348,10 @@ GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra De
 - Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
 - Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
 
+## Test af gendannelse af management
+
+`tests/installed-management-recovery.sh` kører i den installerede Alt-i-én-testvært. Den tager et krypteret arkiv af et fungerende management, klargør en tom PostgreSQL-database og giver testværten ny agentidentitet og nye nøgler. Den kontrollerer gendannelse af det tidligere login og den samme værtsregistrering med et nyt mTLS-kald til agenten, udløb af gamle sessioner, opgaver sat i bero, bevaret ISO-cache og genbrug ved en gentaget anmodning. ISO-prøven kræver markøren `BBHYPER_INSTALLED_MANAGEMENT_RECOVERY_OK`.
+
 ## Test af genregistrering fra et krypteret platformarkiv
 
 `TestPlatformMetadataReadVMDefinition` kontrollerer, at den valgte definition først bliver tilgængelig efter fuld integritetskontrol, og at en slettet konfiguration afvises. `TestNativeRegisterArchivedZFSVM` bruger den normale metadata-CLI, et disponibelt OpenZFS-spejl og systemd. Den opretter et krypteret arkiv i en separat monteringsnamespace, genimporterer den originale pulje under et nyt navn, kontrollerer afvisning ved skrivebeskyttet adgang, registrerer samme VM-id og starter gæsten fra den bevarede disk. Prøven kontrollerer snapshot-GUID’en og genbrug ved en gentaget registrering.

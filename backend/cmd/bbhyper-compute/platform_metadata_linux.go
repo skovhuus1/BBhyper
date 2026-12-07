@@ -8,15 +8,17 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"strings"
 
 	"filippo.io/age"
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/host-os"
+	"virtualization-platform/update-engine"
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|recover-management|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -27,6 +29,8 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return examinePlatformMetadata(ctx, args[0], args[1:])
 	case "recover-vm":
 		return recoverPlatformVM(ctx, args[1:])
+	case "recover-management":
+		return recoverPlatformManagement(ctx, args[1:])
 	case "fetch-mounted", "fetch-sftp", "fetch-s3", "fetch-backup-node":
 		return fetchPlatformMetadata(ctx, args[0], args[1:])
 	case "schedule":
@@ -204,6 +208,45 @@ func recoverPlatformVM(ctx context.Context, args []string) error {
 		return err
 	}
 	result, err := compute.RecoverArchivedVM(ctx, *input, *digest, *vmID, *source, *apply, identities...)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func recoverPlatformManagement(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata recover-management", flag.ContinueOnError)
+	input := flags.String("input", "", "Encrypted BBHyper metadata archive")
+	digest := flags.String("sha256", "", "Trusted SHA-256 from the original capture receipt")
+	keyFile := flags.String("identity-file", "", "Private age identity file")
+	source := flags.String("source-node", "", "Source node UUID in the trusted backup receipt")
+	apply := flags.Bool("apply", false, "Activate the verified archive on this fresh management installation")
+	sourceStopped := flags.Bool("source-stopped", false, "Confirm the original management host is offline")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *input == "" || !compute.ValidMediaDigest(*digest) || *keyFile == "" || !compute.ValidID(*source) {
+		return errors.New("provide an archive, its trusted SHA-256, the identity file and the source node UUID")
+	}
+	if *apply && !*sourceStopped {
+		return errors.New("--apply requires --source-stopped after taking the original management host offline")
+	}
+	identities, err := readPlatformIdentity(*keyFile)
+	if err != nil {
+		return err
+	}
+	installedRelease, err := os.ReadFile("/etc/bbhyper/version")
+	if err != nil {
+		return err
+	}
+	installed, err := update.ParseInstalledVersion(installedRelease)
+	if err != nil {
+		return err
+	}
+	compatible := func(sourceRelease string) bool {
+		return update.VersionAtLeast(installed, strings.TrimPrefix(sourceRelease, "BBHyper "))
+	}
+	result, err := compute.RecoverPlatformManagement(ctx, *input, *digest, *source, *apply, compatible, identities...)
 	if err != nil {
 		return err
 	}

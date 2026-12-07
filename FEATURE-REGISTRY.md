@@ -245,7 +245,7 @@ CPU- og RAM-reservationer, prioritering og grænser.
 Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 - Implementering — In development
-- Test — Prøver for VirtIO og vCPU er bestået i KVM. Værtsprøven for netværk bekræfter VLAN og genstart. RAM, disk og samlet accept afventer.
+- Test — KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
 - Rolle — Infrastructure Operator
@@ -254,6 +254,7 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 - Verifikationsbevis — Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.
 - Verifikationsbevis — Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.
 - Verifikationsbevis — Gamer-PC’ens KVM-prøve tilføjede to CPU’er til en Debian-baseret Linux-gæst med samme opstarts-id. En ny VM-opstart havde samme gemte kapacitet.
+- Verifikationsbevis — På gamer-pc’en registrerede samme kørende Linux-gæst to ekstra vCPU’er, 128 MiB ekstra RAM, et VirtIO-netkort og to SCSI-datadiske med uændret opstarts-id. Værten rapporterede begge diske som tilsluttet. Gæsten læste begge diskskrivninger efter en kold opstart. QEMU afviste netkortet på Q35-rodbussen. [Samlet hotplug-prøve](https://github.com/skovhuus1/BBhyper/pull/341)
 
 **Acceptkriterier**
 

@@ -245,6 +245,18 @@ sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinu
   go test -v ./compute-engine -run '^TestNativeVMCPUHotplug$'
 ~~~
 
+## Afprøv hotplug på en installeret vært
+
+Byg gæstens prøve-ISO fra BBHyper-mediets Linux-kerne på en disponibel Linux-vært med nested KVM. Installationsprøven bruger værtsagent, opgavekø og det samme HTTPS-API som panelet. Den bekræfter et afslag på en kørende VM uden diskkontroller og prøver derefter vCPU, RAM, netkort og datadiske på samme Linux-gæst. Gæsten rapporterer ændringerne med uændret opstarts-id. Efter genstart kontrolleres begge diskskrivninger igen. En gentaget diskopgave skal give samme resultat. Kold gæsteopstart i det indlejrede miljø har en frist på 240 sekunder. Ved fejl gemmes de seneste serielle linjer og QEMU-status med skærmbillede.
+
+~~~bash
+sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh installed-hotplug.iso BBHyper-amd64.iso
+sudo env BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST="$PWD/installed-hotplug.iso" bash tests/iso_install_smoke.sh BBHyper-amd64.iso
+sudo env BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 go test -v ./compute-engine -run '^TestNativeVMDataDiskSystemdOwner$'
+~~~
+
+Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken. Prøven kontrollerer også, at den første disk til en stoppet VM oprettes i den private tilstandsmappe.
+
 ## Prøv backup og gendannelse af platformmetadata
 
 Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.

@@ -237,6 +237,12 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if native != nil {
 		files = append(files, native)
 	}
+	args, dataFiles, err := prepareVMDataDiskLaunch(args, state, d, len(files))
+	if err != nil {
+		return err
+	}
+	defer closeVMDataDiskFiles(dataFiles)
+	files = append(files, dataFiles...)
 	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {

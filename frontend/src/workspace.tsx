@@ -17,6 +17,7 @@ import { VMCPUHotplug } from "./vm-cpu-hotplug";
 import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
+import { VMDataDisks } from "./vm-data-disks";
 import { VMStorageMove } from "./vm-storage-move";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
@@ -537,6 +538,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                     () => openPortGroups(selected) : undefined} /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              dataDiskAction={mode === "storage" && selected?.kind === "vm" ?
+                <VMDataDisks vm={selected} host={selectedHost} csrf={canEditVM ? csrf : undefined}
+                  canAllocate={canResizeVMDisk} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
                 <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               storageMoveAction={diskMove && selected && selectedHost ?
@@ -1044,7 +1048,7 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, dataDiskAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -1054,6 +1058,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   cpuAction?: ReactNode;
   networkEditAction?: ReactNode;
   exportAction?: ReactNode;
+  dataDiskAction?: ReactNode;
   resizeDiskAction?: ReactNode;
   storageMoveAction?: ReactNode;
   diskLimitsAction?: ReactNode;
@@ -1139,6 +1144,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
         <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
         {resource.diskLimits && <DiskLimitValues limits={resource.diskLimits} t={t} />}
       </dl>
+      {dataDiskAction}
       {(resizeDiskAction || storageMoveAction || diskLimitsAction || installationAction) &&
         <div className="vm-workspace-tools">{resizeDiskAction}{storageMoveAction}{diskLimitsAction}{installationAction}</div>}
     </VMWorkspacePanel>;

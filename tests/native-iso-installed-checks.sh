@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if (( $# != 5 )); then
-    echo "Usage: $0 ISO MEDIA_PROBE CONSOLE_PROBE GRAPHICAL_GUEST MINIO" >&2
+if (( $# != 5 && $# != 6 )); then
+    echo "Usage: $0 ISO MEDIA_PROBE CONSOLE_PROBE GRAPHICAL_GUEST MINIO [HOTPLUG_GUEST]" >&2
     exit 2
 fi
 
@@ -38,13 +38,13 @@ run_lane() {
     # Keep the installer and its children in this worker's process group.
     set +m
     trap 'exit 143' TERM
-    local role compute backup quorum minio status start
+    local role compute backup quorum minio hotplug status start
     local -a args
     for role in "$@"; do
-        compute=0 backup=0 quorum=0 minio=
+        compute=0 backup=0 quorum=0 minio= hotplug=
         args=("${inputs[0]}")
         case "$role" in
-            all-in-one) args+=("${inputs[@]:1:3}"); minio=${inputs[4]} ;;
+            all-in-one) args+=("${inputs[@]:1:3}"); minio=${inputs[4]}; hotplug=${inputs[5]:-} ;;
             compute) compute=1 ;;
             backup) backup=1 ;;
             quorum) quorum=1 ;;
@@ -54,7 +54,7 @@ run_lane() {
         status=0
         start=$SECONDS
         BBHYPER_TEST_COMPUTE_ROLE=$compute BBHYPER_TEST_BACKUP_ROLE=$backup BBHYPER_TEST_QUORUM_ROLE=$quorum \
-            BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 BBHYPER_TEST_INSTALLED_S3_MINIO=$minio \
+            BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 BBHYPER_TEST_INSTALLED_S3_MINIO=$minio BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST=$hotplug \
             bash "$tests/iso_install_smoke.sh" "${args[@]}" > "$logs/$role.log" 2>&1 || status=$?
         printf '%d %d\n' "$status" "$((SECONDS - start))" > "$logs/$role.result"
     done

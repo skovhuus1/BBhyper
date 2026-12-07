@@ -12,6 +12,44 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+func TestRetireVMWithOnlyDataDisks(t *testing.T) {
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Data disk VM",
+		VCPUs: 1, MemoryMiB: 128, DiskGiB: 1, DataDiskController: true}
+	vm.DataDisks[0] = compute.VMDataDisk{ID: compute.NewID(), Slot: 1, SizeGiB: 2}
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	var checked int
+	available := false
+	ops := vmDeletionOperations{
+		state:   func(context.Context, string) (string, error) { return "stopped", nil },
+		inspect: func(string) (compute.ManagedVMState, error) { return compute.ManagedVMState{Directory: true}, nil },
+		verifyDataDisks: func(retained compute.Definition) error {
+			if retained.DataDisks != vm.DataDisks {
+				t.Fatalf("retention verified a different disk: %+v", retained.DataDisks)
+			}
+			checked++
+			if !available {
+				return os.ErrNotExist
+			}
+			return nil
+		},
+	}
+	input := VMDeleteInput{OperationID: compute.NewID(), VMDelete: VMDelete{Name: vm.Name, Revision: vm.Revision(), DiskPolicy: "keep"}}
+	if _, err := deleteVM(t.Context(), dir, vm.ID, input, ops); err != (VMError{"vm_delete_storage"}) {
+		t.Fatalf("retired a VM with a missing data disk: %v", err)
+	}
+	if _, err := compute.Load(dir, vm.ID); err != nil {
+		t.Fatalf("failed preflight changed the VM: %v", err)
+	}
+	available = true
+	result, err := deleteVM(t.Context(), dir, vm.ID, input, ops)
+	if err != nil || result.Disk != "absent" || result.DataDiskCount != 1 || result.DiskPath != "" || checked != 3 {
+		t.Fatalf("incorrect retention result: %+v with %d checks, %v", result, checked, err)
+	}
+}
+
 func TestDeleteNativeVMBlocksDependentsAndKeepsReceipts(t *testing.T) {
 	for _, policy := range []string{"delete", "keep"} {
 		t.Run(policy, func(t *testing.T) {

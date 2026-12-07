@@ -58,7 +58,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		if source.Revision() != request.SourceRevision {
 			return errFilesystemRestoreSourceChanged
 		}
-		if source.ZFSVolume.Valid() {
+		if source.ZFSVolume.Valid() || source.DataDisks != (VMDataDisks{}) {
 			return errFilesystemRestoreUnsupported
 		}
 		receipt, err := readFilesystemCaptureReceipt(directory, request.GenerationID)

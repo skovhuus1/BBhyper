@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"os/exec"
 	"time"
 
 	"virtualization-platform/compute-engine"
@@ -22,15 +24,30 @@ func (l Linux) ReadRecoveryDisks(ctx context.Context, _ string, _ struct{}) (com
 const recoveryDiskAnalysisDeadline = 23 * time.Second
 
 func (l Linux) InspectRecoveryDisk(ctx context.Context, _ string, source compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error) {
-	report, err := compute.InspectRecoveryQCOW2(ctx, source)
-	if err == nil {
+	// Run separately from the agent's protected procfs so Bubblewrap can
+	// provide a private procfs and network namespace to the image tools.
+	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--unit=bbhyper-recovery-inspect",
+		"-p", "Type=oneshot", "-p", "TimeoutStartSec=19s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+		"-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
+		"--", "/usr/lib/bbhyper/bbhyper-compute", "recovery-inspect",
+		"--source-vm", source.VMID, "--revision", source.Revision}
+	if source.DiskID != "" {
+		args = append(args, "--disk", source.DiskID)
+	}
+	output, err := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...).Output()
+	var failure *exec.ExitError
+	if errors.As(err, &failure) && failure.ExitCode() == compute.RecoveryAnalysisChangedExitCode {
+		return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_changed"}
+	}
+	if err != nil {
+		slog.Warn("Cannot inspect recovery disk", "error", err)
+		return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_unavailable"}
+	}
+	var report compute.RecoveryDiskAnalysis
+	if json.Unmarshal(output, &report) == nil && report.ValidFor(source) {
 		return report, nil
 	}
-	if errors.Is(err, compute.ErrImportChanged) || errors.Is(err, compute.ErrRecoverySourceMissing) {
-		return report, VMError{"recovery_disk_analysis_changed"}
-	}
-	slog.Warn("Cannot inspect recovery disk", "error", err)
-	return report, VMError{"recovery_disk_analysis_unavailable"}
+	return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_unavailable"}
 }
 
 func recoveryDiskAnalysisHandler(agentID string,

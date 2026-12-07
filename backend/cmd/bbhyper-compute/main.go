@@ -37,6 +37,9 @@ func main() {
 			os.Exit(compute.GuestPolicyExitCode)
 		case errors.Is(err, compute.ErrVMNICModelUnavailable):
 			os.Exit(compute.NICModelExitCode)
+		case len(os.Args) > 1 && os.Args[1] == "recovery-inspect" &&
+			(errors.Is(err, compute.ErrImportChanged) || errors.Is(err, compute.ErrRecoverySourceMissing)):
+			os.Exit(compute.RecoveryAnalysisChangedExitCode)
 		}
 		os.Exit(1)
 	}

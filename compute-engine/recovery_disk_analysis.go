@@ -4,6 +4,8 @@ import "errors"
 
 var ErrRecoveryAnalysisUnavailable = errors.New("recovery disk analysis is unavailable")
 
+const RecoveryAnalysisChangedExitCode = 81
+
 type RecoveryDiskAnalysisRequest struct {
 	VMID     string `json:"vmId"`
 	DiskID   string `json:"diskId,omitempty"`

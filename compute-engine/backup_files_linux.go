@@ -43,9 +43,21 @@ type RecoveredFile struct {
 	SHA256 string `json:"sha256"`
 }
 
+type guestRecoveryReader func([]string, func(io.Reader) error) error
+
+func backupGuestReader(ctx context.Context, point *backup.Point) guestRecoveryReader {
+	return func(operations []string, consume func(io.Reader) error) error {
+		return readGuestBackup(ctx, point, operations, consume)
+	}
+}
+
 func ListBackupFilesystems(ctx context.Context, point *backup.Point) ([]BackupFilesystem, error) {
+	return backupGuestReader(ctx, point).filesystems()
+}
+
+func (read guestRecoveryReader) filesystems() ([]BackupFilesystem, error) {
 	var raw []byte
-	err := readGuestBackup(ctx, point, []string{"list-filesystems"}, readGuestListing(&raw))
+	err := read([]string{"list-filesystems"}, readGuestListing(&raw))
 	if err != nil {
 		return nil, err
 	}
@@ -68,12 +80,16 @@ func ListBackupFilesystems(ctx context.Context, point *backup.Point) ([]BackupFi
 }
 
 func ListBackupDirectory(ctx context.Context, point *backup.Point, device, directory string) ([]BackupDirectoryEntry, error) {
+	return backupGuestReader(ctx, point).directory(device, directory)
+}
+
+func (read guestRecoveryReader) directory(device, directory string) ([]BackupDirectoryEntry, error) {
 	if !validGuestDevice(device) || !validGuestPath(directory) {
 		return nil, errors.New("provide a guest filesystem device and an absolute guest directory")
 	}
 	var raw []byte
 	args := []string{"mount-ro", device, "/", ":", "ls0", directory, "-"}
-	if err := readGuestBackup(ctx, point, args, readGuestListing(&raw)); err != nil {
+	if err := read(args, readGuestListing(&raw)); err != nil {
 		return nil, err
 	}
 	list := make([]BackupDirectoryEntry, 0)
@@ -96,6 +112,10 @@ func ListBackupDirectory(ctx context.Context, point *backup.Point, device, direc
 }
 
 func RestoreLocalBackupFile(ctx context.Context, point *backup.Point, device, guestPath, target string) (RecoveredFile, error) {
+	return backupGuestReader(ctx, point).recoverFile(ctx, device, guestPath, target)
+}
+
+func (read guestRecoveryReader) recoverFile(ctx context.Context, device, guestPath, target string) (RecoveredFile, error) {
 	if !validGuestDevice(device) || !validGuestPath(guestPath) || guestPath == "/" || !filepath.IsAbs(target) {
 		return RecoveredFile{}, errors.New("provide a guest filesystem device and absolute guest and destination file paths")
 	}
@@ -124,7 +144,7 @@ func RestoreLocalBackupFile(ctx context.Context, point *backup.Point, device, gu
 	digest := sha256.New()
 	var count int64
 	args := []string{"mount-ro", device, "/", ":", "is-file", guestPath, "followsymlinks:false", ":", "download", guestPath, "-"}
-	err = readGuestBackup(ctx, point, args, func(stream io.Reader) error {
+	err = read(args, func(stream io.Reader) error {
 		reader := bufio.NewReader(stream)
 		marker, err := reader.ReadSlice('\n')
 		if err != nil || string(marker) != "true\n" {
@@ -209,7 +229,7 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 		if image.VirtualSize != point.Manifest.VirtualBytes {
 			return backup.ErrIntegrity
 		}
-		if err := runGuestRecovery(ctx, file, format, operations, consume); err != nil {
+		if err := runGuestRecovery(ctx, guestRecoveryDisk{file: file, format: format}, operations, consume); err != nil {
 			return err
 		}
 		if entry.Name == backup.DiskName {
@@ -229,7 +249,13 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 	return backup.ErrIntegrity
 }
 
-func runGuestRecovery(ctx context.Context, file *os.File, format string, operations []string, consume func(io.Reader) error) error {
+type guestRecoveryDisk struct {
+	file            *os.File
+	format          string
+	socketDirectory string
+}
+
+func runGuestRecovery(ctx context.Context, disk guestRecoveryDisk, operations []string, consume func(io.Reader) error) error {
 	if err := os.MkdirAll(guestRecoveryCache, 0700); err != nil {
 		return err
 	}
@@ -257,14 +283,25 @@ func runGuestRecovery(ctx context.Context, file *os.File, format string, operati
 		"--symlink", "usr/bin", "/bin", "--symlink", "usr/sbin", "/sbin",
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/kvm", "/dev/kvm", "--tmpfs", "/tmp", "--symlink", "../tmp", "/var/tmp",
-		"--ro-bind", "/proc/self/fd/3", "/disk.qcow2", "--bind", "/proc/self/fd/4", "/cache",
-		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format=" + format, "-a", "/disk.qcow2",
-		"--", "run", ":",
+		"--bind", "/proc/self/fd/3", "/cache",
 	}
+	files := []*os.File{cache}
+	source := "/disk.qcow2"
+	if disk.file != nil {
+		files = append(files, disk.file)
+		args = append(args, "--ro-bind", "/proc/self/fd/4", source)
+	} else {
+		args = append(args, "--ro-bind", disk.socketDirectory, diskToolSocketDirectory)
+		source = "nbd://?socket=" + diskToolSocketDirectory + "/" + backupViewSocket
+	}
+	args = append(args,
+		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format="+disk.format, "-a", source,
+		"--", "run", ":",
+	)
 	processContext, cancel := context.WithCancel(ctx)
 	defer cancel()
 	command := exec.CommandContext(processContext, diskConverter, append(args, operations...)...)
-	command.ExtraFiles = []*os.File{file, cache}
+	command.ExtraFiles = files
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
 	stdout, err := command.StdoutPipe()

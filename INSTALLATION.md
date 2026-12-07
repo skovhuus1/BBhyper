@@ -752,6 +752,12 @@ Vælg **Analysér disk** for en fundet QCOW2-disk. Panelet viser filnavnet fra e
 
 Hvis den kortere kontrol i panelet udløber, kan du analysere den samme disk på værten med `bbhyper-compute recovery-inspect --source-vm "$VM_ID" --revision "$REVISION"`. Brug værdierne fra `recovery-disks`. Tilføj `--disk "$DISK_ID"` for en datadisk.
 
+### Hent filer fra en bevaret QCOW2-disk
+
+Kør `bbhyper-compute recovery-files --source-vm "$VM_ID" --revision "$REVISION"` som root på den vært, hvor den selvstændige disk blev fundet. Det viser gæstens filsystemer. Tilføj `--device "$DEVICE" --path /documents` for at se en mappe, eller `--device "$DEVICE" --path /documents/rapport.pdf --target /srv/recovery/rapport.pdf` for at hente en almindelig fil og få dens størrelse og SHA-256. Opret destinationsmappen før filudtrækket. Tilføj `--disk "$DISK_ID"` for en fundet datadisk.
+
+Filsystemet monteres skrivebeskyttet i den isolerede Guestfish-maskine. Den nye fil publiceres med adgang for værtsbrugeren alene, efter værten har kontrolleret kildens revision igen. Vælg et nyt filnavn, hvis destinationen findes i forvejen. Ved ændret diskrevision hentes en ny revision med `recovery-disks`.
+
 ### Gendan en systemdisk som en ny VM
 
 Vælg **Gendan som ny VM** ud for systemdisken i lagerpanelet. Handlingen kræver rettigheder til at oprette VM’er og gendanne backups. Angiv navn, vCPU, RAM, firmware og diskcontroller, og følg kopieringen i **Opgaver**. Hvis diskens identitet eller kapacitet er ændret siden søgningen, skal du søge igen. Ved en migrationsmarkør skal den identificerede ZFS-kilde være skrivebeskyttet, og du skal bekræfte den i formularen.

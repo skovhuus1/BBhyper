@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -137,8 +138,10 @@ func testNativeQuorumRecoveryHold(t *testing.T, ctx context.Context, etcd, node,
 	if err != nil || len(currentEvidence.Claims) != 1 {
 		t.Fatalf("recovered writer is missing from the next quorum snapshot: %+v, %v", currentEvidence, err)
 	}
-	current := currentEvidence.Claims[0].Ownership
-	if current.Claim != activated.Claim || current.Fenced == nil || current.Fenced.Handoff.Previous != claim {
+	recordAfterRestart := currentEvidence.Claims[0]
+	current := recordAfterRestart.Ownership
+	if current.Claim != activated.Claim || current.Fenced == nil || current.Fenced.Handoff.Previous != activated.LastRestart.From ||
+		!slices.Contains(recordAfterRestart.PriorWriters, claim.Owner.NodeID) {
 		t.Fatalf("the next quorum snapshot lost the recovered owner or the prior writer: %+v", current)
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_SNAPSHOT_OK")

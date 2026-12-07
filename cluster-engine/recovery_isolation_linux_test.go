@@ -172,5 +172,86 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_PRIOR_WRITERS_ATTESTED_OK")
 	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_ACTIVATED_OK")
-	return activated
+	return testNativeRecoveryRestart(t, ctx, store, activated, inventory, verify)
+}
+
+func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *OwnershipStore, activated RecoveryActivation,
+	inventory RecoveryWriterInventory, verify func(context.Context, []RecoveryWriter) error) RecoveryActivation {
+	t.Helper()
+	old := activated.Claim
+	prepare := RecoveryRestartRequest{Expected: old, Node: old.Owner, Operation: fixtureID(550),
+		DefinitionSHA256: strings.Repeat("d", 64), Disk: activated.Disk}
+	resume := prepare
+	resume.Node.BootID = fixtureID(551)
+	resume.IsolationReceipt = activated.ReceiptID
+	check := func(phase RecoveryRestartPhase, request RecoveryRestartRequest, want error) RecoveryActivation {
+		t.Helper()
+		writer, err := store.recoverRestart(ctx, phase, request, true, verify)
+		if !errors.Is(err, want) {
+			t.Fatalf("restart %s, expected %v, got %+v: %v", phase, want, writer, err)
+		}
+		return writer
+	}
+	check(RecoveryRestartResume, resume, ErrRecoveryRestartUnconfirmed)
+	if preview, err := store.recoverRestart(ctx, RecoveryRestartPrepare, prepare, false, nil); err != nil || preview.RestartHold.ID != prepare.Operation {
+		t.Fatalf("restart preparation preview: %+v, %v", preview, err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, old); err != nil {
+		t.Fatalf("preview changed the old boot's authorization: %v", err)
+	}
+	held := check(RecoveryRestartPrepare, prepare, nil)
+	if retry := check(RecoveryRestartPrepare, prepare, nil); retry != held {
+		t.Fatal("preparing again changed the restart hold")
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, old); !errors.Is(err, ErrOwnershipRecoveryHeld) {
+		t.Fatalf("a held boot still has write authorization: %v", err)
+	}
+	wrongCancel := prepare
+	wrongCancel.Node = resume.Node
+	check(RecoveryRestartCancel, wrongCancel, ErrRecoveryRestartUnconfirmed)
+	cancelled := check(RecoveryRestartCancel, prepare, nil)
+	if retry := check(RecoveryRestartCancel, prepare, nil); retry != cancelled {
+		t.Fatal("replaying cancellation changed the writer")
+	}
+	check(RecoveryRestartPrepare, prepare, ErrRecoveryRestartUnconfirmed)
+	if _, err := store.authorizeRecoveredWriter(ctx, old); err != nil {
+		t.Fatalf("cancelling failed to restore the original boot's authorization: %v", err)
+	}
+	prepare.Operation = fixtureID(552)
+	resume.Operation = prepare.Operation
+	check(RecoveryRestartPrepare, prepare, nil)
+	check(RecoveryRestartResume, resume, ErrQuorumRecoveryIsolation)
+	resume.IsolationReceipt = fixtureID(553)
+	if _, err := store.attestQuorumIsolation(ctx, inventory, resume.Node, resume.IsolationReceipt, verify); err != nil {
+		t.Fatal(err)
+	}
+	wrongConfig := resume
+	wrongConfig.DefinitionSHA256 = strings.Repeat("e", 64)
+	check(RecoveryRestartResume, wrongConfig, ErrRecoveryRestartUnconfirmed)
+	wrongDisk := resume
+	wrongDisk.Disk.LocalDiskIdentity = strings.Repeat("f", 64)
+	check(RecoveryRestartResume, wrongDisk, ErrRecoveryDiskUnconfirmed)
+	wrongNode := resume
+	wrongNode.Node.NodeID = fixtureID(554)
+	check(RecoveryRestartResume, wrongNode, ErrRecoveryRestartUnconfirmed)
+	resumed := check(RecoveryRestartResume, resume, nil)
+	if resumed.Claim != (Claim{VM: old.VM, Owner: resume.Node, Generation: old.Generation + 1}) || resumed.LastRestart.From != old {
+		t.Fatalf("new boot did not receive the next generation: %+v", resumed)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, old); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the old boot regained write authorization after resume: %v", err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, resumed.Claim); err != nil {
+		t.Fatalf("the new boot cannot authorize the original disk: %v", err)
+	}
+	for _, claim := range []Claim{old, resumed.Claim} {
+		resume.Expected = claim
+		if retried, err := store.recoverRestart(ctx, RecoveryRestartResume, resume, true, func(context.Context, []RecoveryWriter) error {
+			return errors.New("committed restart repeated physical checks")
+		}); err != nil || retried != resumed {
+			t.Fatalf("cannot replay committed restart with local claim %v: %+v, %v", claim, retried, err)
+		}
+	}
+	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_RESTARTED_OK")
+	return resumed
 }

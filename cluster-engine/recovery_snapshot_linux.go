@@ -103,7 +103,8 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 			if err != nil {
 				return err
 			}
-			claims[id] = ArchivedQuorumClaim{Revision: main, Ownership: claim}
+			claim.Revision = main
+			claims[id] = claim
 			return nil
 		})
 	})
@@ -121,8 +122,19 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 		// In the next disaster this writer is the historical owner, and
 		// its prior owner remains part of the old-writer evidence.
 		move := Handoff{ID: writer.ReceiptID, Previous: writer.Previous, Destination: writer.Claim.Owner}
-		claims[id] = ArchivedQuorumClaim{Revision: release.revision, Ownership: Ownership{Claim: writer.Claim,
-			Fenced: &FenceProof{Handoff: move, Evidence: "quorum-recovery:" + writer.ReceiptID}}}
+		evidence := "quorum-recovery:" + writer.ReceiptID
+		if writer.LastRestart != (RecoveryRestart{}) {
+			move = Handoff{ID: writer.LastRestart.ID, Previous: writer.LastRestart.From, Destination: writer.Claim.Owner}
+			evidence = "quorum-restart:" + writer.LastRestart.IsolationReceipt
+		}
+		prior := (clusterRecoveryRecord{Claim: old}).physicalWriters()
+		slices.Sort(prior)
+		claim := ArchivedQuorumClaim{Revision: release.revision, Ownership: Ownership{Claim: writer.Claim,
+			Fenced: &FenceProof{Handoff: move, Evidence: evidence}}, PriorWriters: slices.Compact(prior)}
+		if !claim.valid(vm) {
+			return ArchivedQuorumState{}, ErrQuorumRecoverySnapshot
+		}
+		claims[id] = claim
 	}
 	state.Claims = make([]ArchivedQuorumClaim, 0, len(claims))
 	for _, claim := range claims {
@@ -148,17 +160,17 @@ func archivedQuorumRevision(key []byte) (int64, bool, error) {
 	return int64(main), len(key) == 18, nil
 }
 
-func readArchivedSnapshotClaim(vm VM, value []byte) (Ownership, error) {
-	if len(value) <= 8192 {
+func readArchivedSnapshotClaim(vm VM, value []byte) (ArchivedQuorumClaim, error) {
+	if len(value) <= 16<<10 {
 		var archived clusterRecoveryRecord
 		if json.Unmarshal(value, &archived) == nil && archived.Version == 1 &&
-			archived.Claim.Revision > 0 && archived.Claim.Ownership.valid(vm) {
-			return archived.Claim.Ownership, nil
+			archived.Claim.valid(vm) {
+			return archived.Claim, nil
 		}
 	}
 	var current Ownership
 	if len(value) > 4096 || json.Unmarshal(value, &current) != nil || !current.valid(vm) {
-		return Ownership{}, ErrQuorumRecoverySnapshot
+		return ArchivedQuorumClaim{}, ErrQuorumRecoverySnapshot
 	}
-	return current, nil
+	return ArchivedQuorumClaim{Ownership: current}, nil
 }

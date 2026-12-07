@@ -56,14 +56,17 @@ func validRecoveryDigest(value string) bool {
 }
 
 type RecoveryActivation struct {
-	Version         int          `json:"version"`
-	RecoveryArchive string       `json:"recoveryArchiveSha256"`
-	EtcdClusterID   uint64       `json:"etcdClusterId,string"`
-	Previous        Claim        `json:"previous"`
-	Claim           Claim        `json:"claim"`
-	ReceiptID       string       `json:"isolationReceiptId"`
-	VMArchiveSHA256 string       `json:"vmArchiveSha256"`
-	Disk            RecoveryDisk `json:"disk"`
+	Version            int             `json:"version"`
+	RecoveryArchive    string          `json:"recoveryArchiveSha256"`
+	EtcdClusterID      uint64          `json:"etcdClusterId,string"`
+	Previous           Claim           `json:"previous"`
+	Claim              Claim           `json:"claim"`
+	ReceiptID          string          `json:"isolationReceiptId"`
+	VMArchiveSHA256    string          `json:"vmArchiveSha256"`
+	Disk               RecoveryDisk    `json:"disk"`
+	RestartHold        RecoveryRestart `json:"restartHold,omitzero"`
+	LastRestart        RecoveryRestart `json:"lastRestart,omitzero"`
+	CancelledRestartID string          `json:"cancelledRestartId,omitempty"`
 }
 
 func (writer RecoveryActivation) request() RecoveryActivationRequest {
@@ -75,9 +78,28 @@ func (writer RecoveryActivation) request() RecoveryActivationRequest {
 
 func (writer RecoveryActivation) valid(vm VM, seal QuorumRecoveryHold) bool {
 	request := writer.request()
-	return writer.Version == 1 && request.valid() && writer.Claim == request.Claim() &&
+	return writer.Version == 1 && request.valid() && writer.validRestarts() &&
 		writer.Claim.VM == vm && recoveredSealValid(seal, vm.ClusterID, writer.EtcdClusterID) &&
 		writer.RecoveryArchive == seal.ArchiveSHA256
+}
+
+func (writer RecoveryActivation) validRestarts() bool {
+	initial := writer.request().Claim()
+	if writer.LastRestart == (RecoveryRestart{}) {
+		if writer.Claim != initial {
+			return false
+		}
+	} else if !writer.LastRestart.valid(true) || writer.LastRestart.From.Generation < initial.Generation ||
+		writer.LastRestart.From.Owner.NodeID != initial.Owner.NodeID || writer.LastRestart.From.Owner == writer.Claim.Owner ||
+		writer.LastRestart.next(writer.Claim.Owner) != writer.Claim {
+		return false
+	}
+	if writer.CancelledRestartID != "" && (!uuidPattern.MatchString(writer.CancelledRestartID) || writer.CancelledRestartID == writer.LastRestart.ID) {
+		return false
+	}
+	return writer.RestartHold == (RecoveryRestart{}) ||
+		writer.RestartHold.valid(false) && writer.RestartHold.From == writer.Claim &&
+			writer.RestartHold.ID != writer.LastRestart.ID && writer.RestartHold.ID != writer.CancelledRestartID
 }
 
 func recoveredSealValid(seal QuorumRecoveryHold, clusterID string, etcdID uint64) bool {
@@ -96,6 +118,7 @@ type recoveryActivationState struct {
 	archived   clusterRecoveryRecord
 	archiveKV  *mvccpb.KeyValue
 	writer     *RecoveryActivation
+	writerKV   *mvccpb.KeyValue
 	revision   int64
 }
 
@@ -115,7 +138,7 @@ func (s *OwnershipStore) recoveryActivationState(ctx context.Context, vm VM) (re
 		return recoveryActivationState{}, err
 	}
 	if state.archiveKV == nil || json.Unmarshal(state.archiveKV.Value, &state.archived) != nil ||
-		state.archived.Version != 1 || state.archived.Claim.Revision <= 0 || !state.archived.Claim.Ownership.valid(vm) {
+		state.archived.Version != 1 || !state.archived.Claim.valid(vm) {
 		return recoveryActivationState{}, ErrQuorumRecoverySnapshot
 	}
 	kv, _, err := s.recoveryActivationKV(ctx, recoveredWriterKey(vm), revision)
@@ -129,6 +152,7 @@ func (s *OwnershipStore) recoveryActivationState(ctx context.Context, vm VM) (re
 			return recoveryActivationState{}, ErrQuorumRecoverySnapshot
 		}
 		state.writer = &writer
+		state.writerKV = kv
 	}
 	return state, nil
 }
@@ -160,7 +184,7 @@ func (s *OwnershipStore) authorizeRecoveredWriter(ctx context.Context, claim Cla
 	if err != nil {
 		return RecoveryActivation{}, err
 	}
-	if state.writer == nil {
+	if state.writer == nil || state.writer.RestartHold != (RecoveryRestart{}) {
 		return RecoveryActivation{}, ErrOwnershipRecoveryHeld
 	}
 	if state.writer.Claim != claim {
@@ -199,7 +223,7 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	if record == nil {
 		return RecoveryActivation{}, ErrQuorumRecoveryIsolation
 	}
-	receipt, err := activationIsolationReceipt(record.Value, request, state.seal, time.Now())
+	receipt, err := activationIsolationReceipt(record.Value, request.ReceiptID, request.Destination, state.seal, time.Now())
 	if err != nil {
 		return RecoveryActivation{}, err
 	}
@@ -209,7 +233,7 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	if err := verify(ctx, receipt.Inventory.RetiredWriters); err != nil {
 		return RecoveryActivation{}, err
 	}
-	if _, err := activationIsolationReceipt(record.Value, request, state.seal, time.Now()); err != nil {
+	if _, err := activationIsolationReceipt(record.Value, request.ReceiptID, request.Destination, state.seal, time.Now()); err != nil {
 		return RecoveryActivation{}, err
 	}
 	value, err := json.Marshal(writer)
@@ -233,10 +257,10 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	return writer, nil
 }
 
-func activationIsolationReceipt(raw []byte, request RecoveryActivationRequest, seal QuorumRecoveryHold, now time.Time) (QuorumIsolationReceipt, error) {
+func activationIsolationReceipt(raw []byte, operation string, destination NodeBoot, seal QuorumRecoveryHold, now time.Time) (QuorumIsolationReceipt, error) {
 	var receipt QuorumIsolationReceipt
-	if json.Unmarshal(raw, &receipt) != nil || receipt.OperationID != request.ReceiptID ||
-		receipt.Inspector != request.Destination || receipt.VerifiedAt.IsZero() || receipt.VerifiedAt.After(now) ||
+	if json.Unmarshal(raw, &receipt) != nil || receipt.OperationID != operation ||
+		receipt.Inspector != destination || receipt.VerifiedAt.IsZero() || receipt.VerifiedAt.After(now) ||
 		!now.Before(receipt.ExpiresAt) || !receipt.ExpiresAt.Equal(receipt.VerifiedAt.Add(recoveryIsolationValidity)) {
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}

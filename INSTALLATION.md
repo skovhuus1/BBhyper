@@ -1200,6 +1200,26 @@ Afskær de tidligere værter fra lageret som angivet i adgangsinventaret. Monté
 
 Hvis registreringen blev afbrudt efter tildeling, kan du gentage den samme kommando på den samme opstart, også efter kvitteringens udløb. Nyt skriveejerskab kan kun bruges fra den validerede opstart og med den oprindelige disk. De øvrige VM’er, almindelige ejerskifter og automatisk overtagelse forbliver under klyngens gendannelsesspærring.
 
+#### Genstart en erstatningsvært efter quorumgendannelse
+
+Luk den gendannede VM ned, og bekræft, at den står som stoppet. Forbered et vedvarende genstartspunkt pr. gendannet VM, og gem hvert opgave-id før værtsgenstart. Kommandoen viser den forventede ændring uden `--apply`. Med `--apply` spærrer quorum for, at den aktuelle opstart kan starte VM’en igen.
+
+```bash
+bbhyper-compute metadata restart-recovered-vm --vm "$VM_ID" \
+    --operation "$GENSTART_ID" --phase prepare --apply
+```
+
+Efter værtsgenstart skal lager og VM-definition stadig matche. Gentag isoleringskontrollen med et nyt opgave-id fra erstatningsværtens aktuelle opstart. Gennemgå derefter genoptagelsen, og tilføj `--apply`, når den er klar.
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$NY_ISOLATION"
+bbhyper-compute metadata restart-recovered-vm --vm "$VM_ID" \
+    --operation "$GENSTART_ID" --phase resume --isolation-receipt "$NY_ISOLATION"
+```
+
+Ved genoptagelse kontrollerer BBHyper isolation og disk igen. Quorum bruger samme node med et nyt opstarts-id og næste ejerskabsgeneration. Gentag den anvendte genoptagelseskommando efter en afbrydelse, og start derefter VM’en manuelt. Hvis værten stadig er på den oprindelige opstart, og genstarten er aflyst, kan `--phase cancel --apply` med samme genstart-id genåbne det tidligere ejerskab. Efter et uplanlagt udfald uden genstartspunkt kræves en ny verificeret gendannelse.
+
 ### Gendan management på en ny installation
 
 Installér Alt-i-én på den nye systemdisk med samme BBHyper-version som arkivet eller en nyere version. Lad installationskontoen være uregistreret i panelet. Sørg for, at den mistede master er slukket. Brug arkivets betroede SHA-256, offline-nøglen og det oprindelige node-id.

@@ -14,16 +14,26 @@ import (
 )
 
 func VerifyRecoveredVM(ctx context.Context, vmID string) (cluster.RecoveryVMEvidence, error) {
-	return VerifyRecoveredVMInCluster(ctx, vmID, "")
+	return verifyRecoveredVM(ctx, vmID, "", "")
 }
 
-func VerifyRecoveredVMInCluster(ctx context.Context, vmID, expectedCluster string) (cluster.RecoveryVMEvidence, error) {
-	if os.Geteuid() != 0 || !ValidID(vmID) || expectedCluster != "" && !ValidID(expectedCluster) {
+func VerifyRecoveredVMForAgent(ctx context.Context, vmID, clusterID, nodeID string) (cluster.RecoveryVMEvidence, error) {
+	if !ValidID(clusterID) || !ValidID(nodeID) {
+		return cluster.RecoveryVMEvidence{}, cluster.ErrQuorumRecoveryVerification
+	}
+	return verifyRecoveredVM(ctx, vmID, clusterID, nodeID)
+}
+
+func verifyRecoveredVM(ctx context.Context, vmID, expectedCluster, expectedNode string) (cluster.RecoveryVMEvidence, error) {
+	if os.Geteuid() != 0 || !ValidID(vmID) {
 		return cluster.RecoveryVMEvidence{}, cluster.ErrQuorumRecoveryVerification
 	}
 	node, err := localOwnershipNode()
 	if err != nil {
 		return cluster.RecoveryVMEvidence{}, err
+	}
+	if expectedNode != "" && expectedNode != node.NodeID {
+		return cluster.RecoveryVMEvidence{}, cluster.ErrQuorumRecoveryVerification
 	}
 	var receipt cluster.RecoveryVMEvidence
 	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {

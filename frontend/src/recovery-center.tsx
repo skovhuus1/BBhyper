@@ -20,17 +20,19 @@ const pageSize = 25;
 export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDisks, language, t, csrf }: {
   hosts: Host[]; loaded: boolean; canReadQuorum: boolean; canReadDisks: boolean; language: Language; t: Translate; csrf?: string;
 }) {
+  const hostPicker = useId();
   const [selected, setSelected] = useState("");
   const host = hosts.find(item => item.id === selected) ?? hosts.find(item => item.status === "reachable") ?? hosts[0];
   const format = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
   return <>
     <header className="page-heading recovery-heading">
       <h1>{t("Gendannelsescenter", "Recovery Center")}</h1>
-      {host && <label className="recovery-host-picker">{t("Aflæs fra vært", "Observe from host")}
-        <select value={host.id} onChange={event => setSelected(event.currentTarget.value)}>
+      {host && <div className="recovery-host-picker">
+        <label htmlFor={hostPicker}>{t("Aflæs fra vært", "Observe from host")}</label>
+        <select id={hostPicker} value={host.id} onChange={event => setSelected(event.currentTarget.value)}>
           {hosts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.datacenter}</option>)}
         </select>
-      </label>}
+      </div>}
     </header>
     {!host && <p className="empty" role="status">{loaded ?
       t("Tilslut en vært for at læse gendannelsesstatus.", "Connect a host to read recovery status.") :

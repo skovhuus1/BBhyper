@@ -29,7 +29,7 @@ func (l Linux) VerifyQuorumRecovery(ctx context.Context, id string, request Reco
 	if !request.Valid() {
 		return result, VMError{"invalid_quorum_recovery"}
 	}
-	receipt, err := compute.VerifyRecoveredVMInCluster(ctx, request.VMID, request.ClusterID)
+	receipt, err := compute.VerifyRecoveredVMForAgent(ctx, request.VMID, request.ClusterID, id)
 	switch {
 	case err == nil:
 		if receipt.Writer.Owner.NodeID != id || receipt.Writer.VM.ID != request.VMID ||

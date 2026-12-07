@@ -11,6 +11,8 @@ import (
 	"filippo.io/age"
 	"golang.org/x/sys/unix"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/cluster-engine"
+	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
 
@@ -23,12 +25,15 @@ type ArchivedVMRegistration struct {
 	LocalDiskIdentity string              `json:"localDiskIdentity,omitempty"`
 	SnapshotGUIDs     map[string]string   `json:"snapshotGuids,omitempty"`
 	ManagedSnapshots  map[string]string   `json:"managedSnapshots,omitempty"`
+	SourceOwnership   cluster.Claim       `json:"sourceOwnership,omitzero"`
+	Ownership         cluster.Claim       `json:"ownership,omitzero"`
+	HandoffID         string              `json:"handoffId,omitempty"`
 	State             string              `json:"state"`
 }
 
 // RecoverArchivedVM verifies the backup before trusting any of its settings.
 // The caller confirms the old host is stopped and explicitly chooses to register.
-func RecoverArchivedVM(ctx context.Context, archive, digest, vmID, sourceNode string, apply bool, identities ...age.Identity) (ArchivedVMRegistration, error) {
+func RecoverArchivedVM(ctx context.Context, archive, digest, vmID, sourceNode, handoffID string, apply bool, identities ...age.Identity) (ArchivedVMRegistration, error) {
 	if os.Geteuid() != 0 || !ValidID(vmID) || !ValidID(sourceNode) {
 		return ArchivedVMRegistration{}, errors.New("VM recovery requires root and valid VM and source-node IDs")
 	}
@@ -46,13 +51,10 @@ func RecoverArchivedVM(ctx context.Context, archive, digest, vmID, sourceNode st
 	if vm.ZFSVolume.Valid() && !ZFSSystemDiskReady() {
 		return ArchivedVMRegistration{}, errors.New("this host cannot run guests on OpenZFS volumes")
 	}
-	return registerArchivedVM(ctx, DefinitionsDir, "/var/lib", vm, sourceNode, raw.LocalDiskIdentity, apply)
+	return registerArchivedVM(ctx, DefinitionsDir, "/var/lib", vm, sourceNode, raw.LocalDiskIdentity, handoffID, apply)
 }
 
-func registerArchivedVM(ctx context.Context, definitions, state string, vm Definition, sourceNode, diskIdentity string, apply bool) (ArchivedVMRegistration, error) {
-	if vm.Clustered() {
-		return ArchivedVMRegistration{}, ErrVMOwnership
-	}
+func registerArchivedVM(ctx context.Context, definitions, state string, vm Definition, sourceNode, diskIdentity, handoffID string, apply bool) (ArchivedVMRegistration, error) {
 	if !vm.ZFSVolume.Valid() && !ValidMediaDigest(diskIdentity) {
 		return ArchivedVMRegistration{}, errors.New("the archive has no verified identity for the original local system disk")
 	}
@@ -65,6 +67,9 @@ func registerArchivedVM(ctx context.Context, definitions, state string, vm Defin
 		VMID: vm.ID, Name: vm.Name, SourceNode: sourceNode, Volume: vm.ZFSVolume,
 	}
 	err := WithDefinitionLock(ctx, definitions, apply, func() error {
+		if err := verifyArchivedVMOwnership(ctx, &vm, handoffID, apply, &result); err != nil {
+			return err
+		}
 		present, err := checkArchivedVMRegistration(ctx, definitions, vm)
 		if err != nil {
 			return err
@@ -84,6 +89,8 @@ func registerArchivedVM(ctx context.Context, definitions, state string, vm Defin
 			return err
 		}
 		switch {
+		case vm.Clustered() && handoffID == "" && !readOnly:
+			result.State = "awaiting-fenced-handoff"
 		case present:
 			if apply {
 				if err := SyncDefinitions(definitions); err != nil {
@@ -98,6 +105,14 @@ func registerArchivedVM(ctx context.Context, definitions, state string, vm Defin
 		case !apply:
 			result.State = "ready"
 		default:
+			if vm.Clustered() {
+				if err := vm.CheckNetworkGroups(network.GroupsDir); err != nil {
+					return err
+				}
+				if err := CheckVMOwnership(ctx, vm); err != nil {
+					return err
+				}
+			}
 			if err := Save(definitions, vm); err != nil {
 				return err
 			}
@@ -109,6 +124,53 @@ func registerArchivedVM(ctx context.Context, definitions, state string, vm Defin
 		return ArchivedVMRegistration{}, err
 	}
 	return result, nil
+}
+
+// The archive identifies the previous owner. Only live quorum can delegate
+// write ownership to the destination boot.
+func verifyArchivedVMOwnership(ctx context.Context, vm *Definition, handoffID string, apply bool, result *ArchivedVMRegistration) error {
+	if !vm.Clustered() {
+		if handoffID != "" {
+			return errors.New("a standalone VM does not have a cluster handoff")
+		}
+		return nil
+	}
+	previous := vm.Ownership
+	if previous.Owner.NodeID != result.SourceNode {
+		return fmt.Errorf("%w: the archive is not from the previous owning node", ErrVMOwnership)
+	}
+	result.SourceOwnership = previous
+	if handoffID == "" {
+		if apply {
+			return fmt.Errorf("%w: clustered registration requires --handoff from a completed fencing operation", ErrVMOwnership)
+		}
+		current, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, previous.VM)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrVMOwnership, err)
+		}
+		if current.Claim != previous {
+			return fmt.Errorf("%w: %w", ErrVMOwnership, cluster.ErrOwnershipConflict)
+		}
+		if current.Pending != nil {
+			return fmt.Errorf("%w: %w", ErrVMOwnership, cluster.ErrOwnershipInHandoff)
+		}
+		return nil
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	move, claim, err := cluster.ReadCompletedHostHandoff(ctx, ownershipDirectory, previous.VM, node, handoffID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrVMOwnership, err)
+	}
+	if move.Previous != previous || move.HAApproval != "" {
+		return fmt.Errorf("%w: the completed administrative handoff must match the archived claim", ErrVMOwnership)
+	}
+	vm.Ownership = claim
+	result.Ownership = claim
+	result.HandoffID = handoffID
+	return nil
 }
 
 func describeArchivedDisk(ctx context.Context, vm Definition, disk openDiskImport, expected string, result *ArchivedVMRegistration) (bool, error) {

@@ -1318,7 +1318,7 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Lokal genregistrering af bevarede OpenZFS-volumener og lokale QCOW2-diske er afprøvet. Den lokale master kan gendannes fra database og nøgler med en vedvarende genoptagelsestilstand. Samlet præproduktionstest efter tab af systemdisken og genaktivering af klyngens ejerskab afventer.
+- Test — Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Lokal genregistrering af bevarede OpenZFS-volumener og lokale QCOW2-diske er afprøvet. Den lokale master kan gendannes fra database og nøgler med en vedvarende genoptagelsestilstand. En erstatningsvært kan genregistrere en klynge-VM med et fencing-bevis fra det fungerende quorum. Samlet præproduktionstest efter tab af systemdisken samt genaktivering af et gendannet quorum afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator

@@ -57,16 +57,7 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 	if !vm.valid() || !node.valid() || !uuidPattern.MatchString(id) {
 		return Ownership{}, ErrOwnershipConflict
 	}
-	config, err := readHostOwnership(directory, vm.ClusterID)
-	if err != nil {
-		return Ownership{}, err
-	}
-	store, closeStore, err := OpenOwnershipStore(ctx, config)
-	if err != nil {
-		return Ownership{}, err
-	}
-	defer closeStore()
-	current, err := store.Observe(ctx, vm)
+	current, err := ObserveHostVMOwnership(ctx, directory, vm)
 	if err != nil {
 		return Ownership{}, err
 	}
@@ -81,6 +72,23 @@ func ReadHostHandoffState(ctx context.Context, directory string, vm VM, node Nod
 		return Ownership{}, ErrOwnershipConflict
 	}
 	return current, nil
+}
+
+// ObserveHostVMOwnership reads the current owner from the configured live quorum.
+func ObserveHostVMOwnership(ctx context.Context, directory string, vm VM) (Ownership, error) {
+	if !vm.valid() {
+		return Ownership{}, ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, vm.ClusterID)
+	if err != nil {
+		return Ownership{}, err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return Ownership{}, err
+	}
+	defer closeStore()
+	return store.Observe(ctx, vm)
 }
 
 // ConfirmHostHAStart commits the observed start for this exact fenced claim.

@@ -200,6 +200,14 @@ func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *Ownersh
 		t.Fatalf("preview changed the old boot's authorization: %v", err)
 	}
 	held := check(RecoveryRestartPrepare, prepare, nil)
+	incompatible := held
+	incompatible.Version = 1
+	if held.Version != 2 || incompatible.valid(old.VM, QuorumRecoveryHold{
+		Version: 1, Complete: true, ClusterID: inventory.ClusterID, ArchiveSHA256: inventory.ArchiveSHA256,
+		SourceEtcd: inventory.SourceEtcd, TargetEtcd: inventory.TargetEtcd,
+	}) {
+		t.Fatal("a version 1 reader could ignore the restart hold")
+	}
 	if retry := check(RecoveryRestartPrepare, prepare, nil); retry != held {
 		t.Fatal("preparing again changed the restart hold")
 	}

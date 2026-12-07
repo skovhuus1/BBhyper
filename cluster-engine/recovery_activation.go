@@ -78,13 +78,20 @@ func (writer RecoveryActivation) request() RecoveryActivationRequest {
 
 func (writer RecoveryActivation) valid(vm VM, seal QuorumRecoveryHold) bool {
 	request := writer.request()
-	return writer.Version == 1 && request.valid() && writer.validRestarts() &&
+	return request.valid() && writer.validRestarts() &&
 		writer.Claim.VM == vm && recoveredSealValid(seal, vm.ClusterID, writer.EtcdClusterID) &&
 		writer.RecoveryArchive == seal.ArchiveSHA256
 }
 
 func (writer RecoveryActivation) validRestarts() bool {
 	initial := writer.request().Claim()
+	if writer.Version == 1 {
+		return writer.Claim == initial && writer.RestartHold == (RecoveryRestart{}) &&
+			writer.LastRestart == (RecoveryRestart{}) && writer.CancelledRestartID == ""
+	}
+	if writer.Version != 2 {
+		return false
+	}
 	if writer.LastRestart == (RecoveryRestart{}) {
 		if writer.Claim != initial {
 			return false

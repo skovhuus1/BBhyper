@@ -139,7 +139,13 @@ func (s *OwnershipStore) recoverRestart(ctx context.Context, phase RecoveryResta
 		next.LastRestart = expected
 		next.RestartHold = RecoveryRestart{}
 	}
-	if next == current || !apply {
+	if next == current {
+		return next, nil
+	}
+	// Older binaries must reject the entire record. Ignoring an unknown hold
+	// field on a V1 record would let the old boot start while suspended.
+	next.Version = 2
+	if !apply {
 		return next, nil
 	}
 	value, err := json.Marshal(next)

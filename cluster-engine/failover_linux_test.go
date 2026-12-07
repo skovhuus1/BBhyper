@@ -39,10 +39,11 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	t.Run("quorum archive recovery", func(t *testing.T) { testNativeVMFailover(t, "quorum") })
 	t.Run("quorum recovered VM restart", func(t *testing.T) { testNativeVMFailover(t, "quorum_restart") })
 	t.Run("quorum recovered VM takeover", func(t *testing.T) { testNativeVMFailover(t, "quorum_takeover") })
+	t.Run("quorum recovered VM verification", func(t *testing.T) { testNativeVMFailover(t, "quorum_readiness") })
 }
 
 func testNativeVMFailover(t *testing.T, mode string) {
-	quorumRecovery := mode == "quorum" || mode == "quorum_restart" || mode == "quorum_takeover"
+	quorumRecovery := strings.HasPrefix(mode, "quorum")
 	ha := mode == "approved" || mode == "automatic"
 	automatic := mode == "automatic"
 	checkAdapters := mode == "approved" && os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"

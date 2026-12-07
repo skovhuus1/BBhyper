@@ -124,8 +124,14 @@ func testNativeQuorumRecoveryHold(t *testing.T, ctx context.Context, etcd, node,
 	if err != nil || len(heldEvidence.Claims) != 1 || heldEvidence.Claims[0].Ownership.Claim != claim {
 		t.Fatalf("a backup taken during recovery lost the original claim: %+v, %v", heldEvidence, err)
 	}
+	if report, err := store.recoveryReadiness(ctx, held.ClusterID); err != nil || len(report.VMs) != 1 ||
+		report.VMs[0].State != "awaiting-recovery" || report.VMs[0].ArchivedWriter != claim || report.Verified != 0 {
+		t.Fatalf("an unregistered VM was reported ready: %+v, %v", report, err)
+	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_OWNERSHIP_HELD_OK")
 	activated := testNativeQuorumIsolation(t, ctx, store, held, claim)
+	testNativeRecoveryReadiness(t, ctx, store, activated)
+	testNativeRecoveryRange(t, ctx, store)
 	activatedSnapshot := filepath.Join(t.TempDir(), "activated-quorum.db")
 	file, err = os.OpenFile(activatedSnapshot, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {

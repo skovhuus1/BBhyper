@@ -41,6 +41,8 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 		revision int64
 	}
 	writers := make(map[string]recoveredEntry)
+	originals := make(map[string]recoveryOriginal)
+	history := make(map[string]recoveryHistory)
 	var seal QuorumRecoveryHold
 	err = db.View(func(tx *bolt.Tx) error {
 		keys := tx.Bucket([]byte("key"))
@@ -48,6 +50,7 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 			return ErrQuorumRecoverySnapshot
 		}
 		prefix := ownershipPrefix + config.ClusterID + "/"
+		historyPrefix := recoveryHistoryPrefix + config.ClusterID + "/"
 		return keys.ForEach(func(revision, value []byte) error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -57,7 +60,8 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 				return ErrQuorumRecoverySnapshot
 			}
 			id, matched := strings.CutPrefix(string(row.Key), prefix)
-			if !matched {
+			historyID, historical := strings.CutPrefix(string(row.Key), historyPrefix)
+			if !matched && !historical {
 				return nil
 			}
 			main, tombstone, err := archivedQuorumRevision(revision)
@@ -65,10 +69,40 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 				return err
 			}
 			state.LastRevision = max(state.LastRevision, main)
-			if id == clusterRecoverySealName {
+			if historical {
+				if !uuidPattern.MatchString(historyID) {
+					return ErrQuorumRecoverySnapshot
+				}
 				if tombstone {
-					seal = QuorumRecoveryHold{}
-				} else if row.ModRevision != main || row.Lease != 0 || json.Unmarshal(row.Value, &seal) != nil {
+					delete(history, historyID)
+					return nil
+				}
+				var entry recoveryHistory
+				if row.ModRevision != main || row.Lease != 0 || len(row.Value) > 16<<10 || json.Unmarshal(row.Value, &entry) != nil ||
+					entry.Version != 1 || entry.VM != (VM{ClusterID: config.ClusterID, ID: historyID}) || !validPriorWriters(entry.Retired) {
+					return ErrQuorumRecoverySnapshot
+				}
+				history[historyID] = entry
+				return nil
+			}
+			if vmID, staged := strings.CutPrefix(id, recoveryOriginalPath); staged {
+				if !uuidPattern.MatchString(vmID) {
+					return ErrQuorumRecoverySnapshot
+				}
+				if tombstone {
+					delete(originals, vmID)
+					return nil
+				}
+				old, err := decodeRecoveryOriginal(&row, VM{ClusterID: config.ClusterID, ID: vmID})
+				if err != nil || row.ModRevision != main {
+					return ErrQuorumRecoverySnapshot
+				}
+				originals[vmID] = old
+				return nil
+			}
+			if id == clusterRecoverySealName {
+				seal = QuorumRecoveryHold{}
+				if !tombstone && (row.ModRevision != main || row.Lease != 0 || json.Unmarshal(row.Value, &seal) != nil) {
 					return ErrQuorumRecoverySnapshot
 				}
 				return nil
@@ -111,6 +145,18 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 	if err != nil {
 		return ArchivedQuorumState{}, err
 	}
+	for id, original := range originals {
+		prepared, found := claims[id]
+		writer, present := writers[id]
+		ordinary := writer.writer.standardOwnership()
+		if seal.Finalizing == "" || !found || !present || prepared.Ownership.Claim != ordinary.Claim ||
+			prepared.Ownership.Fenced == nil || *prepared.Ownership.Fenced != *ordinary.Fenced || prepared.Ownership.Pending != nil {
+			return ArchivedQuorumState{}, ErrQuorumRecoverySnapshot
+		}
+		archive := original.Record.Claim
+		archive.Revision = original.Revision
+		claims[id] = archive
+	}
 	for id, release := range writers {
 		writer := release.writer
 		old, found := claims[id]
@@ -121,24 +167,23 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 		}
 		// In the next disaster this writer is the historical owner, and
 		// its prior owner remains part of the old-writer evidence.
-		activation := writer.request()
-		move := Handoff{ID: activation.ReceiptID, Previous: activation.Previous, Destination: writer.Claim.Owner}
-		evidence := "quorum-recovery:" + activation.ReceiptID
-		if writer.LastRestart != (RecoveryRestart{}) {
-			move = Handoff{ID: writer.LastRestart.ID, Previous: writer.LastRestart.From, Destination: writer.Claim.Owner}
-			evidence = "quorum-restart:" + writer.LastRestart.IsolationReceipt
-		}
-		prior := append(old.physicalWriters(), writer.RetiredWriters...)
-		slices.Sort(prior)
-		claim := ArchivedQuorumClaim{Revision: release.revision, Ownership: Ownership{Claim: writer.Claim,
-			Fenced: &FenceProof{Handoff: move, Evidence: evidence}}, PriorWriters: slices.Compact(prior)}
+		claim := ArchivedQuorumClaim{Revision: release.revision, Ownership: writer.standardOwnership(),
+			PriorWriters: recoveryRetiredWriters(old, writer)}
 		if !claim.valid(vm) {
 			return ArchivedQuorumState{}, ErrQuorumRecoverySnapshot
 		}
 		claims[id] = claim
 	}
 	state.Claims = make([]ArchivedQuorumClaim, 0, len(claims))
-	for _, claim := range claims {
+	for id, claim := range claims {
+		if previous, found := history[id]; found {
+			combined := append(slices.Clone(claim.PriorWriters), previous.Retired...)
+			slices.Sort(combined)
+			claim.PriorWriters = slices.Compact(combined)
+			if !claim.valid(claim.Ownership.Claim.VM) {
+				return ArchivedQuorumState{}, ErrQuorumRecoverySnapshot
+			}
+		}
 		state.Claims = append(state.Claims, claim)
 	}
 	slices.SortFunc(state.Claims, func(a, b ArchivedQuorumClaim) int {

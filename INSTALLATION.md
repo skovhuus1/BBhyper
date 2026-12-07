@@ -1242,7 +1242,16 @@ bbhyper-compute metadata verify-recovered-vm --vm "$VM_ID"
 bbhyper-compute metadata recovery-readiness --cluster "$KLYNGE_ID"
 ```
 
-Rapporten viser alle VM’er fra quorumsnapshottet. `awaiting-recovery` betyder, at VM’en stadig mangler en gendannet ejer. `restart-held` viser et aktivt genstartspunkt, og `awaiting-verification` betyder, at den aktuelle ejer eller revision mangler sin kontrol. `verified` betyder, at quorum har en kvittering for den aktuelle ejer og revision. En ændring af ejerskabet kræver en ny kontrol. Kør kontrollen igen efter en lokal ændring af VM-definitionen. Gendannelsesspærringen gælder fortsat efter registrering af kvitteringerne.
+Rapporten viser alle VM’er fra quorumsnapshottet. `awaiting-recovery` betyder, at VM’en stadig mangler en gendannet ejer. `restart-held` viser et aktivt genstartspunkt, og `awaiting-verification` betyder, at den aktuelle ejer eller revision mangler sin kontrol. `verified` betyder, at quorum har en kvittering for den aktuelle ejer og revision. En ændring af ejerskabet kræver en ny kontrol. Kør kontrollen igen efter en lokal ændring af VM-definitionen. Gendannelsesspærringen gælder, indtil overgangen er bekræftet. Når alle VM’er i rapporten er verificeret, bruges en frisk isoleringskvittering for hele klyngen fra værten, der gennemfører overgangen. Brug inventaret uden `takeoverVm`, og medtag alle tidligere diskbrugere. Gem opgave-id’et til genoptagelse.
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$NY_ISOLATION"
+bbhyper-compute metadata finalize-quorum-recovery --cluster "$KLYNGE_ID" \
+    --operation "$AFSLUTNING_ID" --isolation-receipt "$NY_ISOLATION"
+```
+
+Status `ready` viser, at gennemgangen er bestået. Gentag med `--apply` for at klargøre de almindelige ejerskabsregistre og frigive quorum. En kørende VM beholder sin aktuelle ejer og kan fortsætte under overgangen. Ved afbrydelse bruges samme afslutnings-id igen. Hent en frisk isoleringskvittering, hvis den gamle er udløbet. Status `finalized` betyder, at normal ejerskabsstyring er genoptaget. Genopret relevante HA-politikker særskilt og gennemgå fysisk afskæring, før værter fra den oprindelige klynge får adgang til lageret igen.
 
 ### Gendan management på en ny installation
 

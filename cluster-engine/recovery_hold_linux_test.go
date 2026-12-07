@@ -129,7 +129,10 @@ func testNativeQuorumRecoveryHold(t *testing.T, ctx context.Context, etcd, node,
 		t.Fatalf("an unregistered VM was reported ready: %+v, %v", report, err)
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_OWNERSHIP_HELD_OK")
-	activated := testNativeQuorumIsolation(t, ctx, store, held, claim)
+	activated, inventory, verify := testNativeQuorumIsolation(t, ctx, store, held, claim)
+	if _, _, err := store.recoveryFinalizationPlan(ctx, held.ClusterID, fixtureID(691)); !errors.Is(err, ErrQuorumRecoveryVerification) {
+		t.Fatalf("an unverified writer could reach cutover: %v", err)
+	}
 	testNativeRecoveryReadiness(t, ctx, store, activated)
 	testNativeRecoveryRange(t, ctx, store)
 	activatedSnapshot := filepath.Join(t.TempDir(), "activated-quorum.db")
@@ -152,4 +155,5 @@ func testNativeQuorumRecoveryHold(t *testing.T, ctx context.Context, etcd, node,
 		t.Fatalf("the next quorum snapshot lost the recovered owner or the prior writer: %+v", current)
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_SNAPSHOT_OK")
+	testNativeRecoveryFinalization(t, ctx, store, config, claim, activated, inventory, verify)
 }

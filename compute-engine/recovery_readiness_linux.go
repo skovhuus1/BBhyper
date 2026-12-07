@@ -68,6 +68,14 @@ func ReadLocalRecoveryReadiness(ctx context.Context, clusterID string) (cluster.
 	return cluster.ReadHostRecoveryReadiness(ctx, node, clusterID)
 }
 
+func FinalizeLocalRecovery(ctx context.Context, clusterID, operation, receipt string, apply bool) (cluster.RecoveryFinalization, error) {
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.RecoveryFinalization{}, err
+	}
+	return cluster.FinalizeHostQuorumRecovery(ctx, node, clusterID, operation, receipt, fencingDirectory, apply)
+}
+
 // Pin the original disk without a copy or a reservation that would interrupt
 // QEMU. The lock protects the definition from a concurrent BBHyper edit.
 func openRecoveredVMVerificationDisk(ctx context.Context, vm Definition, layout ManagedVMState) (*os.File, cluster.RecoveryDisk, error) {

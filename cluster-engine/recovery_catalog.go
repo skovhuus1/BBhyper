@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,29 +18,39 @@ type recoveryCatalogWriter struct {
 }
 
 type recoveryCatalog struct {
-	seal       QuorumRecoveryHold
-	sealRecord *mvccpb.KeyValue
-	archived   []ArchivedQuorumClaim
-	activated  map[string]recoveryCatalogWriter
-	revision   int64
+	seal        QuorumRecoveryHold
+	sealRecord  *mvccpb.KeyValue
+	archived    []ArchivedQuorumClaim
+	archiveKeys map[string]*mvccpb.KeyValue
+	activated   map[string]recoveryCatalogWriter
+	staged      map[string]*mvccpb.KeyValue
+	revision    int64
 }
 
 func (s *OwnershipStore) recoveryCatalog(ctx context.Context, clusterID string) (recoveryCatalog, error) {
+	empty := recoveryCatalog{}
 	if !uuidPattern.MatchString(clusterID) {
-		return recoveryCatalog{}, ErrOwnershipConflict
+		return empty, ErrOwnershipConflict
 	}
-	scope := recoveryCatalog{activated: make(map[string]recoveryCatalogWriter)}
+	seal, revision, err := s.recoveryActivationKV(ctx, clusterRecoverySeal(clusterID), 0)
+	if err != nil {
+		return empty, err
+	}
+	scope := recoveryCatalog{sealRecord: seal, revision: revision, archiveKeys: make(map[string]*mvccpb.KeyValue),
+		activated: make(map[string]recoveryCatalogWriter), staged: make(map[string]*mvccpb.KeyValue)}
+	if seal == nil || len(seal.Value) > 1024 || json.Unmarshal(seal.Value, &scope.seal) != nil ||
+		!recoveredSealValid(scope.seal, clusterID, s.clusterID) {
+		return empty, ErrOwnershipRecoveryHeld
+	}
 	prefix := ownershipPrefix + clusterID + "/"
-	revision, err := s.recoveryRange(ctx, prefix, 0, func(kv *mvccpb.KeyValue) error {
+	archived := make(map[string]ArchivedQuorumClaim)
+	originals := make(map[string]recoveryOriginal)
+	_, err = s.recoveryRange(ctx, prefix, revision, func(kv *mvccpb.KeyValue) error {
 		id := strings.TrimPrefix(string(kv.Key), prefix)
 		if kv.Lease != 0 || kv.ModRevision <= 0 {
 			return ErrQuorumRecoverySnapshot
 		}
 		if id == clusterRecoverySealName {
-			if len(kv.Value) > 1024 || json.Unmarshal(kv.Value, &scope.seal) != nil {
-				return ErrQuorumRecoverySnapshot
-			}
-			scope.sealRecord = kv
 			return nil
 		}
 		if vmID, recovered := strings.CutPrefix(id, recoveredWriterPath); recovered {
@@ -50,35 +61,53 @@ func (s *OwnershipStore) recoveryCatalog(ctx context.Context, clusterID string) 
 			scope.activated[vmID] = recoveryCatalogWriter{activation: writer, revision: kv.ModRevision}
 			return nil
 		}
-		var archived clusterRecoveryRecord
-		if len(kv.Value) > 16<<10 || json.Unmarshal(kv.Value, &archived) != nil ||
-			archived.Version != 1 || !archived.Claim.valid(VM{ClusterID: clusterID, ID: id}) {
+		if vmID, staged := strings.CutPrefix(id, recoveryOriginalPath); staged {
+			old, err := decodeRecoveryOriginal(kv, VM{ClusterID: clusterID, ID: vmID})
+			if err != nil || scope.seal.Finalizing == "" {
+				return ErrQuorumRecoverySnapshot
+			}
+			originals[vmID] = old
+			return nil
+		}
+		vm := VM{ClusterID: clusterID, ID: id}
+		var item clusterRecoveryRecord
+		if len(kv.Value) <= 16<<10 && json.Unmarshal(kv.Value, &item) == nil && item.Version == 1 && item.Claim.valid(vm) {
+			archived[id], scope.archiveKeys[id] = item.Claim, kv
+			return nil
+		}
+		if _, _, err := decodeOwnership(vm, []*mvccpb.KeyValue{kv}); err != nil || scope.seal.Finalizing == "" {
 			return ErrQuorumRecoverySnapshot
 		}
-		scope.archived = append(scope.archived, archived.Claim)
+		scope.staged[id] = kv
 		return nil
 	})
 	if err != nil {
-		return recoveryCatalog{}, err
+		return empty, err
 	}
-	if scope.sealRecord == nil || !recoveredSealValid(scope.seal, clusterID, s.clusterID) ||
-		len(scope.archived) != scope.seal.Claims {
-		return recoveryCatalog{}, ErrOwnershipRecoveryHeld
+	if len(originals) != len(scope.staged) || len(archived)+len(originals) != scope.seal.Claims {
+		return empty, ErrQuorumRecoverySnapshot
 	}
-	matched := 0
-	for _, item := range scope.archived {
-		previous := item.Ownership.Claim
-		if writer, ok := scope.activated[previous.VM.ID]; ok {
-			if !writer.activation.valid(previous.VM, scope.seal) || writer.activation.Previous != previous {
-				return recoveryCatalog{}, ErrQuorumRecoverySnapshot
-			}
-			matched++
+	for id, old := range originals {
+		current, staged := scope.staged[id]
+		writer, present := scope.activated[id]
+		if !staged || !present || !compareRecoveryStandardRecord(current, writer.activation) {
+			return empty, ErrQuorumRecoverySnapshot
+		}
+		archived[id] = old.Record.Claim
+	}
+	for id, writer := range scope.activated {
+		old, found := archived[id]
+		if !found || !writer.activation.valid(old.Ownership.Claim.VM, scope.seal) ||
+			writer.activation.Previous != old.Ownership.Claim {
+			return empty, ErrQuorumRecoverySnapshot
 		}
 	}
-	if matched != len(scope.activated) {
-		return recoveryCatalog{}, ErrQuorumRecoverySnapshot
+	for _, item := range archived {
+		scope.archived = append(scope.archived, item)
 	}
-	scope.revision = revision
+	slices.SortFunc(scope.archived, func(a, b ArchivedQuorumClaim) int {
+		return strings.Compare(a.Ownership.Claim.VM.ID, b.Ownership.Claim.VM.ID)
+	})
 	return scope, nil
 }
 

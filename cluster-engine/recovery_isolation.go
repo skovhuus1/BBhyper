@@ -105,7 +105,11 @@ func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, invento
 	if err != nil {
 		return recoveryIsolationScope{}, err
 	}
-	if catalog.seal.ArchiveSHA256 != inventory.ArchiveSHA256 || catalog.seal.SourceEtcd != inventory.SourceEtcd ||
+	return recoveryIsolationForCatalog(catalog, inventory)
+}
+
+func recoveryIsolationForCatalog(catalog recoveryCatalog, inventory RecoveryWriterInventory) (recoveryIsolationScope, error) {
+	if catalog.seal.ClusterID != inventory.ClusterID || catalog.seal.ArchiveSHA256 != inventory.ArchiveSHA256 || catalog.seal.SourceEtcd != inventory.SourceEtcd ||
 		catalog.seal.TargetEtcd != inventory.TargetEtcd {
 		return recoveryIsolationScope{}, ErrOwnershipRecoveryHeld
 	}

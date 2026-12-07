@@ -40,6 +40,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	t.Run("quorum recovered VM restart", func(t *testing.T) { testNativeVMFailover(t, "quorum_restart") })
 	t.Run("quorum recovered VM takeover", func(t *testing.T) { testNativeVMFailover(t, "quorum_takeover") })
 	t.Run("quorum recovered VM verification", func(t *testing.T) { testNativeVMFailover(t, "quorum_readiness") })
+	t.Run("quorum recovered VM finalization", func(t *testing.T) { testNativeVMFailover(t, "quorum_finalize") })
 }
 
 func testNativeVMFailover(t *testing.T, mode string) {

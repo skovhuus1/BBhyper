@@ -81,6 +81,20 @@ func ReadHostRecoveryReadiness(ctx context.Context, node NodeBoot, clusterID str
 	return store.recoveryReadiness(ctx, clusterID)
 }
 
+func FinalizeHostQuorumRecovery(ctx context.Context, node NodeBoot, clusterID, operation, receipt, fencingDir string, apply bool) (RecoveryFinalization, error) {
+	if os.Geteuid() != 0 || !node.valid() || !uuidPattern.MatchString(clusterID) {
+		return RecoveryFinalization{}, ErrQuorumRecoveryFinalizing
+	}
+	store, closeStore, err := openHostRecoveryStore(ctx, node.NodeID, clusterID)
+	if err != nil {
+		return RecoveryFinalization{}, err
+	}
+	defer closeStore()
+	return store.finalizeRecovery(ctx, clusterID, node, operation, receipt, apply, func(scope context.Context, writers []RecoveryWriter) error {
+		return verifyRetiredWriters(scope, fencingDir, clusterID, writers)
+	})
+}
+
 func openHostRecoveryStore(ctx context.Context, nodeID, clusterID string) (*OwnershipStore, func() error, error) {
 	config, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, nodeID, clusterID)
 	if err != nil {

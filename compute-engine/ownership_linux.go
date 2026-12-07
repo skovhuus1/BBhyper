@@ -55,6 +55,10 @@ func CheckVMOwnership(ctx context.Context, d Definition) error {
 	err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership)
 	if errors.Is(err, cluster.ErrOwnershipRecoveryHeld) {
 		err = checkRecoveredDiskOwnership(ctx, node, d)
+		if errors.Is(err, cluster.ErrOwnershipRecoveryHeld) {
+			// The seal can be removed between the two ownership reads.
+			err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrVMOwnership, err)

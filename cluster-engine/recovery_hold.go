@@ -58,6 +58,7 @@ type QuorumRecoveryHold struct {
 	TargetEtcd    uint64 `json:"targetEtcdClusterId,string"`
 	Claims        int    `json:"claims"`
 	Complete      bool   `json:"complete"`
+	Finalizing    string `json:"finalizing,omitempty"`
 }
 
 type clusterRecoveryRecord struct {

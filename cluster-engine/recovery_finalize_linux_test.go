@@ -171,6 +171,7 @@ func seedNativeRecoveryFinalizationBatch(t *testing.T, ctx context.Context, stor
 	seal.Claims += count
 	var claims []RecoveryVMVerification
 	changes := []clientv3.Op{clientv3.OpPut(string(catalog.sealRecord.Key), string(quorumFixtureJSON(t, seal)))}
+	var writers []clientv3.Op
 	for i := 0; i < count; i++ {
 		previous := old
 		previous.VM.ID = fixtureID(710 + i)
@@ -181,12 +182,14 @@ func seedNativeRecoveryFinalizationBatch(t *testing.T, ctx context.Context, stor
 			VMArchiveSHA256: strings.Repeat("3", 64), Disk: RecoveryDisk{LocalDiskIdentity: strings.Repeat("4", 64)}}
 		writer := RecoveryActivation{Version: 1, RecoveryArchive: seal.ArchiveSHA256, EtcdClusterID: seal.TargetEtcd,
 			Previous: previous, Claim: request.Claim(), ReceiptID: request.ReceiptID, VMArchiveSHA256: request.VMArchiveSHA256, Disk: request.Disk}
-		changes = append(changes, clientv3.OpPut(previous.VM.key(), string(quorumFixtureJSON(t, archive))),
-			clientv3.OpPut(recoveredWriterKey(previous.VM), string(quorumFixtureJSON(t, writer))))
+		changes = append(changes, clientv3.OpPut(previous.VM.key(), string(quorumFixtureJSON(t, archive))))
+		writers = append(writers, clientv3.OpPut(recoveredWriterKey(previous.VM), string(quorumFixtureJSON(t, writer))))
 		claims = append(claims, RecoveryVMVerification{Writer: writer.Claim, Disk: writer.Disk, DefinitionRevision: strings.Repeat("5", 64)})
 	}
-	if _, err := store.recoveryTxn(ctx, nil, changes, nil); err != nil {
-		t.Fatal(err)
+	for _, phase := range [][]clientv3.Op{changes, writers} {
+		if _, err := store.recoveryTxn(ctx, nil, phase, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, claim := range claims {
 		if _, err := store.verifyRecoveryVM(ctx, claim); err != nil {

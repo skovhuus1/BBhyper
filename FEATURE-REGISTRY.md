@@ -1312,12 +1312,16 @@ Krypteret backup til anden lokation.
 
 Backup af hele platformens konfiguration.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Daglig krypteret backup til et registreret lokalt mål og offline-klargøring er afprøvet. Eksterne metadata-mål og genaktivering på en geninstalleret vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
+- Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.
+- Verifikationsbevis — Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.
+- Verifikationsbevis — Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt.
+- Verifikationsbevis — På gamer-pc’en startede en rigtig systemd-timer backupen på et registreret mål. Da målet var optaget, prøvede systemd igen. En gentagelse samme UTC-dag genbrugte den verificerede generation, og VM-definitionen blev gendannet fra den krypterede kopi.
 
 **Acceptkriterier**
 

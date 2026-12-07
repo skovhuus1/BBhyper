@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"virtualization-platform/cluster-engine"
 )
@@ -313,6 +314,9 @@ func TestNativeLiveMigrationDestinationActivation(t *testing.T) {
 		if fixture.action != "activate" || adopted {
 			t.Fatal("the target tried to adopt its definition outside its initial activation")
 		}
+		// The production callback can run ZFS and persist the adopted
+		// definition after confirming the disk over the initial monitor.
+		time.Sleep(3500 * time.Millisecond)
 		adopted = true
 		return nil
 	}

@@ -148,6 +148,60 @@ func resumeLiveMigrationDestination(ctx context.Context, input LiveMigrationVMRe
 	default:
 		return err
 	}
+	initial := record.PID == 0
+	if initial {
+		err := withLiveMigrationDestinationMonitor(ctx, input, socket, unitName,
+			func(monitor *qmp, observed liveMigrationDestinationRecord, runtime Status) error {
+				if !pausedLiveMigrationDestination(runtime) {
+					return ErrLiveMigrationDestination
+				}
+				if err := adopt(monitor); err != nil {
+					return err
+				}
+				record = observed
+				return nil
+			})
+		if err != nil {
+			return err
+		}
+	}
+	// ZFS adoption and durable writes can outlive the monitor that checked the
+	// staged disk. Reconnect and verify the same paused invocation before
+	// committing to QEMU activation.
+	return withLiveMigrationDestinationMonitor(ctx, input, socket, unitName,
+		func(monitor *qmp, observed liveMigrationDestinationRecord, runtime Status) error {
+			if record.Group != observed.Group || record.PID != observed.PID {
+				return ErrLiveMigrationDestination
+			}
+			if initial {
+				if !pausedLiveMigrationDestination(runtime) {
+					return ErrLiveMigrationDestination
+				}
+				if err := writePrivateJobRecord(journal, name, record); err != nil {
+					return err
+				}
+				if err := monitor.call("cont", nil); err != nil {
+					return fmt.Errorf("%w: %w", ErrLiveMigrationActivationUnknown, err)
+				}
+				if err := monitor.call("query-status", &runtime); err != nil {
+					return fmt.Errorf("%w: %w", ErrLiveMigrationActivationUnknown, err)
+				}
+			}
+			if !runtime.Running || runtime.State != "running" {
+				return ErrLiveMigrationActivationUnknown
+			}
+			record.Confirmed = true
+			return savePrivateJobRecord(journal, name, record, true)
+		})
+}
+
+func pausedLiveMigrationDestination(runtime Status) bool {
+	return !runtime.Running && (runtime.State == "paused" || runtime.State == "prelaunch")
+}
+
+func withLiveMigrationDestinationMonitor(ctx context.Context, input LiveMigrationVMRequest, socket, unitName string,
+	action func(*qmp, liveMigrationDestinationRecord, Status) error,
+) error {
 	unit, err := readLiveMigrationUnit(ctx, unitName)
 	if err != nil {
 		return err
@@ -178,30 +232,6 @@ func resumeLiveMigrationDestination(ctx context.Context, input LiveMigrationVMRe
 		if migration.Status != "completed" || identity != liveMigrationTLSPrefix+input.Handoff.ID {
 			return ErrLiveMigrationDestination
 		}
-		if record.PID == 0 {
-			if runtime.Running || (runtime.State != "paused" && runtime.State != "prelaunch") {
-				return ErrLiveMigrationDestination
-			}
-			if err := adopt(monitor); err != nil {
-				return err
-			}
-			record = liveMigrationDestinationRecord{Request: input, Group: unit.group, PID: pid}
-			if err := writePrivateJobRecord(journal, name, record); err != nil {
-				return err
-			}
-			if err := monitor.call("cont", nil); err != nil {
-				return fmt.Errorf("%w: %w", ErrLiveMigrationActivationUnknown, err)
-			}
-			if err := monitor.call("query-status", &runtime); err != nil {
-				return fmt.Errorf("%w: %w", ErrLiveMigrationActivationUnknown, err)
-			}
-		} else if record.Group != unit.group || record.PID != pid {
-			return ErrLiveMigrationDestination
-		}
-		if !runtime.Running || runtime.State != "running" {
-			return ErrLiveMigrationActivationUnknown
-		}
-		record.Confirmed = true
-		return savePrivateJobRecord(journal, name, record, true)
+		return action(monitor, liveMigrationDestinationRecord{Request: input, Group: unit.group, PID: pid}, runtime)
 	})
 }

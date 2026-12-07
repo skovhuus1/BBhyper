@@ -182,7 +182,7 @@ func copyBackupState(ctx context.Context, stage *backup.Stage, source *backupSou
 	return files, nil
 }
 
-func captureBackupSource(ctx context.Context, definitions, state, vmID string, previous *backupSource) (_ *backupSource, err error) {
+func captureBackupSource(ctx context.Context, definitions, state, vmID string, previous *backupSource) (*backupSource, error) {
 	vm, err := Load(definitions, vmID)
 	if err != nil {
 		return nil, err
@@ -204,6 +204,11 @@ func captureBackupSource(ctx context.Context, definitions, state, vmID string, p
 	if err != nil {
 		return nil, err
 	}
+	return openStoppedVMSource(ctx, vm, layout, previous)
+}
+
+// The caller checks power and holds the definition lock.
+func openStoppedVMSource(ctx context.Context, vm Definition, layout ManagedVMState, previous *backupSource) (_ *backupSource, err error) {
 	snapshot := &backupSource{vm: vm}
 	defer func() {
 		if err != nil {
@@ -232,7 +237,7 @@ func captureBackupSource(ctx context.Context, definitions, state, vmID string, p
 		if !layout.Directory {
 			return nil, ErrVMStateLayout
 		}
-		file, err := openVMDataDisk(layout.directoryPath, disk)
+		file, err := openVMDataDiskWithAccess(layout.directoryPath, disk, os.O_RDONLY)
 		if err != nil {
 			return nil, err
 		}

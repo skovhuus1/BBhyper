@@ -161,7 +161,7 @@ jobs:
           )
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload
-          (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 BBHYPER_TEST_MULTIPLE_NICS=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNative(ZFSVMColdCopies|RecoveryDisksFromImportedZFS)$' -test.timeout 5m)
+          (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 BBHYPER_TEST_MULTIPLE_NICS=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNative(ZFSVMColdCopies|RecoveryDisksFromImportedZFS|RegisterArchivedZFSVM)$' -test.timeout 7m)
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
       - name: Afprøv HA-overtagelse og opstartsreservation gennem systemd

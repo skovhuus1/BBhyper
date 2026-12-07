@@ -1972,6 +1972,7 @@
       "status": "Implemented",
       "testStatus": "Chromium oprettede en snapshotplan på en disponibel, installeret BBHyper-vært. Tre planlagte UTC-intervaller blev gennemført, og planen beholdt de to seneste generationer. Gendannelse fra panelet oprettede en selvstændig VM med den valgte generations diskdata, EFI-variabler og vedvarende TPM-tilstand. VM’en startede og læste de bevarede værdier. Samme gendannelsesanmodning genbrugte job og destination.",
       "validationEvidence": [
+        "Chromium viste VM’ens bevarede snapshotgenerationer på dansk desktop og engelsk mobil mod et simuleret API. Prøven bevarede valget ved genopslag, viste kravet om en stoppet kilde og sendte den valgte generation og dens bekræftede kilderevision. En rolle med læseadgang kunne se generationen uden skrivehandlinger.",
         "TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.",
         "Prøven kontrollerede, at kold backup og VMDK-eksport fortsat kopierer den aktive diskvisning, mens det interne snapshot bevares.",
         "På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.",

@@ -412,3 +412,69 @@
   .vm-wizard-layout { grid-template-columns: minmax(0, 1fr); }
   .vm-wizard-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.vm-snapshot-workspace { display: grid; gap: .75rem; min-width: 0; }
+.vm-snapshot-workspace .section-heading { background: var(--band); }
+.snapshot-plan-facts { grid-template-columns: minmax(6rem, 11rem) minmax(0, 1fr); }
+.snapshot-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: .8rem;
+  padding: .8rem;
+}
+.snapshot-timeline {
+  display: grid;
+  align-content: start;
+  gap: .65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.snapshot-timeline li { position: relative; padding-inline-start: .72rem; }
+.snapshot-timeline li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: .72rem auto -.65rem .16rem;
+  border-inline-start: 1px solid var(--line-strong);
+}
+.snapshot-timeline li::after {
+  content: "";
+  position: absolute;
+  inset: .58rem auto auto 0;
+  width: .38rem;
+  height: .38rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.snapshot-generation {
+  display: grid;
+  gap: .18rem;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: .36rem;
+  padding: .6rem .72rem;
+  background: var(--field);
+  color: var(--ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.snapshot-generation:hover { border-color: var(--line-strong); }
+.snapshot-generation[aria-pressed="true"] { border-color: var(--accent); background: var(--selection); }
+.snapshot-generation time { color: var(--muted); font-size: .79rem; }
+.snapshot-generation-detail { min-width: 0; border: 1px solid var(--line); border-radius: .36rem; }
+.snapshot-generation-detail h4 {
+  margin: 0;
+  padding: .55rem .72rem;
+  background: var(--band);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.snapshot-generation-detail .properties { padding-inline: .72rem; }
+.snapshot-generation-detail .properties dd { overflow-wrap: anywhere; min-width: 0; }
+.snapshot-generation-form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding: 0 .72rem .72rem; }
+.snapshot-generation-form label { display: grid; gap: .3rem; min-width: 0; }
+.snapshot-generation-form input { width: 100%; }
+@media (max-width: 48rem) {
+  .snapshot-workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .snapshot-plan-facts { grid-template-columns: minmax(6rem, 38%) minmax(0, 1fr); }
+}

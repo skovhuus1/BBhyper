@@ -55,9 +55,13 @@ async function run() {
       return catalog?.sourceState === 'stopped' && catalog.restoreCapable && catalog.generations?.length === 2;
     }, { timeout: 260_000, intervals: [1000, 2000, 2500] }).toBe(true);
     const selected = catalog.generations[1].id;
-    await row.getByRole('button', { name: 'Gendan VM', exact: true }).click();
-    const form = page.getByRole('region', { name: 'Gendan VM fra snapshot' });
-    await form.getByLabel('Snapshotgeneration').selectOption(selected);
+    await page.getByRole('button', { name: 'Oversigt', exact: true }).click();
+    await page.getByRole('button', { name: guestName, exact: true }).first().click();
+    const vm = page.getByRole('dialog', { name: guestName });
+    await vm.getByRole('tab', { name: 'Snapshots', exact: true }).click();
+    const form = vm.getByRole('region', { name: 'Snapshotgenerationer' });
+    await form.getByRole('button', { name: new RegExp(catalog.generations[1].name) }).click();
+    await expect(form.getByText(selected, { exact: true })).toBeVisible();
     await form.getByLabel('Navn på ny VM').fill(restoredName);
     const restoreResponse = page.waitForResponse(response => response.request().method() === 'POST' &&
       new URL(response.url()).pathname.endsWith('/snapshot-generations/' + selected + '/restores'));

@@ -637,6 +637,8 @@ En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesy
 
 Vælg **Backup og gendannelse → Snapshotplaner → Gendan VM** ved den ønskede VM. Vælg en generation fra listen og indtast navnet på den nye VM. Listen viser bekræftede generationer, som værtsagenten stadig kan finde på kildedisken. Stop kilde-VM’en, vælg **Opdatér generationer** og klik **Gendan som ny VM**. Når opgaven er accepteret, kan du følge den i **Opgaver** med `tasks.read`. Du kan også vælge generationen igen på snapshotplanen og følge eller genoptage dens seneste gendannelse der.
 
+Du kan også åbne den enkelte VM og vælge **Snapshots**. Fanen viser VM’ens plan og de generationer, som værten stadig har. Vælg en generation for at se dato, id og tidligere gendannelser. Stop kilde-VM’en for at aktivere **Gendan som ny VM**. Planen kan oprettes eller redigeres i fanen med `backups.create`, når værten understøtter VM’en. Læseadgang kræver `backups.read`, og gendannelse kræver `backups.restore`.
+
 API-klienter med `backups.read` kan hente kildens tilstand, revisions-id og de tilgængelige generationer på `GET /api/v1/hosts/{vært}/snapshot-plans/{vm}/generations`. Opslaget kræver en værtsagent, der understøtter kataloget.
 
 Managements `POST /api/v1/hosts/{vært}/snapshot-generations/{generation}/restores` kræver en bekræftet snapshotkørsel på den valgte vært. Brug snapshotkørslens opgave-id som `generation`, og send `id` for den nye VM, kildens aktuelle `sourceRevision` og destinationens `name`. Management kontrollerer den registrerede kilde-VM og dens aktuelle konfiguration, før opgaven køsættes. Værten kontrollerer, at generationen stadig findes på disken.

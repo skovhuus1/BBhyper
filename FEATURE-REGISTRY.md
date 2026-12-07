@@ -1148,6 +1148,7 @@ Automatiske snapshots med retention.
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
+- Verifikationsbevis — Chromium viste VM’ens bevarede snapshotgenerationer på dansk desktop og engelsk mobil mod et simuleret API. Prøven bevarede valget ved genopslag, viste kravet om en stoppet kilde og sendte den valgte generation og dens bekræftede kilderevision. En rolle med læseadgang kunne se generationen uden skrivehandlinger.
 - Verifikationsbevis — TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.
 - Verifikationsbevis — Prøven kontrollerede, at kold backup og VMDK-eksport fortsat kopierer den aktive diskvisning, mens det interne snapshot bevares.
 - Verifikationsbevis — På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.

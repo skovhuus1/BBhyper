@@ -229,6 +229,7 @@ export interface Host {
     recoveryDiskImport?: boolean;
     vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
+    vmFilesystemSnapshots?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;

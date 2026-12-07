@@ -1,6 +1,6 @@
 import { PageSummary } from "./page-summary";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type Resource, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 import { RepositorySetup } from "./backup-repository-setup";
@@ -1124,14 +1124,63 @@ function SnapshotPlans({ host, canManage, canRestore, csrf, revision, date, open
   </section>;
 }
 
+export function VMSnapshotWorkspace({ vm, language, t, scheduleCSRF, restoreCSRF, openJob }: {
+  vm: Resource; language: Language; t: Translate; scheduleCSRF?: string; restoreCSRF?: string;
+  openJob?: (id: string) => void;
+}) {
+  const [updates, setUpdates] = useState(0);
+  const [editor, setEditor] = useState<SnapshotPlanTarget>();
+  const path = "/hosts/" + vm.hostId + "/snapshot-plans";
+  const { jobs: plans, setJobs: setPlans, failure } = useBackupHistory<SnapshotPlan>(path, updates);
+  const plan = plans?.find(item => item.vmId === vm.externalId);
+  const lastJobId = plan?.lastJobId;
+  const sources = useBackupRead<PlanVM[]>(scheduleCSRF && plans && !plan ? "/hosts/" + vm.hostId + "/snapshot-sources" : "", updates);
+  const date = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+
+  return <div className="vm-snapshot-workspace">
+    <section className="surface" aria-label={t("Snapshotplan", "Snapshot schedule")}>
+      <header className="section-heading">
+        <h3>{t("Snapshotplan", "Snapshot schedule")}</h3>
+        {scheduleCSRF && !editor && (plan || sources?.data?.some(item => item.id === vm.externalId)) &&
+          <button type="button" className="secondary" disabled={failure !== null}
+            onClick={() => setEditor({ vmId: vm.externalId, name: vm.name, existing: plan })}>
+            {plan ? t("Redigér plan", "Edit schedule") : t("Opret snapshotplan", "Create snapshot schedule")}
+          </button>}
+      </header>
+      {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+      {sources?.failure !== undefined && <p className="error" role="alert">{errorText(sources.failure, t)}</p>}
+      {!plans && failure === null && <p className="empty" role="status">{t("Henter snapshotplan…", "Loading snapshot schedule…")}</p>}
+      {plans && !plan && !editor && <p className="empty">{t("Denne VM har ingen snapshotplan.", "This VM has no snapshot schedule.")}</p>}
+      {plan && !editor && <dl className="properties snapshot-plan-facts">
+        <dt>{t("Tidsplan", "Schedule")}</dt><dd><code>{plan.cron}</code> UTC</dd>
+        <dt>{t("Bevares", "Retained")}</dt><dd>{plan.keep}</dd>
+        <dt>{t("Næste kørsel", "Next run")}</dt><dd>{plan.enabled ?
+          <time dateTime={plan.nextRunAt}>{date.format(new Date(plan.nextRunAt))}</time> : t("Pauseret", "Paused")}</dd>
+        {openJob && lastJobId && <><dt>{t("Seneste kørsel", "Last run")}</dt><dd>
+          <button type="button" className="workspace-link" onClick={() => openJob(lastJobId)}>{t("Se opgave", "View job")}</button>
+        </dd></>}
+      </dl>}
+      {editor && <SnapshotPlanForm key={editor.existing?.revision ?? "new"} target={editor}
+        path={path + "/" + vm.externalId} csrf={scheduleCSRF} t={t} onCancel={() => setEditor(undefined)}
+        onSave={saved => {
+          setPlans(previous => [...(previous ?? []).filter(item => item.id !== saved.id), saved]);
+          setUpdates(value => value + 1);
+          setEditor(undefined);
+        }} />}
+    </section>
+    {plan && <SnapshotRestoreForm key={plan.id} hostID={vm.hostId} plan={plan} csrf={restoreCSRF}
+      date={date} t={t} openJob={openJob} workspace />}
+  </div>;
+}
+
 type SnapshotGenerations = {
   sourceRevision: string; sourceState: string; restoreCapable: boolean;
   generations: { id: string; name: string; finishedAt: string }[];
 };
 
-function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose }: {
+function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose, workspace }: {
   hostID: string; plan: SnapshotPlan; csrf?: string; date: Intl.DateTimeFormat; t: Translate;
-  openJob?: (id: string) => void; onClose: () => void;
+  openJob?: (id: string) => void; onClose?: () => void; workspace?: boolean;
 }) {
   const base = "/hosts/" + hostID;
   const [revision, setRevision] = useState(0);
@@ -1167,6 +1216,67 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose }: 
     } finally { setBusy(false); }
   }
 
+  function refresh() {
+    setFailure(null);
+    setRevision(value => value + 1);
+  }
+
+  const nameInput = <label>{t("Navn på ny VM", "New VM name")}
+    <input value={name} onChange={event => setName(event.target.value)} required disabled={busy} maxLength={160} />
+  </label>;
+  const submitButton = <button type="submit" className="primary" disabled={!canSubmit || busy}>
+    {busy ? t("Bestiller…", "Submitting…") : t("Gendan som ny VM", "Restore as new VM")}
+  </button>;
+  function resetWorkspaceRestore() {
+    setAccepted(undefined);
+    setGeneration("");
+    setName("");
+    setFailure(null);
+  }
+
+  const progress = (accepted || generation) && <SnapshotRestoreProgress key={historyPath} path={historyPath} accepted={accepted}
+    csrf={csrf} t={t} openJob={openJob} onClose={workspace ? resetWorkspaceRestore : onClose} />;
+
+  if (workspace) return <section className="surface" aria-label={t("Snapshotgenerationer", "Snapshot generations")}>
+    <header className="section-heading">
+      <h3>{t("Bevarede generationer", "Retained generations")}</h3>
+      <button className="secondary" type="button" disabled={busy || Boolean(accepted)} onClick={refresh}>
+        {t("Opdatér generationer", "Refresh generations")}
+      </button>
+    </header>
+    {reading?.failure !== undefined && <p className="error" role="alert">{errorText(reading.failure, t)}</p>}
+    {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {!reading && <p className="empty" role="status">{t("Henter generationer fra værten…", "Loading generations from the host…")}</p>}
+    {catalog?.generations.length === 0 && <p className="empty">{t("Ingen bevarede generationer på kildedisken.", "No retained generations on the source disk.")}</p>}
+    {catalog && catalog.generations.length > 0 && <div className="snapshot-workspace-grid">
+      <ol className="snapshot-timeline" aria-label={t("Bevarede generationer", "Retained generations")}>
+        {catalog.generations.map(item => <li key={item.id}>
+          <button type="button" className="snapshot-generation" aria-pressed={generation?.id === item.id}
+            disabled={busy || Boolean(accepted)} onClick={() => { setGeneration(item.id); setFailure(null); }}>
+            <strong>{item.name}</strong><time dateTime={item.finishedAt}>{date.format(new Date(item.finishedAt))}</time>
+          </button>
+        </li>)}
+      </ol>
+      <section className="snapshot-generation-detail" aria-label={t("Detaljer om generationen", "Generation details")}>
+        {generation ? <>
+          <h4>{generation.name}</h4>
+          <dl className="properties">
+            <dt>{t("Oprettet", "Created")}</dt><dd><time dateTime={generation.finishedAt}>{date.format(new Date(generation.finishedAt))}</time></dd>
+            <dt>{t("Generation", "Generation")}</dt><dd className="mono">{generation.id}</dd>
+          </dl>
+          {csrf && !accepted && <>
+            {!catalog.restoreCapable && <p className="empty">{errorText(new RequestError(409, "snapshot_restore_unavailable"), t)}</p>}
+            {catalog.restoreCapable && catalog.sourceState !== "stopped" &&
+              <p className="empty">{errorText(new RequestError(409, "snapshot_restore_source_running"), t)}</p>}
+            {catalog.restoreCapable && catalog.sourceState === "stopped" &&
+              <form className="snapshot-generation-form" onSubmit={submit}>{nameInput}{submitButton}</form>}
+          </>}
+          {progress}
+        </> : <p className="empty">{t("Vælg en generation for at se dens oplysninger.", "Select a generation to view its details.")}</p>}
+      </section>
+    </div>}
+  </section>;
+
   return <section className="snapshot-restore" aria-label={t("Gendan VM fra snapshot", "Restore VM from snapshot")}>
     <header className="section-heading"><h3>{t("Gendan VM fra snapshot", "Restore VM from snapshot")}</h3>
       <span>{plan.vmName || plan.vmId}</span>
@@ -1186,25 +1296,18 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose }: 
             {catalog.generations.map(item => <option key={item.id} value={item.id}>{date.format(new Date(item.finishedAt))} · {item.name}</option>)}
           </select>
         </label>
-        <label>{t("Navn på ny VM", "New VM name")}
-          <input value={name} onChange={event => setName(event.target.value)} required disabled={busy} maxLength={160} />
-        </label>
-        <button type="submit" disabled={!canSubmit || busy}>{busy ? t("Bestiller…", "Submitting…") : t("Gendan som ny VM", "Restore as new VM")}</button>
+        {nameInput}{submitButton}
       </>}
-      <button className="secondary" type="button" disabled={busy} onClick={() => {
-        setFailure(null);
-        setRevision(value => value + 1);
-      }}>{t("Opdatér generationer", "Refresh generations")}</button>
+      <button className="secondary" type="button" disabled={busy} onClick={refresh}>{t("Opdatér generationer", "Refresh generations")}</button>
       <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>
     </form>}
-    {(accepted || generation) && <SnapshotRestoreProgress key={historyPath} path={historyPath} accepted={accepted}
-      csrf={csrf} t={t} openJob={openJob} onClose={onClose} />}
+    {progress}
   </section>;
 }
 
 function SnapshotRestoreProgress({ path, accepted, csrf, t, openJob, onClose }: {
   path: string; accepted?: FilesystemSnapshotRestoreJob; csrf?: string; t: Translate;
-  openJob?: (id: string) => void; onClose: () => void;
+  openJob?: (id: string) => void; onClose?: () => void;
 }) {
   const [revision, setRevision] = useState(0);
   const { jobs, failure: historyFailure } = useBackupHistory<FilesystemSnapshotRestoreJob>(path, revision);
@@ -1232,9 +1335,9 @@ function SnapshotRestoreProgress({ path, accepted, csrf, t, openJob, onClose }: 
       <span className="status" data-state={status.status}>{stateText(status.status, t)}</span>
       {status.errorCode && <small>{errorText(new RequestError(409, status.errorCode), t)}</small>}
       {openJob && <button className="secondary" type="button" onClick={() => openJob(status.id)}>{t("Se opgave", "View job")}</button>}
-      {status.status === "recovery_required" && <button className="secondary" type="button" disabled={!csrf || busy}
+      {status.status === "recovery_required" && csrf && <button className="secondary" type="button" disabled={busy}
         onClick={() => void resume()}>{t("Genoptag gendannelse", "Resume restore")}</button>}
-      {accepted && <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>}
+      {accepted && onClose && <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>}
     </div>}
   </>;
 }

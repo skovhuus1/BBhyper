@@ -46,6 +46,15 @@ async function check(browser, language, width) {
   let canReadRecoveryDisks = true;
   let canCreateRecovery = false;
   let wizardRequest;
+  let snapshotSourceState = "running";
+  let snapshotReadFailure = true;
+  let snapshotRestore;
+  const snapshotBase = "/api/v1/hosts/host/snapshot-plans";
+  const revisionForSnapshot = gen("f");
+  const snapshots = [
+    { id: "446dd06b-a9e1-4d0b-a4f3-a8260231dcdc", name: "Latest generation", finishedAt: "2026-11-29T11:00:00Z" },
+    { id: "5a3f8977-cf33-43f4-96be-c437866fa41a", name: "Retained generation", finishedAt: "2026-11-29T10:00:00Z" },
+  ];
   const wizardJobID = "619ee7b5-48a5-40c5-b084-0b59b4db3cae";
   const recoveryRequests = [];
   let firstFileBrowse = true;
@@ -211,6 +220,26 @@ async function check(browser, language, width) {
         return route.continue();
       }
       if (pathname === pointPath + "/test-results") return reply({ reports: [] });
+      if (pathname === snapshotBase) return reply([{ id: gen("5"), vmId: vm.externalId, vmName: vm.name,
+        revision: gen("8"), enabled: true, cron: "0 2 * * *", keep: 2, nextRunAt: "2026-11-30T02:00:00Z" }]);
+      if (pathname === snapshotBase + "/" + vm.externalId + "/generations") {
+        if (snapshotReadFailure) {
+          snapshotReadFailure = false;
+          return reply({ error: { code: "snapshot_restore_unavailable" } }, 409);
+        }
+        return reply({ sourceRevision: revisionForSnapshot, sourceState: snapshotSourceState, restoreCapable: true, generations: snapshots });
+      }
+      if (snapshots.some(item => pathname === "/api/v1/hosts/host/snapshot-generations/" + item.id + "/restores")) {
+        const generationId = pathname.split("/").at(-2);
+        if (request.method() === "GET") return reply(snapshotRestore?.request.generationId === generationId ? [snapshotRestore] : []);
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.equal(request.method(), "POST");
+        const restore = request.postDataJSON();
+        snapshotRestore = { id: restore.id, kind: "vm.filesystem.restore", status: "queued", hostId: host.id,
+          createdAt: new Date().toISOString(), attempts: 1, events: [],
+          request: { ...restore, sourceVmId: vm.externalId, vmId: restore.id, generationId } };
+        return reply(snapshotRestore, 202);
+      }
       if (pathname.startsWith(repositoryPath + "/") || pathname.startsWith("/api/v1/hosts/host/backup-") ||
           pathname.startsWith("/api/v1/hosts/host/snapshot-")) return reply([]);
       if (pathname === "/api/v1/hosts/host/disk-imports") {
@@ -274,6 +303,7 @@ async function check(browser, language, width) {
       }
       if (pathname.startsWith("/api/v1/jobs/")) {
         const id = pathname.split("/").at(-1);
+        if (snapshotRestore?.id === id) return reply(snapshotRestore);
         const recovery = recoveryRequests.find(job => job.id === id);
         return reply(recovery ? { id, kind: "vm.import", status: "completed", hostId: host.id,
           createdAt: new Date().toISOString(), attempts: 1, events: [], request: recovery,
@@ -699,6 +729,42 @@ async function check(browser, language, width) {
     assert.equal(wizardRequest.start, true);
     console.log(`BBHYPER_DESIGN_WIZARD_OK ${language} ${width}px`);
 
+    host.capabilities.vmFilesystemSnapshots = true;
+    const openSnapshotTab = async () => {
+      await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+      await dialog.getByRole("tab", { name: "Snapshots", exact: true }).press("Enter");
+    };
+    await page.reload();
+    await openSnapshotTab();
+    const snapshotTab = dialog.getByRole("tabpanel");
+    const generations = snapshotTab.getByRole("region", { name: t("Snapshotgenerationer", "Snapshot generations"), exact: true });
+    const refreshGenerations = generations.getByRole("button", { name: t("Opdatér generationer", "Refresh generations") });
+    const restoreSnapshot = generations.getByRole("button", { name: t("Gendan som ny VM", "Restore as new VM") });
+    await generations.getByRole("alert").waitFor();
+    await refreshGenerations.press("Enter");
+    const selectedGeneration = generations.getByRole("button", { name: /Retained generation/ });
+    await selectedGeneration.press("Enter");
+    await generations.getByText(t("Stop kilde-VM’en før gendannelse.", "Stop the source VM before restoring."), {exact: true}).waitFor();
+    assert.equal(await restoreSnapshot.count(), 0);
+    snapshotSourceState = "stopped";
+    await refreshGenerations.press("Enter");
+    await restoreSnapshot.waitFor();
+    assert.equal(await selectedGeneration.getAttribute("aria-pressed"), "true");
+    assert.equal(await restoreSnapshot.isDisabled(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    await generations.getByLabel(t("Navn på ny VM", "New VM name")).fill("VM restored from selected snapshot");
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/snapshots-" + width + ".jpeg", type: "jpeg", quality: 81});
+    }
+    await Promise.all([
+      page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/" + snapshots[1].id + "/restores")),
+      restoreSnapshot.click(),
+    ]);
+    assert.equal(snapshotRestore.request.generationId, snapshots[1].id);
+    assert.equal(snapshotRestore.request.sourceRevision, revisionForSnapshot);
+    assert.equal(snapshotRestore.request.name, "VM restored from selected snapshot");
+    console.log("BBHYPER_VM_SNAPSHOTS_WORKSPACE_OK", language, width);
+
     canCreateRecovery = false;
     await page.reload();
     await openNavigation(storagePage);
@@ -715,6 +781,12 @@ async function check(browser, language, width) {
     await openPoint();
     assert.equal(await browseBackup.count(), 0);
     assert.equal(await diskRestoreButton.count(), 0);
+    await page.reload();
+    await openSnapshotTab();
+    await selectedGeneration.press("Enter");
+    await generations.getByRole("heading", { name: "Retained generation", exact: true }).waitFor();
+    assert.equal(await restoreSnapshot.count(), 0);
+    assert.equal(await snapshotTab.getByRole("button", { name: t("Redigér plan", "Edit schedule") }).count(), 0);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_BACKUP_FILE_PANEL_OK ${language} ${width}px`);
     console.log(`BBHYPER_BACKUP_DISK_RESTORE_PANEL_OK ${language} ${width}px`);

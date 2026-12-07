@@ -37,6 +37,7 @@ const NodeBMCInspection = lazy(() => import("./node-bmc-inspection"));
 const PXERegistration = lazy(() => import("./managed-host-profile").then(module => ({ default: module.PXERegistrationPanel })));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
+const VMSnapshotWorkspace = lazy(() => import("./backups").then(module => ({ default: module.VMSnapshotWorkspace })));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
@@ -45,7 +46,7 @@ type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: st
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
-type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "history";
+type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "snapshots" | "history";
 type PowerRequest = { id: string; action: VMPowerAction };
 type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void };
 
@@ -966,9 +967,16 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       placement={windowVM && byID.get(windowVM.hostId)} t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
       view={vmWindow.view} status={windowVM && statusOf(windowVM)}
       showConsole={canOpenConsole} showStats={canReadMetrics}
+      showSnapshots={Boolean(canReadBackups && windowVM && byID.get(windowVM.hostId)?.capabilities.vmFilesystemSnapshots)}
       selectView={view => openVM(vmWindow.id, view)}
       onMenu={windowVM ? (event, anchored) => openVMMenu(event, windowVM, anchored) : undefined}>
-      {windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
+      {windowVM && vmWindow.view === "snapshots" && canReadBackups ?
+        <Suspense fallback={<p role="status" className="empty">{t("Indlæser snapshots…", "Loading snapshots…")}</p>}>
+          <VMSnapshotWorkspace vm={windowVM} language={language} t={t}
+            scheduleCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
+            restoreCSRF={user.permissions.includes("backups.restore") ? csrf : undefined}
+            openJob={canReadJobs ? showJob : undefined} />
+        </Suspense> : windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
       {contextMenu}
     </VMWindow>}
   </div>;
@@ -1048,10 +1056,10 @@ function ResourceContextMenu({ name, x, y, close, choices }: {
   </div>;
 }
 
-function VMWindow({ title, placement, children, t, onClose, onMenu, view, status, showConsole, showStats, selectView }: {
+function VMWindow({ title, placement, children, t, onClose, onMenu, view, status, showConsole, showStats, showSnapshots, selectView }: {
   title: string; placement?: Host; children: ReactNode; t: Translate; onClose: () => void;
   onMenu?: (event: MouseEvent, anchored?: boolean) => void;
-  view: VMView; status?: string; showConsole: boolean; showStats: boolean; selectView: (view: VMView) => void;
+  view: VMView; status?: string; showConsole: boolean; showStats: boolean; showSnapshots: boolean; selectView: (view: VMView) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pressedBackdrop = useRef(false);
@@ -1066,6 +1074,7 @@ function VMWindow({ title, placement, children, t, onClose, onMenu, view, status
     { view: "network", label: t("Netværk", "Network"), icon: "link" },
     { view: "storage", label: t("Lager", "Storage"), icon: "storage" },
   );
+  if (showSnapshots || active === "snapshots") tabs.push({ view: "snapshots", label: t("Snapshots", "Snapshots"), icon: "storage" });
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();

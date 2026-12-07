@@ -149,6 +149,8 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           go test -c -o "$RUNNER_TEMP/compute-native.test" ./compute-engine
+          sudo env BBHYPER_TEST_RECOVERY_DISKS=1 "$RUNNER_TEMP/compute-native.test" -test.v \
+            -test.run '^TestNativeRecoveryQCOW2Analysis$' -test.timeout 1m
           (cd compute-engine && env BBHYPER_TEST_QEMU=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeDiskMirror$' -test.timeout 2m)
           sudo groupadd --force kvm
           sudo install -d /etc/bbhyper/vms /usr/lib/bbhyper

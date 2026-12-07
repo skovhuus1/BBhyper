@@ -5,6 +5,7 @@ import { errorText, type Language, type Translate } from "./i18n";
 import { Brand, Workspace } from "./workspace";
 import "./style.css";
 import "./dashboard.css";
+import "./platform.css";
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem("bbhyper-language") === "en" ? "en" : "da");
@@ -43,17 +44,29 @@ function App() {
   return session?.user
     ? <Workspace user={session.user} csrf={session.csrfToken} language={language} t={t} preferences={preferences} onLogout={logout} sessionError={failure} />
     : <main className="access">
-        <header className="global-bar"><Brand />{preferences}</header>
-        <section className="surface access-panel">
-          {session ? <Login setup={session.setupRequired} installerAccount={session.installerAccount === true} t={t} onDone={loadSession} /> : failure
-            ? <div className="stack"><p className="error" role="alert">{errorText(failure, t)}</p><button className="secondary" onClick={loadSession}>{t("Prøv igen", "Retry")}</button></div>
-            : <p>{t("Henter session…", "Loading session…")}</p>}
-        </section>
+        <header className="global-bar platform-bar access-bar">
+          <Brand /><span className="platform-title">{t("Virtualiseringsplatform", "Virtualization platform")}</span>{preferences}
+        </header>
+        <div className="access-layout">
+          <div className="access-intro">
+            <Brand />
+            <p className="access-display">{t("Din infrastruktur.", "Your infrastructure.")}<br />{t("Ét samlet overblik.", "One place to manage it.")}</p>
+            <p>{t("Administrer virtuelle maskiner, værter, netværk, lager og backup på tværs af dine datacentre.",
+              "Manage virtual machines, hosts, networking, storage and backups across your datacenters.")}</p>
+          </div>
+          <section className="surface access-panel">
+            <Brand />
+            {session ? <Login setup={session.setupRequired} installerAccount={session.installerAccount === true} t={t} onDone={loadSession} /> : failure
+              ? <div className="stack"><p className="error" role="alert">{errorText(failure, t)}</p><button className="secondary" onClick={loadSession}>{t("Prøv igen", "Retry")}</button></div>
+              : <p role="status">{t("Henter session…", "Loading session…")}</p>}
+          </section>
+        </div>
       </main>;
 }
 
 function Login({ setup, installerAccount, t, onDone }: { setup: boolean; installerAccount: boolean; t: Translate; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const createAccount = setup && !installerAccount;
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -73,7 +86,16 @@ function Login({ setup, installerAccount, t, onDone }: { setup: boolean; install
     <h1>{createAccount ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</h1>
     {installerAccount && <p>{t("Brug kontoen fra installationsguiden.", "Use the account from the installation guide.")}</p>}
     <label>{setup ? t("Brugernavn", "Username") : t("Brugernavn eller e-mail", "Username or email")}<input name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
-    <label>{t("Adgangskode", "Password")}<input type="password" name="password" required minLength={createAccount ? 8 : undefined} autoComplete={createAccount ? "new-password" : "current-password"} /></label>
+    <div className="access-password">
+      <label>{t("Adgangskode", "Password")}
+        <input type={showPassword ? "text" : "password"} name="password" required minLength={createAccount ? 8 : undefined}
+          autoComplete={createAccount ? "new-password" : "current-password"} />
+      </label>
+      <button type="button" className="workspace-link" onClick={() => setShowPassword(value => !value)}>
+        {showPassword ? t("Skjul", "Hide") : t("Vis", "Show")}
+        <span className="sr-only"> {t("adgangskode", "password")}</span>
+      </button>
+    </div>
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     <button className="primary" disabled={busy}>{busy ? t("Arbejder…", "Working…") : createAccount ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</button>
   </form>;

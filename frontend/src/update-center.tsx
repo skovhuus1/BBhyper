@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -221,7 +222,13 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
       (job.status === "running" || isPending(job) || (prepare && (job.status === "completed" || job.errorCode === "update_plan_changed"))));
   }
   return <>
-    <header className="page-heading"><h1>{t("Opdateringscenter", "Update Center")}</h1></header>
+    <header className="page-heading"><div><h1>{t("Opdateringscenter", "Update Center")}</h1>
+      <p>{t("Administrer signerede udgaver og installation på værterne.", "Manage signed releases and installation on hosts.")}</p></div></header>
+    {snapshot && <PageSummary label={t("Versionsoverblik", "Version overview")} items={[
+      {label:t("Installeret version", "Installed version"), value:snapshot.installedVersion || "—", icon:"update"},
+      {label:t("Fundet udgave", "Discovered release"), value:release?.manifest.version ?? "—", icon:"storage"},
+      {label:t("Værter", "Hosts"), value:hosts.length, icon:"host"},
+    ]} />}
     {readError !== null && <p role="alert" className="error">{errorText(readError, t)}</p>}
     {actionError !== null && <p role="alert" className="error">{errorText(actionError, t)}</p>}
     <div className="update-layout">

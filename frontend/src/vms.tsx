@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
 import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
@@ -32,6 +33,12 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const networkLabelID = useId();
   const [hostID, setHostID] = useState(exportSource?.hostID ?? restoredDisk?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
+  const [step, setStep] = useState(0);
+  const wizardTitle = useRef<HTMLHeadingElement>(null);
+  const guided = !exportSource && !restoredDisk;
+  const steps = [t("Navn og vært", "Name and host"), t("Installationsmedie", "Installation media"),
+    t("Beregning", "Compute"), t("Lager", "Storage"), t("Netværk", "Networking"), t("Gennemgang", "Review")];
+  const finalStep = steps.length - 1;
   const [iso, setISO] = useState("");
   const [externalISO, setExternalISO] = useState<ExternalISO>();
   const [peerISO, setPeerISO] = useState<PeerISOSource>();
@@ -216,8 +223,37 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     }
   }
 
+  function showStep(next: number) {
+    setStep(next);
+    requestAnimationFrame(() => wizardTitle.current?.focus());
+  }
+
+  function showInvalidInput(field: HTMLInputElement) {
+    const section = field.closest<HTMLElement>("[data-wizard-step]");
+    if (guided && section) setStep(Number(section.dataset.wizardStep));
+    const details = field.closest<HTMLDetailsElement>("details");
+    if (details) details.open = true;
+    requestAnimationFrame(() => field.reportValidity());
+  }
+
+  function advance(form: HTMLFormElement) {
+    const active = form.querySelector('[data-wizard-step="' + step + '"]');
+    const invalid = active?.querySelector<HTMLInputElement>(":is(input, select, textarea):invalid");
+    if (invalid) showInvalidInput(invalid);
+    else showStep(step + 1);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!pending.current && guided && step !== finalStep) {
+      if (!browse && !upload && !checkingDisk) advance(event.currentTarget);
+      return;
+    }
+    const invalid = event.currentTarget.querySelector<HTMLInputElement>(":is(input, select, textarea):invalid");
+    if (!pending.current && invalid) {
+      showInvalidInput(invalid);
+      return;
+    }
     if ((!host && !pending.current) || browse || upload || busy.current) return;
     if (!pending.current && importing && (!diskImportAvailable || !diskSource || importAdaptersUnsupported)) {
       setError(new RequestError(409, diskImportAvailable && !importAdaptersUnsupported ? "vm_import_changed" : "vm_import_unavailable"));
@@ -360,8 +396,20 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     {exportSource && !exportHost?.capabilities.vmExportImport && <p className="empty">
       {t("Eksportværten er utilgængelig.", "The export host is unavailable.")}</p>}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
-    <form onSubmit={submit}>
-      <fieldset className="fields vm-fields" disabled={saving || checkingDisk || pending.current !== null}>
+    <form onSubmit={submit} noValidate className={guided ? "vm-wizard" : undefined}>
+      {guided && <ol className="vm-wizard-steps" aria-label={t("Oprettelsestrin", "Creation steps")}>
+        {steps.map((label, index) => <li key={label}>
+          <button type="button" aria-current={index === step ? "step" : undefined}
+            disabled={saving || upload || browse || checkingDisk || pending.current !== null}
+            onClick={() => showStep(index)}>
+            <span aria-hidden="true">{index + 1}</span>{label}
+          </button>
+        </li>)}
+      </ol>}
+      <div className={guided ? "vm-wizard-layout" : undefined}>
+      <fieldset className={guided ? "fields vm-wizard-panel" : "fields vm-fields"} disabled={saving || checkingDisk || pending.current !== null}>
+        {guided && <h3 ref={wizardTitle} tabIndex={-1}>{steps[step]}</h3>}
+        <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 0} data-wizard-step={0}>
         <label>{exportSource ? t("Destinationsvært", "Destination host") : t("Vært", "Host")}
           <select name="host" required value={hostID} disabled={upload} onChange={event => {
           setHostID(event.target.value);
@@ -386,163 +434,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           nameEdited.current = true;
           setVMName(event.target.value);
         }} /></label>
-        <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
-        <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        {!exportSource && !importing && (supportedPolicies || storagePolicyId) && (storagePolicies.length > 0 || storagePolicyId) &&
-          <label>{t("Lagerpolitik", "Storage policy")}
-            <select name="storage-policy" value={storagePolicyId} disabled={browse || upload} onChange={event => {
-              setStoragePolicyId(event.target.value);
-              setZFSPoolGuid("");
-              setError(null);
-            }}>
-              <option value="">{t("Ingen lagerpolitik", "No storage policy")}</option>
-              {storagePolicies.map(policy => <option key={policy.id} value={policy.id} disabled={!supportedPolicies}>
-                {policy.name} · {t("revision", "revision")} {policy.revision}
-              </option>)}
-              {storagePolicyId && !selectedStoragePolicy && <option value={storagePolicyId} disabled>
-                {t("Utilgængelig lagerpolitik", "Unavailable storage policy")}</option>}
-            </select>
-          </label>}
-        {!exportSource && !importing && supportedPolicies && storagePoliciesError !== null && <p className="field-note full" role="status">
-          {t("Lagerpolitikker kunne ikke hentes.", "Storage policies could not be loaded.")}
-        </p>}
-        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || zfsPoolGuid || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
-          <select name="disk-mode" value={importing ? "import" : zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={browse || upload} onChange={event => {
-            const choice = event.target.value;
-            const nextImport = choice === "import";
-            setImporting(nextImport);
-            setZFSPoolGuid(choice === "new" || choice === "automatic" || nextImport ? "" : choice);
-            if (nextImport) setStoragePolicyId("");
-            if (nextImport !== importing) {
-              setDiskSource(undefined);
-              chooseISO("");
-              setStart(undefined);
-            }
-            setError(null);
-          }}>
-            {storagePolicyId ? <option value="automatic">{t("Vælg pulje automatisk", "Select pool automatically")}</option> :
-              <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>}
-            {(host?.capabilities.vmDiskImport || importing) &&
-              <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>}
-            {zfsPoolGuid && !selectedZFSPool &&
-              <option value={zfsPoolGuid} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
-            {writableZFS.length > 0 && <optgroup label={t("OpenZFS-puljer", "OpenZFS pools")}>
-              {writableZFS.map(pool => <option key={pool.guid} value={pool.guid}>
-                {pool.name} · {(Math.floor((pool.vmVolumeAvailableBytes ?? 0) / 2 ** 30)).toLocaleString(t("da-DK", "en-GB"))} GiB {t("ledig", "available")}
-              </option>)}
-            </optgroup>}
-          </select>
-        </label>}
-        <label><span id={networkLabelID}>{t("Netværk", "Network")}</span>
-          <select name="network-vlan" value={staleNetwork ? "stale" : networkVlan}
-            aria-labelledby={networkLabelID} aria-describedby={networkHelp ? networkLabelID + "-help" : undefined}
-            disabled={!host || (!portGroups.length && !staleNetwork)} onChange={event => {
-              const vlan = Number(event.target.value);
-              setNetworkVlan(vlan);
-              setNetworkGeneration(portGroups.find(group => group.vlan === vlan)?.generation);
-            }}>
-            <option value={0}>{t("Uden netværk", "No network")}</option>
-            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
-            {staleNetwork && <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
-          </select>
-          {networkHelp && <small className="field-note" id={networkLabelID + "-help"}>{networkHelp}</small>}
-        </label>
-        {!importing && <label>{zfsPoolGuid || storagePolicyId ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
-          t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
-        {importing && <>
-          <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
-            onChange={event => {
-              diskBusEdited.current = true;
-              setDiskBus(event.target.value === "virtio" ? "virtio" : "sata");
-            }}>
-            <option value="sata">SATA</option><option value="virtio">VirtIO</option>
-          </select></label>
-          {exportSource ? <p className="field-note full">{t("Kildearkiv", "Source archive")}{" "}
-            <code>BBHyper-{exportSource.exportID}.ova</code>
-            {exportHost && <> · {exportHost.name}</>}
-          </p> : <>
-            <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :
-              t("Diskfil på værten", "Disk file on host")}
-              <input name="disk-file" required maxLength={255} value={diskName} onChange={event => {
-                setDiskName(event.target.value);
-                setDiskSource(undefined);
-              }} />
-            </label>
-            <p className="field-note full">{t("Angiv filnavnet i værtens importmappe", "Enter the filename in the host import directory")}
-              {" "}<code>/var/lib/bbhyper/content/disk-import</code>.</p>
-          </>}
-          <div className="full"><button type="button" className="secondary" disabled={!canCheckDisk}
-            onClick={() => void checkDisk()}>{checkingDisk ? t("Kontrollerer…", "Checking…") :
-              exportSource ? t("Kontrollér arkiv", "Check archive") : t("Kontrollér disk", "Check disk")}</button></div>
-          {diskSource && <p className="field-note full" role="status">{t("Virtuel kapacitet", "Virtual capacity")}{" "}
-            {diskSource.virtualBytes.toLocaleString(t("da-DK", "en-GB"))} {t("byte", "bytes")}</p>}
-          {diskSource?.suggested?.sourceNetwork && <p className="field-note full">
-            {t("Netværk i eksporten", "Network in the export")}{" "}<strong>{diskSource.suggested.sourceNetwork}</strong>
-          </p>}
-          {diskSource?.suggested?.manifest && <p className="field-note full">
-            {t("Værten kontrollerer eksportens checksums under importen.", "The host verifies the export checksums during import.")}
-          </p>}
-        </>}
-        <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {
-          firmwareEdited.current = true;
-          const mode = event.target.value === "uefi" ? "uefi" : "bios";
-          setGuestFirmware(previous => ({ ...previous, mode, secureBoot: mode === "uefi" && previous.secureBoot }));
-          if (mode === "uefi") setAutoinstall(false);
-        }}>
-          <option value="bios">BIOS</option>
-          <option value="uefi" disabled={!availableFirmware?.uefi}>UEFI</option>
-        </select></label>
-        {uefi && <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.secureBoot)}
-          disabled={!availableFirmware?.secureBoot && !guestFirmware.secureBoot} onChange={event => {
-            firmwareEdited.current = true;
-            const secureBoot = event.target.checked;
-            setGuestFirmware(previous => ({ ...previous, secureBoot }));
-          }} />Secure Boot</label>}
-        <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.tpm2)}
-          disabled={!availableFirmware?.tpm2} onChange={event => {
-            firmwareEdited.current = true;
-            const tpm2 = event.target.checked;
-            setGuestFirmware(previous => ({ ...previous, tpm2 }));
-            if (tpm2) setAutoinstall(false);
-          }} />{t("Virtuel TPM 2.0", "Virtual TPM 2.0")}</label>
-        {!importing && host?.capabilities.vmGuestAgent && <label key={host.id} className="vm-start">
-          <input type="checkbox" name="guestAgentEnabled" />
-          {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
-        </label>}
-        {!importing && host && <details className="full vm-create-advanced">
-          <summary>{t("Avanceret virtualisering", "Advanced virtualization")}</summary>
-          <NestedVirtualizationControl key={host.id} status={host.capabilities.vmNestedVirtualization} t={t} />
-          {host.capabilities.vmMemoryBalloon && <label key={host.id + "/memory"} className="vm-create-memory-minimum">
-            <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
-            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={0}
-              aria-labelledby={memoryLabelID} aria-describedby={memoryLabelID + "-help"} />
-            <small className="field-note" id={memoryLabelID + "-help"}>{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
-          </label>}
-        </details>}
-        {ubuntuInstaller && customFirmware && <p className="note full">{t(
-          "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
-          "Ubuntu Autoinstall uses BIOS. With the selected firmware, you can install Ubuntu from the ISO.",
-        )}</p>}
-        {importAdapters.length > 0 && <fieldset className="full restore-network-fields" disabled={importAdaptersUnsupported}>
-          <legend>{t("Ekstra netkort fra eksporten", "Additional adapters from the export")}</legend>
-          {importAdapters.map(adapter => {
-            const value = importNetworkSelections[adapter.slot] ?? "";
-            return <label key={adapter.slot}>VIF #{adapter.slot} · {adapter.sourceNetwork || t("Frakoblet i eksporten", "Disconnected in the export")}
-              <select value={value} onChange={event => {
-                const next = event.target.value;
-                setImportNetworkSelections(previous => ({ ...previous, [adapter.slot]: next }));
-              }}>
-                <option value="">{t("Frakoblet", "Disconnected")}</option>
-                {value && !groupForImport(value) && <option value={value} disabled>{t("Ændret portgruppe", "Changed port group")}</option>}
-                {portGroups.filter(group => group.generation).map(group =>
-                  <option key={group.vlan} value={networkValue(group)}>{portGroupLabel(group, t)}</option>)}
-              </select>
-            </label>;
-          })}
-        </fieldset>}
-        {importAdaptersUnsupported && <p className="field-note full">{t(
-          "Opdatér destinationsværten for at importere eksportens netkort.", "Update the destination host to import the adapters from this export.")}</p>}
-        {staleImportNetwork && <p className="error full" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
+        </div>
+        <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 1} data-wizard-step={1}>
         {!importing && <>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
@@ -632,17 +525,206 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           disabled={automatic || !canStart} onChange={event => setStart(event.target.checked)} />
           {willDownload ? t("Start VM’en, når ISO’en er klar", "Start the VM when the ISO is ready") : t("Start VM’en efter oprettelse", "Start the VM after creation")}</label>
         </>}
+        </div>
+        <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 2} data-wizard-step={2}>
+        <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
+        <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
+        <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {
+          firmwareEdited.current = true;
+          const mode = event.target.value === "uefi" ? "uefi" : "bios";
+          setGuestFirmware(previous => ({ ...previous, mode, secureBoot: mode === "uefi" && previous.secureBoot }));
+          if (mode === "uefi") setAutoinstall(false);
+        }}>
+          <option value="bios">BIOS</option>
+          <option value="uefi" disabled={!availableFirmware?.uefi}>UEFI</option>
+        </select></label>
+        {uefi && <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.secureBoot)}
+          disabled={!availableFirmware?.secureBoot && !guestFirmware.secureBoot} onChange={event => {
+            firmwareEdited.current = true;
+            const secureBoot = event.target.checked;
+            setGuestFirmware(previous => ({ ...previous, secureBoot }));
+          }} />Secure Boot</label>}
+        <label className="vm-start"><input type="checkbox" checked={Boolean(guestFirmware.tpm2)}
+          disabled={!availableFirmware?.tpm2} onChange={event => {
+            firmwareEdited.current = true;
+            const tpm2 = event.target.checked;
+            setGuestFirmware(previous => ({ ...previous, tpm2 }));
+            if (tpm2) setAutoinstall(false);
+          }} />{t("Virtuel TPM 2.0", "Virtual TPM 2.0")}</label>
+        {!importing && host?.capabilities.vmGuestAgent && <label key={host.id} className="vm-start">
+          <input type="checkbox" name="guestAgentEnabled" />
+          {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
+        </label>}
+        {!importing && host && <details className="full vm-create-advanced">
+          <summary>{t("Avanceret virtualisering", "Advanced virtualization")}</summary>
+          <NestedVirtualizationControl key={host.id} status={host.capabilities.vmNestedVirtualization} t={t} />
+          {host.capabilities.vmMemoryBalloon && <label key={host.id + "/memory"} className="vm-create-memory-minimum">
+            <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
+            <input name="memoryBalloonMinimumMiB" type="number" min={0} defaultValue={0}
+              aria-labelledby={memoryLabelID} aria-describedby={memoryLabelID + "-help"} />
+            <small className="field-note" id={memoryLabelID + "-help"}>{t("Brug 0 for fast RAM.", "Use 0 for fixed RAM.")}</small>
+          </label>}
+        </details>}
+        {ubuntuInstaller && customFirmware && <p className="note full">{t(
+          "Ubuntu Autoinstall bruger BIOS. Med den valgte firmware kan du installere Ubuntu fra ISO’en.",
+          "Ubuntu Autoinstall uses BIOS. With the selected firmware, you can install Ubuntu from the ISO.",
+        )}</p>}
+        </div>
+        <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 3} data-wizard-step={3}>
+        {!exportSource && !importing && (supportedPolicies || storagePolicyId) && (storagePolicies.length > 0 || storagePolicyId) &&
+          <label>{t("Lagerpolitik", "Storage policy")}
+            <select name="storage-policy" value={storagePolicyId} disabled={browse || upload} onChange={event => {
+              setStoragePolicyId(event.target.value);
+              setZFSPoolGuid("");
+              setError(null);
+            }}>
+              <option value="">{t("Ingen lagerpolitik", "No storage policy")}</option>
+              {storagePolicies.map(policy => <option key={policy.id} value={policy.id} disabled={!supportedPolicies}>
+                {policy.name} · {t("revision", "revision")} {policy.revision}
+              </option>)}
+              {storagePolicyId && !selectedStoragePolicy && <option value={storagePolicyId} disabled>
+                {t("Utilgængelig lagerpolitik", "Unavailable storage policy")}</option>}
+            </select>
+          </label>}
+        {!exportSource && !importing && supportedPolicies && storagePoliciesError !== null && <p className="field-note full" role="status">
+          {t("Lagerpolitikker kunne ikke hentes.", "Storage policies could not be loaded.")}
+        </p>}
+        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || zfsPoolGuid || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
+          <select name="disk-mode" value={importing ? "import" : zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={browse || upload} onChange={event => {
+            const choice = event.target.value;
+            const nextImport = choice === "import";
+            setImporting(nextImport);
+            setZFSPoolGuid(choice === "new" || choice === "automatic" || nextImport ? "" : choice);
+            if (nextImport) setStoragePolicyId("");
+            if (nextImport !== importing) {
+              setDiskSource(undefined);
+              chooseISO("");
+              setStart(undefined);
+            }
+            setError(null);
+          }}>
+            {storagePolicyId ? <option value="automatic">{t("Vælg pulje automatisk", "Select pool automatically")}</option> :
+              <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>}
+            {(host?.capabilities.vmDiskImport || importing) &&
+              <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>}
+            {zfsPoolGuid && !selectedZFSPool &&
+              <option value={zfsPoolGuid} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
+            {writableZFS.length > 0 && <optgroup label={t("OpenZFS-puljer", "OpenZFS pools")}>
+              {writableZFS.map(pool => <option key={pool.guid} value={pool.guid}>
+                {pool.name} · {(Math.floor((pool.vmVolumeAvailableBytes ?? 0) / 2 ** 30)).toLocaleString(t("da-DK", "en-GB"))} GiB {t("ledig", "available")}
+              </option>)}
+            </optgroup>}
+          </select>
+        </label>}
+        {!importing && <label>{zfsPoolGuid || storagePolicyId ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
+          t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
+        {importing && <>
+          <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
+            onChange={event => {
+              diskBusEdited.current = true;
+              setDiskBus(event.target.value === "virtio" ? "virtio" : "sata");
+            }}>
+            <option value="sata">SATA</option><option value="virtio">VirtIO</option>
+          </select></label>
+          {exportSource ? <p className="field-note full">{t("Kildearkiv", "Source archive")}{" "}
+            <code>BBHyper-{exportSource.exportID}.ova</code>
+            {exportHost && <> · {exportHost.name}</>}
+          </p> : <>
+            <label className="full">{host?.capabilities.vmPackageImport ? t("Diskfil eller VM-eksport", "Disk file or VM export") :
+              t("Diskfil på værten", "Disk file on host")}
+              <input name="disk-file" required maxLength={255} value={diskName} onChange={event => {
+                setDiskName(event.target.value);
+                setDiskSource(undefined);
+              }} />
+            </label>
+            <p className="field-note full">{t("Angiv filnavnet i værtens importmappe", "Enter the filename in the host import directory")}
+              {" "}<code>/var/lib/bbhyper/content/disk-import</code>.</p>
+          </>}
+          <div className="full"><button type="button" className="secondary" disabled={!canCheckDisk}
+            onClick={() => void checkDisk()}>{checkingDisk ? t("Kontrollerer…", "Checking…") :
+              exportSource ? t("Kontrollér arkiv", "Check archive") : t("Kontrollér disk", "Check disk")}</button></div>
+          {diskSource && <p className="field-note full" role="status">{t("Virtuel kapacitet", "Virtual capacity")}{" "}
+            {diskSource.virtualBytes.toLocaleString(t("da-DK", "en-GB"))} {t("byte", "bytes")}</p>}
+          {diskSource?.suggested?.sourceNetwork && <p className="field-note full">
+            {t("Netværk i eksporten", "Network in the export")}{" "}<strong>{diskSource.suggested.sourceNetwork}</strong>
+          </p>}
+          {diskSource?.suggested?.manifest && <p className="field-note full">
+            {t("Værten kontrollerer eksportens checksums under importen.", "The host verifies the export checksums during import.")}
+          </p>}
+        </>}
+        </div>
+        <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 4} data-wizard-step={4}>
+        <label><span id={networkLabelID}>{t("Netværk", "Network")}</span>
+          <select name="network-vlan" value={staleNetwork ? "stale" : networkVlan}
+            aria-labelledby={networkLabelID} aria-describedby={networkHelp ? networkLabelID + "-help" : undefined}
+            disabled={!host || (!portGroups.length && !staleNetwork)} onChange={event => {
+              const vlan = Number(event.target.value);
+              setNetworkVlan(vlan);
+              setNetworkGeneration(portGroups.find(group => group.vlan === vlan)?.generation);
+            }}>
+            <option value={0}>{t("Uden netværk", "No network")}</option>
+            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
+            {staleNetwork && <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
+          </select>
+          {networkHelp && <small className="field-note" id={networkLabelID + "-help"}>{networkHelp}</small>}
+        </label>
+        {importAdapters.length > 0 && <fieldset className="full restore-network-fields" disabled={importAdaptersUnsupported}>
+          <legend>{t("Ekstra netkort fra eksporten", "Additional adapters from the export")}</legend>
+          {importAdapters.map(adapter => {
+            const value = importNetworkSelections[adapter.slot] ?? "";
+            return <label key={adapter.slot}>VIF #{adapter.slot} · {adapter.sourceNetwork || t("Frakoblet i eksporten", "Disconnected in the export")}
+              <select value={value} onChange={event => {
+                const next = event.target.value;
+                setImportNetworkSelections(previous => ({ ...previous, [adapter.slot]: next }));
+              }}>
+                <option value="">{t("Frakoblet", "Disconnected")}</option>
+                {value && !groupForImport(value) && <option value={value} disabled>{t("Ændret portgruppe", "Changed port group")}</option>}
+                {portGroups.filter(group => group.generation).map(group =>
+                  <option key={group.vlan} value={networkValue(group)}>{portGroupLabel(group, t)}</option>)}
+              </select>
+            </label>;
+          })}
+        </fieldset>}
+        {importAdaptersUnsupported && <p className="field-note full">{t(
+          "Opdatér destinationsværten for at importere eksportens netkort.", "Update the destination host to import the adapters from this export.")}</p>}
+        {staleImportNetwork && <p className="error full" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
+        </div>
+        {guided && <div className="vm-wizard-fields vm-fields" hidden={step !== 5} data-wizard-step={5}>
+        <p className="field-note full">{willDownload ?
+          t("BBHyper henter den valgte ISO. VM’en afventer, indtil mediet er klar.", "BBHyper downloads the selected ISO. The VM waits until the media is ready.") :
+          t("Gennemgå konfigurationen, og opret den virtuelle maskine.", "Review the configuration and create the virtual machine.")}</p>
+        </div>}
       </fieldset>
+      {guided && <aside className="surface vm-wizard-summary">
+        <header className="section-heading"><h3>{t("Opsummering", "Summary")}</h3></header>
+        <dl className="properties">
+          <dt>{t("Navn", "Name")}</dt><dd>{vmName || "—"}</dd>
+          <dt>{t("Vært", "Host")}</dt><dd>{host?.name ?? "—"}</dd>
+          <dt>{t("Installationsmedie", "Installation media")}</dt>
+          <dd>{externalISO?.path ?? peerISO?.file.path ?? (useURL ? t("Manuel URL", "Custom URL") :
+            selectedImage?.filename ?? (iso || t("Intet ISO", "No ISO")))}</dd>
+          <dt>vCPU</dt><dd>{resources.vcpus || "—"}</dd>
+          <dt>RAM</dt><dd>{resources.memoryMiB ? resources.memoryMiB + " MiB" : "—"}</dd>
+          <dt>{t("Lager", "Storage")}</dt><dd>{importing ? diskName || "—" : resources.diskGiB + " GiB"}</dd>
+          <dt>{t("Netværk", "Network")}</dt><dd>{networkChoice ? portGroupLabel(networkChoice, t) : t("Uden netværk", "No network")}</dd>
+        </dl>
+      </aside>}
+      </div>
       {!importing && host && !host.capabilities.kvmDevice && <p className="empty">{canStart
         ? t("Værten bruger QEMU-softwareemulering. Opstart kan tage længere tid.", "The host uses QEMU software emulation. Startup can take longer.")
         : t("Denne agent kan ikke starte VM’er uden KVM. Vælg en vært med KVM, eller opdatér agenten.", "This agent cannot start VMs without KVM. Select a KVM host or update the agent.")}</p>}
       <div className="vm-form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>{t("Luk", "Close")}</button>
-        <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload ||
-          (!pending.current && (!host || (importing && (!diskSource || !diskImportAvailable || importAdaptersUnsupported || staleImportNetwork))))}>
-          {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :
-            importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM")}
-        </button>
+        {guided && step > 0 && <button type="button" className="secondary"
+          disabled={saving || checkingDisk || browse || upload || pending.current !== null}
+          onClick={() => showStep(step - 1)}>{t("Tilbage", "Back")}</button>}
+        {guided && step < finalStep ?
+          <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload || !host}>{t("Næste", "Next")}</button> :
+          <button type="submit" className="primary" disabled={saving || checkingDisk || browse || upload ||
+            (!pending.current && (!host || (importing && (!diskSource || !diskImportAvailable || importAdaptersUnsupported || staleImportNetwork))))}>
+            {saving ? t("Gemmer…", "Submitting…") : pending.current ? t("Gentag anmodning", "Retry request") :
+              importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM")}
+          </button>}
       </div>
     </form>
   </section>;
@@ -880,6 +962,51 @@ type JobDetailsProps = {
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
+export function RecentJobs({ hosts, global, language, t, onSelect, onAll }: {
+  hosts: Host[]; global: boolean; language: Language; t: Translate; onSelect: (id: string) => void; onAll: () => void;
+}) {
+  const [rows, setRows] = useState<Job[]>();
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let next: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const jobs = await api<Job[]>("/jobs", "GET", undefined, undefined, { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setRows(jobs);
+          setUnavailable(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setUnavailable(true);
+      } finally {
+        if (!controller.signal.aborted) next = setTimeout(read, 5000);
+      }
+    }
+    void read();
+    return () => { controller.abort(); clearTimeout(next); };
+  }, []);
+  const hostNames = new Map(hosts.map(host => [host.id, host.name]));
+  const recent = rows?.filter(job => global || hostNames.has(job.hostId)).slice(0, 4);
+  const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "short", timeStyle: "short" });
+  return <section className="surface dash-panel dashboard-jobs">
+    <h2>{t("Seneste opgaver", "Recent jobs")}<button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
+    {unavailable && <p className="empty" role="status">{t("Opgaver kunne ikke opdateres.", "Jobs could not be refreshed.")}</p>}
+    {recent?.length ? <div className="table-wrap">
+      <table>
+        <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th>
+          <th scope="col">Status</th><th scope="col">{t("Oprettet", "Created")}</th></tr></thead>
+        <tbody>{recent.map(job => <tr key={job.id}>
+          <td><button className="dash-row-name" type="button" onClick={() => onSelect(job.id)}>{jobLabel(job, t)}</button></td>
+          <td>{hostNames.get(job.hostId) ?? "—"}</td>
+          <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
+          <td><time dateTime={job.createdAt}>{format.format(new Date(job.createdAt))}</time></td>
+        </tr>)}</tbody>
+      </table>
+    </div> : !unavailable && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
+  </section>;
+}
+
 export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, ...detailsProps }: JobDetailsProps & {
   resources: Resource[];
   id: string;
@@ -889,6 +1016,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   backLabel: string;
 }) {
   const { hosts, language, t } = detailsProps;
+  const [query, setQuery] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState("");
   const [rows, setRows] = useState<Job[] | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   useEffect(() => {
@@ -945,6 +1074,10 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     return job.request.name;
   };
   const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
+  const statuses = [...new Set(rows?.map(job => job.status) ?? [])];
+  const queryText = query.trim().toLocaleLowerCase(language);
+  const filtered = rows?.filter(job => (!selectedStatus || job.status === selectedStatus) &&
+    [title(job), jobLabel(job, t), byID.get(job.hostId)].some(value => value?.toLocaleLowerCase(language).includes(queryText)));
   return <>
     <header className="page-heading jobs-heading">
       {id && <button className="secondary" type="button" ref={backButton} onClick={onBack}>
@@ -952,13 +1085,32 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
       </button>}
       <h1>{t("Opgaver", "Jobs")}</h1>
     </header>
+    {rows && <PageSummary label={t("Opgavestatus", "Job status")} items={[
+      {label:t("Aktive", "Active"), value:rows.filter(job => ["running", "retrying"].includes(job.status)).length, icon:"pulse"},
+      {label:t("I kø", "Queued"), value:rows.filter(job => job.status === "queued").length, icon:"list"},
+      {label:t("Fuldført", "Completed"), value:rows.filter(job => job.status === "completed").length, icon:"overview"},
+      {label:t("Fejlet", "Failed"), value:rows.filter(job => job.status === "failed").length, icon:"alert"},
+    ]} />}
     <div className="inventory-layout jobs-layout" data-open={id !== ""}>
       <section className="surface jobs-list">
+        <header className="section-heading"><h2>{t("Opgaveliste", "Job list")}</h2></header>
+        <div className="filters jobs-filters">
+          <label><span className="sr-only">{t("Søg i opgaver", "Search jobs")}</span>
+            <input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}
+              placeholder={t("Søg i opgaver…", "Search jobs…")} />
+          </label>
+          <label><span className="sr-only">{t("Filtrér efter status", "Filter by status")}</span>
+            <select value={selectedStatus} onChange={event => setSelectedStatus(event.currentTarget.value)}>
+              <option value="">{t("Alle statusser", "All statuses")}</option>
+              {statuses.map(status => <option key={status} value={status}>{stateText(status, t)}</option>)}
+            </select>
+          </label>
+        </div>
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
         <div className="table-wrap">
           <table>
             <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th></tr></thead>
-            <tbody>{rows?.map(job => <tr key={job.id} data-selected={id === job.id}>
+            <tbody>{filtered?.map(job => <tr key={job.id} data-selected={id === job.id}>
               <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
                 <span><strong>{title(job)}</strong><small>{jobLabel(job,t)} · {format(job.createdAt)}</small></span>
               </button></td>
@@ -969,7 +1121,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
             </tr>)}</tbody>
           </table>
         </div>
-        {!rows?.length && failure === null && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
+        {!filtered?.length && failure === null && <p className="empty">{!rows ? t("Indlæser opgaver…", "Loading jobs…") :
+          rows.length ? t("Ingen opgaver matcher filtrene.", "No jobs match the filters.") : t("Ingen opgaver endnu.", "No jobs yet.")}</p>}
       </section>
       {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} onSelect={onSelect} {...detailsProps} />}
     </div>

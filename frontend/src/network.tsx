@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
 import { GuestUplinks } from "./guest-uplinks";
@@ -66,7 +67,8 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
 
   return <>
     <header className="page-heading">
-      <h1>{t("Gæstenetværk", "Guest networks")}</h1>
+      <div><h1>{t("Netværksadministration", "Network administration")}</h1>
+        <p>{t("Administrer virtuelle netværk, portgrupper og forbindelser mellem værter.", "Manage virtual networks, port groups and connections between hosts.")}</p></div>
       {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
         {t("Tilbage til VM-netværk", "Back to VM network")}
       </button>}
@@ -75,6 +77,11 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
       {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
         t("Ingen værter er tilsluttet.", "No hosts are connected.")}
     </p></div>}
+    {host && <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
+      {label:t("Vært", "Host"), value:host.name, icon:"host"},
+      {label:t("Lokale portgrupper", "Local port groups"), value:groups.length, icon:"link"},
+      {label:t("Forbindelse", "Connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
+    ]} />}
     {host && <div className="inventory-layout">
       <section className="surface">
         <header className="section-heading"><h2>{t("Lokale portgrupper", "Local port groups")}</h2></header>

@@ -5,7 +5,7 @@ import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
 import { GuestNetworks } from "./network";
 import Storage from "./storage";
-import { CreateVM, FinishVMInstallation, Jobs, portGroupLabel } from "./vms";
+import { CreateVM, FinishVMInstallation, Jobs, RecentJobs, portGroupLabel } from "./vms";
 import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
 import { VMGuestAgent } from "./vm-guest-agent";
@@ -40,7 +40,7 @@ const Backups = lazy(() => import("./backups"));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "requirements" | "metrics" | "alerts" | "updates";
+type View = "overview" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "requirements" | "metrics" | "monitor" | "alerts" | "updates";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -194,6 +194,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const activeView = jobID ? "jobs" : view;
   const showingJobs = activeView === "jobs";
   const search = useRef<HTMLInputElement>(null);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const inventoryTree = useId();
+  const [inventoryOpen, setInventoryOpen] = useState(true);
   const refreshInventory = useCallback(() => {
     void api<Inventory>("/inventory").then(setData, setFailure);
   }, []);
@@ -300,6 +304,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function chooseScope(next: Scope, resourceID = "") {
+    setNavigationOpen(false);
     clearJobNavigation();
     setNetworkSetup(undefined);
     setScope(next);
@@ -312,6 +317,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   function navigate(next: View, nextScope: Scope = all) {
+    setNavigationOpen(false);
     clearJobNavigation();
     setNetworkSetup(undefined);
     setUpdateFocus(undefined);
@@ -475,13 +481,37 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     item.lastContact && (!latest || Date.parse(item.lastContact) > Date.parse(latest)) ? item.lastContact : latest, null);
   const reachable = inventory.hosts.filter(host => host.status === "reachable").length;
   const currentScope = activeView === "overview" ? scope : undefined;
-  const showDashboard = scope.kind !== "host" && !kind && !queryText && !selectedID;
+  const showDashboard = !kind && !queryText && (!selectedID || selectedID === (scopeHost && roots.get(scopeHost.id)?.id));
+  const pageLabels: Record<View, string> = {
+    overview: kind === "vm" ? t("Virtuelle maskiner", "Virtual machines") :
+      kind === "container" ? t("Containere", "Containers") : t("Oversigt", "Overview"),
+    hosts: t("Værtstilslutning", "Host connections"), quorum: t("Klyngequorum", "Cluster quorum"),
+    network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
+    media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
+    recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"),
+    requirements: t("Kravregister", "Requirements"), metrics: t("Målingseksport", "Metrics export"),
+    monitor: t("Overvågning", "Monitoring"), alerts: t("Alarmer", "Alerts"), updates: t("Opdateringscenter", "Update Center"),
+  };
+  const pathHost = scope.kind === "cluster" ? clusters.get(scope.id)?.hosts[0] : scopeHost;
+  const pathSiteID = scope.kind === "datacenter" ? scope.id : pathHost?.datacenterId;
+  const pathClusterID = scope.kind === "cluster" ? scope.id : pathHost?.clusterId;
+  const pathSite = pathSiteID ? sites.get(pathSiteID) : undefined;
+  const pathCluster = pathClusterID ? clusters.get(pathClusterID) : undefined;
+  const breadcrumbs: { label: string; scope: Scope }[] = [
+    { label: t("Alle datacentre", "All datacenters"), scope: all },
+    ...(pathSite ? [{ label: pathSite.name, scope: { kind: "datacenter" as const, id: pathSite.id } }] : []),
+    ...(pathCluster ? [{ label: pathCluster.name, scope: { kind: "cluster" as const, id: pathCluster.id } }] : []),
+    ...(scopeHost ? [{ label: scopeHost.name, scope: { kind: "host" as const, id: scopeHost.id } }] : []),
+  ];
+  const supportLabel = t("Hent diagnostikpakke", "Download support bundle");
   const quickActions = [
     ...(canCreateVM ? [{icon:"add", label:t("Opret VM", "Create VM"), run:() => { setShowVM(!showVM); setShowContainer(false); }}] : []),
     ...(canManageContainers ? [{icon:"container", label:t("Opret container", "Create container"), run:() => { setShowContainer(!showContainer); setShowVM(false); }}] : []),
-    ...(canReadDisks ? [{icon:"storage", label:t("Fysiske diske", "Physical disks"), run:() => navigate("disks")}] : []),
-    {icon:"link", label:t("Konfigurer gæstenetværk", "Configure guest networks"), run:() => navigate("network")},
-    ...((canImport || canDeleteISO) ? [{icon:"storage", label:t("Installationsmedier", "Installation media"), run:() => navigate("media")}] : []),
+    ...(scopeConsole ? [{icon:"remote", label:t("Åbn værtskonsol", "Open host console"), run:() => openHostConsole?.(scopeConsole)}] : []),
+    ...(scopeHost && supportCSRF && !supportDownload ? [{icon:"list", label:supportLabel, run:() => void downloadDiagnostics(scopeHost)}] : []),
+    ...(canReadDisks ? [{icon:"storage", label:t("Fysiske diske", "Physical disks"), run:() => navigate("disks", scope)}] : []),
+    {icon:"link", label:t("Konfigurer gæstenetværk", "Configure guest networks"), run:() => navigate("network", scope)},
+    ...((canImport || canDeleteISO) ? [{icon:"storage", label:t("Installationsmedier", "Installation media"), run:() => navigate("media", scope)}] : []),
     ...(canManageUpdates ? [{icon:"update", label:t("Opdateringer", "Updates"), run:() => navigate("updates")}] : []),
     ...(canManage && !canReadDisks ? [{icon:"host", label:t("Tilslut vært", "Connect host"), run:connect}] : []),
   ];
@@ -490,13 +520,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     const root = roots.get(host.id);
     const hostScope: Scope = { kind: "host", id: host.id };
     const guests = guestsByHost.get(host.id) ?? [];
-    return <TreeBranch key={host.id} title={host.name} icon="host" active={currentScope && sameScope(currentScope,hostScope) && selectedID === root?.id}
+    return <TreeBranch key={host.id} title={host.name} icon="host" initialOpen={inventory.hosts.length === 1} active={currentScope && sameScope(currentScope,hostScope) && selectedID === root?.id}
       onSelect={() => chooseScope(hostScope,root?.id)} onMenu={(event, anchored) => openHostMenu(event, host, anchored)} t={t}>
       {guests.length > 0 ? guests.map(guest =>
         <button key={guest.id} className="tree-select tree-leaf" aria-current={view === "overview" && selected?.id === guest.id ? "true" : undefined}
           title={guest.name} aria-haspopup={guest.kind === "vm" ? "dialog" : undefined}
           onContextMenu={guest.kind === "vm" ? event => openVMMenu(event, guest) : undefined}
-          onClick={() => guest.kind === "vm" ? openVM(guest.id) : chooseScope(hostScope, guest.id)}>
+          onClick={() => { setNavigationOpen(false); if (guest.kind === "vm") openVM(guest.id); else chooseScope(hostScope, guest.id); }}>
           {glyph(guest.kind)}<span>{guest.name}</span></button>) : null}
     </TreeBranch>;
   }
@@ -608,7 +638,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     return items;
   }
 
-  const supportLabel = t("Hent diagnostikpakke", "Download support bundle");
 
   async function downloadDiagnostics(host: Host) {
     if (!supportCSRF || supportDownload) return;
@@ -657,6 +686,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   return <div className="shell">
     <header className="global-bar platform-bar">
+      <button ref={mobileMenuButton} type="button" className="platform-icon platform-navigation-toggle"
+        aria-label={t("Navigation", "Navigation")} aria-expanded={navigationOpen} aria-controls="platform-navigation"
+        onClick={() => setNavigationOpen(open => !open)}>{glyph("list")}</button>
       <Brand />
       <span className="platform-title">{t("Virtualiseringsplatform", "Virtualization platform")}</span>
       {canRead && <label className="global-search">
@@ -664,6 +696,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <input ref={search} type="search" aria-label={t("Søg i hele infrastrukturen", "Search all infrastructure")}
           placeholder={t("Søg i hele platformen…", "Search the platform…")} value={query} onChange={event => {
             clearJobNavigation();
+            setNavigationOpen(false);
             setQuery(event.target.value);
             setScope(all);
             setKind("");
@@ -684,45 +717,23 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       </div>
     </header>
     <div className="app-body">
-      <aside className="rail">
-        <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
-          {canRead && <button className="nav-item" aria-current={activeView === "overview" ? "page" : undefined} onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>}
-          <div className="nav-group">
-          <h2>{t("Infrastruktur", "Infrastructure")}</h2>
-          {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
-          {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
-          {canRead && <button className="nav-item" onClick={() => { navigate("overview"); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
-          {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
-          {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
-          </div>
-          <div className="nav-group">
-          <h2>{t("Drift", "Operations")}</h2>
-          {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
-          {canOpenRecovery && <button className="nav-item" aria-current={activeView === "recovery" ? "page" : undefined} onClick={() => navigate("recovery")}>{glyph("list")}{t("Gendannelsescenter", "Recovery Center")}</button>}
-          {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
-          {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
-          {canReadJobs && <button className="nav-item" aria-current={showingJobs ? "page" : undefined} onClick={() => {
-            if (jobID && view === "jobs") closeJob();
-            else navigate("jobs");
-          }}>
-            {glyph("list")}{t("Opgaver", "Jobs")}
-            <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>
-          </button>}
-          {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
-          </div>
-          <div className="nav-group">
-          <h2>{t("Administration", "Administration")}</h2>
-          {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
-          </div>
-        </nav>
+      <aside className="rail" id="platform-navigation" data-expanded={navigationOpen}
+        onKeyDown={event => {
+          if (event.key === "Escape" && navigationOpen) {
+            setNavigationOpen(false);
+            mobileMenuButton.current?.focus();
+          }
+        }}>
+        {canRead && <nav className="rail-overview" aria-label={t("Forside", "Home")}>
+          <button type="button" className="nav-item" aria-current={activeView === "overview" && scope.kind === "all" && !kind && !queryText ? "page" : undefined}
+            onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>
+        </nav>}
         {canRead && <div className="rail-inventory">
-          <h2>{t("Inventar", "Inventory")}</h2>
-          <nav className="tree" aria-label={t("Ressourcetræ", "Resource tree")}>
+          <h2><button type="button" aria-expanded={inventoryOpen} aria-controls={inventoryTree}
+            onClick={() => setInventoryOpen(open => !open)}>{glyph("cluster")}{t("Inventar", "Inventory")}<span aria-hidden="true">{inventoryOpen ? "⌃" : "⌄"}</span></button></h2>
+          <nav id={inventoryTree} hidden={!inventoryOpen} className="tree" aria-label={t("Ressourcetræ", "Resource tree")}>
             <button type="button" className="tree-select tree-root" aria-current={currentScope?.kind === "all" && !selectedID ? "true" : undefined} onClick={() => chooseScope(all)}>
-              {glyph("overview")}<span>{t("Alle datacentre", "All datacenters")}</span>
+              {glyph("site")}<span>{t("Alle datacentre", "All datacenters")}</span>
             </button>
             {[...sites.values()].map(site => {
               const siteScope: Scope = { kind: "datacenter", id: site.id };
@@ -738,12 +749,66 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             })}
           </nav>
         </div>}
+        <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
+          <div className="nav-group">
+          <h2>{t("Infrastruktur", "Infrastructure")}</h2>
+          {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
+          {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
+          {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+          </div>
+          <div className="nav-group">
+          <h2>{t("Drift", "Operations")}</h2>
+          {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
+          {canOpenRecovery && <button className="nav-item" aria-current={activeView === "recovery" ? "page" : undefined} onClick={() => navigate("recovery")}>{glyph("list")}{t("Gendannelsescenter", "Recovery Center")}</button>}
+          {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
+          {canReadMetrics && canRead && <button className="nav-item" aria-current={activeView === "monitor" ? "page" : undefined}
+            onClick={() => navigate("monitor", scope)}>{glyph("pulse")}{t("Overvågning", "Monitoring")}</button>}
+          {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
+          {canReadJobs && <button className="nav-item" aria-current={showingJobs ? "page" : undefined} onClick={() => {
+            if (jobID && view === "jobs") closeJob();
+            else navigate("jobs");
+          }}>
+            {glyph("list")}{t("Opgaver", "Jobs")}
+            <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>
+          </button>}
+          {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
+          </div>
+          <div className="nav-group">
+          <h2>{t("Administration", "Administration")}</h2>
+          {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
+          </div>
+        </nav>
         {canRead && <div className="rail-foot" role="status">
           <i className="connection-dot" data-state={reachable === inventory.hosts.length && reachable > 0 ? "reachable" : "unknown"} aria-hidden="true" />
           {data ? t(reachable + "/" + inventory.hosts.length + " værter tilgængelige", reachable + "/" + inventory.hosts.length + " hosts reachable") : t("Indlæser inventar…", "Loading inventory…")}
         </div>}
       </aside>
-      <main className="workspace">
+      <main className="workspace" id="workspace">
+        {canRead && <nav className="platform-breadcrumbs" aria-label={t("Placering", "Location")}>
+          <ol>
+            {breadcrumbs.map(({ label, scope: itemScope }) => <li key={itemScope.kind}>
+              {itemScope.kind === "all" && glyph("overview")}
+              <button type="button" onClick={() => chooseScope(itemScope)}>{label}</button>
+            </li>)}
+            <li aria-current="page">{pageLabels[activeView]}</li>
+          </ol>
+        </nav>}
+        {canRead && scope.kind !== "all" && activeView !== "jobs" && <nav className="platform-context" aria-label={t("Ressourcevisninger", "Resource views")}>
+          <a href="#workspace" aria-current={activeView === "overview" && !kind ? "page" : undefined}
+            onClick={event => { event.preventDefault(); chooseScope(scope); }}>{glyph("overview")}{t("Oversigt", "Overview")}</a>
+          <a href="#workspace" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined}
+            onClick={event => { event.preventDefault(); navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</a>
+          {([{ id: "hosts", icon: "host" }, { id: "storage", icon: "storage" }, { id: "network", icon: "link" },
+            { id: "quorum", icon: "cluster" }, ...(canReadMetrics ? [{ id: "monitor", icon: "pulse" } as const] : []),
+            ...(canManageUpdates ? [{ id: "updates", icon: "update" } as const] : [])] as const)
+            .map(({ id, icon }) => <a key={id} href="#workspace" aria-current={activeView === id ? "page" : undefined}
+              onClick={event => { event.preventDefault(); navigate(id, scope); }}>{glyph(icon)}{pageLabels[id]}</a>)}
+        </nav>}
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
         {view !== "jobs" && <Activity mode={jobID ? "hidden" : "visible"}>
@@ -751,9 +816,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
             clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
             t={t} language={language} onFilter={setKind} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
-            onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu} renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>{createForms}</Dashboard> : <>
+            selectedHost={scopeHost} recentJobs={canReadJobs && <RecentJobs hosts={hosts}
+              global={scope.kind === "all"} language={language} t={t} onSelect={showJob} onAll={() => navigate("jobs")} />}
+            onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}
+            renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>{createForms}</Dashboard> : <>
           <header className="page-heading">
-            <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{t("Driftsoverblik", "Operations overview")}</h1></div>
+            <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")} <span aria-hidden="true">/</span> {scopeName ?? "—"}</p><h1>{kind === "vm" || kind === "container" ? pageLabels.overview : t("Driftsoverblik", "Operations overview")}</h1></div>
             {(scopeConsole || (scopeHost && supportCSRF) || canCreateVM || canManage || canManageContainers) && <div className="vm-heading-actions">
               {scopeConsole && <button className="secondary" type="button" onClick={() => openHostConsole?.(scopeConsole)}>{t("Åbn værtskonsol", "Open host console")}</button>}
               {scopeHost && supportCSRF && <button className="secondary" type="button" disabled={Boolean(supportDownload)}
@@ -834,7 +902,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""} language={language} t={t} />
           </Suspense> :
           view === "media" && (canImport || canDeleteISO) ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable")}
-            initialHost="" canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
+            initialHost={scopeHost?.id ?? ""} canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "backups" && canReadBackups ? <Suspense fallback={<p className="empty" role="status">{t("Henter backup…", "Loading backups…")}</p>}>
             <Backups language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")}
               canCreate={user.permissions.includes("backups.create")} canRestore={user.permissions.includes("backups.restore")}
@@ -851,6 +919,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canReadDisks={canReadRecoveryDisks} language={language} t={t} csrf={csrf}
               recoveryCSRF={recoveryCSRF} onQueued={showJob} />
           </Suspense> :
+          view === "monitor" && canReadMetrics && canRead ?
+            <Monitoring hosts={hosts} resources={scoped} language={language} t={t}
+              openAlerts={canReadAlerts ? () => navigate("alerts", scope) : undefined}
+              openExport={canManageMetricTokens ? () => navigate("metrics", scope) : undefined} /> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />
           </Suspense> :
@@ -891,7 +963,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       <SerialConsole key={consoleHost.id} host={consoleHost} t={t} onClose={() => setConsoleHost(undefined)} />
     </Suspense>}
     {vmWindow && !jobID && <VMWindow key={vmWindow.id} title={windowVM?.name ?? t("Virtuel maskine", "Virtual machine")}
-      t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
+      placement={windowVM && byID.get(windowVM.hostId)} t={t} onClose={() => { setResourceMenu(undefined); setVMWindow(undefined); }}
       view={vmWindow.view} status={windowVM && statusOf(windowVM)}
       showConsole={canOpenConsole} showStats={canReadMetrics}
       selectView={view => openVM(vmWindow.id, view)}
@@ -900,6 +972,40 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       {contextMenu}
     </VMWindow>}
   </div>;
+}
+
+function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
+  hosts: Host[]; resources: Resource[]; language: Language; t: Translate;
+  openAlerts?: () => void; openExport?: () => void;
+}) {
+  const [selectedID, setSelectedID] = useState("");
+  const names = new Map(hosts.map(host => [host.id, host.name]));
+  const options = resources.filter(resource => resource.kind === "host" || resource.kind === "vm");
+  const resource = options.find(item => item.id === selectedID) ?? options[0];
+  return <>
+    <header className="page-heading">
+      <div><h1>{t("Overvågning", "Monitoring")}</h1>
+        <p>{t("Se CPU, hukommelse, diskaktivitet og trafik over tid.", "View CPU, memory, disk activity and network traffic over time.")}</p></div>
+      {(openAlerts || openExport) && <div className="vm-heading-actions">
+        {openAlerts && <button className="secondary" type="button" onClick={openAlerts}>{t("Se alarmer", "View alerts")}</button>}
+        {openExport && <button className="secondary" type="button" onClick={openExport}>{t("Målingseksport", "Metrics export")}</button>}
+      </div>}
+    </header>
+    {resource ? <>
+      <div className="filters monitoring-picker">
+        <label>{t("Vært eller virtuel maskine", "Host or virtual machine")}
+          <select value={resource.id} onChange={event => setSelectedID(event.currentTarget.value)}>
+            {options.map(item => <option key={item.id} value={item.id}>
+              {item.kind === "host" ? names.get(item.hostId) ?? item.name : item.name + " · " + (names.get(item.hostId) ?? item.node ?? item.hostId)}
+            </option>)}
+          </select>
+        </label>
+      </div>
+      <Suspense fallback={<p role="status" className="empty">{t("Henter målinger…", "Loading measurements…")}</p>}>
+        <MetricHistory key={resource.id} resource={resource} language={language} t={t} embedded />
+      </Suspense>
+    </> : <p className="empty">{t("Tilslut en vært for at se målinger.", "Connect a host to see measurements.")}</p>}
+  </>;
 }
 
 function ResourceContextMenu({ name, x, y, close, choices }: {
@@ -942,8 +1048,8 @@ function ResourceContextMenu({ name, x, y, close, choices }: {
   </div>;
 }
 
-function VMWindow({ title, children, t, onClose, onMenu, view, status, showConsole, showStats, selectView }: {
-  title: string; children: ReactNode; t: Translate; onClose: () => void;
+function VMWindow({ title, placement, children, t, onClose, onMenu, view, status, showConsole, showStats, selectView }: {
+  title: string; placement?: Host; children: ReactNode; t: Translate; onClose: () => void;
   onMenu?: (event: MouseEvent, anchored?: boolean) => void;
   view: VMView; status?: string; showConsole: boolean; showStats: boolean; selectView: (view: VMView) => void;
 }) {
@@ -987,9 +1093,16 @@ function VMWindow({ title, children, t, onClose, onMenu, view, status, showConso
       pressedBackdrop.current = false;
     }}>
     <header className="vm-window-heading" onContextMenu={contextMenu}>
-      {glyph("vm")}<h2 id="vm-window-title">{title}</h2>
-      {status && <Status value={status} t={t} />}
+      <div className="vm-window-identity">
+        <span className="vm-window-icon">{glyph("vm")}</span>
+        <div>
+          {placement && <p className="vm-placement">{placement.datacenter} <span aria-hidden="true">›</span> {placement.name}</p>}
+          <div className="vm-window-name"><h2 id="vm-window-title">{title}</h2>{status && <Status value={status} t={t} />}</div>
+        </div>
+      </div>
       <div className="vm-heading-actions">
+        {showConsole && view !== "console" && <button className="primary" type="button"
+          onClick={() => selectView("console")}>{glyph("remote")}{t("Konsol", "Console")}</button>}
         {onMenu && <button className="vm-menu-trigger" type="button" aria-haspopup="menu"
           aria-label={t("Handlinger for ", "Actions for ") + title} onClick={event => onMenu(event, true)}>···</button>}
         <button className="secondary" type="button" onClick={onClose}>{t("Luk", "Close")}</button>
@@ -1180,6 +1293,62 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   }
   if (!resource.stale && resource.diskBytes !== undefined && resource.totalDisk && resource.totalDisk > 0) {
     utilization.push({ label: t("Lager", "Storage"), value: resource.diskBytes, capacity: resource.totalDisk, text: units(resource.diskBytes) + " / " + units(resource.totalDisk) });
+  }
+  if (selectView && isVM) {
+    const openConsole = () => selectView("console");
+    return <div className="vm-overview-grid">
+      {showConsole && <VMWorkspacePanel title={t("Grafisk konsol", "Graphical console")}
+        actions={<button type="button" className="secondary" onClick={openConsole}>{t("Åbn konsol i stort format", "Open full-size console")}</button>}>
+        {consoleKind === "graphical" && consoleAvailable ? <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
+          <GraphicalConsole resource={resource} t={t} embedded />
+        </Suspense> : <div className="vm-overview-console">
+          {glyph("remote")}
+          {consoleAvailable ? <button type="button" className="primary" onClick={() => setConsoleKind("graphical")}>{t("Vis konsol", "Show console")}</button> :
+            <p>{t("Start VM’en for at åbne konsollen.", "Start the VM to open the console.")}</p>}
+        </div>}
+      </VMWorkspacePanel>}
+      <VMWorkspacePanel title={t("VM-detaljer", "VM details")}
+        actions={<button type="button" className="secondary" onClick={() => selectView("configuration")}>{t("Åbn indstillinger", "Open settings")}</button>}>
+        <dl className="properties">
+          <dt>Status</dt><dd><Status value={statusOf(resource)} t={t} /></dd>
+          <dt>vCPU</dt><dd>{resource.actualVcpus ?? resource.cpuCapacity ?? "—"}</dd>
+          <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
+          <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}{resource.guestFirmware?.secureBoot ? " · Secure Boot" : ""}</dd>
+          {host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} />}
+          {host && <><dt>{t("Placering", "Location")}</dt><dd>{host.datacenter} / {host.name}</dd></>}
+          <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt, language)}</dd>
+        </dl>
+        {resource.stale && <p className="stale">{t("Sidst kendte observation.", "Last known observation.")}</p>}
+        {host?.status === "reachable" && !host.capabilities.kvmDevice && <p className="stale">{host.capabilities.vmPower ?
+          t("Værten bruger QEMU-softwareemulering, fordi KVM mangler.", "The host uses QEMU software emulation because KVM is unavailable.") :
+          t("Opdatér værtens agent for at kunne starte VM’en uden KVM.", "Update the host agent to start the VM without KVM.")}</p>}
+        {resource.ubuntuInstallPhase && <p className="empty">Ubuntu Autoinstall · {t(...(ubuntuPhases[resource.ubuntuInstallPhase] ?? ["Ukendt", "Unknown"]))}</p>}
+      </VMWorkspacePanel>
+      <VMWorkspacePanel title={t("Lager", "Storage")}
+        actions={<button type="button" className="secondary" onClick={() => selectView("storage")}>{t("Vis diske og medier", "View disks and media")}</button>}>
+        <dl className="properties">
+          <dt>{t("Systemdisk", "System disk")}</dt><dd>{resource.totalDisk == null ? "—" : units(resource.totalDisk)}</dd>
+          <dt>{t("Datadiske", "Data disks")}</dt><dd>{resource.dataDisks?.length ?? 0}</dd>
+          <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
+        </dl>
+        {installationAction}
+      </VMWorkspacePanel>
+      <VMWorkspacePanel title={t("Netværk", "Networking")}
+        actions={<button type="button" className="secondary" onClick={() => selectView("network")}>{t("Vis netkort", "View network adapters")}</button>}>
+        <dl className="properties">
+          <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
+          <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{resource.networkMac ?? "—"}</dd>
+        </dl>
+      </VMWorkspacePanel>
+      {utilization.length > 0 && <VMWorkspacePanel title={t("Seneste ressourceforbrug", "Latest resource usage")}
+        actions={canReadMetrics && <button type="button" className="secondary" onClick={() => selectView("history")}>{t("Åbn statistik", "Open stats")}</button>}>
+        <div className="utilization">{utilization.map(({ label, value, capacity, text }) => <div key={label}>
+          <div className="utilization-label"><strong>{label}</strong><span>{text}</span></div>
+          <progress aria-label={label} value={Math.max(0, Math.min(value, capacity))} max={capacity} />
+        </div>)}</div>
+      </VMWorkspacePanel>}
+      {powerAction && <VMWorkspacePanel title={t("Hurtige handlinger", "Quick actions")}>{powerAction}</VMWorkspacePanel>}
+    </div>;
   }
   return <aside className="surface detail" aria-label={t("Detaljer", "Details")} aria-live="polite">
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>

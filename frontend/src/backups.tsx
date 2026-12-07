@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -121,9 +122,15 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   const resetPoint = () => { setPointId(""); setPointOffset(0); setReportOffset(0); };
 
   return <>
-    <header className="page-heading"><h1>{t("Backup og gendannelse", "Backup and recovery")}</h1>
+    <header className="page-heading"><div><h1>{t("Backup og gendannelse", "Backup and recovery")}</h1>
+      <p>{t("Backupmål, planer og gendannelsespunkter.", "Backup repositories, schedules and recovery points.")}</p></div>
       <button className="secondary" onClick={() => setRevision(value => value + 1)}>{t("Opdatér visning", "Refresh view")}</button>
     </header>
+    {host && repositories?.data && <PageSummary label={t("Backupoverblik", "Backup overview")} items={[
+      {label:t("Backupvært", "Backup host"), value:host.name, icon:"host"},
+      {label:t("Backupmål", "Backup repositories"), value:repositories.data.repositories?.length ?? 0, icon:"backup-datastore"},
+      {label:t("Tilgængelige mål", "Available repositories"), value:repositories.data.repositories?.filter(item => item.available).length ?? 0, icon:"pulse"},
+    ]} />}
     {error(hosts?.failure)}
     {!hosts && <p className="empty" role="status">{t("Henter værter…", "Loading hosts…")}</p>}
     {hosts?.data?.length === 0 && <p className="empty">{t("Ingen registrerede værter.", "No registered hosts.")}</p>}

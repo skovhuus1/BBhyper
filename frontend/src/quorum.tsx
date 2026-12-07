@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Host, type QuorumMembershipAction, type QuorumMembershipJob, type QuorumMembershipRequest, type QuorumObservation } from "./api";
 import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
@@ -16,13 +17,19 @@ export default function Quorum({ hosts, loaded, language, t, csrf, onQueued }: {
   const host = hosts.find(item => item.id === selectedID) ?? hosts[0];
   return <>
     <header className="page-heading">
-      <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Klyngequorum", "Cluster quorum")}</h1></div>
+      <div><h1>{t("Klyngeadministration", "Cluster administration")}</h1>
+        <p>{t("Medlemmer, stemmer og quorum i de tilsluttede klynger.", "Members, votes and quorum in the connected clusters.")}</p></div>
       {host && <label>{t("Aflæs fra vært", "Observe from host")}
         <select value={host.id} onChange={event => setSelectedID(event.currentTarget.value)}>
           {hosts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.datacenter}</option>)}
         </select>
       </label>}
     </header>
+    {loaded && hosts.length > 0 && <PageSummary label={t("Klyngeoverblik", "Cluster overview")} items={[
+      {label:t("Klynger", "Clusters"), value:new Set(hosts.flatMap(item => item.clusterId ? [item.clusterId] : [])).size, icon:"cluster"},
+      {label:t("Værter", "Hosts"), value:hosts.length, icon:"host"},
+      {label:t("Forbundne", "Reachable"), value:hosts.filter(item => item.status === "reachable").length, icon:"pulse"},
+    ]} />}
     {host ? <QuorumStatus key={host.id} host={host} language={language} t={t} csrf={csrf} onQueued={onQueued} /> :
       <p className="empty" role="status">{loaded ? t("Tilslut en vært for at læse dens quorumstatus.", "Connect a host to read its quorum status.") :
         t("Henter værter…", "Loading hosts…")}</p>}

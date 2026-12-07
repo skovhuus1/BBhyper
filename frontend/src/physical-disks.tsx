@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -58,9 +59,17 @@ export default function PhysicalDisks({ initialHost = "", language, t }: { initi
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const amount = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const unknown = t("Ukendt", "Unknown");
+  const observedDevices = shown?.flatMap(host => host.devices);
+  const knownHealth = failure === null ? shown?.filter(host => !host.stale).flatMap(host => host.devices) : undefined;
 
   return <>
-    <header className="page-heading"><h1>{t("Fysiske diske", "Physical disks")}</h1></header>
+    <header className="page-heading"><div><h1>{t("Fysiske diske", "Physical disks")}</h1>
+      <p>{t("Diskpladser, RAID og senest rapporterede SMART-status.", "Drive bays, RAID and the latest reported SMART status.")}</p></div></header>
+    {observedDevices && <PageSummary label={t("Diskoverblik", "Disk overview")} items={[
+      {label:t("Registrerede diske", "Discovered disks"), value:observedDevices.length, icon:"storage"},
+      {label:t("SMART bestået", "SMART passed"), value:knownHealth?.filter(disk => disk.smartPassed === true).length ?? "—", icon:"pulse"},
+      {label:t("SMART-fejl", "SMART failures"), value:knownHealth?.filter(disk => disk.smartPassed === false).length ?? "—", icon:"alert"},
+    ]} />}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {!hosts && failure === null && <p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}
     {hosts?.length === 0 && <p className="empty">{t("Ingen værter tilsluttet.", "No hosts connected.")}</p>}

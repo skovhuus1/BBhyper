@@ -1,3 +1,4 @@
+import { PageSummary } from "./page-summary";
 import { useState } from "react";
 import type { Host, Resource } from "./api";
 import type { Language, Translate } from "./i18n";
@@ -48,7 +49,13 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
   const now = Date.now();
 
   return <>
-    <header className="page-heading"><h1>{t("Lager", "Storage")}</h1></header>
+    <header className="page-heading"><div><h1>{t("Lager", "Storage")}</h1>
+      <p>{t("Lokale lagerområder, ZFS-puljer og SAN-stier.", "Local storage, ZFS pools and SAN paths.")}</p></div></header>
+    {loaded && shown.length > 0 && <PageSummary label={t("Lageroverblik", "Storage overview")} items={[
+      {label:t("Lagerområder", "Storage locations"), value:shown.reduce((count, host) => count + (storageByHost.get(host.id)?.length ?? 0), 0), icon:"storage"},
+      {label:t("ZFS-puljer", "ZFS pools"), value:shown.reduce((count, host) => count + (host.capabilities.zfs?.pools?.length ?? 0), 0), icon:"cluster"},
+      {label:t("Forbundne værter", "Connected hosts"), value:shown.filter(host => host.status === "reachable").length + " / " + shown.length, icon:"host"},
+    ]} />}
     {policyCSRF && <StoragePolicies hosts={hosts} csrf={policyCSRF} t={t} />}
     {!loaded && <p className="empty" role="status">{t("Henter lagerinventar…", "Loading storage inventory…")}</p>}
     {loaded && hosts.length === 0 && <p className="empty">{t("Ingen værter tilsluttet.", "No hosts connected.")}</p>}

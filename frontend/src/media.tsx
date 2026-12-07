@@ -24,16 +24,17 @@ export function MediaImports(props: MediaProps) {
   const imports = { ...props, hosts: props.hosts.filter(host => host.capabilities.isoImport) };
   return <>
     <header className="page-heading">
-      <h1>{t("Installationsmedier", "Installation media")}</h1>
-      <div className="vm-heading-actions" aria-label={t("Installationskilde", "Installation source")}>
+      <div><h1>{t("Installationsmedier", "Installation media")}</h1>
+        <p>{t("Officielle ISO-kilder og dine egne installationsmedier.", "Official ISO sources and your own installation media.")}</p></div>
+    </header>
+    <div className="platform-context media-context" role="group" aria-label={t("Installationskilde", "Installation source")}>
         {canImport && <>
           <button type="button" className="filter" aria-pressed={view === "catalog"} onClick={() => setView("catalog")}>{t("OS-katalog", "OS catalog")}</button>
           <button type="button" className="filter" aria-pressed={view === "url"} onClick={() => setView("url")}>{t("Manuel URL", "Custom URL")}</button>
           <button type="button" className="filter" aria-pressed={view === "upload"} onClick={() => setView("upload")}>{t("Upload ISO", "Upload ISO")}</button>
         </>}
         <button type="button" className="filter" aria-pressed={view === "library"} onClick={() => setView("library")}>{t("ISO-bibliotek", "ISO library")}</button>
-      </div>
-    </header>
+    </div>
     {canImport && view === "catalog" && <CatalogImports {...imports} onUpload={() => setView("upload")} />}
     {canImport && view === "url" && <URLImports {...imports} />}
     {canImport && view === "upload" && <UploadImports {...imports} />}

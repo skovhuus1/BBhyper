@@ -8,6 +8,7 @@ type Action = { icon: string; label: string; run: () => void };
 type Props = {
   hosts: Host[]; resources: Resource[]; loaded: boolean; scopeName?: string; siteCount: number;
   clusterCount: number; lastContact: string | null; canReadMetrics: boolean; actions: Action[];
+  selectedHost?: Host; recentJobs?: ReactNode;
   t: Translate; language: Language; children?: ReactNode; onFilter: (kind: string) => void;
   onHost: (host: Host) => void; onVM: (id: string) => void;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
@@ -106,7 +107,7 @@ function useHostHistory(enabled: boolean, ids: string) {
 }
 
 export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clusterCount, lastContact, canReadMetrics, actions,
-  t, language, children, onFilter, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf }: Props) {
+  t, language, children, onFilter, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf, selectedHost, recentJobs }: Props) {
   const hostRecords = resources.filter(resource => resource.kind === "host");
   const virtualMachines = resources.filter(resource => resource.kind === "vm");
   const containers = resources.filter(resource => resource.kind === "container");
@@ -141,17 +142,28 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
   }, []);
 
   return <div className="dashboard">
-    <header className="dashboard-hero">
-      <div>
-        <p>BBHyper <span aria-hidden="true">–</span> {location ?? t("Datacenter", "Datacenter")}</p>
-        <h1>{t("Driftsoversigt", "Operations dashboard")}</h1>
-        <div className="dashboard-facts">
+    <header className="dashboard-hero" data-host={Boolean(selectedHost)}>
+      <div className="dashboard-identity">
+        {selectedHost && <span className="dashboard-server" aria-hidden="true"><i /><i /><i /></span>}
+        <div>
+          {(selectedHost || location) && <p>{selectedHost?.datacenter ?? location}</p>}
+          <h1>{selectedHost?.name ?? t("Driftsoversigt", "Operations dashboard")}</h1>
+          {selectedHost ? <div className="dashboard-host-status">
+            {renderStatus(selectedHost.status)}
+            {selectedHost.version && <span>BBHyper {selectedHost.version}</span>}
+          </div> : <div className="dashboard-facts">
           <span>{icon("site")}{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
           <span>{icon("host")}{hosts.length} {t("værter", "hosts")}</span>
           <span>{icon("vm")}{virtualMachines.length} {t("VM’er", "VMs")}</span>
           <span>{icon("container")}{containers.length} {t("containere", "containers")}</span>
+          </div>}
         </div>
       </div>
+      {selectedHost && <dl className="dashboard-hero-meters">
+        <div><dt>CPU</dt><dd><Meter value={cpu.total ? 100 * cpu.used / cpu.total : undefined} channel="cpu" /></dd></div>
+        <div><dt>RAM</dt><dd><Meter value={ram.total ? 100 * ram.used / ram.total : undefined} channel="ram" /></dd></div>
+        <div><dt>{t("Lager", "Storage")}</dt><dd><Meter value={storage.total ? 100 * storage.used / storage.total : undefined} channel="disk" /></dd></div>
+      </dl>}
       <div className="dashboard-clock">
         <time dateTime={clock.toISOString()}>{clock.toLocaleDateString(locale, {dateStyle: "full"})}
           <strong>{clock.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}</strong>
@@ -162,7 +174,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
     {children}
     <div className="dashboard-columns">
       <div className="dashboard-content">
-        <div className="dashboard-stats">
+        {!selectedHost && <div className="dashboard-stats">
           {[
             ["host", t("Værter", "Hosts"), hosts.length, online + " online"],
             ["vm", t("Virtuelle maskiner", "Virtual machines"), virtualMachines.length, active(virtualMachines) + t(" kører", " running")],
@@ -174,7 +186,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             {icon(kind === "host" ? "vm" : kind === "vm" ? "cluster" : String(kind))}
             <span>{label}<strong>{loaded ? value : "—"}</strong><small>{loaded ? note : t("Indlæser…", "Loading…")}</small></span>
           </button>)}
-        </div>
+        </div>}
         <div className="dashboard-pair">
           <section className="surface dash-panel">
             <h2>{icon("host")}{t("Ressourceforbrug", "Resource usage")}</h2>
@@ -224,6 +236,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             {!virtualMachines.length && <p className="empty">{t("Ingen virtuelle maskiner.", "No virtual machines.")}</p>}
           </section>
         </div>
+        {recentJobs}
       </div>
       <aside className="dashboard-side">
         <section className="surface dash-panel">

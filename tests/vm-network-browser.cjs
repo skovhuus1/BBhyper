@@ -45,6 +45,8 @@ async function check(browser, language, width) {
   let firstDataDiskAttempt = true;
   let canReadRecoveryDisks = true;
   let canCreateRecovery = false;
+  let wizardRequest;
+  const wizardJobID = "619ee7b5-48a5-40c5-b084-0b59b4db3cae";
   const recoveryRequests = [];
   let firstFileBrowse = true;
   let recoveryReads = 0;
@@ -57,7 +59,7 @@ async function check(browser, language, width) {
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
-          ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify"] : []), ...(canCreateRecovery ? ["vms.create"] : [])] } });
+          ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
       if (pathname === "/api/v1/hosts/host/storage/recovery-disks") {
         assert.equal(request.method(), "GET");
         if (++recoveryReads === 1) return reply({ error: { code: "recovery_disks_unavailable" } }, 503);
@@ -220,6 +222,10 @@ async function check(browser, language, width) {
         return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
+      if (pathname === "/api/v1/hosts/host/vms" && request.method() === "POST") {
+        wizardRequest = request.postDataJSON();
+        return reply({ id: wizardJobID, status: "queued" }, 202);
+      }
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
       if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug", "/data-disks"].some(path => pathname === endpoint + path)) {
@@ -285,8 +291,33 @@ async function check(browser, language, width) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.stack ?? error.message));
     await page.goto(origin);
+    const navigation = page.getByRole("button", { name: t("Navigation", "Navigation"), exact: true });
+    const placement = page.getByRole("navigation", { name: t("Placering", "Location") });
+    await placement.getByText(t("Alle datacentre", "All datacenters")).waitFor();
+    await page.getByRole("heading", { name: t("Seneste opgaver", "Recent jobs") }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    if (width < 700) {
+      assert.equal(await navigation.getAttribute("aria-expanded"), "false");
+      await navigation.press("Enter");
+      const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
+      await tree.waitFor();
+      await tree.getByRole("button", { name: t("Alle datacentre", "All datacenters") }).press("Escape");
+      assert.equal(await navigation.getAttribute("aria-expanded"), "false");
+      assert.equal(await navigation.evaluate(button => button === document.activeElement), true);
+    }
+    const openNavigation = async target => {
+      if (width < 700 && await navigation.getAttribute("aria-expanded") === "false") await navigation.click();
+      await target.click();
+    };
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/oversigt-" + width + ".jpeg", type: "jpeg", quality: 81});
+    }
     await page.getByRole("button", { name: vm.name, exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: vm.name });
+    await dialog.getByText(host.name, { exact: false }).first().waitFor();
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/vm-" + width + ".jpeg", type: "jpeg", quality: 81});
+    }
     await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
     const panel = dialog.getByRole("tabpanel");
     const row = slot => panel.getByRole("row").filter({ hasText: "VIF #" + slot });
@@ -482,8 +513,8 @@ async function check(browser, language, width) {
       .getByRole("button", { name: t("Lager", "Storage"), exact: true });
     const recoveryPage = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
       .getByRole("button", { name: t("Gendannelsescenter", "Recovery Center"), exact: true });
-    if (language === "da") await storagePage.click();
-    else await recoveryPage.click();
+    if (language === "da") await openNavigation(storagePage);
+    else await openNavigation(recoveryPage);
     const recovery = page.getByRole("region", { name: t("VM-diske til gendannelse", "VM disks for recovery") });
     const scan = recovery.getByRole("button", { name: t("Find VM-diske", "Find VM disks"), exact: true });
     assert.equal(recoveryReads, 0);
@@ -556,7 +587,7 @@ async function check(browser, language, width) {
     const backupNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
       .getByRole("button", { name: t("Backup og gendannelse", "Backup and recovery"), exact: true });
     const openPoint = async () => {
-      await backupNav.click();
+      await openNavigation(backupNav);
       await page.getByRole("button", { name: "Lab backup", exact: true }).click();
       await page.getByRole("button", { name: t("Åbn punkt", "Open recovery point"), exact: true }).press("Enter");
     };
@@ -608,7 +639,7 @@ async function check(browser, language, width) {
     await page.locator('input[name="disk-file"]').waitFor();
     assert.equal(await page.locator('input[name="disk-file"]').inputValue(), restoredDiskJob.result.diskName);
 
-    await backupNav.click();
+    await openNavigation(backupNav);
     await page.getByRole("button", { name: "Lab SFTP", exact: true }).click();
     const offsite = page.getByRole("region", { name: t("SFTP-gendannelsespunkt", "SFTP recovery point") });
     await offsite.getByLabel(t("Gendannelsespunktets id", "Recovery point ID")).fill(offsitePointID);
@@ -625,9 +656,52 @@ async function check(browser, language, width) {
     assert.equal(restoredOffsite.request.pointId, offsitePointID);
     console.log(`BBHYPER_OFFSITE_DISK_RESTORE_PANEL_OK ${language} ${width}px`);
 
+    host.capabilities.isoImport = true;
+    host.capabilities.isoUrl = true;
+    await page.reload();
+    await page.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).click();
+    const wizard = page.getByRole("region", { name: t("Opret virtuel maskine", "Create virtual machine") });
+    const steps = wizard.getByRole("list", { name: t("Oprettelsestrin", "Creation steps") });
+    const next = wizard.getByRole("button", { name: t("Næste", "Next"), exact: true });
+    const name = wizard.getByLabel(t("VM-navn", "VM name"));
+    await next.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "name");
+    await name.fill("Guided VM");
+    await next.press("Enter");
+    await wizard.getByRole("heading", { name: t("Installationsmedie", "Installation media"), exact: true }).waitFor();
+    await wizard.locator('select[name="iso"]').selectOption("url:");
+    const isoURL = "https://download.example.test/installer.iso";
+    await wizard.getByLabel(t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")).fill(isoURL);
+    await next.press("Enter");
+    await wizard.getByLabel("vCPU", { exact: true }).fill("4");
+    await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
+    assert.equal(await wizard.getByLabel(t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")).inputValue(), isoURL);
+    await next.press("Enter");
+    await next.press("Enter");
+    await next.press("Enter");
+    await wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true }).selectOption("20");
+    await next.press("Enter");
+    assert.equal(await steps.getByRole("button", { name: t("Gennemgang", "Review") }).getAttribute("aria-current"), "step");
+    await wizard.getByText(t("BBHyper henter den valgte ISO.", "BBHyper downloads the selected ISO."), {exact: false}).waitFor();
+    if (process.env.BBHYPER_DESIGN_CAPTURE) {
+      await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/guide-" + width + ".jpeg", type: "jpeg", quality: 72});
+    }
+    const submitWizard = wizard.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true });
+    assert.equal(await submitWizard.isEnabled(), true);
+    await Promise.all([
+      page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/vms")),
+      submitWizard.click(),
+    ]);
+    assert.equal(wizardRequest.name, "Guided VM");
+    assert.equal(wizardRequest.vcpus, 4);
+    assert.equal(wizardRequest.networkVlan, 20);
+    assert.equal(wizardRequest.isoUrl.url, isoURL);
+    assert.equal(wizardRequest.start, true);
+    console.log(`BBHYPER_DESIGN_WIZARD_OK ${language} ${width}px`);
+
     canCreateRecovery = false;
     await page.reload();
-    await storagePage.click();
+    await openNavigation(storagePage);
     await scan.click();
     await recovery.getByText("4 GiB", { exact: true }).waitFor();
     assert.equal(await recover.count(), 0);
@@ -635,7 +709,7 @@ async function check(browser, language, width) {
     assert.equal(await browse.count(), 1);
     canReadRecoveryDisks = false;
     await page.reload();
-    await storagePage.click();
+    await openNavigation(storagePage);
     await page.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
     assert.equal(await recovery.count(), 0);
     await openPoint();

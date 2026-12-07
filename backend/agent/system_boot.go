@@ -66,7 +66,7 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 		}
 		if sandbox.stopOnCancel {
 			unit = "bbhyper-" + strings.TrimPrefix(filepath.Base(work), ".") + ".service"
-			dispatch = append(dispatch, "--unit="+unit, "--property=TimeoutStopSec=5s")
+			dispatch = append(dispatch, "--unit="+unit, "--expand-environment=no", "--property=TimeoutStopSec=5s")
 		}
 	}
 	dispatch = append(dispatch, "--", program)

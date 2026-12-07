@@ -169,10 +169,9 @@ func recoveryQCOW2Header(file *os.File, fileBytes int64) RecoveryDiskAnalysis {
 
 func checkRecoveryQCOW2(ctx context.Context, file *os.File, info unix.Stat_t, report *RecoveryDiskAnalysis) {
 	report.Check = "unavailable"
-	sandbox := diskToolSandbox{credential: backupDiskOwner(openDiskImport{info: info})}
-	// qemu-img receives only the pinned read-only descriptor in this sandbox.
-	// Never pass -r: even when QCOW2 marks the image dirty, analysis must not repair it.
-	command := sandbox.command(ctx, []*os.File{file}, imageTool, "check", "--output=json", "-f", "qcow2", importSource)
+	sandbox := diskToolSandbox{credential: backupDiskOwner(openDiskImport{info: info}), readOnlySource: true}
+	// Never pass -r. The check must preserve the image even when its header marks it dirty.
+	command := sandbox.command(ctx, []*os.File{file}, imageTool, "check", "--output=json", "-f", "qcow2", diskToolReadOnlySource)
 	output, err := command.Output()
 	code := 0
 	if err != nil {

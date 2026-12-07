@@ -269,13 +269,17 @@ func runDiskImport(ctx context.Context, files []*os.File, arguments ...string) (
 	return (diskToolSandbox{}).image(ctx, files, arguments...)
 }
 
-const diskToolSocketDirectory = "/run/bbh-disk-tool"
+const (
+	diskToolSocketDirectory = "/run/bbh-disk-tool"
+	diskToolReadOnlySource  = "/source.qcow2"
+)
 
 type diskToolSandbox struct {
 	socketDirectory  string
 	writeSocket      bool
 	credential       *syscall.Credential
 	socketActivation bool
+	readOnlySource   bool
 }
 
 func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, tool string, arguments ...string) *exec.Cmd {
@@ -299,7 +303,16 @@ func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, to
 	if sandbox.socketActivation {
 		args = append(args, "--as-pid-1", "--setenv", "LISTEN_PID", "1", "--setenv", "LISTEN_FDS", "1")
 	}
-	args = append(args, "--remount-ro", "/", "--", tool)
+	if sandbox.readOnlySource {
+		args = append(args, "--ro-bind", importSource, diskToolReadOnlySource, "--ro-bind", "/usr/bin/dash", "/usr/bin/dash")
+	}
+	args = append(args, "--remount-ro", "/", "--")
+	if sandbox.readOnlySource {
+		// Once the file is mounted read-only, close the original descriptor
+		// before handing the disk to the tool.
+		args = append(args, "/usr/bin/dash", "-c", `exec "$@" 3<&-`, "bbh-disk-tool")
+	}
+	args = append(args, tool)
 	command := exec.CommandContext(ctx, diskConverter, append(args, arguments...)...)
 	command.ExtraFiles = files
 	if sandbox.credential != nil {

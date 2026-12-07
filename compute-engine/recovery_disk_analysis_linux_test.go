@@ -66,6 +66,17 @@ func TestNativeRecoveryQCOW2Analysis(t *testing.T) {
 	if report := inspect(healthy); report.Header != "standalone" || report.Check != "consistent" || report.VirtualBytes != 8<<20 {
 		t.Fatalf("standalone disk did not pass the read-only check: %+v", report)
 	}
+	file, info, err := openRecoveryAnalysisSource(t.Context(), healthy, definitions, state, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox := diskToolSandbox{credential: backupDiskOwner(openDiskImport{info: info}), readOnlySource: true}
+	blocked := sandbox.command(t.Context(), []*os.File{file}, imageTool, "resize", "-f", "qcow2", diskToolReadOnlySource, "+1M")
+	if output, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("Read-only file system")) {
+		file.Close()
+		t.Fatalf("the sandbox did not enforce a read-only mount: %v: %s", err, output)
+	}
+	file.Close()
 	if !bytes.Equal(snapshot, read(healthyPath)) || healthy.Revision != recoveryTestRevision(t, healthyPath) {
 		t.Fatal("the metadata check changed the source image")
 	}

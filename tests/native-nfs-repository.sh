@@ -3,6 +3,13 @@ set -Eeuo pipefail
 
 probe=$1
 [[ -x $probe ]]
+metadata=()
+if [[ -n ${2:-} ]]; then
+    binary=$(realpath -- "$2")
+    test -x "$binary"
+    script=$(realpath -- "$(dirname -- "$0")/platform-metadata-systemd.sh")
+    metadata+=(--setenv="BBHYPER_TEST_METADATA_COMPUTE=$binary" --setenv="BBHYPER_TEST_METADATA_TIMER=$script")
+fi
 if [[ -n $(exportfs -s) ]]; then
     echo 'The NFS repository test requires a disposable host without existing exports.' >&2
     exit 1
@@ -52,5 +59,5 @@ systemd-run --unit "$unit" --quiet --collect --wait --pipe --service-type=exec \
     --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectControlGroups=yes \
     '--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
     --setenv=BBHYPER_TEST_NFS_SETUP_EXPORT=/ --setenv="BBHYPER_TEST_NFS_SETUP_SERVER_DIR=$work/share" \
-    "$work/probe.test" -test.v -test.run '^Test(NFSConnectionRequest|NativeNFSRepositorySetup)$' -test.timeout 65s
+    "${metadata[@]}" "$work/probe.test" -test.v -test.run '^Test(NFSConnectionRequest|NativeNFSRepositorySetup)$' -test.timeout 150s
 echo BBHYPER_NATIVE_NFS_SETUP_SYSTEMD_OK

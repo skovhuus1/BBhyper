@@ -267,7 +267,11 @@ func (r *mountedRepository) statfs() (unix.Statfs_t, error) {
 }
 
 func (r *mountedRepository) openFile(name string) (*os.File, error) {
-	fd, err := unix.Openat(int(r.dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	return r.openFileWithFlags(name, 0)
+}
+
+func (r *mountedRepository) openFileWithFlags(name string, flags int) (*os.File, error) {
+	fd, err := unix.Openat(int(r.dir.Fd()), name, flags|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +355,11 @@ func (r *mountedRepository) publish(name, _ string, _ uint64, write func(io.Writ
 	if err := unix.Linkat(parent, staging, parent, name, 0); err != nil {
 		return err
 	}
-	err = r.dir.Sync()
+	return r.syncPublication()
+}
+
+func (r *mountedRepository) syncPublication() error {
+	err := r.dir.Sync()
 	if r.profile.kind == mountedSMB && errors.Is(err, unix.EINVAL) {
 		// The CIFS client can omit directory fsync. The file FLUSH and the server's link response have both succeeded.
 		return nil

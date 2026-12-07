@@ -1,0 +1,20 @@
+[Unit]
+Description=BBHyper encrypted platform metadata backup
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/etc/bbhyper/metadata-backup.json
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target remote-fs.target bbh-init.service postgresql@17-main.service
+StartLimitIntervalSec=3h
+StartLimitBurst=7
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+Restart=on-failure
+RestartSec=10min
+ExecStart=/usr/lib/bbhyper/bbhyper-compute metadata run-scheduled
+ProtectSystem=full
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

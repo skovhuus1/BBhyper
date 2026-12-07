@@ -1352,6 +1352,8 @@ sudo "$compute" backup restore-file --repository "$repo" --id "$point_id" \
   --target /mnt/restore/report.pdf
 ```
 
+På værten med et registreret lokalt backuplager kan du bruge `--repository-id "$repository_id"` i stedet for `--repository "$repo"` i alle tre filkommandoer. Med lagerets UUID kræves `--expect-manifest` fra det valgte gendannelsespunkt. Værten kontrollerer lagerets registrerede identitet og manifestets SHA-256, før den læser gæstens filsystem.
+
 Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne følger med nye BBHyper-ISO’er og nodeafhængigheder. På en ældre installation skal de bibliotekspakker, som værten mangler, installeres, før filkommandoerne kan bruges. Det første opslag bygger læsemiljøet i `/var/cache/bbhyper/guestfs` og kan tage længere tid. Værten returnerer filens længde og SHA-256 og gemmer resultatet privat med tilstand `0600`. Vælg en ny destinationssti i en eksisterende mappe. Brug `browse` til mapper. `restore-file` accepterer almindelige filer og afviser symbolske links og specialfiler.
 
 Brug `restore-test` på en KVM-vært til at starte en midlertidig kopi fra gendannelsespunktet. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart og en eventuel applikationskontrol. Kopiering og kontrol af backupdata sker inden opstart.

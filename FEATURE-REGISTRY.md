@@ -1228,7 +1228,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Fra en bevaret selvstændig QCOW2-disk kan konsollen liste filsystemer og hente enkelte filer uden VM-konfiguration. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Panelet kan vise filsystemer og mapper fra en bevaret selvstændig QCOW2-disk og hente en valgt almindelig fil via den aktive session. Gendannelse til anden vært, overskrivning og diskvalg fra en backup i panelet afventer.
+- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan gendanne en disk eller fil og kan finde filsystemer, vise mapper og hente filer fra et lokalt backuplager med det registrerede UUID og gendannelsespunktets SHA-256. Fra en bevaret selvstændig QCOW2-disk kan konsollen liste filsystemer og hente enkelte filer uden VM-konfiguration. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Panelet kan vise filsystemer og mapper fra en bevaret selvstændig QCOW2-disk og hente en valgt almindelig fil via den aktive session. Fil- og diskvalg fra et backup-punkt i panelet, gendannelse til anden vært og overskrivning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator

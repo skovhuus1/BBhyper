@@ -150,7 +150,7 @@ func runBackup(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
-	var id, vmID, name, expected, target, device, guestPath string
+	var id, vmID, name, expected, target, device, guestPath, repositoryID string
 	var vlan uint
 	var adapterMappings []network.VMNetworkMapping
 	var check compute.RestoreCheckOptions
@@ -182,6 +182,8 @@ func runBackup(ctx context.Context, args []string) error {
 			})
 		}
 		switch command {
+		case "filesystems":
+			flags.StringVar(&repositoryID, "repository-id", "", "Registered local backup repository UUID")
 		case "restore-test":
 			flags.DurationVar(&check.Timeout, "timeout", 3*time.Minute, "Time allowed for guest boot and the optional application check")
 			flags.StringVar(&check.Application, "check-program", "", "Optional program on the test guest, executed via the QEMU guest agent")
@@ -192,6 +194,7 @@ func runBackup(ctx context.Context, args []string) error {
 		case "restore-disk":
 			flags.StringVar(&target, "target", "", "Absolute path for the new standalone .qcow2 disk")
 		case "browse", "restore-file":
+			flags.StringVar(&repositoryID, "repository-id", "", "Registered local backup repository UUID")
 			flags.StringVar(&device, "device", "", "Guest device from the filesystems command")
 			if command == "browse" {
 				flags.StringVar(&guestPath, "path", "/", "Absolute guest directory to browse")
@@ -206,9 +209,15 @@ func runBackup(ctx context.Context, args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *path == "" || vlan > network.MaxVLAN ||
+	if flags.NArg() != 0 || vlan > network.MaxVLAN ||
 		(expected != "" && !compute.ValidMediaDigest(expected)) {
 		return errors.New("provide a repository and valid backup options")
+	}
+	if (*path == "") == (repositoryID == "") {
+		return errors.New("provide exactly one repository with --repository or --repository-id")
+	}
+	if repositoryID != "" && (!backup.ValidID(repositoryID) || !backup.ValidID(id) || expected == "") {
+		return errors.New("provide a registered repository UUID, a point UUID and --expect-manifest")
 	}
 	if command == "init" {
 		return backup.Initialize(*path)
@@ -219,7 +228,13 @@ func runBackup(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]string{"id": id, "name": name})
 	}
-	repository, err := backup.OpenRepository(*path)
+	var repository *backup.Repository
+	var err error
+	if repositoryID != "" {
+		repository, err = backup.OpenRegisteredRepository(repositoryID)
+	} else {
+		repository, err = backup.OpenRepository(*path)
+	}
 	if err != nil {
 		return err
 	}

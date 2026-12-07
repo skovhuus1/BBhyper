@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestNativeRecoverPreservedQCOW2Files(t *testing.T) {
@@ -97,6 +99,21 @@ func TestNativeRecoverPreservedQCOW2Files(t *testing.T) {
 	after, err := os.ReadFile(disk)
 	if err != nil || !bytes.Equal(before, after) || source.Revision != recoveryTestRevision(t, disk) {
 		t.Fatalf("file recovery changed the source: %v", err)
+	}
+	changedDuringRead := guestRecoveryReader(func(operations []string, consume func(io.Reader) error) error {
+		return read(operations, func(stream io.Reader) error {
+			if err := consume(stream); err != nil {
+				return err
+			}
+			changed := time.Unix(1, 0)
+			return os.Chtimes(disk, changed, changed)
+		})
+	})
+	if _, err := changedDuringRead.recoverFile(ctx, device, "/bevis æ.bin", rejected); !errors.Is(err, ErrImportChanged) {
+		t.Fatalf("disk revision changed during extraction: %v", err)
+	}
+	if _, err := os.Stat(rejected); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a file from the changed disk was published: %v", err)
 	}
 	t.Log("BBHYPER_PRESERVED_QCOW2_FILE_RECOVERY_OK")
 }

@@ -295,11 +295,33 @@ func testNativeAdoptIncomingVolume(t *testing.T, ctx context.Context, pool, pool
 	if err != nil || volume.Dataset != pool+"/bbhyper-vm-"+disk.VMID {
 		t.Fatalf("the definition does not use the normal VM dataset: %+v, %v", volume, err)
 	}
-	reopened, err := storage.OpenVMVolumeDevice(ctx, disk.VMID, adopted.ZFSVolume, size)
-	if err != nil {
+	link := filepath.Join("/dev/zvol", volume.Dataset)
+	if info, err := os.Lstat(link); err == nil {
+		if info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("the disposable zvol alias is not a symlink: %s", link)
+		}
+		target, err := os.Readlink(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.Symlink(target, link); err != nil && !errors.Is(err, os.ErrExist) {
+				t.Errorf("restore the disposable zvol alias: %v", err)
+			}
+		}()
+	} else if !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
+
+	reopened, err := storage.OpenVMVolumeDevice(ctx, disk.VMID, adopted.ZFSVolume, size)
+	if err != nil {
+		t.Fatalf("open the adopted disk without a udev alias: %v", err)
+	}
 	defer reopened.Close()
+	t.Log("BBHYPER_ADOPTED_ZVOL_WITHOUT_ALIAS_OK")
 	later := bytes.Repeat([]byte{0x5a}, len(sample))
 	if _, err := pinned.WriteAt(later, int64(len(sample))); err != nil {
 		t.Fatalf("the old descriptor stopped referring to the adopted disk: %v", err)

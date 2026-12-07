@@ -67,6 +67,11 @@ func openVerifiedVMVolumeDevice(ctx context.Context, bytes uint64, writable bool
 	file, err := waitForVMVolumePath(ctx, func() (*os.File, error) {
 		return openVMVolumePath(link, volume.Dataset, bytes, mode)
 	})
+	if errors.Is(err, ErrZFSUnavailable) && ctx.Err() == nil {
+		// After a rename the dataset can exist while udev has no alias for
+		// its block device. Only accept the kernel's matching dataset name.
+		file, err = findVMVolumeBlockDevice(ctx, volume.Dataset, bytes, mode)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +119,36 @@ func openVMVolumePath(link, name string, bytes uint64, mode int) (*os.File, erro
 	if err != nil {
 		return nil, err
 	}
+	return openVMVolumeBlockDevice(path, name, bytes, mode)
+}
+
+func findVMVolumeBlockDevice(ctx context.Context, name string, bytes uint64, mode int) (*os.File, error) {
+	paths, err := filepath.Glob("/dev/zd*")
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !zvolDevice.MatchString(path) {
+			continue
+		}
+		file, err := openVMVolumeBlockDevice(path, name, bytes, unix.O_RDONLY)
+		if err != nil {
+			continue
+		}
+		if mode == unix.O_RDONLY {
+			return file, nil
+		}
+		writable, err := openVMVolumeBlockDevice(path, name, bytes, mode)
+		file.Close()
+		return writable, err
+	}
+	return nil, ErrZFSUnavailable
+}
+
+func openVMVolumeBlockDevice(path, name string, bytes uint64, mode int) (*os.File, error) {
 	if !zvolDevice.MatchString(path) {
 		return nil, ErrZFSUnavailable
 	}

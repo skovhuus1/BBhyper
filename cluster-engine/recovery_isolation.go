@@ -88,8 +88,7 @@ func normalizeRecoveryWriterInventory(input RecoveryWriterInventory, inspector N
 	return input, nil
 }
 
-func (record clusterRecoveryRecord) physicalWriters() []string {
-	claim := record.Claim
+func (claim ArchivedQuorumClaim) physicalWriters() []string {
 	ownership := claim.Ownership
 	required := append(slices.Clone(claim.PriorWriters), ownership.Claim.Owner.NodeID)
 	if ownership.Pending != nil {
@@ -102,81 +101,39 @@ func (record clusterRecoveryRecord) physicalWriters() []string {
 }
 
 func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, inventory RecoveryWriterInventory) (recoveryIsolationScope, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	prefix := ownershipPrefix + inventory.ClusterID + "/"
-	response, err := s.kv.Get(ctx, prefix, clientv3.WithPrefix())
+	catalog, err := s.recoveryCatalog(ctx, inventory.ClusterID)
 	if err != nil {
-		return recoveryIsolationScope{}, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+		return recoveryIsolationScope{}, err
 	}
-	if response.Header == nil || response.Header.ClusterId != s.clusterID || inventory.TargetEtcd != s.clusterID {
-		return recoveryIsolationScope{}, ErrConsensusIdentity
+	if catalog.seal.ArchiveSHA256 != inventory.ArchiveSHA256 || catalog.seal.SourceEtcd != inventory.SourceEtcd ||
+		catalog.seal.TargetEtcd != inventory.TargetEtcd {
+		return recoveryIsolationScope{}, ErrOwnershipRecoveryHeld
 	}
 	known := make(map[string]bool, len(inventory.RetiredWriters))
 	for _, writer := range inventory.RetiredWriters {
 		known[writer.NodeID] = true
 	}
-
-	var scope recoveryIsolationScope
-	var seal QuorumRecoveryHold
-	records := 0
-	claims := make(map[string]Claim)
-	writers := make(map[string]RecoveryActivation)
-	for _, kv := range response.Kvs {
-		if kv.Lease != 0 {
-			return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
-		}
-		if string(kv.Key) == clusterRecoverySeal(inventory.ClusterID) {
-			if len(kv.Value) > 1024 || json.Unmarshal(kv.Value, &seal) != nil {
-				return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
-			}
-			scope.seal = kv.Value
-			continue
-		}
-		id := strings.TrimPrefix(string(kv.Key), prefix)
-		if vmID, recovered := strings.CutPrefix(id, recoveredWriterPath); recovered {
-			var writer RecoveryActivation
-			if !uuidPattern.MatchString(vmID) || kv.ModRevision <= 0 || len(kv.Value) > 16<<10 || json.Unmarshal(kv.Value, &writer) != nil {
-				return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
-			}
-			writers[vmID] = writer
-			if vmID == inventory.TakeoverVM {
-				scope.target = recoveryIsolationTarget{Claim: writer.Claim, Revision: kv.ModRevision}
-			}
-			continue
-		}
-		var record clusterRecoveryRecord
-		vm := VM{ClusterID: inventory.ClusterID, ID: id}
-		if len(kv.Value) > 16<<10 || json.Unmarshal(kv.Value, &record) != nil ||
-			record.Version != 1 || !record.Claim.valid(vm) {
-			return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
-		}
-		ownership := record.Claim.Ownership
+	for _, record := range catalog.archived {
 		for _, node := range record.physicalWriters() {
 			if !known[node] {
 				return recoveryIsolationScope{}, fmt.Errorf("%w: node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node)
 			}
 		}
-		claims[id] = ownership.Claim
-		records++
 	}
-	if !seal.Complete || seal.Version != 1 || seal.ClusterID != inventory.ClusterID ||
-		seal.ArchiveSHA256 != inventory.ArchiveSHA256 || seal.SourceEtcd != inventory.SourceEtcd ||
-		seal.TargetEtcd != inventory.TargetEtcd || seal.Claims != records {
-		return recoveryIsolationScope{}, ErrOwnershipRecoveryHeld
-	}
-	for id, writer := range writers {
-		if !writer.valid(VM{ClusterID: inventory.ClusterID, ID: id}, seal) || writer.Previous != claims[id] {
-			return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
-		}
-		for _, retired := range writer.RetiredWriters {
-			if !known[retired] {
-				return recoveryIsolationScope{}, fmt.Errorf("%w: previously retired node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, retired)
+	for _, writer := range catalog.activated {
+		for _, node := range writer.activation.RetiredWriters {
+			if !known[node] {
+				return recoveryIsolationScope{}, fmt.Errorf("%w: previously retired node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node)
 			}
 		}
 	}
-	if inventory.TakeoverVM != "" && (scope.target.Revision <= 0 || !known[scope.target.Claim.Owner.NodeID]) {
-		return recoveryIsolationScope{}, fmt.Errorf("%w: the takeover inventory must include the VM's current writer", ErrQuorumRecoveryIsolation)
+	scope := recoveryIsolationScope{seal: catalog.sealRecord.Value}
+	if inventory.TakeoverVM != "" {
+		writer, ok := catalog.activated[inventory.TakeoverVM]
+		if !ok || !known[writer.activation.Claim.Owner.NodeID] {
+			return recoveryIsolationScope{}, fmt.Errorf("%w: the takeover inventory must include the VM's current writer", ErrQuorumRecoveryIsolation)
+		}
+		scope.target = recoveryIsolationTarget{Claim: writer.activation.Claim, Revision: writer.revision}
 	}
 	return scope, nil
 }

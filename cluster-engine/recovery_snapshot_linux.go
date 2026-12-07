@@ -128,7 +128,7 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 			move = Handoff{ID: writer.LastRestart.ID, Previous: writer.LastRestart.From, Destination: writer.Claim.Owner}
 			evidence = "quorum-restart:" + writer.LastRestart.IsolationReceipt
 		}
-		prior := append((clusterRecoveryRecord{Claim: old}).physicalWriters(), writer.RetiredWriters...)
+		prior := append(old.physicalWriters(), writer.RetiredWriters...)
 		slices.Sort(prior)
 		claim := ArchivedQuorumClaim{Revision: release.revision, Ownership: Ownership{Claim: writer.Claim,
 			Fenced: &FenceProof{Handoff: move, Evidence: evidence}}, PriorWriters: slices.Compact(prior)}

@@ -206,9 +206,37 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 			}
 		}
 	}
+	if mode == "quorum_readiness" {
+		run("zfs", "set", "readonly=on", volume.Dataset)
+		args := []string{"metadata", "verify-recovered-vm", "--vm", previous.VM.ID}
+		if result, err := exec.CommandContext(ctx, compute, args...).CombinedOutput(); err == nil || !strings.Contains(string(result), "read-only") {
+			t.Fatalf("read-only system disk passed verification: %v\n%s", err, result)
+		}
+		run("zfs", "set", "readonly=off", volume.Dataset)
+	}
 	run(compute, "start", previous.VM.ID)
 	verifyNativeGuestBoot(t, ctx, previous.VM.ID)
 	switch mode {
+	case "quorum_readiness":
+		pid := run("systemctl", "show", "-p", "MainPID", "--value", unit)
+		var evidence RecoveryVMEvidence
+		check(json.Unmarshal(run(compute, "metadata", "verify-recovered-vm", "--vm", previous.VM.ID), &evidence))
+		if evidence.Writer != expected || evidence.Disk.Volume != volume.Ref || evidence.WriterRevision <= 0 ||
+			!validRecoveryDigest(evidence.DefinitionRevision) {
+			t.Fatalf("receipt does not match the live guest and original disk: %+v", evidence)
+		}
+		var report RecoveryReadiness
+		check(json.Unmarshal(run(compute, "metadata", "recovery-readiness", "--cluster", previous.VM.ClusterID), &report))
+		if len(report.VMs) != 1 || report.Verified != 1 || report.VMs[0].State != "verified" {
+			t.Fatalf("recovery report has no verification for the live guest: %+v", report)
+		}
+		if strings.TrimSpace(string(pid)) == "0" || string(pid) != string(run("systemctl", "show", "-p", "MainPID", "--value", unit)) {
+			t.Fatal("verifying the original disk restarted the running guest")
+		}
+		if err := store.Authorize(ctx, expected); !errors.Is(err, ErrOwnershipRecoveryHeld) {
+			t.Fatalf("VM verification prematurely released the cluster hold: %v", err)
+		}
+		t.Log("BBHYPER_QUORUM_RECOVERY_LIVE_VM_VERIFIED_OK")
 	case "quorum_restart":
 		t.Log("BBHYPER_QUORUM_ARCHIVE_VM_BOOTED_AFTER_PLANNED_RESTART")
 	case "quorum_takeover":

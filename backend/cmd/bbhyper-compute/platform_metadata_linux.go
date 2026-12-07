@@ -19,7 +19,7 @@ import (
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|restart-recovered-vm|recover-management|recover-quorum|attest-quorum-isolation|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|restart-recovered-vm|verify-recovered-vm|recovery-readiness|recover-management|recover-quorum|attest-quorum-isolation|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -32,6 +32,10 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return recoverPlatformVM(ctx, args[1:])
 	case "restart-recovered-vm":
 		return restartRecoveredPlatformVM(ctx, args[1:])
+	case "verify-recovered-vm":
+		return verifyRecoveredPlatformVM(ctx, args[1:])
+	case "recovery-readiness":
+		return readPlatformRecoveryReadiness(ctx, args[1:])
 	case "recover-management":
 		return recoverPlatformManagement(ctx, args[1:])
 	case "recover-quorum":
@@ -54,6 +58,38 @@ func platformMetadata(ctx context.Context, args []string) error {
 	default:
 		return usage
 	}
+}
+
+func verifyRecoveredPlatformVM(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata verify-recovered-vm", flag.ContinueOnError)
+	vm := flags.String("vm", "", "Registered recovered VM UUID")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || !compute.ValidID(*vm) {
+		return errors.New("provide --vm with the recovered VM UUID")
+	}
+	receipt, err := compute.VerifyRecoveredVM(ctx, *vm)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(receipt)
+}
+
+func readPlatformRecoveryReadiness(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata recovery-readiness", flag.ContinueOnError)
+	clusterID := flags.String("cluster", "", "Logical cluster UUID undergoing recovery")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || !compute.ValidID(*clusterID) {
+		return errors.New("provide --cluster with the logical cluster UUID")
+	}
+	report, err := compute.ReadLocalRecoveryReadiness(ctx, *clusterID)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(report)
 }
 
 func restartRecoveredPlatformVM(ctx context.Context, args []string) error {

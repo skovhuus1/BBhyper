@@ -1233,6 +1233,17 @@ bbhyper-compute metadata attest-quorum-isolation \
 
 Kvitteringen viser den aktuelle ejer og ejerskabsrevision i quorum. BBHyper afviser den, hvis ejerskabet har ændret sig undervejs. Brug proceduren for genregistrering med `metadata recover-vm --isolation-receipt "$NY_ISOLATION"` og VM’ens nyeste arkiv fra den seneste ejer. Tilføj `--source-stopped --apply`, når lager og tilslutninger er klar. Quorum kontrollerer isoleringen igen og tildeler den næste ejerskabsgeneration. VM’en registreres stoppet til manuel opstart på erstatningsværten. Andre VM’er følger hver deres ejerskab og gendannelsesstatus.
 
+#### Gennemgå VM’erne før normal drift
+
+Brug værten med den aktuelle skriveadgang til at registrere en kontrol af VM’ens definition, netværk og oprindelige skrivbare systemdisk. Kontrollen kan køres med gæsten i drift. Quorum gemmer værtens opstarts-id, ejerskabsrevisionen og tidspunktet for kontrollen.
+
+```bash
+bbhyper-compute metadata verify-recovered-vm --vm "$VM_ID"
+bbhyper-compute metadata recovery-readiness --cluster "$KLYNGE_ID"
+```
+
+Rapporten viser alle VM’er fra quorumsnapshottet. `awaiting-recovery` betyder, at VM’en stadig mangler en gendannet ejer. `restart-held` viser et aktivt genstartspunkt, og `awaiting-verification` betyder, at den aktuelle ejer eller revision mangler sin kontrol. `verified` betyder, at quorum har en kvittering for den aktuelle ejer og revision. En ændring af ejerskabet kræver en ny kontrol. Kør kontrollen igen efter en lokal ændring af VM-definitionen. Gendannelsesspærringen gælder fortsat efter registrering af kvitteringerne.
+
 ### Gendan management på en ny installation
 
 Installér Alt-i-én på den nye systemdisk med samme BBHyper-version som arkivet eller en nyere version. Lad installationskontoen være uregistreret i panelet. Sørg for, at den mistede master er slukket. Brug arkivets betroede SHA-256, offline-nøglen og det oprindelige node-id.

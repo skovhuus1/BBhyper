@@ -55,6 +55,32 @@ func RestartHostRecoveryWriter(ctx context.Context, phase RecoveryRestartPhase, 
 	})
 }
 
+// VerifyRecoveredHostVM publishes evidence only from the registered physical
+// writer's current boot. Compute keeps the original disk open across the write.
+func VerifyRecoveredHostVM(ctx context.Context, node NodeBoot, request RecoveryVMVerification) (RecoveryVMEvidence, error) {
+	if os.Geteuid() != 0 || !node.valid() || request.Writer.Owner != node || !request.Writer.Valid() {
+		return RecoveryVMEvidence{}, ErrQuorumRecoveryVerification
+	}
+	store, closeStore, err := openHostRecoveryStore(ctx, node.NodeID, request.Writer.VM.ClusterID)
+	if err != nil {
+		return RecoveryVMEvidence{}, err
+	}
+	defer closeStore()
+	return store.verifyRecoveryVM(ctx, request)
+}
+
+func ReadHostRecoveryReadiness(ctx context.Context, node NodeBoot, clusterID string) (RecoveryReadiness, error) {
+	if os.Geteuid() != 0 || !node.valid() || !uuidPattern.MatchString(clusterID) {
+		return RecoveryReadiness{}, ErrQuorumRecoveryVerification
+	}
+	store, closeStore, err := openHostRecoveryStore(ctx, node.NodeID, clusterID)
+	if err != nil {
+		return RecoveryReadiness{}, err
+	}
+	defer closeStore()
+	return store.recoveryReadiness(ctx, clusterID)
+}
+
 func openHostRecoveryStore(ctx context.Context, nodeID, clusterID string) (*OwnershipStore, func() error, error) {
 	config, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, nodeID, clusterID)
 	if err != nil {

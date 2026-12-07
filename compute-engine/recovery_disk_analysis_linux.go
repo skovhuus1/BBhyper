@@ -167,11 +167,21 @@ func recoveryQCOW2Header(file *os.File, fileBytes int64) RecoveryDiskAnalysis {
 	return report
 }
 
+func recoveryAnalysisDisk(view *backupDiskView) (diskToolSandbox, string) {
+	return diskToolSandbox{socketDirectory: view.work}, "nbd+unix:///?socket=" + diskToolSocketDirectory + "/" + backupViewSocket
+}
+
 func checkRecoveryQCOW2(ctx context.Context, file *os.File, info unix.Stat_t, report *RecoveryDiskAnalysis) {
 	report.Check = "unavailable"
-	sandbox := diskToolSandbox{credential: backupDiskOwner(openDiskImport{info: info}), readOnlySource: true}
-	// Never pass -r. The check must preserve the image even when its header marks it dirty.
-	command := sandbox.command(ctx, []*os.File{file}, imageTool, "check", "--output=json", "-f", "qcow2", diskToolReadOnlySource)
+	// Export the image file's bytes as raw data. The QCOW2 parser only sees
+	// the read-only export and cannot access the original file descriptor.
+	view, err := openReadOnlyDiskView(ctx, openDiskImport{file: file, info: info}, "raw", "")
+	if err != nil {
+		return
+	}
+	defer view.Close()
+	sandbox, source := recoveryAnalysisDisk(view)
+	command := sandbox.command(ctx, nil, imageTool, "check", "--output=json", "-f", "qcow2", source)
 	output, err := command.Output()
 	code := 0
 	if err != nil {
@@ -182,11 +192,12 @@ func checkRecoveryQCOW2(ctx context.Context, file *os.File, info unix.Stat_t, re
 		code = failure.ExitCode()
 	}
 	var counts struct {
+		Format      string `json:"format"`
 		Errors      uint64 `json:"check-errors"`
 		Corruptions uint64 `json:"corruptions"`
 		Leaks       uint64 `json:"leaks"`
 	}
-	if json.Unmarshal(output, &counts) != nil || counts.Errors > 0 {
+	if json.Unmarshal(output, &counts) != nil || counts.Format != "qcow2" || counts.Errors > 0 {
 		return
 	}
 	switch {

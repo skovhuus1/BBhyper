@@ -70,13 +70,22 @@ func TestNativeRecoveryQCOW2Analysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox := diskToolSandbox{credential: backupDiskOwner(openDiskImport{info: info}), readOnlySource: true}
-	blocked := sandbox.command(t.Context(), []*os.File{file}, imageTool, "resize", "-f", "qcow2", diskToolReadOnlySource, "+1M")
-	if output, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("Read-only file system")) {
-		file.Close()
-		t.Fatalf("the sandbox did not enforce a read-only mount: %v: %s", err, output)
-	}
+	view, err := openReadOnlyDiskView(t.Context(), openDiskImport{file: file, info: info}, "raw", "")
 	file.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox, source := recoveryAnalysisDisk(view)
+	if _, err := sandbox.image(t.Context(), nil, "info", "--output=json", "-f", "qcow2", source); err != nil {
+		view.Close()
+		t.Fatalf("cannot read the exported image: %v", err)
+	}
+	write := sandbox.command(t.Context(), nil, "/usr/bin/qemu-io", "-f", "raw", "-c", "write -P 0 0 512", source)
+	output, err := write.CombinedOutput()
+	view.Close()
+	if err == nil {
+		t.Fatalf("the raw export accepted a write: %s", output)
+	}
 	if !bytes.Equal(snapshot, read(healthyPath)) || healthy.Revision != recoveryTestRevision(t, healthyPath) {
 		t.Fatal("the metadata check changed the source image")
 	}

@@ -36,7 +36,11 @@ type backupDiskView struct {
 	done   <-chan error
 }
 
-func openBackupDiskView(ctx context.Context, disk openDiskImport, bitmap string) (_ *backupDiskView, err error) {
+func openBackupDiskView(ctx context.Context, disk openDiskImport, bitmap string) (*backupDiskView, error) {
+	return openReadOnlyDiskView(ctx, disk, "qcow2", bitmap)
+}
+
+func openReadOnlyDiskView(ctx context.Context, disk openDiskImport, format, bitmap string) (_ *backupDiskView, err error) {
 	work, err := os.MkdirTemp("/tmp", "bbh-backup-")
 	if err != nil {
 		return nil, err
@@ -62,7 +66,7 @@ func openBackupDiskView(ctx context.Context, disk openDiskImport, bitmap string)
 	}
 	defer socket.Close()
 	sandbox := diskToolSandbox{credential: backupDiskOwner(disk), socketActivation: true}
-	args := []string{"--read-only", "--persistent", "--shared=2", "--format=qcow2"}
+	args := []string{"--read-only", "--persistent", "--shared=2", "--format=" + format}
 	if bitmap != "" {
 		args = append(args, "--bitmap="+bitmap)
 	}

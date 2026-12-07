@@ -90,6 +90,25 @@ def rolling_storage_health(guid):
     return result
 
 
+def rolling_activation_health(vm, operation):
+    require(str(uuid.UUID(operation)) == operation, "Expected a canonical migration op")
+    journal = Path("/etc/bbhyper/vms")
+    marker = journal / f".live-destination-{vm}-{operation}.json"
+    adopted = journal / f".live-disk-adoption-{operation}.json"
+    output = command("journalctl", "--no-pager", "-o", "cat", "-u", "bbh-agent.service", "-n", "200")
+    attempts = []
+    for line in output.splitlines():
+        if "Live migration destination activation failed" in line and f"handoff={operation}" in line:
+            fields = re.search(r" stage=([a-z-]+) cause=([A-Za-z0-9._*-]+)", line)
+            if fields:
+                attempts.append({"stage": fields[1], "cause": fields[2]})
+    record = json.loads(marker.read_text()) if marker.is_file() else {}
+    return {"running": destination_running(Path(f"/run/bbhyper-guest-{vm}")),
+            "unit": unit_status(vm)["ActiveState"], "diskAdoptionWritten": adopted.is_file(),
+            "activationMarked": bool(record), "activationConfirmed": record.get("confirmed") is True,
+            "attempts": attempts}
+
+
 def managed_disk(vm, pool, guid, definition, capacity=1 << 30):
     expected = definition["zfsVolume"]
     dataset = f"{pool}/bbhyper-vm-{vm}"
@@ -255,6 +274,9 @@ def main(options):
         return
     if options["action"] == "rolling-storage-health":
         print(json.dumps(rolling_storage_health(options["pool"])))
+        return
+    if options["action"] == "rolling-activation-health":
+        print(json.dumps(rolling_activation_health(vm, options["operation"])))
         return
     if options["action"] == "boot":
         version = command("/usr/lib/bbhyper/bbhyper-agent", "--version")

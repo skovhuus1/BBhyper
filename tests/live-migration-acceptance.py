@@ -707,7 +707,7 @@ def report_rolling_destination_failure(api, job, source, target):
     print("BBHYPER_ROLLING_LAB_DESTINATION_FAILURE", json.dumps(report), flush=True)
 
 
-def report_rolling_evacuations(api, job):
+def report_rolling_evacuations(api, job, hosts):
     def job_state(entry):
         return {key: entry.get(key) for key in ("id", "kind", "status", "phase", "errorCode")} | {
             "events": [{key: event.get(key) for key in ("status", "detail")}
@@ -725,11 +725,22 @@ def report_rolling_evacuations(api, job):
             for move in (evacuation.get("result") or {}).get("moves", []):
                 migration_id = uuid.UUID(move["jobId"])
                 migration, _ = api.request(f"/api/v1/jobs/{migration_id}")
-                report["migrations"].append(job_state(migration) | {
+                detail = job_state(migration) | {
                     "destinationHostId": move.get("destinationHostId"),
                     "vmId": move.get("vmId"),
                     "state": move.get("state"),
-                })
+                }
+                host = hosts.get(move.get("destinationHostId"))
+                if host and host.vm == move.get("vmId") and migration["status"] != "completed":
+                    try:
+                        output = subprocess.check_output(
+                            host.invocation("rolling-activation-health", operation=str(migration_id)),
+                            stdin=subprocess.DEVNULL, text=True, timeout=16,
+                        )
+                        detail["activation"] = json.loads(output)
+                    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, OSError) as error:
+                        detail["activationError"] = type(error).__name__
+                report["migrations"].append(detail)
         except (RuntimeError, ValueError, KeyError, OSError) as error:
             report["observationError"] = type(error).__name__
         print("BBHYPER_ROLLING_LAB_EVACUATION_FAILURE", json.dumps(report), flush=True)
@@ -788,7 +799,7 @@ def rolling_evidence(args, api, source, target, before, operation, witness):
     except (RuntimeError, TimeoutError):
         with contextlib.suppress(RuntimeError, ValueError, KeyError, OSError):
             failed, _ = api.request(location)
-            report_rolling_evacuations(api, failed)
+            report_rolling_evacuations(api, failed, {host.id: host for host in ordered})
             report_rolling_destination_failure(api, failed, source, target)
             report_rolling_storage_failure(api, failed, {host.id: host for host in ordered})
         raise

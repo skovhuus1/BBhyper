@@ -320,7 +320,7 @@ func TestNativeLiveMigrationDestinationActivation(t *testing.T) {
 		adopted = true
 		return nil
 	}
-	err := resumeLiveMigrationDestination(t.Context(), fixture.input, fixture.journal, fixture.socket, fixture.unit, adopt)
+	err := resumeLiveMigrationDestination(t.Context(), fixture.input, fixture.journal, fixture.socket, fixture.unit, adopt, func(string) {})
 	switch fixture.action {
 	case "before-completion", "wrong-invocation", "wrong-operation":
 		if !errors.Is(err, ErrLiveMigrationDestination) {

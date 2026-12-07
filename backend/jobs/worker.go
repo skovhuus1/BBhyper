@@ -304,6 +304,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == RestoreBackup {
 		return s.runBackupRestore(ctx, job)
 	}
+	if job.Kind == RestoreBackupDisk {
+		return s.runBackupDiskRestore(ctx, job)
+	}
 	if job.Kind == CheckBackup {
 		return s.runBackupCheck(ctx, job)
 	}
@@ -472,7 +475,7 @@ func unknownResult(kind string) string {
 	if kind == FilesystemSnapshotRestore {
 		return filesystemRestoreUnconfirmed
 	}
-	if kind == RestoreBackup {
+	if kind == RestoreBackup || kind == RestoreBackupDisk {
 		return "backup_restore_unknown"
 	}
 	if kind == CheckBackup {
@@ -614,6 +617,9 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == RestoreBackup && backup.RestoreFailure(input.Code) {
 			return input.Code, false
 		}
+		if kind == RestoreBackupDisk && backup.DiskRestoreFailure(input.Code) {
+			return input.Code, false
+		}
 		if kind == CheckBackup && backup.RestoreCheckFailure(input.Code) {
 			return input.Code, false
 		}
@@ -642,6 +648,8 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_snapshot_restore", filesystemRestorePermission, filesystemRestoreUnconfirmed:
 			return input.Code, false
 		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout":
+			return input.Code, false
+		case "invalid_backup_disk_restore", "backup_disk_restore_unavailable":
 			return input.Code, false
 		case "invalid_backup_check", "backup_check_conflict", "backup_check_unknown":
 			return input.Code, false

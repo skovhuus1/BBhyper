@@ -1,0 +1,15 @@
+[Unit]
+Description=BBHyper backup disk restore %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-disk-restore-job %i
+ProtectSystem=strict
+ReadWritePaths=/etc/bbhyper/vms /var/lib/bbhyper/content/disk-import
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

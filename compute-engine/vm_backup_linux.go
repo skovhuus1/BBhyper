@@ -384,12 +384,18 @@ func RestoreBackupDisk(ctx context.Context, point *backup.Point, diskID, target 
 	if err != nil {
 		return DiskConversion{}, err
 	}
-	return restoreBackupDisk(ctx, point, entry, capacity, target)
+	return restoreBackupDisk(ctx, point, entry, capacity, backupDiskOutput{path: target})
 }
 
-func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, capacity uint64, target string) (DiskConversion, error) {
+type backupDiskOutput struct {
+	path    string
+	prepare func(*os.File) error
+	confirm func() error
+}
+
+func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, capacity uint64, output backupDiskOutput) (DiskConversion, error) {
 	if entry.Name == backup.DiskIndexName {
-		root, name, err := openDiskConversionTarget(target)
+		root, name, err := openDiskConversionTarget(output.path)
 		if err != nil {
 			return DiskConversion{}, err
 		}
@@ -410,6 +416,8 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 		}
 		source := diskConverterInput(file, info)
 		source.format, source.driver, source.managedSnapshots = "raw", "raw", false
+		source.prepareOutput = output.prepare
+		source.checkBeforePublish = output.confirm
 		return convertOpenDiskAt(ctx, source, capacity, root, name)
 	}
 	file, err := point.OpenVerified(ctx, entry)
@@ -422,8 +430,17 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 		return DiskConversion{}, err
 	}
 	source := diskConverterInput(file, info)
-	source.checkBeforePublish = func() error { return backup.CheckFile(ctx, file, entry) }
-	return convertOpenDisk(ctx, source, capacity, target)
+	source.checkBeforePublish = func() error {
+		if err := backup.CheckFile(ctx, file, entry); err != nil {
+			return err
+		}
+		if output.confirm != nil {
+			return output.confirm()
+		}
+		return nil
+	}
+	source.prepareOutput = output.prepare
+	return convertOpenDisk(ctx, source, capacity, output.path)
 }
 
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
@@ -564,7 +581,7 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 	var result DiskConversion
 	for _, entry := range point.Manifest.Files {
 		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
-			result, err = restoreBackupDisk(ctx, point, entry, point.Manifest.VirtualBytes, filepath.Join(stage, backup.DiskName))
+			result, err = restoreBackupDisk(ctx, point, entry, point.Manifest.VirtualBytes, backupDiskOutput{path: filepath.Join(stage, backup.DiskName)})
 			if err != nil {
 				return DiskConversion{}, err
 			}

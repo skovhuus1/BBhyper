@@ -110,6 +110,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	manifestDigest := strings.Repeat("a", 64)
 	pointSource := backup.VerificationRequest{RepositoryID: repositoryID, PointID: pointID, ManifestSHA256: manifestDigest}
 	dataDiskID := compute.NewID()
+	diskRestoreStorageID := compute.NewID()
 	var backupFileRequests atomic.Int32
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
 	retentionJobID, protectionJobID, collectionJobID := compute.NewID(), compute.NewID(), compute.NewID()
@@ -124,6 +125,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var latestSnapshotGeneration atomic.Pointer[string]
 	var latestSnapshotPlan atomic.Pointer[string]
 	var restoreCalls atomic.Int32
+	var diskRestoreCalls atomic.Int32
 	var checkCalls atomic.Int32
 	var copyCalls atomic.Int32
 	var latestCreatedPoint atomic.Pointer[string]
@@ -155,9 +157,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMRestoreNetworkMapping: true,
-				BackupFileRecovery:      true,
-				VMBackupCheckSchedule:   true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
+				VMRestoreNetworkMapping: true, VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true,
+				BackupFileRecovery:    true,
+				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
 				{Kind: "host", ExternalID: agentID, Name: "Backup fixture", Node: "backup-fixture", Status: "online"},
@@ -356,6 +358,29 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				RestoreRequest: input, VMID: id, VMName: input.Name, RestoredAt: time.Now().UTC(), VirtualBytes: 512,
 			}}, nil
 		},
+		RestoreBackupDisk: func(_ context.Context, id string, input backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error) {
+			if input.RepositoryID != repositoryID || input.PointID != pointID || input.ManifestSHA256 != manifestDigest {
+				return backup.DiskRestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+			}
+			if input.DiskID != dataDiskID {
+				return backup.DiskRestoreStatus{State: "failed", ErrorCode: "backup_data_disk_missing"}, nil
+			}
+			if input.StorageID != diskRestoreStorageID {
+				return backup.DiskRestoreStatus{State: "failed", ErrorCode: "backup_disk_restore_storage_unavailable"}, nil
+			}
+			if diskRestoreCalls.Add(1) == 1 {
+				return backup.DiskRestoreStatus{State: "pending"}, nil
+			}
+			return backup.DiskRestoreStatus{State: "completed", Receipt: &backup.DiskRestoreReceipt{
+				DiskRestoreRequest: input, DiskName: backup.RestoredDiskName(id), RestoredAt: time.Now().UTC(), VirtualBytes: 2 << 30,
+				StorageName: "ci-usb", Directory: "/mnt/bbhyper-backup-volumes/ci-usb/" + backup.DiskRestoreDirectory,
+			}}, nil
+		},
+		ListLocalBackupStorage: func(context.Context, string, struct{}) ([]backup.LocalBackupStorage, error) {
+			return []backup.LocalBackupStorage{{
+				ID: diskRestoreStorageID, Name: "ci-usb", FreeBytes: 3 << 30, CapacityBytes: 4 << 30, ExternalDrive: true,
+			}}, nil
+		},
 		CreateBackup: func(_ context.Context, id string, input backup.CreationRequest) (backup.CreationStatus, error) {
 			if input.RepositoryID != repositoryID || input.VMID != vmID || input.Revision != vmRevision {
 				return backup.CreationStatus{State: "failed", ErrorCode: "vm_revision_changed"}, nil
@@ -460,6 +485,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(err)
 	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
 		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup, RestoreBackup: inventoryService.RestoreBackup,
+		RestoreBackupDisk:  inventoryService.RestoreBackupDisk,
 		RetainBackups:      inventoryService.RunBackupRetention,
 		CheckBackup:        inventoryService.CheckBackup,
 		CopyBackup:         inventoryService.CopyBackup,
@@ -858,6 +884,27 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusAccepted)
 	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusAccepted)
 	postPath(restoreURL, backupSession, restore(restoreID, destinationGeneration), true, http.StatusConflict)
+	diskRestoreURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/disk-restores"
+	diskStorageURL := "/api/v1/hosts/" + host + "/backup-disk-restore-targets"
+	read(diskStorageURL, readOnlySession, http.StatusForbidden)
+	read(diskStorageURL, otherSession, http.StatusNotFound)
+	var diskTargets []backup.LocalBackupStorage
+	must(json.Unmarshal(read(diskStorageURL, backupSession, http.StatusOK), &diskTargets))
+	if len(diskTargets) != 1 || diskTargets[0].ID != diskRestoreStorageID || !diskTargets[0].ExternalDrive {
+		t.Fatalf("unexpected disk restore targets: %+v", diskTargets)
+	}
+	diskRestoreID := compute.NewID()
+	diskRestore := map[string]string{"id": diskRestoreID, "manifestSha256": manifestDigest, "diskId": dataDiskID, "storageId": diskRestoreStorageID}
+	postPath(diskRestoreURL, readOnlySession, diskRestore, true, http.StatusForbidden)
+	postPath(diskRestoreURL, backupSession, diskRestore, false, http.StatusForbidden)
+	postPath(diskRestoreURL, otherSession, diskRestore, true, http.StatusNotFound)
+	postPath(diskRestoreURL, backupSession, diskRestore, true, http.StatusAccepted)
+	postPath(diskRestoreURL, backupSession, diskRestore, true, http.StatusAccepted)
+	diskRestore["diskId"] = compute.NewID()
+	postPath(diskRestoreURL, backupSession, diskRestore, true, http.StatusConflict)
+	missingDiskRestoreID := compute.NewID()
+	diskRestore["id"] = missingDiskRestoreID
+	postPath(diskRestoreURL, backupSession, diskRestore, true, http.StatusAccepted)
 	checkURL := catalogURL + "/" + repositoryID + "/points/" + pointID + "/checks"
 	checkID, appFailureID := compute.NewID(), compute.NewID()
 	check := func(id, argument string, timeout int) map[string]any {
@@ -885,7 +932,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		jobService.Run(worker, log, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.RestoreBackup, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.RestoreBackup, jobs.RestoreBackupDisk, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
 	}()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(15 * time.Second)
@@ -1010,6 +1057,33 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	if !registered {
 		t.Fatal("the restored VM was not refreshed into the host inventory")
 	}
+	t.Run("restore disk through management", func(t *testing.T) {
+		var foreign []jobs.Job
+		must(json.Unmarshal(read(diskRestoreURL, otherSession, http.StatusOK), &foreign))
+		if len(foreign) != 0 {
+			t.Fatalf("disk restore history crossed the organization boundary: %+v", foreign)
+		}
+		for until := time.Now().Add(15 * time.Second); ; {
+			var history []jobs.Job
+			must(json.Unmarshal(read(diskRestoreURL, backupSession, http.StatusOK), &history))
+			completed := slices.IndexFunc(history, func(job jobs.Job) bool { return job.ID == diskRestoreID && job.Status == "completed" })
+			failed := slices.IndexFunc(history, func(job jobs.Job) bool { return job.ID == missingDiskRestoreID && job.Status == "failed" })
+			if completed >= 0 && failed >= 0 {
+				var receipt backup.DiskRestoreReceipt
+				must(json.Unmarshal(history[completed].Result, &receipt))
+				if receipt.DiskID != dataDiskID || receipt.DiskName != backup.RestoredDiskName(diskRestoreID) ||
+					receipt.StorageID != diskRestoreStorageID || receipt.StorageName != "ci-usb" || receipt.Directory != "/mnt/bbhyper-backup-volumes/ci-usb/"+backup.DiskRestoreDirectory ||
+					receipt.VirtualBytes != 2<<30 || history[failed].ErrorCode != "backup_data_disk_missing" || diskRestoreCalls.Load() < 2 {
+					t.Fatalf("disk restore receipt or behavior differs: %+v, %+v", receipt, history)
+				}
+				return
+			}
+			if time.Now().After(until) {
+				t.Fatalf("disk restore jobs did not settle: %+v", history)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 	awaitCheck := func(id, status, appStatus, errorCode string) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)

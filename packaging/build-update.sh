@@ -36,6 +36,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-retention@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-create@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-restore@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-disk-restore@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check-fetch@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check-remote@.service" \

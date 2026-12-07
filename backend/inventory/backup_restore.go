@@ -49,3 +49,12 @@ func (s *Service) RestoreBackup(ctx context.Context, organization, host, job str
 	}
 	return result, err
 }
+
+func (s *Service) RestoreBackupDisk(ctx context.Context, organization, host, job string, input backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.DiskRestoreStatus{}, err
+	}
+	defer client.Close()
+	return client.RestoreBackupDisk(ctx, expected, job, input)
+}

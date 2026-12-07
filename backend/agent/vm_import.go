@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"os/exec"
+	"log/slog"
 	"runtime"
 	"strconv"
 	"time"
@@ -25,22 +25,20 @@ func (l Linux) PreviewDiskImport(ctx context.Context, _ string, query DiskImport
 	if !compute.VMImportReady() {
 		return compute.DiskImportSource{}, VMError{"vm_import_unavailable"}
 	}
-	// The agent restricts its mount namespace. Preview in a short-lived,
-	// read-only service so Bubblewrap can establish its own isolated procfs.
-	probe, cancel := context.WithTimeout(ctx, 22*time.Second)
-	defer cancel()
-	args := []string{"--quiet", "--wait", "--pipe", "--collect",
-		"-p", "Type=oneshot", "-p", "TimeoutStartSec=18s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
-		"-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-		"--", "/usr/lib/bbhyper/bbhyper-compute", "vm-import-preview"}
+	// Offline appliances may have only systemd's private control socket.
+	args := []string{"vm-import-preview"}
 	if query.Export == (compute.VMImportExport{}) {
 		args = append(args, query.Name)
 	} else {
 		args = append(args, query.Export.ID, strconv.FormatInt(query.Export.Artifact.Bytes, 10), query.Export.Artifact.SHA256)
 	}
-	cmd := exec.CommandContext(probe, "/usr/bin/systemd-run", args...)
-	data, err := cmd.Output()
+	probe, cancel := context.WithTimeout(ctx, 22*time.Second)
+	defer cancel()
+	sandbox := &systemServiceSandbox{privateTmp: true, stopOnCancel: true, resultLimit: 64 << 10}
+	data, reason, err := runLocalSystemService(probe, defaultNodeUpdateTransactions, nil,
+		18*time.Second, sandbox, "/usr/lib/bbhyper/bbhyper-compute", args...)
 	if err != nil {
+		slog.Warn("Cannot preview a disk for VM import", "error", err, "detail", reason)
 		return compute.DiskImportSource{}, err
 	}
 	var result compute.DiskImportPreview

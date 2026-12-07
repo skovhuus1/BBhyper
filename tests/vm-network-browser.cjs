@@ -17,7 +17,7 @@ async function check(browser, language, width) {
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
-      recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
+      recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   let firstMemoryAttempt = true;
@@ -25,6 +25,7 @@ async function check(browser, language, width) {
   let canReadRecoveryDisks = true;
   let canCreateRecovery = false;
   const recoveryRequests = [];
+  let firstFileBrowse = true;
   let recoveryReads = 0;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
@@ -57,6 +58,35 @@ async function check(browser, language, width) {
         }
         assert.deepEqual(source, { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", revision: gen("f") });
         return reply({ source, header: "requires-backing", check: "not-run", backingName: "base.qcow2", version: 3, virtualBytes: 2 ** 32 });
+      }
+      if (pathname === "/api/v1/hosts/host/storage/recovery-disk-files") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.ok(canReadRecoveryDisks);
+        const { source, action, device, pathBase64, offset } = request.postDataJSON();
+        assert.deepEqual(source, { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", revision: gen("e") });
+        if (action === "filesystems") {
+          if (firstFileBrowse) {
+            firstFileBrowse = false;
+            return reply({ code: "recovery_disk_files_unavailable" }, 503);
+          }
+          return reply({ action, filesystems: [{ device: "/dev/sda1", type: "ext4" }] });
+        }
+        assert.equal(device, "/dev/sda1");
+        const path = Buffer.from(pathBase64, "base64");
+        if (path.equals(Buffer.from("/dokumenter/\xff", "latin1"))) return reply({ action, kind: "file" });
+        if (action === "entry") {
+          assert.equal(path.toString(), "/dokumenter");
+          return reply({ action, kind: "directory" });
+        }
+        assert.equal(action, "directory");
+        if (path.toString() === "/") {
+          assert.equal(offset ?? 0, 0);
+          return reply({ action, entries: [{ name: "dokumenter" }] });
+        }
+        assert.equal(path.toString(), "/dokumenter");
+        if (offset === 200) return reply({ action, entries: [{ name: "sidste.txt" }] });
+        return reply({ action, nextOffset: 200, entries: [{ name: "�", nameBase64: "/w==" }] });
       }
       if (pathname === "/api/v1/hosts/host/disk-imports") {
         assert.equal(request.method(), "POST");
@@ -351,6 +381,23 @@ async function check(browser, language, width) {
     await diagnostic.getByText(t("Kræver en referencedisk", "Requires a backing image"), { exact: true }).waitFor();
     await diagnostic.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
     assert.equal(await inspect.evaluate(button => button === document.activeElement), true);
+    const browse = retired.getByRole("button", { name: t("Gennemse filer", "Browse files"), exact: true });
+    await browse.press("Enter");
+    const files = recovery.getByRole("region", { name: t("Filer på", "Files on") + " disk.qcow2" });
+    await files.getByRole("alert").waitFor();
+    await files.getByRole("button", { name: t("Prøv igen", "Retry"), exact: true }).press("Enter");
+    await files.getByRole("button", { name: "/dev/sda1 · ext4", exact: true }).press("Enter");
+    await files.getByRole("button", { name: "dokumenter", exact: true }).press("Enter");
+    await files.getByRole("button", { name: "�", exact: true }).press("Enter");
+    await files.getByText(t("Almindelig fil", "Regular file"), { exact: false }).waitFor();
+    await files.getByRole("button", { name: t("Næste side", "Next page"), exact: true }).press("Enter");
+    await files.getByRole("button", { name: "sidste.txt", exact: true }).waitFor();
+    await files.getByRole("button", { name: t("Forrige side", "Previous page"), exact: true }).press("Enter");
+    await files.getByRole("button", { name: "�", exact: true }).waitFor();
+    await files.getByRole("button", { name: t("Op ét niveau", "Parent folder"), exact: true }).press("Enter");
+    await files.getByRole("button", { name: "dokumenter", exact: true }).waitFor();
+    await files.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
+    assert.equal(await browse.evaluate(button => button === document.activeElement), true);
     await retired.getByRole("button", { name: t("Analysér disk", "Inspect disk"), exact: true }).press("Enter");
     await diagnostic.getByText(t("Viser den gyldige GPT-reservetabel. Den primære tabel kunne ikke bekræftes.",
       "Showing the valid backup GPT. The primary table could not be verified."), { exact: true }).waitFor();
@@ -384,6 +431,7 @@ async function check(browser, language, width) {
     await recovery.getByText("4 GiB", { exact: true }).waitFor();
     assert.equal(await recover.count(), 0);
     assert.equal(await inspect.count(), 1);
+    assert.equal(await browse.count(), 1);
     canReadRecoveryDisks = false;
     await page.reload();
     await storagePage.click();

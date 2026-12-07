@@ -169,6 +169,13 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			return compute.RecoveryDiskAnalysis{Source: input, Header: "standalone", Check: "consistent",
 				Version: 3, VirtualBytes: 1 << 30}, nil
 		},
+		BrowseRecoveryDisk: func(_ context.Context, id string, query compute.RecoveryDiskFileQuery) (compute.RecoveryDiskFilePage, error) {
+			if id != agentID || query.Source != recoveryAnalysis {
+				return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
+			}
+			return compute.RecoveryDiskFilePage{Action: query.Action,
+				Filesystems: []compute.BackupFilesystem{{Device: "/dev/sda1", Type: "ext4"}}}, nil
+		},
 		TestS3Connection: func(_ context.Context, id string, input backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
 			if id != agentID || input != s3Connection {
 				return backup.S3RepositoryCheck{}, agent.VMError{Code: "backup_s3_connection_failed"}
@@ -497,6 +504,19 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(mutate(http.MethodPost, analysisURL, backupSession, recoveryAnalysis, true, http.StatusOK), &report))
 	if recoveryInspections.Load() != 2 || !report.ValidFor(recoveryAnalysis) || report.Check != "consistent" {
 		t.Fatalf("the node inspection was not delivered by mTLS: %+v", report)
+	}
+	browseURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-files"
+	browse := compute.RecoveryDiskFileQuery{Source: recoveryAnalysis, Action: "filesystems"}
+	postPath(browseURL, backupSession, browse, false, http.StatusForbidden)
+	postPath(browseURL, readOnlySession, browse, true, http.StatusForbidden)
+	postPath(browseURL, otherSession, browse, true, http.StatusNotFound)
+	postPath(browseURL, backupSession, compute.RecoveryDiskFileQuery{Source: recoveryAnalysis, Action: "directory",
+		Device: "/dev/sda1", PathBase64: base64.StdEncoding.EncodeToString([]byte("/../escape"))}, true, http.StatusBadRequest)
+	postPath(browseURL, backupSession, compute.RecoveryDiskFileQuery{Source: stale, Action: "filesystems"}, true, http.StatusConflict)
+	var filePage compute.RecoveryDiskFilePage
+	must(json.Unmarshal(mutate(http.MethodPost, browseURL, backupSession, browse, true, http.StatusOK), &filePage))
+	if !filePage.ValidFor(browse) || len(filePage.Filesystems) != 1 || filePage.Filesystems[0].Device != "/dev/sda1" {
+		t.Fatalf("the node file browser was not delivered by mTLS: %+v", filePage)
 	}
 	connectionURL, registrationURL := catalogURL+"/s3/test", catalogURL+"/s3"
 	postPath(connectionURL, setupSession, s3Connection, false, http.StatusForbidden)

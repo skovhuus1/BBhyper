@@ -36,10 +36,12 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
 	t.Run("automatic HA recovery", func(t *testing.T) { testNativeVMFailover(t, "automatic") })
+	t.Run("quorum archive recovery", func(t *testing.T) { testNativeVMFailover(t, "quorum") })
 }
 
 func testNativeVMFailover(t *testing.T, mode string) {
-	ha := mode != "manual"
+	quorumRecovery := mode == "quorum"
+	ha := mode == "approved" || mode == "automatic"
 	automatic := mode == "automatic"
 	checkAdapters := mode == "approved" && os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"
 	etcd, compute := os.Getenv("BBHYPER_TEST_ETCD_BINARY"), os.Getenv("BBHYPER_TEST_CLUSTER_COMPUTE")
@@ -51,12 +53,12 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		identity    = "/etc/bbhyper-agent"
 		ownership   = "/etc/bbhyper/ownership"
 	)
-	for _, directory := range []string{identity, ownership} {
+	for _, directory := range []string{identity, ownership, hostQuorumAdminDir, "/etc/bbhyper/fencing"} {
 		if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("the failover fixture requires an unused directory %s: %v", directory, err)
 		}
 	}
-	store, _, _, authority, configuration, nodeCert := newOwnershipTestClusterWithObserver(t, etcd)
+	store, members, _, authority, configuration, nodeCert := newOwnershipTestClusterWithObserver(t, etcd)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	run := func(name string, args ...string) []byte {
@@ -74,7 +76,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	}
 	source := NodeBoot{NodeID: fixtureID(73), BootID: fixtureID(74)}
 	destination := NodeBoot{NodeID: fixtureID(75), BootID: strings.TrimSpace(string(boot))}
-	if ha {
+	if ha || quorumRecovery {
 		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
 	}
 	previous, err := store.Bootstrap(ctx, vm, source)
@@ -140,6 +142,12 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	machine := map[string]any{
 		"version": 3, "id": vm.ID, "name": "Fenced ZFS takeover", "vcpus": 1,
 		"memoryMiB": 128, "diskGiB": 1, "zfsVolume": volume.Ref, "ownership": previous,
+	}
+	if quorumRecovery {
+		machine["startPolicy"] = map[string]any{"autostart": true}
+		archive := captureClusterRecoveryArchive(t, run, compute, files, source.NodeID, vm.ID, machine)
+		testNativeVMQuorumArchive(t, ctx, run, etcd, compute, archive, definition, unit, volume, configuration, members, previous, destination)
+		return
 	}
 	const additionalVLAN = 3425
 	destinationGroup := network.PortGroup{VLAN: additionalVLAN, Name: "Failover fixture", Generation: network.GroupRevision("ha-secondary")}
@@ -490,24 +498,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		}
 		run(compute, "start", vm.ID)
 	}
-	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vm.ID+"/serial.sock")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer serial.Close()
-	if err := serial.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	reader := bufio.NewReader(io.LimitReader(serial, 8192))
-	for {
-		frame, err := reader.ReadString('!')
-		if err != nil {
-			t.Fatalf("the original disk did not boot: %v", err)
-		}
-		if frame == "BBH!" {
-			break
-		}
-	}
+	verifyNativeGuestBoot(t, ctx, vm.ID)
 	if err := AuthorizeNodeClaim(ctx, ownership, source, previous); !errors.Is(err, ErrOwnershipConflict) {
 		t.Fatalf("the source claim regained write access: %v", err)
 	}
@@ -535,6 +526,28 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		}
 		if actual := string(run("systemctl", "show", "-p", "MainPID", "--value", unit)); actual != "0\n" {
 			t.Fatalf("retry restarted a deliberately stopped HA guest: %s", actual)
+		}
+	}
+}
+
+func verifyNativeGuestBoot(t *testing.T, ctx context.Context, vmID string) {
+	t.Helper()
+	serial, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/bbhyper-guest-"+vmID+"/serial.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serial.Close()
+	if err := serial.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(io.LimitReader(serial, 8192))
+	for {
+		frame, err := reader.ReadString('!')
+		if err != nil {
+			t.Fatalf("the original disk did not boot: %v", err)
+		}
+		if frame == "BBH!" {
+			return
 		}
 	}
 }

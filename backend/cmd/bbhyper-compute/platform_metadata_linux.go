@@ -11,6 +11,7 @@ import (
 
 	"filippo.io/age"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/compute-engine"
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
@@ -31,13 +32,28 @@ func platformMetadata(ctx context.Context, args []string) error {
 func capturePlatformMetadata(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("metadata capture", flag.ContinueOnError)
 	output := flags.String("output", "", "Absolute path of a new encrypted backup")
+	repository := flags.String("repository", "", "Registered local or mounted backup repository UUID")
+	generation := flags.String("id", "", "Generation UUID to reuse when resuming a repository backup")
 	publicKey := flags.String("recipient", "", "Offline X25519 age recipient")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	recipient, err := age.ParseX25519Recipient(*publicKey)
-	if err != nil || flags.NArg() != 0 || *output == "" {
-		return errors.New("provide a valid age recipient and a new backup path")
+	if err != nil || flags.NArg() != 0 || (*output == "") == (*repository == "") {
+		return errors.New("provide a valid age recipient and either a new backup path or a registered repository")
+	}
+	if *repository != "" {
+		if !compute.ValidID(*repository) || !compute.ValidID(*generation) {
+			return errors.New("provide a registered repository UUID and a new generation UUID with --id")
+		}
+		result, err := backup.CaptureRegisteredPlatformMetadata(ctx, *repository, *generation, recipient)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	if *generation != "" {
+		return errors.New("--id is only available with --repository")
 	}
 	result, err := backup.CapturePlatformMetadata(ctx, *output, recipient)
 	if err != nil {

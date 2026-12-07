@@ -1067,6 +1067,13 @@ bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTA
 
 Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
 
+For et registreret lokalt eller monteret backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
+
+```bash
+bbhyper-compute metadata capture --repository "$BACKUPMÅL_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+```
+
 Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash

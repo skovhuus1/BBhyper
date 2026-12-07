@@ -1313,13 +1313,14 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Krypteret arkiv, offline-verifikation og klargøring er afprøvet. Automatisk backup og aktivering på en geninstalleret vært afventer.
+- Test — Krypteret arkiv, publicering på et lokalt backupmål og klargøring er afprøvet. Automatisk backup og aktivering på en geninstalleret vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
 - Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.
 - Verifikationsbevis — Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.
+- Verifikationsbevis — Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt.
 
 **Acceptkriterier**
 

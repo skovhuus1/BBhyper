@@ -248,7 +248,9 @@ sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinu
 
 Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.
 
-Byg derefter `go test -c -o /sti/til/metadata.test ./backup-engine` og kør `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` på en testvært med Docker. Prøven opretter to isolerede PostgreSQL 17-instanser. Den gemmer en VM-lagerkobling og dens adgangspolitik, krypterer databaseudtrækket sammen med nodekonfigurationen, og gendanner data på den anden instans. Begge containere fjernes efter prøven.
+Kør `sudo /sti/til/metadata.test -test.v -test.run '^TestPlatformMetadataRepositoryPublishesVerifiedGeneration$'` med testbinæren fra `go test -c -o /sti/til/metadata.test ./backup-engine`. Prøven verificerer den publicerede generation, gentager en operation med samme id og bekræfter, at tidligere backup kan læses efter en afbrydelse eller et forsøg, der overskrider kapaciteten.
+
+Kør derefter `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` på en testvært med Docker. Prøven opretter to isolerede PostgreSQL 17-instanser. Den gemmer en VM-lagerkobling og dens adgangspolitik, krypterer databaseudtrækket sammen med nodekonfigurationen, og gendanner data på den anden instans. Begge containere fjernes efter prøven.
 
 ## Prøv installation og genstart af alle værtsroller
 

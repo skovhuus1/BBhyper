@@ -79,7 +79,7 @@ func storedBackupBytes(ctx context.Context, root *os.Root) (uint64, error) {
 		}
 		if name, _, nested := strings.Cut(path, "/"); !nested {
 			point := strings.TrimPrefix(strings.TrimPrefix(name, retiredPointPrefix), ".partial-")
-			if name != chunkDirectory && !ValidID(point) {
+			if name != chunkDirectory && name != platformMetadataShelf && !ValidID(point) {
 				if entry.IsDir() {
 					return fs.SkipDir
 				}

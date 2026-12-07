@@ -87,25 +87,29 @@ func (header PlatformMetadataHeader) valid() bool {
 
 // CapturePlatformMetadata creates an encrypted archive without writing a plaintext database export.
 func CapturePlatformMetadata(ctx context.Context, output string, recipient age.Recipient) (PlatformMetadataReceipt, error) {
-	header, err := localPlatformMetadataHeader()
+	header, dump, err := localPlatformMetadataSource(ctx)
 	if err != nil {
 		return PlatformMetadataReceipt{}, err
 	}
-	var dump func(io.Writer) error
-	if header.Database {
-		dump = func(output io.Writer) error {
-			command := exec.CommandContext(ctx, "/usr/sbin/runuser", "-u", "bbhyper", "--",
-				"/usr/bin/pg_dump", "--format=custom", "--no-password",
-				"--dbname=postgresql:///bbhyper?host=/var/run/postgresql&user=bbhyper")
-			command.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
-			command.Stdout = output
-			if err := command.Run(); err != nil {
-				return fmt.Errorf("export the management database: %w", err)
-			}
-			return nil
-		}
-	}
 	return capturePlatformMetadata(ctx, "/", output, header, recipient, dump)
+}
+
+func localPlatformMetadataSource(ctx context.Context) (PlatformMetadataHeader, func(io.Writer) error, error) {
+	header, err := localPlatformMetadataHeader()
+	if err != nil || !header.Database {
+		return header, nil, err
+	}
+	return header, func(output io.Writer) error {
+		command := exec.CommandContext(ctx, "/usr/sbin/runuser", "-u", "bbhyper", "--",
+			"/usr/bin/pg_dump", "--format=custom", "--no-password",
+			"--dbname=postgresql:///bbhyper?host=/var/run/postgresql&user=bbhyper")
+		command.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+		command.Stdout = output
+		if err := command.Run(); err != nil {
+			return fmt.Errorf("export the management database: %w", err)
+		}
+		return nil
+	}, nil
 }
 
 func localPlatformMetadataHeader() (PlatformMetadataHeader, error) {
@@ -131,7 +135,7 @@ func localPlatformMetadataHeader() (PlatformMetadataHeader, error) {
 
 func capturePlatformMetadata(ctx context.Context, root, output string, header PlatformMetadataHeader,
 	recipient age.Recipient, dump func(io.Writer) error) (PlatformMetadataReceipt, error) {
-	if !header.valid() || recipient == nil || header.Database != (dump != nil) || !filepath.IsAbs(output) {
+	if !filepath.IsAbs(output) {
 		return PlatformMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
 	dir, err := filepath.EvalSymlinks(filepath.Dir(output))
@@ -150,12 +154,8 @@ func capturePlatformMetadata(ctx context.Context, root, output string, header Pl
 	defer os.Remove(target.Name())
 	defer target.Close()
 
-	digest := sha256.New()
-	contents, err := writePlatformMetadata(ctx, io.MultiWriter(target, digest), root, header, recipient, dump)
+	receipt, err := writeEncryptedPlatformFile(ctx, target, root, header, recipient, dump)
 	if err != nil {
-		return PlatformMetadataReceipt{}, err
-	}
-	if err := ctx.Err(); err != nil {
 		return PlatformMetadataReceipt{}, err
 	}
 	if err := target.Sync(); err != nil {
@@ -165,6 +165,22 @@ func capturePlatformMetadata(ctx context.Context, root, output string, header Pl
 		return PlatformMetadataReceipt{}, err
 	}
 	if err := publishPlatformMetadata(target.Name(), output); err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func writeEncryptedPlatformFile(ctx context.Context, target io.Writer, root string, header PlatformMetadataHeader,
+	recipient age.Recipient, dump func(io.Writer) error) (PlatformMetadataReceipt, error) {
+	if !header.valid() || recipient == nil || header.Database != (dump != nil) {
+		return PlatformMetadataReceipt{}, ErrPlatformMetadataIntegrity
+	}
+	digest := sha256.New()
+	contents, err := writePlatformMetadata(ctx, io.MultiWriter(target, digest), root, header, recipient, dump)
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return PlatformMetadataReceipt{}, err
 	}
 	return PlatformMetadataReceipt{PlatformMetadataHeader: header, SHA256: hex.EncodeToString(digest.Sum(nil)),

@@ -28,4 +28,5 @@ jobs:
         run: |
           go test -v ./backup-engine -run '^TestPlatformMetadata'
           go test -c -o "$RUNNER_TEMP/metadata.test" ./backup-engine
+          sudo "$RUNNER_TEMP/metadata.test" -test.v -test.run '^TestPlatformMetadataRepositoryPublishesVerifiedGeneration$'
           bash tests/platform-metadata-postgres.sh "$RUNNER_TEMP/metadata.test"

@@ -2238,10 +2238,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Krypteret arkiv, offline-verifikation og klargøring er afprøvet. Automatisk backup og aktivering på en geninstalleret vært afventer.",
+      "testStatus": "Krypteret arkiv, publicering på et lokalt backupmål og klargøring er afprøvet. Automatisk backup og aktivering på en geninstalleret vært afventer.",
       "validationEvidence": [
         "På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.",
-        "Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse."
+        "Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.",
+        "Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej",

@@ -176,16 +176,44 @@ func graphicalSocketForMonitor(socket string) string {
 	return filepath.Join(filepath.Dir(socket), "vnc.sock")
 }
 
+var errMonitorGreeting = errors.New("invalid QMP server greeting")
+
 func withMonitor(ctx context.Context, socket string, operation func(*qmp) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	monitor, closeMonitor, err := openMonitor(ctx, socket)
+	if errors.Is(err, errMonitorGreeting) {
+		// Reconnect once if QEMU closed the stream or sent a stale frame while
+		// replacing the previous client. No command has been sent yet.
+		retry := time.NewTimer(25 * time.Millisecond)
+		defer retry.Stop()
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-retry.C:
+		}
+		monitor, closeMonitor, err = openMonitor(ctx, socket)
+	}
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer closeMonitor()
+	if err := monitor.call("qmp_capabilities", nil); err != nil {
+		return err
+	}
+	return operation(monitor)
+}
+
+func openMonitor(ctx context.Context, socket string) (*qmp, func(), error) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return nil, nil, err
+	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
+	closeMonitor := func() {
+		stop()
+		_ = conn.Close()
+	}
 	monitor := &qmp{
 		conn:    conn,
 		request: json.NewEncoder(conn),
@@ -193,15 +221,17 @@ func withMonitor(ctx context.Context, socket string, operation func(*qmp) error)
 	}
 	var greeting reply
 	if err := monitor.reply.Decode(&greeting); err != nil {
-		return err
+		closeMonitor()
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			err = errors.Join(errMonitorGreeting, err)
+		}
+		return nil, nil, err
 	}
 	if len(greeting.QMP) == 0 || string(greeting.QMP) == "null" {
-		return errors.New("invalid QMP server greeting")
+		closeMonitor()
+		return nil, nil, errMonitorGreeting
 	}
-	if err := monitor.call("qmp_capabilities", nil); err != nil {
-		return err
-	}
-	return operation(monitor)
+	return monitor, closeMonitor, nil
 }
 
 func (m *qmp) call(command string, result any) error {

@@ -96,10 +96,12 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 	must(os.WriteFile(filepath.Join(tree, "bevis.bin"), proof, 0600))
 	data, dataEntry := makeDisk(DataDiskName(dataID), 1<<30, "", tree)
 	disk := PointDataDisk{ID: dataID, Slot: 2, SizeGiB: 1}
+	var dataDisks [MaxDataDisks]PointDataDisk
+	dataDisks[disk.Slot-1] = disk
 	meta, err := json.Marshal(map[string]any{
 		"version": 1, "id": vmID, "name": "Offsite disk fixture", "vcpus": 1, "memoryMiB": 384, "diskGiB": 1,
 		"importedDisk":       map[string]any{"request": systemEntry.SHA256, "sourceFormat": "raw", "virtualBytes": systemBytes},
-		"dataDiskController": true, "dataDisks": []PointDataDisk{disk},
+		"dataDiskController": true, "dataDisks": dataDisks,
 	})
 	must(err)
 	point, err := stage.Seal(Manifest{Version: Version, ID: pointID, VMID: vmID, CreatedAt: time.Now().UTC(),
@@ -277,17 +279,19 @@ func restoreOffsiteVMThroughHTTPS(t *testing.T, ctx context.Context, request fun
 	saved, err := os.ReadFile(definition)
 	requireOffsiteTest(t, err)
 	var vm struct {
-		ID        string          `json:"id"`
-		Name      string          `json:"name"`
-		DataDisks []PointDataDisk `json:"dataDisks"`
+		ID        string                      `json:"id"`
+		Name      string                      `json:"name"`
+		DataDisks [MaxDataDisks]PointDataDisk `json:"dataDisks"`
 	}
 	requireOffsiteTest(t, json.Unmarshal(saved, &vm))
-	if vm.ID != id || vm.Name != name || len(vm.DataDisks) != 1 || vm.DataDisks[0].ID == original.ID ||
-		vm.DataDisks[0].Slot != original.Slot || vm.DataDisks[0].SizeGiB != original.SizeGiB {
+	restoredDisk := vm.DataDisks[original.Slot-1]
+	var expectedDisks [MaxDataDisks]PointDataDisk
+	expectedDisks[original.Slot-1] = PointDataDisk{ID: restoredDisk.ID, Slot: original.Slot, SizeGiB: original.SizeGiB}
+	if vm.ID != id || vm.Name != name || !ValidID(restoredDisk.ID) || restoredDisk.ID == original.ID || vm.DataDisks != expectedDisks {
 		t.Fatalf("the restored VM lost its disk identity or topology: %+v", vm)
 	}
 	restoredSystem := filepath.Join(state, DiskName)
-	restoredData := filepath.Join(state, DataDiskName(vm.DataDisks[0].ID))
+	restoredData := filepath.Join(state, DataDiskName(restoredDisk.ID))
 	runOffsiteTestCommand(t, ctx, "/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", system, restoredSystem)
 	runOffsiteTestCommand(t, ctx, "/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", data, restoredData)
 	t.Log("the new VM retained both disks from the verified archive")

@@ -1314,13 +1314,14 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Diskidentifikation er afprøvet med lokale QCOW2-filer og en skrivebeskyttet genimporteret OpenZFS-pulje. Klargøring og gendannelse af platformens metadata afventer.
+- Test — Diskidentifikation er afprøvet med lokale QCOW2-filer og en skrivebeskyttet genimporteret OpenZFS-pulje. En VM rekonstrueret fra en lokal systemdisk er startet i QEMU. Klargøring og gendannelse af platformens metadata afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
 - Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
 - Verifikationsbevis — Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).
+- Verifikationsbevis — På gamer-pc’en startede QEMU en ny VM uden netværk fra en selvstændig kopi af en lokal systemdisk. Prøven bekræftede uændret kilde og sikker gentagelse med samme nye UUID.
 - Verifikationsbevis — Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.
 
 **Acceptkriterier**

@@ -262,6 +262,8 @@ Kør `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativ
 
 Go-prøven for ZFS kontrollerer, at volumen-id og pulje-id bevares, at migrationsmærkede volumener vises til analyse, og at volumener uden BBHyper-ejer udelades. Den native prøve eksporterer en disponibel spejlet pulje og importerer den skrivebeskyttet. Den bekræftede det genfundne volumen, skrivebeskyttelsen, den oprindelige snapshotidentitet og diskens testdata. [Native OpenZFS-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591). PostgreSQL-prøven `TestBackupCatalogOrganizationAccess` bruger en TLS-vært til at afprøve godkendt opslag, manglende session, manglende gendannelsesrettighed og fremmed organisation.
 
+På Gamer-pc’en oprettede `TestNativeReconstructVMFromLocalRecoveryDisk` en ny VM med samme logiske kapacitet og frakoblet netværk. Prøven sammenlignede kopiens diskindhold, kontrollerede at kilden var byte for byte uændret, gentog importen med samme UUID efter at have fjernet adgang til kilden og startede kopien i QEMU til gæstens serielle bootmarkør. Kør den med `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativeReconstructVMFromLocalRecoveryDisk$'` på Linux med QEMU, binutils og bubblewrap.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

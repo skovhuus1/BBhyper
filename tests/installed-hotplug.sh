@@ -63,18 +63,24 @@ PYTHON
 }
 
 read_hotplug_guest() {
-    local phase=$1 offset=$2 cpu=$3 memory=$4 mac=$5 disks=$6
-    python3 - "$hotplug_serial" "$phase" "$offset" "$cpu" "$memory" "$mac" "$disks" <<'PYTHON'
+    local phase=$1 offset=$2 cpu=$3 memory=$4 mac=$5 disks=$6 budget=120
+    # Firmware and early Linux boot on nested KVM can use most of two
+    # minutes before the guest starts sending readiness markers.
+    case "$phase" in
+        baseline|restarted) budget=240 ;;
+    esac
+    if python3 - "$hotplug_serial" "$phase" "$offset" "$cpu" "$memory" "$mac" "$disks" "$budget" <<'PYTHON'
 from collections import deque
 import sys
 import time
 from uuid import UUID
 
-path, phase, offset, cpu, memory, mac, disks = sys.argv[1:]
+path, phase, offset, cpu, memory, mac, disks, budget = sys.argv[1:]
 required = {"BBH_DISK_DATA_PRESENT"}
 if disks == "two":
     required.add("BBH_DISK_SECOND_PRESENT")
-deadline = time.monotonic() + 120
+started = time.monotonic()
+deadline = started + int(budget)
 boot = None
 cpu_ready = network_ready = False
 memory_kib = 0
@@ -113,13 +119,20 @@ with open(path, "rb") as serial:
             elif marker == "BBH_HOTPLUG_PROBE":
                 network_ready = not mac or mac in values
             if cpu_ready and memory_kib >= int(memory) and network_ready and written == required:
+                print(f"VM hotplug guest ready ({phase}) after {time.monotonic() - started:.1f}s", file=sys.stderr)
                 print(boot, memory_kib)
                 raise SystemExit(0)
 
 for line in recent:
     print(f"VM hotplug serial ({phase}): {line}", file=sys.stderr)
-raise RuntimeError(f"Guest did not confirm the requested hardware ({phase}): {boot=}, {cpu_ready=}, {memory_kib=}, {network_ready=}, {written=}")
+raise RuntimeError(f"Guest did not confirm the requested hardware ({phase} after {budget}s): "
+                   f"{boot=}, {cpu_ready=}, {memory_kib=}, {network_ready=}, {written=}")
 PYTHON
+    then
+        return 0
+    fi
+    guest_boot_diagnostics "$hotplug_vm" >&2 || true
+    return 1
 }
 
 unsupported=$(< /proc/sys/kernel/random/uuid)

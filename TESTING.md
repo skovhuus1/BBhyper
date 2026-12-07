@@ -247,7 +247,7 @@ sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinu
 
 ## Afprøv hotplug på en installeret vært
 
-Byg gæstens prøve-ISO fra BBHyper-mediets Linux-kerne på en disponibel Linux-vært med nested KVM. Installationsprøven bruger værtsagent, opgavekø og det samme HTTPS-API som panelet. Den bekræfter et afslag på en kørende VM uden diskkontroller og prøver derefter vCPU, RAM, netkort og datadiske på samme Linux-gæst. Gæsten rapporterer ændringerne med uændret opstarts-id. Efter genstart kontrolleres begge diskskrivninger igen. En gentaget diskopgave skal give samme resultat.
+Byg gæstens prøve-ISO fra BBHyper-mediets Linux-kerne på en disponibel Linux-vært med nested KVM. Installationsprøven bruger værtsagent, opgavekø og det samme HTTPS-API som panelet. Den bekræfter et afslag på en kørende VM uden diskkontroller og prøver derefter vCPU, RAM, netkort og datadiske på samme Linux-gæst. Gæsten rapporterer ændringerne med uændret opstarts-id. Efter genstart kontrolleres begge diskskrivninger igen. En gentaget diskopgave skal give samme resultat. Kold gæsteopstart i det indlejrede miljø har en frist på 240 sekunder. Ved fejl gemmes de seneste serielle linjer og QEMU-status med skærmbillede.
 
 ~~~bash
 sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh installed-hotplug.iso BBHyper-amd64.iso

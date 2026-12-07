@@ -1074,6 +1074,16 @@ bbhyper-compute metadata capture --repository "$BACKUPMÅL_ID" --id "$GENERATION
   --recipient "$OFFENTLIG_MODTAGER"
 ```
 
+For daglig backup skal du vælge et registreret backupmål og aktivere timeren som root på den relevante vært. Timeren kører kl. 02.15 UTC med en spredning på op til fire minutter. Hvis en kørsel afbrydes eller målet er optaget, prøver tjenesten igen. En gentagelse samme UTC-dag genbruger den verificerede generation på samme mål med samme nøgle.
+
+```bash
+bbhyper-compute metadata schedule --repository "$BACKUPMÅL_ID" --recipient "$OFFENTLIG_MODTAGER"
+systemctl list-timers bbh-platform-metadata.timer
+journalctl -u bbh-platform-metadata.service
+```
+
+Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
+
 Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash

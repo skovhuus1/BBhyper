@@ -15,7 +15,7 @@ import (
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -24,6 +24,17 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return capturePlatformMetadata(ctx, args[1:])
 	case "verify", "stage":
 		return examinePlatformMetadata(ctx, args[0], args[1:])
+	case "schedule":
+		return configureScheduledPlatformMetadata(ctx, args[1:])
+	case "run-scheduled":
+		if len(args) != 1 {
+			return usage
+		}
+		receipt, err := compute.RunScheduledPlatformMetadata(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
 	default:
 		return usage
 	}
@@ -60,6 +71,23 @@ func capturePlatformMetadata(ctx context.Context, args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func configureScheduledPlatformMetadata(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata schedule", flag.ContinueOnError)
+	repository := flags.String("repository", "", "Registered local or mounted backup repository UUID")
+	publicKey := flags.String("recipient", "", "Offline X25519 age recipient")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	recipient, err := age.ParseX25519Recipient(*publicKey)
+	if err != nil || flags.NArg() != 0 || !compute.ValidID(*repository) {
+		return errors.New("provide a registered repository UUID and a valid age recipient")
+	}
+	if err := compute.ConfigureScheduledPlatformMetadata(ctx, *repository, recipient); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"repository": *repository, "scheduled": true})
 }
 
 func examinePlatformMetadata(ctx context.Context, action string, args []string) error {

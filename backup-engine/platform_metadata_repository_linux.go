@@ -5,6 +5,7 @@ package backup
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,30 @@ func CaptureRegisteredPlatformMetadata(ctx context.Context, repositoryID, genera
 	if err != nil {
 		return RepositoryMetadataReceipt{}, err
 	}
+	return captureRegisteredPlatformMetadata(ctx, repositoryID, generation, header, recipient, dump)
+}
+
+func CaptureScheduledPlatformMetadata(ctx context.Context, repository string, recipient *age.X25519Recipient, now time.Time) (RepositoryMetadataReceipt, error) {
+	header, dump, err := localPlatformMetadataSource(ctx)
+	if err != nil {
+		return RepositoryMetadataReceipt{}, err
+	}
+	if recipient == nil {
+		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
+	}
+	generation := scheduledPlatformMetadataID(header.Node, repository, recipient.String(), now)
+	return captureRegisteredPlatformMetadata(ctx, repository, generation, header, recipient, dump)
+}
+
+func scheduledPlatformMetadataID(node, repository, recipient string, now time.Time) string {
+	digest := sha256.Sum256([]byte("bbhyper-platform-backup-v1\x00" + node + "\x00" + repository + "\x00" + recipient + "\x00" + now.UTC().Format(time.DateOnly)))
+	digest[6] = digest[6]&0x0f | 0x80
+	digest[8] = digest[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])
+}
+
+func captureRegisteredPlatformMetadata(ctx context.Context, repositoryID, generation string, header PlatformMetadataHeader,
+	recipient *age.X25519Recipient, dump func(io.Writer) error) (RepositoryMetadataReceipt, error) {
 	repository, err := OpenRegisteredRepository(repositoryID)
 	if err != nil {
 		return RepositoryMetadataReceipt{}, err

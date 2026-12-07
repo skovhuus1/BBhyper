@@ -45,6 +45,7 @@ var (
 		"etc/bbhyper/management-address",
 		"etc/bbhyper/management-join.json",
 		"etc/bbhyper/manager.env",
+		"etc/bbhyper/metadata-backup.json",
 		"etc/bbhyper/networks",
 		"etc/bbhyper/ownership",
 		"etc/bbhyper/quorum",

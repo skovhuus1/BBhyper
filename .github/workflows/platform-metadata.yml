@@ -6,7 +6,9 @@ on:
       - '.github/workflows/platform-metadata.yml'
       - 'backup-engine/platform_metadata*.go'
       - 'backend/cmd/bbhyper-compute/platform_metadata*.go'
-      - 'tests/platform-metadata-postgres.sh'
+      - 'tests/platform-metadata-*.sh'
+      - 'compute-engine/platform_metadata_schedule*.go'
+      - 'host-os/rootfs/etc/systemd/system/bbh-platform-metadata.*'
   workflow_dispatch:
 
 permissions:
@@ -30,3 +32,7 @@ jobs:
           go test -c -o "$RUNNER_TEMP/metadata.test" ./backup-engine
           sudo "$RUNNER_TEMP/metadata.test" -test.v -test.run '^TestPlatformMetadataRepositoryPublishesVerifiedGeneration$'
           bash tests/platform-metadata-postgres.sh "$RUNNER_TEMP/metadata.test"
+      - name: Kør automatisk metadata-backup med en rigtig systemd-timer
+        run: |
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          sudo bash tests/platform-metadata-systemd.sh "$RUNNER_TEMP/bbhyper-compute"

@@ -165,6 +165,9 @@ func TestNativeBackupFileRecovery(t *testing.T) {
 				t.Fatalf("backup file browser entry: %+v, %v", page, err)
 			}
 			downloads := t.TempDir()
+			if err := os.Chmod(downloads, 0700); err != nil {
+				t.Fatal(err)
+			}
 			request := RecoveryDownloadRequest{ID: NewID(), Query: query}
 			staged, err := prepareRecoveryDownload(t.Context(), downloads, request)
 			if err != nil || !staged.Valid() || staged.RecoveredFile != restored {

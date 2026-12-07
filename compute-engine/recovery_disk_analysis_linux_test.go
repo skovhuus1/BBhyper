@@ -64,7 +64,19 @@ func TestNativeRecoveryQCOW2Analysis(t *testing.T) {
 	}
 	snapshot := read(healthyPath)
 	if report := inspect(healthy); report.Header != "standalone" || report.Check != "consistent" || report.VirtualBytes != 8<<20 {
-		t.Fatalf("standalone disk did not pass the read-only check: %+v", report)
+		file, info, err := openRecoveryAnalysisSource(t.Context(), healthy, definitions, state, runtime)
+		if err != nil {
+			t.Fatalf("cannot reopen the disposable image: %v", err)
+		}
+		view, err := openReadOnlyDiskView(t.Context(), openDiskImport{file: file, info: info}, "raw", "")
+		file.Close()
+		if err != nil {
+			t.Fatalf("standalone disk did not pass the read-only check: %+v. Cannot start the test export: %v", report, err)
+		}
+		defer view.Close()
+		sandbox, source := recoveryAnalysisDisk(view)
+		output, err := sandbox.command(t.Context(), nil, imageTool, "check", "--output=json", "-f", "qcow2", source).CombinedOutput()
+		t.Fatalf("standalone disk did not pass the read-only check: %+v. QEMU: %v: %s", report, err, output)
 	}
 	file, info, err := openRecoveryAnalysisSource(t.Context(), healthy, definitions, state, runtime)
 	if err != nil {

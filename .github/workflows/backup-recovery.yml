@@ -67,11 +67,13 @@ jobs:
             debian:13-slim bash -euc '
               apt-get update -qq
               apt-get install -y --no-install-recommends \
-                bubblewrap guestfish libguestfs-xfs linux-image-amd64 \
+                bubblewrap guestfish libguestfs-xfs linux-image-amd64 qemu-utils \
                 busybox-static cpio grub-pc-bin openssh-sftp-server qemu-guest-agent xorriso xz-utils zstd > /tmp/apt.log 2>&1 || {
                   tail -80 /tmp/apt.log
                   exit 1
                 }
+              BBHYPER_TEST_RECOVERY_DISKS=1 /backup-recovery.test -test.v \
+                -test.run "^TestNativeRecoveryQCOW2Analysis$" -test.timeout 1m
               bash /build-restore-check-guest.sh /tmp/restore-guest.iso
               BBHYPER_TEST_RESTORE_GUEST=/tmp/restore-guest.iso \
                 /backup-recovery.test -test.v -test.run "^TestNative(RestoreHealthCheck|GuestAgentChannel|VMBootOrder|QEMUCPUTopology)$" -test.timeout 5m

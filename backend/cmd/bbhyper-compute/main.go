@@ -304,6 +304,8 @@ func run(ctx context.Context, args []string) error {
 		return reconstructVM(ctx, args[1:])
 	case "recovery-files":
 		return recoveryDiskFiles(ctx, args[1:])
+	case "recovery-browse":
+		return recoveryBrowse(ctx, args[1:])
 	case "recovery-inspect":
 		flags := flag.NewFlagSet("recovery-inspect", flag.ContinueOnError)
 		var source compute.RecoveryDiskAnalysisRequest

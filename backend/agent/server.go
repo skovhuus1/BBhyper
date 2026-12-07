@@ -99,6 +99,7 @@ type NativeOperations struct {
 	Uplinks                  UplinkOperations
 	ReadRecoveryDisks        func(context.Context, string, struct{}) (compute.RecoveryDiskInventory, error)
 	InspectRecoveryDisk      func(context.Context, string, compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error)
+	BrowseRecoveryDisk       func(context.Context, string, compute.RecoveryDiskFileQuery) (compute.RecoveryDiskFilePage, error)
 	QuorumRecovery           func(context.Context, string, struct{}) (cluster.RecoveryObservation, error)
 	VerifyQuorumRecovery     func(context.Context, string, RecoveryVerificationRequest) (RecoveryVerificationReceipt, error)
 	ReadZFSDatasets          func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
@@ -426,6 +427,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.InspectRecoveryDisk != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-analysis", recoveryDiskAnalysisHandler(agentID, operations.InspectRecoveryDisk))
+	}
+	if operations.BrowseRecoveryDisk != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-files", recoveryDiskBrowseHandler(agentID, operations.BrowseRecoveryDisk))
 	}
 	if operations.ReadRecoveryDisks != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disks",

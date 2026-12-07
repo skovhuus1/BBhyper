@@ -86,6 +86,7 @@ type Capabilities struct {
 	VMCPUHotplug              bool                               `json:"vmCpuHotplug,omitempty"`
 	RecoveryDiskInventory     bool                               `json:"recoveryDiskInventory,omitempty"`
 	RecoveryDiskAnalysis      bool                               `json:"recoveryDiskAnalysis,omitempty"`
+	RecoveryDiskFileBrowse    bool                               `json:"recoveryDiskFileBrowse,omitempty"`
 	RecoveryDiskImport        bool                               `json:"recoveryDiskImport,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
@@ -293,7 +294,7 @@ func (s Snapshot) Validate() error {
 	if (s.Capabilities.VMBackupCheckSchedule || s.Capabilities.VMBackupRemoteCheck) && !s.Capabilities.VMBackupCheck {
 		return ErrProtocol
 	}
-	if s.Capabilities.RecoveryDiskAnalysis && !s.Capabilities.RecoveryDiskInventory ||
+	if (s.Capabilities.RecoveryDiskAnalysis || s.Capabilities.RecoveryDiskFileBrowse) && !s.Capabilities.RecoveryDiskInventory ||
 		s.Capabilities.RecoveryDiskImport && (!s.Capabilities.RecoveryDiskInventory || !s.Capabilities.VMDiskImport) {
 		return ErrProtocol
 	}

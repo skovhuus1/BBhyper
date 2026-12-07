@@ -117,6 +117,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if guestRuntime {
 		result.Capabilities.RecoveryDiskInventory = true
 		result.Capabilities.RecoveryDiskAnalysis = true
+		result.Capabilities.RecoveryDiskFileBrowse = compute.RecoveryDiskFileBrowserReady()
 		result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
 		result.Capabilities.VMBackupOffsiteVerify = compute.VMBackupOffsiteVerificationReady()
 		result.Capabilities.VMBackupRetention = compute.VMBackupRetentionReady()

@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type RecoveryDisk, type RecoveryDiskInventory, type VMImportJob, type VMImportRequest } from "./api";
 import { errorText, type Translate } from "./i18n";
 import RecoveryDiskDiagnostic from "./recovery-disk-analysis";
+import RecoveryFileBrowser from "./recovery-file-browser";
 
-export default function RecoveryDisks({ hostId, current, capacity, t, csrf, analysisCSRF, uefi, onQueued }: {
+export default function RecoveryDisks({ hostId, current, capacity, t, csrf, analysisCSRF, fileCSRF, uefi, onQueued }: {
   hostId: string; current: boolean; capacity: (bytes?: number) => string; t: Translate;
-  csrf?: string; analysisCSRF?: string; uefi: boolean; onQueued: (id: string) => void;
+  csrf?: string; analysisCSRF?: string; fileCSRF?: string; uefi: boolean; onQueued: (id: string) => void;
 }) {
   const title = useId();
   const [request, setRequest] = useState(0);
@@ -13,8 +14,10 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, anal
   const [failure, setFailure] = useState<unknown>(null);
   const [selected, setSelected] = useState<RecoveryDisk>();
   const [analysis, setAnalysis] = useState<RecoveryDisk & { revision: string }>();
+  const [fileDisk, setFileDisk] = useState<RecoveryDisk & { revision: string }>();
   const analysisAction = useRef<HTMLButtonElement>(null);
-  const actions = !!csrf || !!analysisCSRF;
+  const fileAction = useRef<HTMLButtonElement>(null);
+  const actions = !!csrf || !!analysisCSRF || !!fileCSRF;
   const loading = request > 0 && !data && failure === null;
 
   useEffect(() => {
@@ -35,6 +38,7 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, anal
         setData(undefined);
         setSelected(undefined);
         setAnalysis(undefined);
+        setFileDisk(undefined);
         setFailure(null);
         setRequest(value => value + 1);
       }}>{data ? t("Søg igen", "Scan again") : t("Find VM-diske", "Find VM disks")}</button>
@@ -47,6 +51,13 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, anal
       onClose={() => {
         setAnalysis(undefined);
         analysisAction.current?.focus();
+      }} />}
+    {current && fileDisk && fileCSRF && <RecoveryFileBrowser
+      key={fileDisk.vmId + "/" + fileDisk.diskId + "/" + fileDisk.revision}
+      hostId={hostId} disk={fileDisk} csrf={fileCSRF} t={t}
+      onClose={() => {
+        setFileDisk(undefined);
+        fileAction.current?.focus();
       }} />}
     {data && <>
       {data.zfsState === "unavailable" && <p className="field-note">
@@ -75,14 +86,23 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, anal
             </td>
             {actions && <td><div className="recovery-disk-actions">
               {csrf && recoverable(disk) && <button className="secondary" type="button" disabled={!current}
-                onClick={() => { setAnalysis(undefined); setSelected(disk); }}>{t("Gendan som ny VM", "Recover as a new VM")}</button>}
+                onClick={() => { setAnalysis(undefined); setFileDisk(undefined); setSelected(disk); }}>{t("Gendan som ny VM", "Recover as a new VM")}</button>}
               {analysisCSRF && disk.format === "qcow2" && disk.revision && <button className="secondary" type="button" disabled={!current}
                 onClick={event => {
                   if (!disk.revision) return;
                   analysisAction.current = event.currentTarget;
                   setSelected(undefined);
+                  setFileDisk(undefined);
                   setAnalysis({ ...disk, revision: disk.revision });
                 }}>{t("Analysér disk", "Inspect disk")}</button>}
+              {fileCSRF && disk.format === "qcow2" && disk.revision && <button className="secondary" type="button" disabled={!current}
+                onClick={event => {
+                  if (!disk.revision) return;
+                  fileAction.current = event.currentTarget;
+                  setSelected(undefined);
+                  setAnalysis(undefined);
+                  setFileDisk({ ...disk, revision: disk.revision });
+                }}>{t("Gennemse filer", "Browse files")}</button>}
             </div></td>}
           </tr>)}</tbody>
         </table>

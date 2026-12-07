@@ -157,6 +157,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
 		ReadRecoveryDisks:     provider.ReadRecoveryDisks,
 		InspectRecoveryDisk:   provider.InspectRecoveryDisk,
+		BrowseRecoveryDisk:    provider.BrowseRecoveryDisk,
 		QuorumRecovery:        provider.QuorumRecovery,
 		VerifyQuorumRecovery:  provider.VerifyQuorumRecovery,
 		ReadZFSDatasets:       provider.ReadZFSDatasets,

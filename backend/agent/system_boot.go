@@ -25,9 +25,10 @@ func runSystemBootService(ctx context.Context, stateDir string, input []byte, pr
 }
 
 type systemServiceSandbox struct {
-	writablePaths []string
-	privateTmp    bool
-	resultLimit   int64
+	writablePaths  []string
+	privateTmp     bool
+	cacheDirectory string
+	resultLimit    int64
 }
 
 func runLocalSystemService(ctx context.Context, stateDir string, input []byte, timeout time.Duration, sandbox *systemServiceSandbox, program string, args ...string) ([]byte, string, error) {
@@ -57,6 +58,9 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 			"--property=NoNewPrivileges=yes", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+strings.Join(writable, " "))
 		if sandbox.privateTmp {
 			dispatch = append(dispatch, "--property=PrivateTmp=yes")
+		}
+		if sandbox.cacheDirectory != "" {
+			dispatch = append(dispatch, "--property=CacheDirectory="+sandbox.cacheDirectory, "--property=CacheDirectoryMode=0700")
 		}
 	}
 	dispatch = append(dispatch, "--", program)

@@ -39,7 +39,7 @@ func recoveryDiskGuestReader(ctx context.Context, source RecoveryDiskAnalysisReq
 		// Only the isolated QEMU process reads the QCOW2 format. The appliance
 		// mounts guest filesystems over the read-only export of virtual bytes.
 		if recoveryQCOW2Header(file, before.Size).Header != "standalone" {
-			return errors.New("file recovery requires a standalone QCOW2 disk")
+			return ErrRecoveryDiskFileFormat
 		}
 		view, err := openReadOnlyDiskView(operation, openDiskImport{file: file, info: before}, "qcow2", "")
 		if err != nil {
@@ -59,4 +59,57 @@ func recoveryDiskGuestReader(ctx context.Context, source RecoveryDiskAnalysisReq
 		}
 		return current.Close()
 	}
+}
+
+func BrowseRecoveryDisk(ctx context.Context, query RecoveryDiskFileQuery) (RecoveryDiskFilePage, error) {
+	return browseRecoveryDisk(query, recoveryDiskGuestReader(ctx, query.Source, DefinitionsDir, "/var/lib", "/run"))
+}
+
+func RecoveryDiskFileBrowserReady() bool {
+	_, guestfishErr := os.Stat(guestfish)
+	_, converterErr := os.Stat(diskConverter)
+	_, nbdErr := os.Stat(guestFilesystemNBD)
+	return guestfishErr == nil && converterErr == nil && nbdErr == nil
+}
+
+func browseRecoveryDisk(query RecoveryDiskFileQuery, read guestRecoveryReader) (RecoveryDiskFilePage, error) {
+	if !query.Valid() {
+		return RecoveryDiskFilePage{}, ErrRecoveryAnalysisUnavailable
+	}
+	page := RecoveryDiskFilePage{Action: query.Action}
+	switch query.Action {
+	case "filesystems":
+		var err error
+		page.Filesystems, err = read.filesystems()
+		return page, err
+	case "directory":
+		entries, err := read.directory(query.Device, query.guestPath())
+		if err != nil {
+			return page, err
+		}
+		start := min(query.Offset, len(entries))
+		end := min(start+RecoveryFilePageSize, len(entries))
+		page.Entries = entries[start:end]
+		if end < len(entries) {
+			page.NextOffset = end
+		}
+	case "entry":
+		var raw []byte
+		p := query.guestPath()
+		if err := read([]string{"mount-ro", query.Device, "/", ":", "is-dir", p, "followsymlinks:false",
+			":", "is-file", p, "followsymlinks:false"}, readGuestListing(&raw)); err != nil {
+			return page, err
+		}
+		switch string(raw) {
+		case "true\nfalse\n":
+			page.Kind = "directory"
+		case "false\ntrue\n":
+			page.Kind = "file"
+		case "false\nfalse\n":
+			page.Kind = "other"
+		default:
+			return page, errors.New("invalid guest file type")
+		}
+	}
+	return page, nil
 }

@@ -48,7 +48,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	if args[0] == "metadata" {
 		return platformMetadata(ctx, args[1:])
@@ -302,6 +302,8 @@ func run(ctx context.Context, args []string) error {
 		return exportVM(ctx, args[1:])
 	case "recovery-import":
 		return reconstructVM(ctx, args[1:])
+	case "recovery-files":
+		return recoveryDiskFiles(ctx, args[1:])
 	case "recovery-inspect":
 		flags := flag.NewFlagSet("recovery-inspect", flag.ContinueOnError)
 		var source compute.RecoveryDiskAnalysisRequest

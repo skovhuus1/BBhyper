@@ -492,7 +492,8 @@
 }
 
 .resource-fleet { min-width: 0; }
-.fleet-filters { padding: .65rem .75rem; }
+.fleet-filters { align-items: end; gap: .55rem .65rem; padding: .65rem .75rem; }
+.fleet-filters > label { display: grid; gap: .2rem; min-width: 0; }
 .fleet-filters input { width: min(20rem, 100%); }
 .fleet-actions { white-space: nowrap; }
 .fleet-actions .vm-menu-trigger + .vm-menu-trigger { margin-inline-start: .25rem; }

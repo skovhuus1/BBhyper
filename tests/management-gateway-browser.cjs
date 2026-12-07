@@ -69,7 +69,8 @@ async function exercise(browser, locale, width, loseConnection) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
-    const title = page.getByText(t("Management-gateway", "Management gateway"), { exact: true });
+    const card = page.locator("#network-management details");
+    const title = card.locator("summary").filter({ hasText: t("Management-gateway", "Management gateway") });
     await page.getByRole("button", { name: vm.name, exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: vm.name, exact: true });
     await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
@@ -84,7 +85,6 @@ async function exercise(browser, locale, width, loseConnection) {
     if (width <= 832) await page.getByRole("button", { name: t("Navigation", "Navigation"), exact: true }).press("Enter");
     await page.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }).first().click();
     await title.press("Enter");
-    const card = page.locator("details").filter({ has: title });
     await card.getByText(before.gateway, { exact: true }).waitFor();
     await card.getByRole("textbox", { name: t("Ny IPv4-gateway", "New IPv4 gateway"), exact: true }).fill(after.gateway);
     await card.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).press("Enter");

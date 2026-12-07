@@ -44,6 +44,9 @@ func (s *Server) prepareRecoveryDownload(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid_recovery_download", "Select a regular guest file from the recovery source.")
 		return
 	}
+	if !s.authorizeBackupFileStage(w, r, user, host, query) {
+		return
+	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(agent.RecoveryPreparationTimeout + 10*time.Second))
 	download, err := s.inventory.PrepareRecoveryDownload(r.Context(), user.OrganizationID, host, input)
 	if err != nil {

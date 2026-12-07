@@ -58,3 +58,12 @@ func (s *Service) RestoreBackupDisk(ctx context.Context, organization, host, job
 	defer client.Close()
 	return client.RestoreBackupDisk(ctx, expected, job, input)
 }
+
+func (s *Service) PrepareBackupFiles(ctx context.Context, organization, host, job string, input backup.VerificationRequest) (backup.FilePreparationStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.FilePreparationStatus{}, err
+	}
+	defer client.Close()
+	return client.PrepareBackupFiles(ctx, expected, job, input)
+}

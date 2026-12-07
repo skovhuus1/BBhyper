@@ -32,6 +32,9 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service",
 	"/etc/systemd/system/bbhyper-backup-disk-restore-fetch@.service",
 	"/etc/systemd/system/bbhyper-backup-disk-restore-offsite@.service",
+	"/etc/systemd/system/bbhyper-backup-file-prepare@.service",
+	"/etc/systemd/system/bbhyper-backup-file-expiry.service",
+	"/etc/systemd/system/bbhyper-backup-file-expiry.timer",
 	"/etc/systemd/system/bbhyper-backup-check@.service",
 	"/etc/systemd/system/bbhyper-backup-check-fetch@.service",
 	"/etc/systemd/system/bbhyper-backup-check-remote@.service",
@@ -98,12 +101,17 @@ func PrepareVMTransferRuntime(ctx context.Context) error {
 		if output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "daemon-reload").CombinedOutput(); err != nil {
 			return fmt.Errorf("load VM transfer services: %w: %s", err, output)
 		}
+		if !backupFileExpiryEnabled() {
+			if output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "enable", "--now", backupFileExpiryTimer).CombinedOutput(); err != nil {
+				return fmt.Errorf("enable offsite recovery cache expiry: %w: %s", err, output)
+			}
+		}
 		return installRuntimeFile(transferRuntimeMarker, []byte("BBHyper VM transfer runtime\n"), 0600)
 	})
 }
 
 func vmTransferRuntimeReady() bool {
-	if runtimeFile(transferRuntimeMarker) != nil || !trustedImportDir(DiskImportInbox) {
+	if runtimeFile(transferRuntimeMarker) != nil || !trustedImportDir(DiskImportInbox) || !backupFileExpiryEnabled() {
 		return false
 	}
 	for _, path := range transferRuntimePaths {

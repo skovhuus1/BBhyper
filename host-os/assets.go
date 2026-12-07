@@ -11,6 +11,7 @@ import "embed"
 //go:embed rootfs/etc/systemd/system/bbhyper-backup-disk-restore@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-backup-disk-restore-fetch@.service rootfs/etc/systemd/system/bbhyper-backup-disk-restore-offsite@.service rootfs/etc/tmpfiles.d/bbhyper-disk-restore-downloads.conf
+//go:embed rootfs/etc/systemd/system/bbhyper-backup-file-prepare@.service rootfs/etc/systemd/system/bbhyper-backup-file-expiry.service rootfs/etc/systemd/system/bbhyper-backup-file-expiry.timer
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-disk.socket rootfs/etc/systemd/system/bbhyper-vm-disk@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-guest-filesystem@.service

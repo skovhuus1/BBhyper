@@ -109,6 +109,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
 	pointSource := backup.VerificationRequest{RepositoryID: repositoryID, PointID: pointID, ManifestSHA256: manifestDigest}
+	offsiteFileSource := backup.VerificationRequest{RepositoryID: sftpRepositoryID, PointID: pointID, ManifestSHA256: manifestDigest, Offsite: true}
+	offsitePreparationID := compute.NewID()
+	var offsitePreparationCalls atomic.Int32
 	dataDiskID := compute.NewID()
 	diskRestoreStorageID := compute.NewID()
 	var backupFileRequests atomic.Int32
@@ -158,7 +161,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
 				VMRestoreNetworkMapping: true, VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true, BackupDiskRestoreOffsite: true,
-				BackupFileRecovery:    true,
+				BackupFileRecovery: true, BackupFileRecoveryOffsite: true,
 				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
@@ -192,7 +195,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		BrowseRecoveryDisk: func(_ context.Context, id string, query compute.RecoveryDiskFileQuery) (compute.RecoveryDiskFilePage, error) {
 			if query.Backup != nil {
 				backupFileRequests.Add(1)
-				if id != agentID || *query.Backup != pointSource {
+				local := *query.Backup == pointSource && query.OffsiteStageID == ""
+				offsite := *query.Backup == offsiteFileSource && query.OffsiteStageID == offsitePreparationID
+				if id != agentID || (!local && !offsite) {
 					return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "backup_catalog_integrity"}
 				}
 				if query.BackupDiskID != "" && query.BackupDiskID != dataDiskID {
@@ -207,7 +212,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		PrepareRecoveryDownload: func(_ context.Context, id string, input compute.RecoveryDownloadRequest) (compute.RecoveryDownload, error) {
 			if source := input.Query.Backup; source != nil {
 				backupFileRequests.Add(1)
-				if id != agentID || *source != pointSource {
+				local := *source == pointSource && input.Query.OffsiteStageID == ""
+				offsite := *source == offsiteFileSource && input.Query.OffsiteStageID == offsitePreparationID
+				if id != agentID || (!local && !offsite) {
 					return compute.RecoveryDownload{}, agent.VMError{Code: "backup_catalog_integrity"}
 				}
 				if input.Query.BackupDiskID != dataDiskID {
@@ -220,6 +227,19 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				RecoveredFile: compute.RecoveredFile{Bytes: int64(len(downloadContent)), SHA256: fmt.Sprintf("%x", downloadDigest)}}
 			preparedDownload.Store(&result)
 			return result, nil
+		},
+		PrepareBackupFiles: func(_ context.Context, id string, input backup.VerificationRequest) (backup.FilePreparationStatus, error) {
+			if id != offsitePreparationID || input != offsiteFileSource {
+				return backup.FilePreparationStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+			}
+			if offsitePreparationCalls.Add(1) == 1 {
+				return backup.FilePreparationStatus{State: "pending"}, nil
+			}
+			now := time.Now().UTC()
+			return backup.FilePreparationStatus{State: "completed", Receipt: &backup.FilePreparationReceipt{
+				VerificationRequest: input, ID: id, PreparedAt: now, ExpiresAt: now.Add(backup.FilePreparationLifetime),
+				Disks: backup.VerifiedBackupDisks{SystemBytes: 512, DataDisks: []backup.PointDataDisk{{ID: dataDiskID, Slot: 2, SizeGiB: 2}}},
+			}}, nil
 		},
 		OpenRecoveryDownload: func(id string) (*os.File, compute.RecoveryDownload, error) {
 			result := preparedDownload.Load()
@@ -492,6 +512,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	jobService := jobs.New(db, vault, nil, nil, nil, nil, nil, nil, jobs.NativeWorkerOperations{
 		VerifyBackup: inventoryService.VerifyBackup, CreateBackup: inventoryService.CreateBackup, RestoreBackup: inventoryService.RestoreBackup,
 		RestoreBackupDisk:  inventoryService.RestoreBackupDisk,
+		PrepareBackupFiles: inventoryService.PrepareBackupFiles,
 		RetainBackups:      inventoryService.RunBackupRetention,
 		CheckBackup:        inventoryService.CheckBackup,
 		CopyBackup:         inventoryService.CopyBackup,
@@ -541,7 +562,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
 	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable ||
 		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable || !hosts[0].RetentionAvailable ||
-		!hosts[0].FileRecoveryAvailable {
+		!hosts[0].FileRecoveryAvailable || !hosts[0].OffsiteFileRecoveryAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -944,9 +965,77 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		jobService.Run(worker, log, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.RestoreBackup, jobs.RestoreBackupDisk, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
+		jobService.Run(worker, log, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.RestoreBackup, jobs.RestoreBackupDisk, jobs.PrepareBackupFiles, jobs.CheckBackup, jobs.CopyBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore)
 	}()
 	defer func() { stop(); <-done }()
+	t.Run("prepare offsite files through management", func(t *testing.T) {
+		point := catalogURL + "/" + sftpRepositoryID + "/points/" + pointID
+		preparation := point + "/file-preparations"
+		input := map[string]string{"id": offsitePreparationID, "manifestSha256": manifestDigest}
+		query := map[string]string{
+			"action": "filesystems", "offsiteStageId": offsitePreparationID, "manifestSha256": manifestDigest, "diskId": dataDiskID,
+		}
+		before := backupFileRequests.Load()
+		postPath(preparation, readOnlySession, input, true, http.StatusForbidden)
+		postPath(preparation, backupSession, input, false, http.StatusForbidden)
+		postPath(preparation, otherSession, input, true, http.StatusNotFound)
+		postPath(point+"/files", backupSession, query, true, http.StatusGone)
+		postPath(preparation, backupSession, input, true, http.StatusAccepted)
+		postPath(preparation, backupSession, input, true, http.StatusAccepted)
+		var receipt backup.FilePreparationReceipt
+		for until := time.Now().Add(15 * time.Second); ; {
+			var history []jobs.Job
+			must(json.Unmarshal(read(preparation, backupSession, http.StatusOK), &history))
+			if len(history) == 1 && history[0].ID == offsitePreparationID && history[0].Status == "completed" {
+				if history[0].Phase != "backup_file_prepare_on_host" || offsitePreparationCalls.Load() != 2 {
+					t.Fatalf("the job did not resume after reporting pending: %+v", history[0])
+				}
+				must(json.Unmarshal(history[0].Result, &receipt))
+				break
+			}
+			if time.Now().After(until) {
+				t.Fatalf("file preparation job did not settle: %+v", history)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !receipt.Valid(offsitePreparationID, offsiteFileSource) || len(receipt.Disks.DataDisks) != 1 || receipt.Disks.DataDisks[0].ID != dataDiskID {
+			t.Fatalf("invalid prepared disk layout: %+v", receipt)
+		}
+		for _, session := range []string{setupSession, otherSession} {
+			var history []jobs.Job
+			must(json.Unmarshal(read(preparation, session, http.StatusOK), &history))
+			if len(history) != 0 {
+				t.Fatalf("another user saw the preparation: %+v", history)
+			}
+			postPath(point+"/files", session, query, true, http.StatusGone)
+		}
+		query["manifestSha256"] = strings.Repeat("b", 64)
+		postPath(point+"/files", backupSession, query, true, http.StatusGone)
+		query["manifestSha256"] = manifestDigest
+		if backupFileRequests.Load() != before {
+			t.Fatal("an unbound preparation reached the host")
+		}
+		postPath(point+"/files", backupSession, query, true, http.StatusOK)
+		if s.redis != nil {
+			query["action"] = "entry"
+			query["device"] = "/dev/sda1"
+			query["pathBase64"] = base64.StdEncoding.EncodeToString([]byte("/bevis.bin"))
+			var file compute.RecoveryDownload
+			must(json.Unmarshal(mutate(http.MethodPost, point+"/file-export", backupSession, query, true, http.StatusCreated), &file))
+			link := "/api/v1/recovery-files/" + file.ID
+			read(link, secondBackupSession, http.StatusNotFound)
+			if data := read(link, backupSession, http.StatusOK); !bytes.Equal(data, downloadContent) {
+				t.Fatalf("unexpected offsite recovery file: %x", data)
+			}
+		}
+		receipt.PreparedAt = time.Now().UTC().Add(-time.Hour)
+		receipt.ExpiresAt = receipt.PreparedAt.Add(backup.FilePreparationLifetime)
+		must(func() error {
+			_, err := db.Exec(ctx, "UPDATE jobs SET result=$2 WHERE id=$1", offsitePreparationID, receipt)
+			return err
+		}())
+		postPath(point+"/files", backupSession, query, true, http.StatusGone)
+	})
 	deadline := time.Now().Add(15 * time.Second)
 	t.Run("retention replays the approved request", func(t *testing.T) {
 		getJob := func(id, status string) jobs.Job {

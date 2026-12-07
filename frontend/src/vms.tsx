@@ -752,6 +752,7 @@ const states: Record<string, [string, string]> = {
   filesystem_snapshot_on_host: ["Værten tager snapshot", "Creating snapshot on host"],
   filesystem_restore_on_host: ["Værten gendanner VM fra snapshot", "Restoring VM from snapshot"],
   backup_restore_on_host: ["Gendannes på værten", "Restoring on host"],
+  backup_file_prepare_on_host: ["Henter og verificerer backup", "Fetching and verifying backup"],
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
   host_restart_waiting: ["Afventer værtsopstart", "Waiting for host startup"],
@@ -774,7 +775,7 @@ function jobState(job: Job) {
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
   }
-  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.restore-disk" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if ((job.kind === "container.change" || job.kind === "vm.import" || job.kind === "vm.export" || job.kind === "backup.verify" || job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot" || job.kind === "backup.restore" || job.kind === "backup.restore-disk" || job.kind === "backup.prepare-files" || job.kind === "backup.check" || job.kind === "backup.copy") && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.create-with-media" && job.request.autoinstall && job.status === "queued" && job.phase?.startsWith("ubuntu_")) {
     return job.phase;
   }
@@ -812,6 +813,7 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.filesystem.restore") return t("Gendan VM fra snapshot", "Restore VM from snapshot");
   if (job.kind === "backup.restore") return t("Gendan VM", "Restore VM");
   if (job.kind === "backup.restore-disk") return t("Gendan disk", "Restore disk");
+  if (job.kind === "backup.prepare-files") return t("Klargør offsite-filer", "Prepare off-site files");
   if (job.kind === "backup.check") return t("Gendannelsestest", "Recovery check");
   if (job.kind === "backup.copy") return t("Backupkopi", "Backup copy");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
@@ -921,7 +923,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "network.uplink.change") return job.request.device.interface;
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
-    if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy") return job.request.pointId;
+    if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy" || job.kind === "backup.prepare-files") return job.request.pointId;
     if (job.kind === "backup.retention") return job.request.operation === "protect" ? job.request.change.pointId : job.request.repositoryId;
     if (job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;

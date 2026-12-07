@@ -30,17 +30,39 @@ func RecoverHostWriter(ctx context.Context, request RecoveryActivationRequest, f
 		return RecoveryActivation{}, ErrOwnershipConflict
 	}
 	clusterID := request.Previous.VM.ClusterID
-	config, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, request.Destination.NodeID, clusterID)
+	store, closeStore, err := openHostRecoveryStore(ctx, request.Destination.NodeID, clusterID)
 	if err != nil {
 		return RecoveryActivation{}, err
 	}
-	client, err := openRecoveryQuorumAdmin(ctx, config)
-	if err != nil {
-		return RecoveryActivation{}, err
-	}
-	defer client.Close()
-	store := newOwnershipStore(client.KV, config.ClusterID)
+	defer closeStore()
 	return store.recoverWriter(ctx, request, apply, func(scope context.Context, writers []RecoveryWriter) error {
 		return verifyRetiredWriters(scope, fencingDir, clusterID, writers)
 	})
+}
+
+func RestartHostRecoveryWriter(ctx context.Context, phase RecoveryRestartPhase, request RecoveryRestartRequest, fencingDir string, apply bool) (RecoveryActivation, error) {
+	if os.Geteuid() != 0 || !request.valid(phase) {
+		return RecoveryActivation{}, ErrRecoveryRestartUnconfirmed
+	}
+	clusterID := request.Expected.VM.ClusterID
+	store, closeStore, err := openHostRecoveryStore(ctx, request.Node.NodeID, clusterID)
+	if err != nil {
+		return RecoveryActivation{}, err
+	}
+	defer closeStore()
+	return store.recoverRestart(ctx, phase, request, apply, func(scope context.Context, writers []RecoveryWriter) error {
+		return verifyRetiredWriters(scope, fencingDir, clusterID, writers)
+	})
+}
+
+func openHostRecoveryStore(ctx context.Context, nodeID, clusterID string) (*OwnershipStore, func() error, error) {
+	config, err := hostQuorumManagement(hostQuorumObserverDir, hostQuorumAdminDir, nodeID, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := openRecoveryQuorumAdmin(ctx, config)
+	if err != nil {
+		return nil, nil, err
+	}
+	return newOwnershipStore(client.KV, config.ClusterID), client.Close, nil
 }

@@ -26,8 +26,23 @@ type ArchivedQuorumState struct {
 }
 
 type ArchivedQuorumClaim struct {
-	Revision  int64     `json:"revision"`
-	Ownership Ownership `json:"ownership"`
+	Revision     int64     `json:"revision"`
+	Ownership    Ownership `json:"ownership"`
+	PriorWriters []string  `json:"priorWriters,omitempty"`
+}
+
+func (record ArchivedQuorumClaim) valid(vm VM) bool {
+	if record.Revision <= 0 || !record.Ownership.valid(vm) || len(record.PriorWriters) > 256 {
+		return false
+	}
+	previous := ""
+	for _, id := range record.PriorWriters {
+		if !uuidPattern.MatchString(id) || id <= previous {
+			return false
+		}
+		previous = id
+	}
+	return true
 }
 
 type QuorumRecoveryHold struct {
@@ -63,7 +78,7 @@ func (s *OwnershipStore) importQuorumRecovery(ctx context.Context, plan QuorumRe
 	var lastID string
 	for _, record := range claims {
 		vm := record.Ownership.Claim.VM
-		if record.Revision <= 0 || vm.ClusterID != plan.ClusterID || lastID >= vm.ID || !record.Ownership.valid(vm) {
+		if vm.ClusterID != plan.ClusterID || lastID >= vm.ID || !record.valid(vm) {
 			return QuorumRecoveryHold{}, ErrQuorumRecoverySnapshot
 		}
 		lastID = vm.ID

@@ -12,13 +12,14 @@ import (
 
 	"filippo.io/age"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/host-os"
 	"virtualization-platform/update-engine"
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|recover-management|recover-quorum|attest-quorum-isolation|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|restart-recovered-vm|recover-management|recover-quorum|attest-quorum-isolation|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -29,6 +30,8 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return examinePlatformMetadata(ctx, args[0], args[1:])
 	case "recover-vm":
 		return recoverPlatformVM(ctx, args[1:])
+	case "restart-recovered-vm":
+		return restartRecoveredPlatformVM(ctx, args[1:])
 	case "recover-management":
 		return recoverPlatformManagement(ctx, args[1:])
 	case "recover-quorum":
@@ -51,6 +54,30 @@ func platformMetadata(ctx context.Context, args []string) error {
 	default:
 		return usage
 	}
+}
+
+func restartRecoveredPlatformVM(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata restart-recovered-vm", flag.ContinueOnError)
+	vm := flags.String("vm", "", "Registered VM UUID")
+	operation := flags.String("operation", "", "Restart operation UUID")
+	phase := flags.String("phase", "", "prepare, cancel or resume")
+	isolation := flags.String("isolation-receipt", "", "Fresh isolation receipt UUID on the new boot")
+	apply := flags.Bool("apply", false, "Commit the restart transition")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	action := cluster.RecoveryRestartPhase(*phase)
+	if flags.NArg() != 0 || !compute.ValidID(*vm) || !compute.ValidID(*operation) ||
+		(action == cluster.RecoveryRestartResume && !compute.ValidID(*isolation)) ||
+		(action != cluster.RecoveryRestartResume && *isolation != "") ||
+		(action != cluster.RecoveryRestartPrepare && action != cluster.RecoveryRestartCancel && action != cluster.RecoveryRestartResume) {
+		return errors.New("provide --vm, --operation and --phase; resume also requires --isolation-receipt")
+	}
+	result, err := compute.RestartRecoveredVM(ctx, *vm, *operation, *isolation, action, *apply)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
 func capturePlatformMetadata(ctx context.Context, args []string) error {

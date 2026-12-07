@@ -75,6 +75,19 @@ func normalizeRecoveryWriterInventory(input RecoveryWriterInventory, inspector N
 	return input, nil
 }
 
+func (record clusterRecoveryRecord) physicalWriters() []string {
+	claim := record.Claim
+	ownership := claim.Ownership
+	required := append(slices.Clone(claim.PriorWriters), ownership.Claim.Owner.NodeID)
+	if ownership.Pending != nil {
+		required = append(required, ownership.Pending.Destination.NodeID)
+	}
+	if ownership.Fenced != nil {
+		required = append(required, ownership.Fenced.Handoff.Previous.Owner.NodeID)
+	}
+	return required
+}
+
 func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, inventory RecoveryWriterInventory) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -118,21 +131,14 @@ func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, invento
 		}
 		var record clusterRecoveryRecord
 		vm := VM{ClusterID: inventory.ClusterID, ID: id}
-		if len(kv.Value) > 8192 || json.Unmarshal(kv.Value, &record) != nil ||
-			record.Version != 1 || record.Claim.Revision <= 0 || !record.Claim.Ownership.valid(vm) {
+		if len(kv.Value) > 16<<10 || json.Unmarshal(kv.Value, &record) != nil ||
+			record.Version != 1 || !record.Claim.valid(vm) {
 			return nil, ErrQuorumRecoveryIsolation
 		}
 		ownership := record.Claim.Ownership
-		required := []NodeBoot{ownership.Claim.Owner}
-		if ownership.Pending != nil {
-			required = append(required, ownership.Pending.Destination)
-		}
-		if ownership.Fenced != nil {
-			required = append(required, ownership.Fenced.Handoff.Previous.Owner)
-		}
-		for _, node := range required {
-			if !known[node.NodeID] {
-				return nil, fmt.Errorf("%w: node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node.NodeID)
+		for _, node := range record.physicalWriters() {
+			if !known[node] {
+				return nil, fmt.Errorf("%w: node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node)
 			}
 		}
 		claims[id] = ownership.Claim

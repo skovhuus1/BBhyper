@@ -7,6 +7,7 @@ peer=${3:-}
 isolated_peer=${4:-}
 secondary_address=${BBHYPER_TEST_SECONDARY_ADDRESS:-}
 secondary_peer=${BBHYPER_TEST_SECONDARY_PEER:-}
+hotplug=${BBHYPER_TEST_HOTPLUG:-0}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
@@ -47,6 +48,7 @@ peer='$peer'
 isolated_peer='$isolated_peer'
 secondary_address='$secondary_address'
 secondary_peer='$secondary_peer'
+hotplug='$hotplug'
 EOF
 cat >> "$root/init" <<'EOF'
 set -eu
@@ -58,6 +60,12 @@ ip address add "$address/24" dev eth0
 ip link set eth0 up
 
 if [ -n "$secondary_address" ]; then
+    if [ "$hotplug" = 1 ]; then
+        while [ ! -e /sys/class/net/eth1 ]; do
+            if ping -I eth0 -n -c 1 -W 2 "$peer"; then printf 'BBHYPER_HOTPLUG_WAITING\n'; fi
+            sleep 1
+        done
+    fi
     ip address add "$secondary_address/24" dev eth1
     ip link set eth1 up
     for attempt in 1 2 3 4 5; do

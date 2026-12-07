@@ -39,7 +39,12 @@ mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys} "$boot/grub"
 mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
-cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
+    input_modules=(virtio_pci virtio_net)
+    touch "$root/etc/measure-network"
+else
+    cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+fi
 if [[ ${BBHYPER_TEST_DISK_LIMITS:-0} == 1 ]]; then
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/disk-io" "$tests/fixtures/guest-disk-io.c"
 fi
@@ -99,6 +104,18 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
+if [ -f /etc/measure-network ]; then
+    read -r boot < /proc/sys/kernel/random/boot_id
+    while true; do
+        printf 'BBH_HOTPLUG_PROBE %s' "$boot"
+        for interface in /sys/class/net/*/address; do
+            read -r mac < "$interface"
+            printf ' %s' "$mac"
+        done
+        printf '\n'
+        /bin/busybox sleep 0.3
+    done
+fi
 if [ -f /etc/measure-memory ]; then
     boot=$(/bin/busybox cat /proc/sys/kernel/random/boot_id)
     while true; do
@@ -137,6 +154,11 @@ EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
+if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
+    mkdir -p "$output"
+    install -m 0644 "$boot/vmlinuz" "$boot/guest.img" "$output"
+    exit 0
+fi
 cat > "$boot/grub/grub.cfg" <<'EOF'
 set timeout=0
 set default=0

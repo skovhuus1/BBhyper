@@ -143,6 +143,9 @@ func TestNativeGuestNetwork(t *testing.T) {
 	testNativePortGroupRemoval(t, ctx, provider)
 	if os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1" {
 		testNativeMultipleNetworkAdapters(t, ctx, provider)
+		if os.Getenv("BBHYPER_TEST_HOTPLUG") == "1" {
+			testNativeNetworkHotplug(t, ctx, provider)
+		}
 	}
 	t.Log("BBHYPER_GUEST_NETWORK_OK real KVM guests reached the same VLAN and stayed isolated from a different VLAN before and after VM restart")
 }
@@ -282,6 +285,59 @@ func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provid
 		t.Log("BBHYPER_MULTIPLE_VM_NETWORK_POLICIES_OK")
 	}
 	t.Log("BBHYPER_MULTIPLE_VM_NETWORK_ADAPTERS_OK")
+}
+
+func testNativeNetworkHotplug(t *testing.T, ctx context.Context, provider Linux) {
+	t.Helper()
+	id := startNetworkGuest(t, ctx, provider, "probe-hotplug", 203)
+	expectGuestNetworkMarker(t, ctx, id, "BBHYPER_HOTPLUG_WAITING")
+	before, err := compute.Load(compute.DefinitionsDir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := network.VMPort{Slot: 1, VLAN: 204, Generation: readNativeGroup(t, 204).Generation}
+	request := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: before.Revision(), LiveNetworkAdapter: &port}}
+	if _, err := provider.EditVM(ctx, id, request); err != (VMError{Code: "vm_network_hotplug_unsupported"}) {
+		t.Fatalf("the old layout did not reject hotplug: %v", err)
+	}
+	systemd(t, ctx, "stop", id)
+	layout, err := provider.EditVM(ctx, id, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{
+		Revision: before.Revision(), NetworkHotplug: new(bool(true)),
+	}})
+	if err != nil {
+		t.Fatalf("prepare the stopped VM for network hotplug: %v", err)
+	}
+	if err := compute.Start(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	expectGuestNetworkMarker(t, ctx, id, "BBHYPER_HOTPLUG_WAITING")
+	pid := guestPID(t, ctx, id)
+	request.Revision = layout.Revision
+	result, err := provider.EditVM(ctx, id, request)
+	if err != nil {
+		t.Fatalf("attach a VirtIO NIC to the running VM: %v", err)
+	}
+	expectGuestNetworkMarker(t, ctx, id, "BBHYPER_TWO_VIFS_READY")
+	if observed := guestPID(t, ctx, id); observed != pid {
+		t.Fatalf("QEMU restarted while attaching the network: %s != %s", observed, pid)
+	}
+	replayed, err := provider.EditVM(ctx, id, request)
+	if err != nil || replayed != result {
+		t.Fatalf("replay live attachment: %+v, %v", replayed, err)
+	}
+	definition, err := compute.Load(compute.DefinitionsDir, id)
+	if err != nil || definition.Revision() != result.Revision || len(definition.NetworkAdapters()) != 2 {
+		t.Fatalf("read saved network adapters: %+v, %v", definition, err)
+	}
+	systemd(t, ctx, "stop", id)
+	if err := compute.Start(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	expectGuestNetworkMarker(t, ctx, id, "BBHYPER_TWO_VIFS_READY")
+	if replayed, err := provider.EditVM(ctx, id, request); err != nil || replayed != result {
+		t.Fatalf("confirm the saved port after restart: %+v, %v", replayed, err)
+	}
+	t.Log("BBHYPER_VM_LIVE_NETWORK_OK two live VLANs survived replay and restart")
 }
 
 func testNativeVIFModels(t *testing.T, ctx context.Context, provider Linux, peer, source string) {
@@ -546,6 +602,9 @@ func expectGuestNetworkMarker(t *testing.T, ctx context.Context, id, wanted stri
 	lines := bufio.NewScanner(conn)
 	for lines.Scan() {
 		line := strings.TrimSpace(lines.Text())
+		if line == "BBHYPER_HOTPLUG_WAITING" && wanted == line {
+			return
+		}
 		if strings.HasPrefix(line, "BBHYPER_VLAN_") || strings.HasPrefix(line, "BBHYPER_TWO_VIFS_") {
 			// A kernel driver can report link state on the same serial line.
 			marker, _, _ := strings.Cut(line, "[")

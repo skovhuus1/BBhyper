@@ -84,8 +84,8 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			MemoryBalloon: original.MemoryBalloon,
 			StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
 			GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
-			NestedVirtualization: original.NestedVirtualization,
-			Protection:           original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
+			NestedVirtualization: original.NestedVirtualization, NetworkHotplug: original.NetworkHotplug,
+			Protection: original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
 		vm.SetGuestPolicy(original.GuestPolicy)
 		adapters, err := restoreAdapterNetworks(original.AdditionalNetworkAdapters, "")
 		if err != nil {

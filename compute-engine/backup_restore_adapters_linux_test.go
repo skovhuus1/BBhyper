@@ -33,7 +33,10 @@ func TestNativeBackupRestoreMappedAdapters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	point := recoveryTestPointWithAdapters(t, work, raw, source)
+	point := recoveryTestPointWithDefinition(t, work, raw, func(vm *Definition) {
+		vm.SetAdditionalNetworkAdapters(source)
+		vm.NetworkHotplug = true
+	})
 	vlan1, err := network.Group(groups, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +71,7 @@ func TestNativeBackupRestoreMappedAdapters(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapters := vm.NetworkAdapters()
-	if len(adapters) != 2 || adapters[0].VLAN != 1 || adapters[0].EgressKBps != 1250 || adapters[0].Model != NICE1000 ||
+	if !vm.NetworkHotplug || len(adapters) != 2 || adapters[0].VLAN != 1 || adapters[0].EgressKBps != 1250 || adapters[0].Model != NICE1000 ||
 		adapters[1].VLAN != 220 || adapters[1].Slot != 3 || network.MAC(network.VMPortID(id, 1)) == network.MAC(network.VMPortID(point.Manifest.VMID, 1)) {
 		t.Fatalf("the restored VM lost adapter settings or reused the source MAC: %+v", adapters)
 	}
@@ -78,7 +81,7 @@ func TestNativeBackupRestoreMappedAdapters(t *testing.T) {
 	}
 	disconnected, err := restoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: NewID()},
 		definitions, state, groups)
-	if err != nil || len(disconnected.NetworkAdapters()) != 2 || disconnected.HasConnectedNetworkAdapters() {
+	if err != nil || !disconnected.NetworkHotplug || len(disconnected.NetworkAdapters()) != 2 || disconnected.HasConnectedNetworkAdapters() {
 		t.Fatalf("disconnected restore removed the adapter or attached it to a network: %+v, %v", disconnected, err)
 	}
 	guestState := filepath.Join(state, "private", "bbhyper-guest-"+disconnected.ID)

@@ -221,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/hosts/{id}/vms/{vm}/network-rate", s.editVMNetworkRate)
 	mux.HandleFunc("PATCH /api/v1/hosts/{id}/vms/{vm}/network-policy", s.editVMNetworkPolicy)
 	mux.HandleFunc("PATCH /api/v1/hosts/{id}/vms/{vm}/network-adapters", s.editVMAdditionalNetworkAdapters)
+	mux.HandleFunc("PATCH /api/v1/hosts/{id}/vms/{vm}/network-hotplug", s.editVMNetworkHotplug)
 	mux.HandleFunc("PATCH /api/v1/vms/{vm}/configuration", s.editVM)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/guest-agent", s.getVMGuestAgent)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/backup-tracking", s.getVMBackupTracking)

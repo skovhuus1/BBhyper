@@ -415,9 +415,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "VirtIO-topologi og browserforløb bestået. Trafik og genstart på en reelt installeret vært samt samlet hotplug-accept afventer.",
+      "validationEvidence": [
+        "Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.",
+        "Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion",
       "acceptanceCriteria": [

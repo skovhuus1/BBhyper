@@ -214,6 +214,23 @@
 
 Sluttest for et krav registreres med kilde, commit, testmiljø, versionsforudsætninger og observeret resultat. Produktionsverifikation følger [§46 i Master-MVP](docs/specifikation.md).
 
+## PCIe-plads til VirtIO-netkort under drift
+
+NetworkHotplug i VM-definitionen reserverer stabile PCIe-porte og en eventuel PXE-position. Startargumenterne med feltet udeladt bevarer PCI-placering og opstartsindeks. Prøven på Gamer-PC’en startede en Linux-gæst med KVM og Debian 13-kernen, afviste tilslutning på Q35-rodbussen og tilføjede derefter et VirtIO-netkort på den sidste reserverede port. Linux rapporterede netkortets MAC-adresse på samme opstarts-id.
+
+Byg prøvekerne og initramfs på en disponibel Linux-runner med KVM. Brug et appliance-image som det andet argument for at kontrollere dets konkrete kerne.
+
+~~~bash
+sudo env BBHYPER_TEST_NIC_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/nic-hotplug
+sudo env BBHYPER_TEST_NIC_HOTPLUG_KERNEL="$PWD/.bbhyper-build/nic-hotplug/vmlinuz" \
+  BBHYPER_TEST_NIC_HOTPLUG_INITRD="$PWD/.bbhyper-build/nic-hotplug/guest.img" \
+  go test -v ./compute-engine -run '^TestNativeQEMUNetworkHotplugTopology$'
+~~~
+
+Prøven dækker PCIe-placering og gæstens registrering. Browserprøven i tests/vm-network-browser.cjs sender klargøring fra netværksfanen og tilslutning af det første og et ekstra netkort til test-API’et. Den kontrollerer den gemte VM-revision og portgruppens generation.
+
+Workflowet Lokalt KVM-gæstenetværk kører en ekstra prøve med to VLAN og en rigtig gæst. Prøven kræver afslag for det oprindelige PCI-layout, en bekræftet live-tilslutning med samme QEMU-proces, trafik på begge VLAN, samme svar for en gentaget opgave og de samme netkort efter genstart. Liveflytning med den nye hardwarekonfiguration verificeres sammen med det relevante klyngeforløb.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

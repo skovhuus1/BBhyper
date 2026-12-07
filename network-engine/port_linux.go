@@ -62,12 +62,9 @@ func PrepareVMPorts(ctx context.Context, id, runtimeDir string, ports []VMPort) 
 	if len(ports) == 0 {
 		return nil
 	}
-	var directory unix.Stat_t
-	if err := unix.Lstat(runtimeDir, &directory); err != nil {
+	uid, err := vmRuntimeUID(runtimeDir)
+	if err != nil {
 		return err
-	}
-	if directory.Mode&unix.S_IFMT != unix.S_IFDIR || directory.Uid == 0 || directory.Uid == 65534 {
-		return errors.New("VM runtime directory has no dedicated user")
 	}
 	return WithGroupLock(ctx, GroupsDir, func() error {
 		for _, port := range ports {
@@ -83,7 +80,7 @@ func PrepareVMPorts(ctx context.Context, id, runtimeDir string, ports []VMPort) 
 				portID := VMPortID(id, port.Slot)
 				err := releasePort(ctx, portID, false)
 				if err == nil {
-					err = createPort(ctx, portID, int(directory.Uid), port.VLAN, port.EgressKBps, port.Policy)
+					err = createPort(ctx, portID, uid, port.VLAN, port.EgressKBps, port.Policy)
 				}
 				if err != nil {
 					cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -94,6 +91,92 @@ func PrepareVMPorts(ctx context.Context, id, runtimeDir string, ports []VMPort) 
 			return nil
 		})
 	})
+}
+
+func vmRuntimeUID(runtimeDir string) (int, error) {
+	var directory unix.Stat_t
+	if err := unix.Lstat(runtimeDir, &directory); err != nil {
+		return 0, err
+	}
+	if directory.Mode&unix.S_IFMT != unix.S_IFDIR || directory.Uid == 0 || directory.Uid == 65534 {
+		return 0, errors.New("VM runtime directory has no dedicated user")
+	}
+	return int(directory.Uid), nil
+}
+
+// EnsureLiveVMPortLocked verifies or provisions one TAP without detaching an
+// existing device. The caller holds WithGroupLock before locking VM definitions.
+func EnsureLiveVMPortLocked(ctx context.Context, id string, port VMPort, create bool) error {
+	if !vmID.MatchString(id) || !port.Valid() || port.Slot > MaxAdditionalNetworkAdapterSlot {
+		return errors.New("invalid live VM network port")
+	}
+	if err := CheckVMGroup(GroupsDir, port.VLAN, port.Generation); err != nil {
+		return err
+	}
+	uid, err := vmRuntimeUID("/run/bbhyper-guest-" + id)
+	if err != nil {
+		return err
+	}
+	portID := VMPortID(id, port.Slot)
+	tap := TapName(portID)
+	return withLock(ctx, ovsLockPath(), func() error {
+		if err := ensureSwitch(ctx); err != nil {
+			return err
+		}
+		alias, err := os.ReadFile(filepath.Join("/sys/class/net", tap, "ifalias"))
+		if errors.Is(err, os.ErrNotExist) && create {
+			// A stopped or interrupted process can leave its OVS row behind.
+			if err := removeOVSPort(ctx, portID, tap); err != nil {
+				return err
+			}
+			return createPort(ctx, portID, uid, port.VLAN, port.EgressKBps, port.Policy)
+		}
+		if err != nil {
+			return err
+		}
+		owner, err := os.ReadFile(filepath.Join("/sys/class/net", tap, "owner"))
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(alias)) != "bbhyper:"+portID || strings.TrimSpace(string(owner)) != strconv.Itoa(uid) {
+			return errors.New("the running guest does not own the TAP")
+		}
+		return checkLiveVMPort(ctx, portID, tap, port)
+	})
+}
+
+func checkLiveVMPort(ctx context.Context, id, tap string, port VMPort) error {
+	bridge, err := ovs(ctx, "port-to-br", tap)
+	if err != nil {
+		return err
+	}
+	info, err := ovs(ctx, "get", "Port", tap, portKey, "vlan_mode", "tag")
+	if err != nil {
+		return err
+	}
+	interfaceInfo, err := ovs(ctx, "get", "Interface", tap, "ofport", "ingress_policing_rate")
+	if err != nil {
+		return err
+	}
+	fields := strings.Fields(info)
+	interfaceFields := strings.Fields(interfaceInfo)
+	if len(interfaceFields) != 2 || interfaceFields[1] != strconv.FormatUint(uint64(port.EgressKBps)*8, 10) {
+		return errors.New("the running guest TAP does not match the saved rate limit")
+	}
+	number, numberErr := strconv.Atoi(interfaceFields[0])
+	if bridge != Switch || len(fields) != 3 || strings.Trim(fields[0], `"`) != id ||
+		strings.Trim(fields[1], `"`) != "access" || fields[2] != strconv.Itoa(int(port.VLAN)) || numberErr != nil || number <= 0 {
+		return errors.New("the running guest TAP does not match the requested port group")
+	}
+	if port.EgressKBps != 0 {
+		if err := checkEgressPolicer(ctx, tap); err != nil {
+			return err
+		}
+	}
+	if port.Policy != (GuestPolicy{}) && !GuestPolicyObserved(ctx, id, port.Policy) {
+		return errors.New("the running guest TAP does not match the saved traffic rules")
+	}
+	return nil
 }
 
 func ReleaseVMPorts(ctx context.Context, id string, ports []VMPort) error {

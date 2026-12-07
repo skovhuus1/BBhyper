@@ -291,7 +291,10 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		order = ""
 	}
 	adapters := d.NetworkAdapters()
-	bootIndexes := order.indexes(iso != "", d.HasConnectedNetworkAdapters())
+	// A hotplug-capable VM keeps explicit boot indexes across CD ejection
+	// and live network attachment.
+	reserveBootSlots := d.NetworkHotplug && order != ""
+	bootIndexes := order.indexes(iso != "" || reserveBootSlots, d.HasConnectedNetworkAdapters() || reserveBootSlots)
 	machine := "q35"
 	if d.GuestFirmware.SecureBoot {
 		machine += ",smm=on"
@@ -355,18 +358,25 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	if len(adapters) == 0 {
 		args = append(args, "-nic", "none")
 	}
+	if d.NetworkHotplug {
+		args = addNetworkRootPorts(args)
+	}
 	networkBoot := bootIndexes[BootPXE]
 	for _, adapter := range adapters {
 		portID := network.VMPortID(d.ID, adapter.Slot)
-		netdev := "guestnet"
-		if adapter.Slot != 0 {
-			netdev += strconv.Itoa(int(adapter.Slot))
+		netdev := qemuAdapterNetdev(adapter.Slot)
+		nic := string(adapter.Model.Effective())
+		if adapter.Connected() {
+			nic += ",netdev=" + netdev
+		}
+		nic += ",mac=" + network.MAC(portID)
+		if d.NetworkHotplug && adapter.Model.Effective() == NICVirtIO {
+			nic += ",id=" + qemuHotplugNIC(adapter.Slot) + ",bus=" + qemuNetworkRootPort(adapter.Slot) + ",addr=0x0"
 		}
 		if !adapter.Connected() {
-			args = append(args, "-device", string(adapter.Model.Effective())+",mac="+network.MAC(portID))
+			args = append(args, "-device", nic)
 			continue
 		}
-		nic := string(adapter.Model.Effective()) + ",netdev=" + netdev + ",mac=" + network.MAC(portID)
 		if networkBoot != "" {
 			nic += ",bootindex=" + networkBoot
 			networkBoot = ""

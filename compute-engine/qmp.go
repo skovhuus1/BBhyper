@@ -30,6 +30,13 @@ type reply struct {
 	} `json:"error"`
 }
 
+type qmpRejection struct {
+	command string
+	class   string
+}
+
+func (e qmpRejection) Error() string { return fmt.Sprintf("QMP rejected %s (%s)", e.command, e.class) }
+
 type qmp struct {
 	conn       net.Conn
 	request    *json.Encoder
@@ -204,7 +211,7 @@ func (m *qmp) awaitResult(command string, result any) error {
 			return errors.New("QMP returned an unexpected response ID")
 		}
 		if response.Error != nil {
-			return fmt.Errorf("QMP rejected %s (%s)", command, response.Error.Class)
+			return qmpRejection{command: command, class: response.Error.Class}
 		}
 		if len(response.Result) == 0 {
 			return errors.New("QMP response did not contain a result")

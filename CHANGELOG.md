@@ -1,5 +1,12 @@
 # Versionshistorik
 
+## 0.1.0-dev.146
+
+- **Drift → Gendannelsescenter** samler de fundne VM-diske og status for klyngegendannelse. Vælg en systemdisk for at oprette en stoppet VM fra en verificeret kopi med frakoblet netværk. Følg opgaven i panelet.
+- Planlæg daglig krypteret backup af platformens metadata til lokale og registrerede mål, herunder SFTP, NFS, SMB, S3 og en dedikeret BBHyper-backupnode. En vært med quorumadministration kan medtage et verificeret quorumsnapshot.
+- Efter tab af en systemdisk kan værten genregistrere en VM fra bevaret OpenZFS eller lokal QCOW2 med det oprindelige VM-id. En ny Alt-i-én-installation kan genoprette managementdatabasen og agentidentiteten fra samme arkiv.
+- Ved tab af quorum kan en erstatningsklynge indlæse ejerskabsdata under en spærring. Gendannelsescentret viser status pr. VM og kan sende en kontrol til den registrerede ejer. Frigivelsen kræver en frisk isoleringskvittering på quorumværten.
+
 ## 0.1.0-dev.145
 
 - Reservér ekstra vCPU og RAM under **VM → Indstillinger**, mens VM’en er stoppet. Efter opstart kan du øge tildelingen på en kørende KVM-gæst inden for den gemte reservation.

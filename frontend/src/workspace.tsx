@@ -748,7 +748,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <h2><button type="button" aria-expanded={inventoryOpen} aria-controls={inventoryTree}
             onClick={() => setInventoryOpen(open => !open)}>{glyph("cluster")}{t("Inventar", "Inventory")}<span aria-hidden="true">{inventoryOpen ? "⌃" : "⌄"}</span></button></h2>
           <nav id={inventoryTree} hidden={!inventoryOpen} className="tree" aria-label={t("Ressourcetræ", "Resource tree")}>
-            <button type="button" className="tree-select tree-root" aria-current={currentScope?.kind === "all" && !selectedID ? "true" : undefined} onClick={() => navigate("datacenters")}>
+            <button type="button" className="tree-select tree-root" aria-current={activeView === "datacenters" && currentScope?.kind === "all" && !selectedID ? "page" : undefined} onClick={() => navigate("datacenters")}>
               {glyph("site")}<span>{t("Alle datacentre", "All datacenters")}</span>
             </button>
             {[...sites.values()].map(site => {

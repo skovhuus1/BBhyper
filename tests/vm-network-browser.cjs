@@ -952,7 +952,9 @@ async function check(browser, language, width) {
     const finishedJob = page.getByRole("row").filter({ hasText: "00:00:03" });
     assert.equal(await finishedJob.getByRole("progressbar", { name: t("Fremdrift", "Progress") }).getAttribute("value"), "100");
     await page.getByText("42 %", { exact: true }).waitFor();
-    await workspaceNav.getByText("(1)", { exact: true }).waitFor({ state: "attached" });
+    if (width < 700) await navigation.click();
+    await workspaceNav.getByText("(1)", { exact: true }).waitFor();
+    if (width < 700) await navigation.click();
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/opgaver-" + width + ".jpeg", type: "jpeg", quality: 81});
     }

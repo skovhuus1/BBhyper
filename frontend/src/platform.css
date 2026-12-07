@@ -147,6 +147,9 @@
 .status[data-state="failed"], .status[data-state="unreachable"] { border-color: color-mix(in srgb, var(--negative) 35%, var(--negative-bg)); }
 .job-table-progress { display: inline-flex; gap: .45rem; align-items: center; white-space: nowrap; }
 .job-table-progress progress { width: 4.5rem; height: .5rem; accent-color: var(--accent); }
+.jobs-list .status[data-state="completed"] { color: var(--positive); background: var(--positive-bg); }
+.jobs-list .status[data-state="running"] { color: var(--accent); background: var(--soft); border-color: var(--line); }
+.jobs-list .status[data-state="running"] i { background: currentColor; }
 
 .dashboard-hero {
   min-height: 8.3rem;

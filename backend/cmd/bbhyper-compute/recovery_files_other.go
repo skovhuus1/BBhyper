@@ -12,3 +12,7 @@ func recoveryDiskFiles(context.Context, []string) error {
 }
 
 func recoveryBrowse(ctx context.Context, args []string) error { return recoveryDiskFiles(ctx, args) }
+
+func recoveryPrepareDownload(ctx context.Context, args []string) error {
+	return recoveryDiskFiles(ctx, args)
+}

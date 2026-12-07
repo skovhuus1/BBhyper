@@ -44,6 +44,7 @@ export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDi
         capacity={bytes => bytes === undefined ? "—" : format.format(bytes / 2 ** 30) + " GiB"} t={t}
         analysisCSRF={host.capabilities.recoveryDiskAnalysis ? csrf : undefined}
         fileCSRF={host.capabilities.recoveryDiskFileBrowse ? csrf : undefined}
+        canDownloadFiles={host.capabilities.recoveryDiskFileDownload}
         csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
         uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />
     </section>}

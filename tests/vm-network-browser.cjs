@@ -17,7 +17,8 @@ async function check(browser, language, width) {
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
-      recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
+      recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
+      recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   let firstMemoryAttempt = true;
@@ -25,6 +26,7 @@ async function check(browser, language, width) {
   let canReadRecoveryDisks = true;
   let canCreateRecovery = false;
   const recoveryRequests = [];
+  const fileID = "9ceb8321-3980-4895-8efa-7f6a26975c05";
   let firstFileBrowse = true;
   let recoveryReads = 0;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
@@ -87,6 +89,24 @@ async function check(browser, language, width) {
         assert.equal(path.toString(), "/dokumenter");
         if (offset === 200) return reply({ action, entries: [{ name: "sidste.txt" }] });
         return reply({ action, nextOffset: 200, entries: [{ name: "�", nameBase64: "/w==" }] });
+      }
+      if (pathname === "/api/v1/hosts/host/storage/recovery-disk-file-export") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.ok(canReadRecoveryDisks);
+        const { source, action, device, pathBase64 } = request.postDataJSON();
+        assert.deepEqual(source, { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", revision: gen("e") });
+        assert.equal(action, "entry");
+        assert.equal(device, "/dev/sda1");
+        assert.deepEqual(Buffer.from(pathBase64, "base64"), Buffer.from("/dokumenter/\xff", "latin1"));
+        return reply({ id: fileID, name: "bevis.bin", bytes: 3, sha256: gen("c"),
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, 201);
+      }
+      if (pathname === "/api/v1/recovery-files/" + fileID) {
+        assert.equal(request.method(), "GET");
+        return route.fulfill({ body: Buffer.from([0, 0xff, 0x7f]), headers: {
+          "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=bevis.bin",
+        } });
       }
       if (pathname === "/api/v1/hosts/host/disk-imports") {
         assert.equal(request.method(), "POST");
@@ -390,6 +410,12 @@ async function check(browser, language, width) {
     await files.getByRole("button", { name: "dokumenter", exact: true }).press("Enter");
     await files.getByRole("button", { name: "�", exact: true }).press("Enter");
     await files.getByText(t("Almindelig fil", "Regular file"), { exact: false }).waitFor();
+    await files.getByRole("button", { name: t("Klargør fil til download", "Prepare file for download"), exact: true }).press("Enter");
+    const saved = page.waitForEvent("download");
+    await files.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).press("Enter");
+    const restoredFile = await saved;
+    assert.equal(restoredFile.suggestedFilename(), "bevis.bin");
+    assert.deepEqual(await readFile(await restoredFile.path()), Buffer.from([0, 0xff, 0x7f]));
     await files.getByRole("button", { name: t("Næste side", "Next page"), exact: true }).press("Enter");
     await files.getByRole("button", { name: "sidste.txt", exact: true }).waitFor();
     await files.getByRole("button", { name: t("Forrige side", "Previous page"), exact: true }).press("Enter");

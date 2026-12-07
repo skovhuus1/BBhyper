@@ -4,9 +4,9 @@ import { errorText, type Translate } from "./i18n";
 import RecoveryDiskDiagnostic from "./recovery-disk-analysis";
 import RecoveryFileBrowser from "./recovery-file-browser";
 
-export default function RecoveryDisks({ hostId, current, capacity, t, csrf, analysisCSRF, fileCSRF, uefi, onQueued }: {
+export default function RecoveryDisks({ hostId, current, capacity, t, csrf, analysisCSRF, fileCSRF, canDownloadFiles, uefi, onQueued }: {
   hostId: string; current: boolean; capacity: (bytes?: number) => string; t: Translate;
-  csrf?: string; analysisCSRF?: string; fileCSRF?: string; uefi: boolean; onQueued: (id: string) => void;
+  csrf?: string; analysisCSRF?: string; fileCSRF?: string; canDownloadFiles?: boolean; uefi: boolean; onQueued: (id: string) => void;
 }) {
   const title = useId();
   const [request, setRequest] = useState(0);
@@ -54,7 +54,7 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, anal
       }} />}
     {current && fileDisk && fileCSRF && <RecoveryFileBrowser
       key={fileDisk.vmId + "/" + fileDisk.diskId + "/" + fileDisk.revision}
-      hostId={hostId} disk={fileDisk} csrf={fileCSRF} t={t}
+      hostId={hostId} disk={fileDisk} csrf={fileCSRF} canDownload={canDownloadFiles} t={t}
       onClose={() => {
         setFileDisk(undefined);
         fileAction.current?.focus();

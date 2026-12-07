@@ -1,24 +1,27 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { api, type RecoveryDisk, type RecoveryDiskFileEntry, type RecoveryDiskFilePage } from "./api";
+import { api, type RecoveryDisk, type RecoveryDiskDownload, type RecoveryDiskFileEntry, type RecoveryDiskFilePage } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type Folder = { device: string; parts: RecoveryDiskFileEntry[]; offset: number; page: RecoveryDiskFilePage };
 type Query = { action: RecoveryDiskFilePage["action"]; device?: string; pathBase64?: string; offset?: number };
 
-export default function RecoveryFileBrowser({ hostId, disk, csrf, t, onClose }: {
-  hostId: string; disk: RecoveryDisk & { revision: string }; csrf: string; t: Translate; onClose: () => void;
+export default function RecoveryFileBrowser({ hostId, disk, csrf, canDownload, t, onClose }: {
+  hostId: string; disk: RecoveryDisk & { revision: string }; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void;
 }) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const action = useRef<AbortController>(null);
   const [filesystemPage, setFilesystemPage] = useState<RecoveryDiskFilePage>();
   const [folder, setFolder] = useState<Folder>();
-  const [selected, setSelected] = useState<{ name: string; kind: "file" | "other" }>();
+  const [selected, setSelected] = useState<{ name: string; kind: "file" | "other"; device: string; pathBase64: string }>();
+  const [download, setDownload] = useState<RecoveryDiskDownload>();
+  const [preparing, setPreparing] = useState(false);
   const [waiting, setWaiting] = useState(true);
   const [failure, setFailure] = useState<unknown>(null);
   const [refresh, setRefresh] = useState(0);
   const { vmId, diskId, revision } = disk;
-  const endpoint = "/hosts/" + encodeURIComponent(hostId) + "/storage/recovery-disk-files";
+  const storageURL = "/hosts/" + encodeURIComponent(hostId) + "/storage/";
+  const endpoint = storageURL + "recovery-disk-files";
 
   useEffect(() => {
     heading.current?.focus();
@@ -38,6 +41,12 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, t, onClose }: 
     return () => request.abort();
   }, [endpoint, csrf, vmId, diskId, revision, refresh]);
 
+  useEffect(() => {
+    if (!download) return;
+    const expires = window.setTimeout(() => setDownload(undefined), Math.max(0, Date.parse(download.expiresAt) - Date.now()));
+    return () => window.clearTimeout(expires);
+  }, [download]);
+
   async function perform(task: (read: (query: Query) => Promise<RecoveryDiskFilePage>) => Promise<void>) {
     if (action.current) return;
     const request = new AbortController();
@@ -45,6 +54,7 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, t, onClose }: 
     setWaiting(true);
     setFailure(null);
     setSelected(undefined);
+    setDownload(undefined);
     try {
       await task(query => api<RecoveryDiskFilePage>(endpoint, "POST", { ...query, source: {vmId, diskId, revision} },
         csrf, { signal: request.signal }));
@@ -73,17 +83,38 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, t, onClose }: 
         const page = await read({ action: "directory", device, pathBase64 });
         setFolder({ device, parts, page, offset: 0 });
       } else {
-        setSelected({ name: item.name, kind: entry.kind === "file" ? "file" : "other" });
+        setSelected({ name: item.name, kind: entry.kind === "file" ? "file" : "other", device, pathBase64 });
       }
     });
   }
 
-  return <section className="recovery-disk-diagnostic" aria-labelledby={title} aria-busy={waiting}>
+  async function prepareDownload() {
+    if (action.current || selected?.kind !== "file" || !canDownload) return;
+    const request = new AbortController();
+    action.current = request;
+    setPreparing(true);
+    setFailure(null);
+    try {
+      const prepared = await api<RecoveryDiskDownload>(storageURL + "recovery-disk-file-export", "POST",
+        { source: {vmId, diskId, revision}, action: "entry", device: selected.device, pathBase64: selected.pathBase64 },
+        csrf, { signal: request.signal });
+      if (!request.signal.aborted) setDownload(prepared);
+    } catch (error) {
+      if (!request.signal.aborted) setFailure(error);
+    } finally {
+      action.current = null;
+      if (!request.signal.aborted) setPreparing(false);
+    }
+  }
+
+  const busy = waiting || preparing;
+  return <section className="recovery-disk-diagnostic" aria-labelledby={title} aria-busy={busy}>
     <header className="section-heading">
       <h4 id={title} ref={heading} tabIndex={-1}>{t("Filer på", "Files on")} {disk.name}</h4>
       <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>
     </header>
     {waiting && <p role="status">{t("Læser fra værten…", "Reading from the host…")}</p>}
+    {preparing && <p role="status">{t("Klargør filen på værten…", "Preparing the file on the host…")}</p>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {!filesystemPage && !waiting && <button className="secondary" type="button" onClick={() => {
       setWaiting(true);
@@ -95,17 +126,18 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, t, onClose }: 
       {(filesystemPage.filesystems?.length ?? 0) === 0 ?
         <p>{t("Ingen læsbare filsystemer fundet.", "No readable filesystems were found.")}</p> :
         <ul>{filesystemPage.filesystems?.map(fs => <li key={fs.device}>
-          <button type="button" className="secondary" disabled={waiting}
+          <button type="button" className="secondary" disabled={busy}
             onClick={() => openFolder(fs.device, [])}>{fs.device} · {fs.type}</button>
         </li>)}</ul>}
     </>}
     {folder && <>
       <div className="section-heading">
-        <button type="button" className="secondary" disabled={waiting} onClick={() => {
+        <button type="button" className="secondary" disabled={busy} onClick={() => {
           if (folder.parts.length > 0) openFolder(folder.device, folder.parts.slice(0, -1));
           else {
             setFolder(undefined);
             setSelected(undefined);
+            setDownload(undefined);
             setFailure(null);
           }
         }}>{folder.parts.length > 0 ? t("Op ét niveau", "Parent folder") : t("Filsystemer", "Filesystems")}</button>
@@ -117,18 +149,23 @@ export default function RecoveryFileBrowser({ hostId, disk, csrf, t, onClose }: 
           <table className="resource-table" aria-label={t("Indhold i mappen", "Folder contents")}>
             <thead><tr><th scope="col">{t("Navn", "Name")}</th></tr></thead>
             <tbody>{folder.page.entries?.map(entry => <tr key={entry.nameBase64 ?? entry.name}><td>
-              <button type="button" className="secondary digest" disabled={waiting}
+              <button type="button" className="secondary digest" disabled={busy}
                 onClick={() => openEntry(folder, entry)}>{entry.name}</button>
             </td></tr>)}</tbody>
           </table>
         </div>}
       {selected && <p role="status"><strong>{selected.name}</strong>{" · "}{selected.kind === "file" ?
         t("Almindelig fil", "Regular file") : t("Link eller særlig filtype", "Link or special file type")}</p>}
+      {canDownload && selected?.kind === "file" && (download ?
+        <a className="primary" href={"/api/v1/recovery-files/" + encodeURIComponent(download.id)}
+          download={download.name}>{t("Hent fil", "Download file")}</a> :
+        <button className="primary" type="button" disabled={busy} onClick={() => void prepareDownload()}>
+          {t("Klargør fil til download", "Prepare file for download")}</button>)}
       {(folder.offset > 0 || folder.page.nextOffset) && <div className="section-heading">
-        <button type="button" className="secondary" disabled={waiting || folder.offset === 0}
+        <button type="button" className="secondary" disabled={busy || folder.offset === 0}
           onClick={() => openFolder(folder.device, folder.parts, Math.max(0, folder.offset - 200))}>
           {t("Forrige side", "Previous page")}</button>
-        <button type="button" className="secondary" disabled={waiting || !folder.page.nextOffset}
+        <button type="button" className="secondary" disabled={busy || !folder.page.nextOffset}
           onClick={() => openFolder(folder.device, folder.parts, folder.page.nextOffset)}>
           {t("Næste side", "Next page")}</button>
       </div>}

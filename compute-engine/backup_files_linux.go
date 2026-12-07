@@ -27,11 +27,6 @@ const (
 	maxGuestListing    = 16 << 20
 )
 
-type RecoveredFile struct {
-	Bytes  int64  `json:"bytes"`
-	SHA256 string `json:"sha256"`
-}
-
 type guestRecoveryReader func([]string, func(io.Reader) error) error
 
 func backupGuestReader(ctx context.Context, point *backup.Point) guestRecoveryReader {
@@ -137,7 +132,7 @@ func (read guestRecoveryReader) recoverFile(ctx context.Context, device, guestPa
 		reader := bufio.NewReader(stream)
 		marker, err := reader.ReadSlice('\n')
 		if err != nil || string(marker) != "true\n" {
-			return errors.New("the selected guest path does not identify a regular file")
+			return ErrRecoveryNotRegularFile
 		}
 		count, err = backup.Copy(ctx, io.MultiWriter(output, digest), reader)
 		return err
@@ -300,7 +295,7 @@ func runGuestRecovery(ctx context.Context, disk guestRecoveryDisk, operations []
 		return err
 	}
 	if processErr != nil && diagnostics.Len() != 0 {
-		return fmt.Errorf("read guest filesystem: %w: %s", processErr, strings.TrimSpace(diagnostics.String()))
+		return errors.Join(readErr, fmt.Errorf("read guest filesystem: %w: %s", processErr, strings.TrimSpace(diagnostics.String())))
 	}
 	if readErr != nil {
 		return readErr

@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"virtualization-platform/backup-engine"
@@ -73,6 +74,23 @@ func recoverPlatformQuorum(ctx context.Context, args []string) error {
 			return err
 		}
 		result.State, result.Hold = "ownership-held", &hold
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func attestPlatformQuorumIsolation(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata attest-quorum-isolation", flag.ContinueOnError)
+	inventory := flags.String("inventory", "", "Root-owned inventory of former storage writers and their isolation reference")
+	operation := flags.String("operation", "", "Persistent UUID for this isolation check")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || !filepath.IsAbs(*inventory) || !compute.ValidID(*operation) {
+		return errors.New("provide an absolute --inventory path and an --operation UUID")
+	}
+	result, err := compute.AttestLocalQuorumIsolation(ctx, *inventory, *operation)
+	if err != nil {
+		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
 }

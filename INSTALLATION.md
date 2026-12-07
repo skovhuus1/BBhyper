@@ -1173,7 +1173,18 @@ bbhyper-compute metadata recover-quorum --input "$ARKIV" --sha256 "$SHA256" \
 
 Klargør et nyt, separat quorum med frisk mTLS-tillid, samme logiske klynge-id og eget etcd-id. Brug den nye administratoradgang fra en tilsluttet værts aktuelle installation. Gentag kommandoen med `--apply --target-etcd-cluster "$NYT_ETCD_ID"`. ID’et er heltallet fra den nye tilslutningskonfiguration. Importen kræver tomt ejerskabsområde og gemmer arkivets oplysninger i det nye quorum med status `ownership-held`. Samme arkiv og kontrolsum kan bruges til at fortsætte efter en afbrydelse.
 
-Spærringen omfatter opstart, overdragelse og nye VM-ejerskaber i den berørte klynge. En ny etcd-identitet beskytter mod gamle quorumforbindelser. Sikker produktionsgenaktivering kræver desuden bekræftelse af de tidligere mulige diskbrugere, isolation af dem og verificeret lageridentitet før nyt skriveejerskab. [Etcds gendannelsesvejledning](https://etcd.io/docs/v3.6/op-guide/recovery/)
+Spærringen omfatter opstart, overdragelse og nye VM-ejerskaber i den berørte klynge. En ny etcd-identitet beskytter mod gamle quorumforbindelser. [Etcds gendannelsesvejledning](https://etcd.io/docs/v3.6/op-guide/recovery/)
+
+#### Bekræft tidligere diskbrugeres isolation
+
+Brug lagerets uafhængige adgangsinventar til at samle alle pensionerede værter, som kunne have skriveadgang, også værter der blev tilføjet efter snapshotdatoen. Gem et JSON-dokument i en root-ejet mappe med tilladelse 0700, og sæt filen til 0600. Angiv `version` som 1, `clusterId`, `archiveSha256`, `sourceEtcdClusterId` og `targetEtcdClusterId` fra importkvitteringen samt `storageIsolationReference` til den udførte lagerisolation. Listen `retiredWriters` angiver hvert tidligere `nodeId` og dets fysiske `systemUuid`.
+
+Registrér en Redfish-konto med læseadgang for hver af de pensionerede værter under `/etc/bbhyper/fencing`. BBHyper sammenholder listen med de historiske ejerskaber og læser de fysiske systemers UUID, strømpolitik og slukket status to gange. BBHyper gemmer en kvittering, der er gyldig i fem minutter. Gentag en udløbet kontrol med et nyt opgave-id. Bekræftelse af original disk og tildeling af nyt skriveejerskab er særskilte trin. [Registrér en Redfish-vært](#manuel-overtagelse-med-redfish-fencing)
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/recovery-writers.json --operation "$OPGAVE_ID"
+```
 
 ### Gendan management på en ny installation
 

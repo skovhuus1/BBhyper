@@ -32,12 +32,16 @@ type redfishTarget struct {
 }
 
 type redfishFencer struct {
+	*redfishClient
 	store   *OwnershipStore
 	handoff Handoff
-	target  redfishTarget
-	origin  *url.URL
-	client  *http.Client
-	secret  string
+}
+
+type redfishClient struct {
+	target redfishTarget
+	origin *url.URL
+	client *http.Client
+	secret string
 }
 
 type redfishSystem struct {
@@ -54,9 +58,8 @@ type redfishResetAction struct {
 	ResetValues []string `json:"ResetType@Redfish.AllowableValues"`
 }
 
-func newRedfishFencer(store *OwnershipStore, move Handoff, target redfishTarget, trust *x509.CertPool, secret string) (*redfishFencer, error) {
-	if store == nil || !move.valid() || move.Previous.Owner.NodeID == move.Destination.NodeID ||
-		target.ClusterID != move.Previous.VM.ClusterID || trust == nil {
+func newRedfishClient(clusterID string, target redfishTarget, trust *x509.CertPool, secret string) (*redfishClient, error) {
+	if target.ClusterID != clusterID || trust == nil {
 		return nil, ErrOwnershipConflict
 	}
 	origin, err := url.Parse(target.Origin)
@@ -75,8 +78,8 @@ func newRedfishFencer(store *OwnershipStore, move Handoff, target redfishTarget,
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: trust},
 		ResponseHeaderTimeout: 4 * time.Second,
 	}
-	return &redfishFencer{
-		store: store, handoff: move, target: target, origin: origin, secret: secret,
+	return &redfishClient{
+		target: target, origin: origin, secret: secret,
 		client: &http.Client{Transport: transport, Timeout: 5 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
@@ -138,7 +141,7 @@ func (f *redfishFencer) authorize(ctx context.Context, move Handoff, extra ...cl
 	return nil
 }
 
-func (f *redfishFencer) readSystem(ctx context.Context) (redfishSystem, error) {
+func (f *redfishClient) readSystem(ctx context.Context) (redfishSystem, error) {
 	response, err := f.request(ctx, http.MethodGet, f.target.SystemPath, "")
 	if err != nil {
 		return redfishSystem{}, err
@@ -188,7 +191,7 @@ func (f *redfishFencer) powerOff(ctx context.Context, move Handoff, action redfi
 	}
 }
 
-func (f *redfishFencer) request(ctx context.Context, method, path, body string) (*http.Response, error) {
+func (f *redfishClient) request(ctx context.Context, method, path, body string) (*http.Response, error) {
 	endpoint := *f.origin
 	endpoint.Path = path
 	req, err := http.NewRequestWithContext(ctx, method, endpoint.String(), strings.NewReader(body))
@@ -208,7 +211,7 @@ func (f *redfishFencer) request(ctx context.Context, method, path, body string) 
 	return response, nil
 }
 
-func (f *redfishFencer) sameResource(reference, path string) bool {
+func (f *redfishClient) sameResource(reference, path string) bool {
 	u, err := url.Parse(reference)
 	if err != nil || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery ||
 		u.Fragment != "" || u.RawPath != "" || u.Path != path {

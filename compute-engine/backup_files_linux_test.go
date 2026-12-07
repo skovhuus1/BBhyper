@@ -94,6 +94,57 @@ func TestNativeBackupFileRecovery(t *testing.T) {
 		if info, err := os.Stat(filepath.Join(work, "empty.bin")); err != nil || info.Size() != 0 || info.Mode().Perm() != 0600 {
 			t.Fatalf("restore-file CLI did not create an empty private file: %v, %v", info, err)
 		}
+		t.Run("registered repository", func(t *testing.T) {
+			repository := backup.ManagedRepository{ID: NewID(), Name: "Recovery fixture", Path: filepath.Join(work, "repository")}
+			if err := backup.RegisterManagedRepository(repository); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(filepath.Join(backup.ManagedRepositoriesDir, repository.ID+".json")) })
+			source := []string{"--repository-id", repository.ID, "--id", point.Manifest.ID}
+			manifest := []string{"--expect-manifest", point.SHA256}
+			run := func(subcommand string, options ...string) ([]byte, error) {
+				t.Helper()
+				args := slices.Concat([]string{"backup", subcommand}, source, options)
+				return exec.CommandContext(t.Context(), compute, args...).CombinedOutput()
+			}
+			output, err := run("filesystems", manifest...)
+			var listed []BackupFilesystem
+			if err != nil || json.Unmarshal(output, &listed) != nil || !reflect.DeepEqual(listed, filesystems) {
+				t.Fatalf("registered filesystems: %v: %s", err, output)
+			}
+			output, err = run("browse", slices.Concat(manifest, []string{"--device", device, "--path", "/documents"})...)
+			var entries []BackupDirectoryEntry
+			if err != nil || json.Unmarshal(output, &entries) != nil || !reflect.DeepEqual(entries, expected) {
+				t.Fatalf("registered directory: %v: %s", err, output)
+			}
+			target := filepath.Join(work, "registered.bin")
+			fileArgs := []string{"--device", device, "--path", "/documents/" + name, "--target", target}
+			wrongDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("different recovery point")))
+			for _, invalid := range [][]string{
+				fileArgs,
+				slices.Concat(fileArgs, []string{"--expect-manifest", wrongDigest}),
+				slices.Concat(fileArgs, manifest, []string{"--repository", repository.Path}),
+			} {
+				if output, err := run("restore-file", invalid...); err == nil {
+					t.Fatalf("unexpected recovery with invalid source: %s", output)
+				}
+				if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("invalid source published a file: %v", err)
+				}
+			}
+			output, err = run("restore-file", slices.Concat(manifest, fileArgs)...)
+			var restored RecoveredFile
+			if err != nil || json.Unmarshal(output, &restored) != nil || restored.Bytes != int64(len(data)) ||
+				restored.SHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
+				t.Fatalf("registered file receipt: %v: %s", err, output)
+			}
+			if recovered, err := os.ReadFile(target); err != nil || !bytes.Equal(recovered, data) {
+				t.Fatalf("registered file bytes differ: %x, %v", recovered, err)
+			}
+			if err := point.Verify(t.Context()); err != nil {
+				t.Fatalf("registered file recovery changed the backup: %v", err)
+			}
+		})
 	}
 }
 

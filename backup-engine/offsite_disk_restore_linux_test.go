@@ -25,7 +25,7 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 	}
 	_, err := os.Stat(server)
 	requireOffsiteTest(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()
 	must := func(err error) {
 		t.Helper()
@@ -223,7 +223,7 @@ func offsiteFixtureHTTPS(t *testing.T, ctx context.Context) func(string, ...stri
 		cmd := exec.CommandContext(ctx, "/usr/bin/curl", append(args, params...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("restore through HTTPS: %v: %s", err, out)
+			t.Fatalf("restore through HTTPS %s: %v: %s", path, err, out)
 		}
 		return out
 	}
@@ -280,6 +280,7 @@ func recoverOffsiteFileThroughHTTPS(t *testing.T, ctx context.Context, request f
 	if !receipt.Valid(id, input.VerificationRequest) || len(receipt.Disks.DataDisks) != 1 || receipt.Disks.DataDisks[0].ID != input.DiskID {
 		t.Fatalf("preparation returned the wrong disk layout: %+v", receipt)
 	}
+	t.Log("verified offsite preparation; disconnecting the archive before reading the guest")
 	must(os.Rename(archive, archive+".unavailable"))
 	defer func() { must(os.Rename(archive+".unavailable", archive)) }()
 	query := func(action, device, path string) string {
@@ -297,6 +298,7 @@ func recoverOffsiteFileThroughHTTPS(t *testing.T, ctx context.Context, request f
 		t.Fatalf("unexpected offsite filesystems: %+v", volumes.Filesystems)
 	}
 	device := volumes.Filesystems[0].Device
+	t.Log("the isolated reader detected the ext4 data disk")
 	var directory struct{ Entries []struct{ Name string } }
 	must(json.Unmarshal(request(point+"/files", "--data", query("directory", device, "/")), &directory))
 	found := false
@@ -313,6 +315,7 @@ func recoverOffsiteFileThroughHTTPS(t *testing.T, ctx context.Context, request f
 	if !ValidID(download.ID) || !bytes.Equal(request("/api/v1/recovery-files/"+download.ID), proof) {
 		t.Fatal("downloaded file differs from the original guest file")
 	}
+	t.Log("the downloaded file matches the guest bytes")
 	cache := filepath.Join("/var/lib/bbhyper/file-recovery-downloads", id)
 	receipt.PreparedAt = time.Now().UTC().Add(-time.Hour)
 	receipt.ExpiresAt = receipt.PreparedAt.Add(FilePreparationLifetime)

@@ -19,6 +19,8 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+const archivedVMCompute = "/usr/lib/bbhyper/bbhyper-compute"
+
 func TestNativeRegisterArchivedZFSVM(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_ZFS_VM") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires root on a disposable OpenZFS host with the native VM units")
@@ -37,9 +39,8 @@ func TestNativeRegisterArchivedZFSVM(t *testing.T) {
 		}
 		return strings.TrimSpace(string(output))
 	}
-	const compute = "/usr/lib/bbhyper/bbhyper-compute"
 	root := t.TempDir()
-	vmID, sourceID := NewID(), NewID()
+	vmID := NewID()
 	pool := "bbh-original-" + vmID[:8]
 	recoveredPool := "bbh-recovered-" + vmID[:8]
 	first, second := filepath.Join(root, "first.img"), filepath.Join(root, "second.img")
@@ -66,6 +67,65 @@ func TestNativeRegisterArchivedZFSVM(t *testing.T) {
 	run("zfs", "snapshot", snapshot)
 	snapshotGUID := run("zfs", "get", "-Hp", "-o", "value", "guid", snapshot)
 
+	recoverArgs := captureArchivedVM(t, ctx, vm, root)
+	run("zpool", "export", pool)
+	run("zpool", "import", "-N", "-o", "readonly=on", "-o", "cachefile=none", "-d", root, guid, recoveredPool)
+
+	unit := "bbhyper-vm@" + vmID + ".service"
+	definition := filepath.Join(DefinitionsDir, vmID+".json")
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "stop", unit).Run()
+		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
+		if err := os.Remove(definition); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("remove disposable VM definition: %v", err)
+		}
+	})
+	applied := append(append([]string{}, recoverArgs...), "--apply", "--source-stopped")
+	checkPhase := func(args []string, stage string) {
+		t.Helper()
+		var result ArchivedVMRegistration
+		if err := json.Unmarshal([]byte(run(archivedVMCompute, args...)), &result); err != nil || result.State != stage ||
+			result.VMID != vmID || result.Volume != volume.Ref || result.SnapshotGUIDs["before-disk-loss"] != snapshotGUID {
+			t.Fatalf("registration phase %s: %+v, %v", stage, result, err)
+		}
+	}
+	checkPhase(recoverArgs, "read-only")
+	if output, err := execute(archivedVMCompute, applied...); err == nil || !bytes.Contains(output, []byte("read-write")) {
+		t.Fatalf("registered a VM from a read-only pool: %v: %s", err, output)
+	}
+	if _, err := os.Stat(definition); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read-only recovery changed the destination definition: %v", err)
+	}
+
+	run("zpool", "export", recoveredPool)
+	run("zpool", "import", "-N", "-o", "cachefile=none", "-d", root, guid, recoveredPool)
+	if output, err := execute(archivedVMCompute, append(append([]string{}, recoverArgs...), "--apply")...); err == nil ||
+		!bytes.Contains(output, []byte("source-stopped")) {
+		t.Fatalf("allowed registration before confirmation: %v: %s", err, output)
+	}
+	checkPhase(recoverArgs, "ready")
+	checkPhase(applied, "registered")
+	checkPhase(applied, "already-registered")
+	recovered, err := Load(DefinitionsDir, vmID)
+	vm.StartPolicy.Autostart = false
+	if err != nil || recovered.Revision() != vm.Revision() || run("systemctl", "show", "-p", "ActiveState", "--value", unit) != "inactive" {
+		t.Fatalf("lost settings or started the guest while registering: %+v, %v", recovered, err)
+	}
+	if err := Start(ctx, vmID); err != nil {
+		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk.socket", "-u", "bbhyper-vm-disk@*.service"))
+		t.Fatal(err)
+	}
+	awaitGuestSerial(t, ctx, SerialSocketPath(vmID))
+	run("systemctl", "stop", unit)
+	if got := run("zfs", "get", "-Hp", "-o", "value", "guid", recoveredPool+"/bbhyper-vm-"+vmID+"@before-disk-loss"); got != snapshotGUID {
+		t.Fatalf("registration changed original snapshot identity: %s", got)
+	}
+	t.Log("BBHYPER_ARCHIVED_VM_REREGISTERED_OK")
+}
+
+func captureArchivedVM(t *testing.T, ctx context.Context, vm Definition, root string) []string {
+	t.Helper()
+	sourceID := NewID()
 	source, agent := filepath.Join(root, "source"), filepath.Join(root, "agent")
 	if err := os.Mkdir(agent, 0700); err != nil {
 		t.Fatal(err)
@@ -101,70 +161,20 @@ func TestNativeRegisterArchivedZFSVM(t *testing.T) {
 	} else if !errors.Is(err, os.ErrExist) {
 		t.Fatal(err)
 	}
-	capture := run("unshare", "--mount", "--propagation", "private", "bash", "-ec",
+	capture, err := exec.CommandContext(ctx, "unshare", "--mount", "--propagation", "private", "bash", "-ec",
 		`mount --bind "$1" /etc/bbhyper
 mount --bind "$2" /etc/bbhyper-agent
 shift 2
-exec "$@"`, "capture-fixture", source, agent, compute, "metadata", "capture", "--output", archive, "--recipient", key.Recipient().String())
+exec "$@"`, "capture-fixture", source, agent, archivedVMCompute, "metadata", "capture", "--output", archive, "--recipient", key.Recipient().String()).CombinedOutput()
+	if err != nil {
+		t.Fatalf("capture archived VM: %v: %s", err, capture)
+	}
 	var receipt backup.PlatformMetadataReceipt
 	if err := json.Unmarshal([]byte(capture), &receipt); err != nil || receipt.Node != sourceID {
 		t.Fatalf("capture from original node: %+v, %v", receipt, err)
 	}
-	run("zpool", "export", pool)
-	run("zpool", "import", "-N", "-o", "readonly=on", "-o", "cachefile=none", "-d", root, guid, recoveredPool)
-
-	unit := "bbhyper-vm@" + vmID + ".service"
-	definition := filepath.Join(DefinitionsDir, vmID+".json")
-	t.Cleanup(func() {
-		_ = exec.Command("systemctl", "stop", unit).Run()
-		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
-		if err := os.Remove(definition); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("remove disposable VM definition: %v", err)
-		}
-	})
-	recoverArgs := []string{"metadata", "recover-vm", "--input", archive, "--sha256", receipt.SHA256,
-		"--identity-file", keyFile, "--vm", vmID, "--source-node", sourceID}
-	applied := append(append([]string{}, recoverArgs...), "--apply", "--source-stopped")
-	checkPhase := func(args []string, stage string) {
-		t.Helper()
-		var result ArchivedVMRegistration
-		if err := json.Unmarshal([]byte(run(compute, args...)), &result); err != nil || result.State != stage ||
-			result.VMID != vmID || result.Volume != volume.Ref || result.SnapshotGUIDs["before-disk-loss"] != snapshotGUID {
-			t.Fatalf("registration phase %s: %+v, %v", stage, result, err)
-		}
-	}
-	checkPhase(recoverArgs, "read-only")
-	if output, err := execute(compute, applied...); err == nil || !bytes.Contains(output, []byte("read-write")) {
-		t.Fatalf("registered a VM from a read-only pool: %v: %s", err, output)
-	}
-	if _, err := os.Stat(definition); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("read-only recovery changed the destination definition: %v", err)
-	}
-
-	run("zpool", "export", recoveredPool)
-	run("zpool", "import", "-N", "-o", "cachefile=none", "-d", root, guid, recoveredPool)
-	if output, err := execute(compute, append(append([]string{}, recoverArgs...), "--apply")...); err == nil ||
-		!bytes.Contains(output, []byte("source-stopped")) {
-		t.Fatalf("allowed registration before confirmation: %v: %s", err, output)
-	}
-	checkPhase(recoverArgs, "ready")
-	checkPhase(applied, "registered")
-	checkPhase(applied, "already-registered")
-	recovered, err := Load(DefinitionsDir, vmID)
-	vm.StartPolicy.Autostart = false
-	if err != nil || recovered.Revision() != vm.Revision() || run("systemctl", "show", "-p", "ActiveState", "--value", unit) != "inactive" {
-		t.Fatalf("lost settings or started the guest while registering: %+v, %v", recovered, err)
-	}
-	if err := Start(ctx, vmID); err != nil {
-		t.Log(run("journalctl", "--no-pager", "-u", unit, "-u", "bbhyper-vm-disk.socket", "-u", "bbhyper-vm-disk@*.service"))
-		t.Fatal(err)
-	}
-	awaitGuestSerial(t, ctx, SerialSocketPath(vmID))
-	run("systemctl", "stop", unit)
-	if got := run("zfs", "get", "-Hp", "-o", "value", "guid", recoveredPool+"/bbhyper-vm-"+vmID+"@before-disk-loss"); got != snapshotGUID {
-		t.Fatalf("registration changed original snapshot identity: %s", got)
-	}
-	t.Log("BBHYPER_ARCHIVED_VM_REREGISTERED_OK")
+	return []string{"metadata", "recover-vm", "--input", archive, "--sha256", receipt.SHA256,
+		"--identity-file", keyFile, "--vm", vm.ID, "--source-node", sourceID}
 }
 
 func installRecoveryBootSector(t *testing.T, ctx context.Context, vm Definition, directory string) {

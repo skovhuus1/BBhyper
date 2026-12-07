@@ -68,17 +68,22 @@ func StagePlatformMetadata(ctx context.Context, input, digest, output string, id
 
 // ReadPlatformVMDefinition extracts a single VM definition after checking the
 // entire ciphertext. It does not stage the management database or credentials.
-func ReadPlatformVMDefinition(ctx context.Context, input, digest, vmID string, identities ...age.Identity) (PlatformMetadataReceipt, []byte, error) {
+type ArchivedVMDefinition struct {
+	Config            []byte
+	LocalDiskIdentity string
+}
+
+func ReadPlatformVMDefinition(ctx context.Context, input, digest, vmID string, identities ...age.Identity) (PlatformMetadataReceipt, ArchivedVMDefinition, error) {
 	if !ValidID(vmID) {
-		return PlatformMetadataReceipt{}, nil, ErrPlatformMetadataIntegrity
+		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, ErrPlatformMetadataIntegrity
 	}
 	selection := platformVMDefinitionSelection{id: vmID}
 	receipt, err := readPlatformMetadata(ctx, input, digest, nil, &selection, identities...)
 	if err != nil {
-		return PlatformMetadataReceipt{}, nil, err
+		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, err
 	}
-	if selection.retired || len(selection.definition) == 0 {
-		return PlatformMetadataReceipt{}, nil, ErrPlatformVMDefinitionUnavailable
+	if selection.retired || len(selection.definition.Config) == 0 {
+		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, ErrPlatformVMDefinitionUnavailable
 	}
 	return receipt, selection.definition, nil
 }
@@ -87,11 +92,11 @@ var ErrPlatformVMDefinitionUnavailable = errors.New("the archive has no active d
 
 type platformVMDefinitionSelection struct {
 	id         string
-	definition []byte
+	definition ArchivedVMDefinition
 	retired    bool
 }
 
-func (selection *platformVMDefinitionSelection) read(archive *tar.Reader, name string, size int64) (bool, error) {
+func (selection *platformVMDefinitionSelection) read(archive *tar.Reader, name string, entry *tar.Header) (bool, error) {
 	if selection == nil {
 		return false, nil
 	}
@@ -99,13 +104,20 @@ func (selection *platformVMDefinitionSelection) read(archive *tar.Reader, name s
 	case "etc/bbhyper/vms/.deleted/" + selection.id + ".json":
 		selection.retired = true
 	case "etc/bbhyper/vms/" + selection.id + ".json":
-		if size == 0 || size > 32*1024 {
+		if entry.Size == 0 || entry.Size > 32*1024 {
 			return true, ErrPlatformMetadataIntegrity
 		}
 		var err error
-		selection.definition, err = io.ReadAll(archive)
-		if err != nil || int64(len(selection.definition)) != size {
+		selection.definition.Config, err = io.ReadAll(archive)
+		if err != nil || int64(len(selection.definition.Config)) != entry.Size {
 			return true, errors.Join(ErrPlatformMetadataIntegrity, err)
+		}
+		if digest := entry.PAXRecords[platformLocalDiskPAX]; digest != "" {
+			decoded, err := hex.DecodeString(digest)
+			if err != nil || len(decoded) != sha256.Size || hex.EncodeToString(decoded) != digest {
+				return true, ErrPlatformMetadataIntegrity
+			}
+			selection.definition.LocalDiskIdentity = digest
 		}
 		return true, nil
 	}
@@ -246,7 +258,7 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 			return platformMetadataContents{}, ErrPlatformMetadataIntegrity
 		}
 		seen[name] = true
-		selected, err := selection.read(archive, name, entry.Size)
+		selected, err := selection.read(archive, name, entry)
 		if err != nil {
 			return platformMetadataContents{}, err
 		}

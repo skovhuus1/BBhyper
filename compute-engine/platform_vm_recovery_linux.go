@@ -9,18 +9,21 @@ import (
 	"os"
 
 	"filippo.io/age"
+	"golang.org/x/sys/unix"
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/storage-engine"
 )
 
 type ArchivedVMRegistration struct {
-	VMID          string              `json:"vmId"`
-	Name          string              `json:"name"`
-	SourceNode    string              `json:"sourceNode"`
-	Volume        storage.VMVolumeRef `json:"volume"`
-	Dataset       string              `json:"dataset"`
-	SnapshotGUIDs map[string]string   `json:"snapshotGuids"`
-	State         string              `json:"state"`
+	VMID              string              `json:"vmId"`
+	Name              string              `json:"name"`
+	SourceNode        string              `json:"sourceNode"`
+	Volume            storage.VMVolumeRef `json:"volume,omitzero"`
+	Dataset           string              `json:"dataset,omitempty"`
+	LocalDiskIdentity string              `json:"localDiskIdentity,omitempty"`
+	SnapshotGUIDs     map[string]string   `json:"snapshotGuids,omitempty"`
+	ManagedSnapshots  map[string]string   `json:"managedSnapshots,omitempty"`
+	State             string              `json:"state"`
 }
 
 // RecoverArchivedVM verifies the backup before trusting any of its settings.
@@ -36,19 +39,22 @@ func RecoverArchivedVM(ctx context.Context, archive, digest, vmID, sourceNode st
 	if receipt.Node != sourceNode {
 		return ArchivedVMRegistration{}, errors.New("the selected source node does not match the verified archive")
 	}
-	vm, err := decodeDefinition(raw, vmID)
+	vm, err := decodeDefinition(raw.Config, vmID)
 	if err != nil {
 		return ArchivedVMRegistration{}, err
 	}
-	return registerArchivedZFSVM(ctx, DefinitionsDir, "/var/lib", vm, sourceNode, apply)
+	if vm.ZFSVolume.Valid() && !ZFSSystemDiskReady() {
+		return ArchivedVMRegistration{}, errors.New("this host cannot run guests on OpenZFS volumes")
+	}
+	return registerArchivedVM(ctx, DefinitionsDir, "/var/lib", vm, sourceNode, raw.LocalDiskIdentity, apply)
 }
 
-func registerArchivedZFSVM(ctx context.Context, definitions, state string, vm Definition, sourceNode string, apply bool) (ArchivedVMRegistration, error) {
+func registerArchivedVM(ctx context.Context, definitions, state string, vm Definition, sourceNode, diskIdentity string, apply bool) (ArchivedVMRegistration, error) {
 	if vm.Clustered() {
 		return ArchivedVMRegistration{}, ErrVMOwnership
 	}
-	if !vm.ZFSVolume.Valid() {
-		return ArchivedVMRegistration{}, errors.New("VM registration requires an archived OpenZFS volume identity")
+	if !vm.ZFSVolume.Valid() && !ValidMediaDigest(diskIdentity) {
+		return ArchivedVMRegistration{}, errors.New("the archive has no verified identity for the original local system disk")
 	}
 	if vm.UbuntuAutoinstall && vm.FinishedInstallation == (ISOAttachment{}) {
 		return ArchivedVMRegistration{}, errors.New("the archived VM has an unfinished automated installation")
@@ -73,12 +79,7 @@ func registerArchivedZFSVM(ctx context.Context, definitions, state string, vm De
 		}
 		defer source.close()
 
-		volume, err := archivedRecoveryVolume(ctx, vm)
-		if err != nil {
-			return err
-		}
-		result.Dataset = volume.Dataset
-		result.SnapshotGUIDs, err = storage.ReadVMRecoverySnapshots(ctx, vm.ID, vm.ZFSVolume)
+		readOnly, err := describeArchivedDisk(ctx, vm, source.disk, diskIdentity, &result)
 		if err != nil {
 			return err
 		}
@@ -90,9 +91,9 @@ func registerArchivedZFSVM(ctx context.Context, definitions, state string, vm De
 				}
 			}
 			result.State = "already-registered"
-		case volume.ReadOnly && apply:
-			return errors.New("import the original OpenZFS pool read-write before registering the VM")
-		case volume.ReadOnly:
+		case readOnly && apply:
+			return errors.New("mount or import the original VM storage read-write before registering the VM")
+		case readOnly:
 			result.State = "read-only"
 		case !apply:
 			result.State = "ready"
@@ -108,6 +109,49 @@ func registerArchivedZFSVM(ctx context.Context, definitions, state string, vm De
 		return ArchivedVMRegistration{}, err
 	}
 	return result, nil
+}
+
+func describeArchivedDisk(ctx context.Context, vm Definition, disk openDiskImport, expected string, result *ArchivedVMRegistration) (bool, error) {
+	if vm.ZFSVolume.Valid() {
+		volume, err := archivedRecoveryVolume(ctx, vm)
+		if err != nil {
+			return false, err
+		}
+		result.Dataset = volume.Dataset
+		result.SnapshotGUIDs, err = storage.ReadVMRecoverySnapshots(ctx, vm.ID, vm.ZFSVolume)
+		return volume.ReadOnly, err
+	}
+	current, err := storage.LocalDiskIdentity(ctx, disk.file)
+	if err != nil {
+		return false, err
+	}
+	if current != expected {
+		return false, errors.New("the local disk is not the original file recorded in the verified archive")
+	}
+	snapshots, err := readQCOW2SnapshotTable(ctx, disk.file, disk.info.Size, vm.SystemDiskBytes())
+	if err != nil {
+		return false, err
+	}
+	result.LocalDiskIdentity = current
+	result.ManagedSnapshots = make(map[string]string, len(snapshots))
+	for _, snapshot := range snapshots {
+		if result.ManagedSnapshots[snapshot.Name] != "" {
+			return false, errors.New("the original disk has ambiguous managed snapshots")
+		}
+		result.ManagedSnapshots[snapshot.Name] = snapshot.ID
+	}
+	var info unix.Statfs_t
+	if err := unix.Fstatfs(int(disk.file.Fd()), &info); err != nil {
+		return false, err
+	}
+	var after unix.Stat_t
+	if err := unix.Fstat(int(disk.file.Fd()), &after); err != nil {
+		return false, err
+	}
+	if importDiskRevision(after) != importDiskRevision(disk.info) {
+		return false, ErrBackupSourceChanged
+	}
+	return info.Flags&unix.ST_RDONLY != 0, nil
 }
 
 func checkArchivedVMRegistration(ctx context.Context, definitions string, vm Definition) (bool, error) {

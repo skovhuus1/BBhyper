@@ -67,16 +67,16 @@ func TestPlatformMetadataReadVMDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	read, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, receipt.SHA256, active, identity)
-	if read != receipt || string(vm) != "the selected VM definition" || err != nil {
-		t.Fatalf("read a single verified definition: %+v, %q, %v", read, vm, err)
+	if read != receipt || string(vm.Config) != "the selected VM definition" || vm.LocalDiskIdentity != "" || err != nil {
+		t.Fatalf("read a single verified definition: %+v, %q, %v", read, vm.Config, err)
 	}
-	if _, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, receipt.SHA256, retired, identity); vm != nil ||
+	if _, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, receipt.SHA256, retired, identity); vm.Config != nil ||
 		!errors.Is(err, ErrPlatformVMDefinitionUnavailable) {
-		t.Fatalf("retired VM definition was available: %q, %v", vm, err)
+		t.Fatalf("retired VM definition was available: %q, %v", vm.Config, err)
 	}
-	if _, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, strings.Repeat("0", 64), active, identity); vm != nil ||
+	if _, vm, err := ReadPlatformVMDefinition(t.Context(), bundle, strings.Repeat("0", 64), active, identity); vm.Config != nil ||
 		!errors.Is(err, ErrPlatformMetadataIntegrity) {
-		t.Fatalf("returned unauthenticated VM definition: %q, %v", vm, err)
+		t.Fatalf("returned unauthenticated VM definition: %q, %v", vm.Config, err)
 	}
 }
 

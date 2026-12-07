@@ -47,6 +47,10 @@ func inspectRecoveryQCOW2At(ctx context.Context, source RecoveryDiskAnalysisRequ
 		}
 		operation, cancel := context.WithTimeout(ctx, deadline)
 		checkRecoveryQCOW2(operation, file, before, &report)
+		if report.Check == "consistent" || report.Check == "leaked-clusters" {
+			partitions := readRecoveryPartitions(operation, file, before, report.VirtualBytes)
+			report.Partitions = &partitions
+		}
 		cancel()
 	}
 
@@ -173,6 +177,21 @@ func recoveryQCOW2Header(file *os.File, fileBytes int64) RecoveryDiskAnalysis {
 		report.Header = "standalone"
 	}
 	return report
+}
+
+func readRecoveryPartitions(ctx context.Context, file *os.File, info unix.Stat_t, capacity uint64) RecoveryPartitionTable {
+	unavailable := RecoveryPartitionTable{Scheme: "unknown", State: "unavailable"}
+	view, err := openBackupDiskView(ctx, openDiskImport{file: file, info: info}, "")
+	if err != nil {
+		return unavailable
+	}
+	defer view.Close()
+	reader, err := openBackupNBD(ctx, view.socket, capacity)
+	if err != nil {
+		return unavailable
+	}
+	defer reader.Close()
+	return inspectRecoveryPartitions(reader, capacity)
 }
 
 func recoveryAnalysisDisk(view *backupDiskView) (diskToolSandbox, string) {

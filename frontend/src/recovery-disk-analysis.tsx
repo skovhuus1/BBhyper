@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { api, type RecoveryDisk, type RecoveryDiskAnalysis } from "./api";
+import { api, type RecoveryDisk, type RecoveryDiskAnalysis, type RecoveryPartitionTable } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 const headers: Record<RecoveryDiskAnalysis["header"], [string, string]> = {
@@ -57,6 +57,39 @@ export default function RecoveryDiskDiagnostic({ hostId, disk, csrf, capacity, t
       </dl>
       {report.dirty && <p>{t("Headeren viser en afbrudt skrivning.", "The header marks the disk as dirty.")}</p>}
       {report.corrupt && <p>{t("Headeren markerer disken som beskadiget.", "The header marks the disk as corrupt.")}</p>}
+    </div>}
+    {report?.partitions && <PartitionReport table={report.partitions} t={t} />}
+  </section>;
+}
+
+const partitionStates: Record<RecoveryPartitionTable["state"], [string, string]> = {
+  readable: ["Partitionstabellen er læsbar.", "The partition table is readable."],
+  "primary-only": ["Den primære GPT-tabel er gyldig. Reservetabellen kunne ikke bekræftes.", "The primary GPT is valid. The backup table could not be verified."],
+  "backup-only": ["Viser den gyldige GPT-reservetabel. Den primære tabel kunne ikke bekræftes.", "Showing the valid backup GPT. The primary table could not be verified."],
+  damaged: ["Partitionstabellen er beskadiget eller ufuldstændig.", "The partition table is damaged or incomplete."],
+  conflict: ["GPT-tabellerne stemmer ikke overens.", "The GPT tables disagree."],
+  "not-found": ["Ingen GPT- eller MBR-partitionstabel fundet.", "No GPT or MBR partition table was found."],
+  unavailable: ["Partitionerne kunne ikke læses.", "The partitions could not be read."],
+};
+
+function PartitionReport({ table, t }: { table: RecoveryPartitionTable; t: Translate }) {
+  const title = useId();
+  return <section className="recovery-disk-result" aria-labelledby={title}>
+    <h5 id={title}>{t("Partitioner", "Partitions")}</h5>
+    <p>{t(...partitionStates[table.state])}</p>
+    {table.scheme !== "unknown" && <p className="muted">{table.scheme.toUpperCase()}
+      {table.sectorBytes && " · " + table.sectorBytes + " " + t("bytes pr. sektor", "bytes per sector")}</p>}
+    {!!table.partitions?.length && <div className="table-wrap">
+      <table className="resource-table" aria-labelledby={title}>
+        <thead><tr><th scope="col">{t("Nr.", "No.")}</th><th scope="col">{t("Navn", "Name")}</th>
+          <th scope="col">{t("Startsektor", "Start sector")}</th><th scope="col">{t("Sektorer", "Sectors")}</th>
+          <th scope="col">{t("Type", "Type")}</th></tr></thead>
+        <tbody>{table.partitions.map(part => <tr key={part.number}>
+          <th scope="row">{part.number}</th><td className="digest">{part.name || "—"}</td>
+          <td className="mono">{part.startSector}</td><td className="mono">{part.sectors}</td>
+          <td className="mono">{part.type}</td>
+        </tr>)}</tbody>
+      </table>
     </div>}
   </section>;
 }

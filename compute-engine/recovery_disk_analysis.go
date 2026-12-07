@@ -31,11 +31,16 @@ type RecoveryDiskAnalysis struct {
 	Corrupt      bool                        `json:"corrupt,omitempty"`
 	Corruptions  uint64                      `json:"corruptions,omitempty"`
 	Leaks        uint64                      `json:"leaks,omitempty"`
+	Partitions   *RecoveryPartitionTable     `json:"partitions,omitempty"`
 }
 
 func (r RecoveryDiskAnalysis) ValidFor(source RecoveryDiskAnalysisRequest) bool {
 	if !source.Valid() || r.Source != source || r.BackingName != recoveryBackingDisplayName(r.BackingName) ||
 		len(r.BackingName) > 1023 || r.BackingName != "" && r.Header != "requires-backing" {
+		return false
+	}
+	if r.Partitions != nil && (r.Header != "standalone" ||
+		r.Check != "consistent" && r.Check != "leaked-clusters" || !r.Partitions.valid(r.VirtualBytes)) {
 		return false
 	}
 	switch r.Header {

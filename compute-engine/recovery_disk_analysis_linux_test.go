@@ -53,6 +53,12 @@ func TestNativeRecoveryQCOW2Analysis(t *testing.T) {
 	}
 
 	healthy, healthyPath := create()
+	raw := filepath.Join(t.TempDir(), "gpt.raw")
+	if err := os.WriteFile(raw, recoveryTestGPT(512, 8<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("convert", "-f", "raw", "-O", "qcow2", raw, healthyPath)
+	healthy.Revision = recoveryTestRevision(t, healthyPath)
 	if os.Geteuid() == 0 {
 		if err := os.Chmod(healthyPath, 0600); err != nil {
 			t.Fatal(err)
@@ -63,7 +69,8 @@ func TestNativeRecoveryQCOW2Analysis(t *testing.T) {
 		healthy.Revision = recoveryTestRevision(t, healthyPath)
 	}
 	snapshot := read(healthyPath)
-	if report := inspect(healthy); report.Header != "standalone" || report.Check != "consistent" || report.VirtualBytes != 8<<20 {
+	report := inspect(healthy)
+	if report.Header != "standalone" || report.Check != "consistent" || report.VirtualBytes != 8<<20 {
 		file, info, err := openRecoveryAnalysisSource(t.Context(), healthy, definitions, state, runtime)
 		if err != nil {
 			t.Fatalf("cannot reopen the disposable image: %v", err)
@@ -77,6 +84,11 @@ func TestNativeRecoveryQCOW2Analysis(t *testing.T) {
 		sandbox, source := recoveryAnalysisDisk(view)
 		output, err := sandbox.command(t.Context(), nil, imageTool, "check", "--output=json", "-f", "qcow2", source).CombinedOutput()
 		t.Fatalf("standalone disk did not pass the read-only check: %+v. QEMU: %v: %s", report, err, output)
+	}
+	if report.Partitions == nil || report.Partitions.Scheme != "gpt" ||
+		report.Partitions.State != "readable" || len(report.Partitions.Partitions) != 1 ||
+		report.Partitions.Partitions[0].Name != "EFI" {
+		t.Fatalf("the read-only QEMU export did not expose the real GPT: %+v", report.Partitions)
 	}
 	file, info, err := openRecoveryAnalysisSource(t.Context(), healthy, definitions, state, runtime)
 	if err != nil {

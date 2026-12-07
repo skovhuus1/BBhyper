@@ -49,6 +49,12 @@ async function check(browser, language, width) {
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         assert.ok(canReadRecoveryDisks);
         const source = request.postDataJSON();
+        if (source.vmId === "d1799ea2-7622-4c12-8795-5f5a92855fa7") {
+          assert.deepEqual(source, { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", revision: gen("e") });
+          return reply({ source, header: "standalone", check: "consistent", version: 3, virtualBytes: 2 ** 32,
+            partitions: { scheme: "gpt", state: "backup-only", sectorBytes: 512,
+              partitions: [{ number: 1, startSector: "2048", sectors: "32768", type: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", name: "EFI" }] } });
+        }
         assert.deepEqual(source, { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", revision: gen("f") });
         return reply({ source, header: "requires-backing", check: "not-run", backingName: "base.qcow2", version: 3, virtualBytes: 2 ** 32 });
       }
@@ -345,6 +351,11 @@ async function check(browser, language, width) {
     await diagnostic.getByText(t("Kræver en referencedisk", "Requires a backing image"), { exact: true }).waitFor();
     await diagnostic.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
     assert.equal(await inspect.evaluate(button => button === document.activeElement), true);
+    await retired.getByRole("button", { name: t("Analysér disk", "Inspect disk"), exact: true }).press("Enter");
+    await diagnostic.getByText(t("Viser den gyldige GPT-reservetabel. Den primære tabel kunne ikke bekræftes.",
+      "Showing the valid backup GPT. The primary table could not be verified."), { exact: true }).waitFor();
+    await diagnostic.getByRole("row").filter({ hasText: "EFI" }).getByText("2048", { exact: true }).waitFor();
+    await diagnostic.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
     const recover = retired.getByRole("button", { name: t("Gendan som ny VM", "Recover as a new VM"), exact: true });
     assert.equal(await recovery.getByRole("button", { name: t("Gendan som ny VM", "Recover as a new VM"), exact: true }).count(), 1);
     await recover.press("Enter");

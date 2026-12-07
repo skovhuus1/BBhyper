@@ -1158,6 +1158,105 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	if !registered {
 		t.Fatal("the restored VM was not refreshed into the host inventory")
 	}
+	t.Run("restore encrypted point on another host", func(t *testing.T) {
+		targetAgentID, targetRepositoryID, cloneID := compute.NewID(), compute.NewID(), compute.NewID()
+		group := network.PortGroup{VLAN: 220, Name: "Destination site network", Generation: network.GroupRevision("restore-destination")}
+		var calls atomic.Int32
+		var restored atomic.Pointer[agent.Resource]
+		targetSource := backup.VerificationRequest{
+			RepositoryID: targetRepositoryID, PointID: pointID, ManifestSHA256: manifestDigest, Offsite: true,
+		}
+		targetHandler, err := agent.Handler(token, targetAgentID, func(context.Context) (agent.Snapshot, error) {
+			snapshot := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: targetAgentID,
+				Hostname: "disaster-recovery", Version: "ci", Kernel: "6.12",
+				Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMRestore: true, VMRestoreOffsite: true,
+					VMRestoreNetworkMapping: true, PortGroups: []network.PortGroup{group}},
+				Resources: []agent.Resource{{Kind: "host", ExternalID: targetAgentID, Name: "Recovery host", Node: "disaster-recovery", Status: "online"}},
+			}
+			if vm := restored.Load(); vm != nil {
+				snapshot.Resources = append(snapshot.Resources, *vm)
+			}
+			return snapshot, nil
+		}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+			BackupCatalog: func(context.Context, string, backup.CatalogQuery) (backup.Catalog, error) {
+				return backup.Catalog{Repositories: []backup.RepositorySummary{
+					{ID: targetRepositoryID, Name: "Shared copy", Kind: "sftp", FormatVersion: backup.Version, Available: true},
+				}}, nil
+			},
+			RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
+				if input.VerificationRequest != targetSource {
+					return backup.RestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+				}
+				items := input.AdditionalNetworks.Items()
+				if id != cloneID || input.NetworkVLAN != group.VLAN || input.NetworkGeneration != group.Generation ||
+					!slices.Equal(items, []network.VMNetworkMapping{{Slot: 1, VLAN: group.VLAN, Generation: group.Generation}, {Slot: 3}}) {
+					return backup.RestoreStatus{State: "failed", ErrorCode: "backup_restore_network_mapping"}, nil
+				}
+				if calls.Add(1) == 1 {
+					return backup.RestoreStatus{State: "pending"}, nil
+				}
+				restored.Store(&agent.Resource{Kind: "vm", ExternalID: id, Name: input.Name, Node: "disaster-recovery", Status: "stopped",
+					NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, ConfigurationRevision: vmRevision})
+				return backup.RestoreStatus{State: "completed", Receipt: &backup.RestoreReceipt{
+					RestoreRequest: input, VMID: id, VMName: input.Name, RestoredAt: time.Now().UTC(), VirtualBytes: 512,
+				}}, nil
+			},
+		})
+		must(err)
+		targetNode := httptest.NewUnstartedServer(targetHandler)
+		targetNode.TLS = controller.Clone()
+		targetNode.StartTLS()
+		defer targetNode.Close()
+		targetID, err := inventoryService.Register(ctx, owner, inventory.RegisterInput{Name: "Recovery host", Datacenter: "Disaster recovery",
+			Endpoint: targetNode.URL, Token: token, TLS: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: targetNode.Certificate().Raw}))})
+		must(err)
+		targetBase := "/api/v1/hosts/" + targetID
+		var catalog backup.Catalog
+		must(json.Unmarshal(read(targetBase+"/backup-repositories", backupSession, http.StatusOK), &catalog))
+		if len(catalog.Repositories) != 1 || catalog.Repositories[0].ID != targetRepositoryID {
+			t.Fatalf("the destination did not expose its own repository: %+v", catalog)
+		}
+		var destination inventory.BackupRestoreTarget
+		must(json.Unmarshal(read(targetBase+"/backup-restore-target", backupSession, http.StatusOK), &destination))
+		if !destination.Available || !destination.Offsite || !destination.NetworkMapping || !slices.Equal(destination.PortGroups, []network.PortGroup{group}) {
+			t.Fatalf("the destination did not expose its own network: %+v", destination)
+		}
+		destinationURL := targetBase + "/backup-repositories/" + targetRepositoryID + "/points/" + pointID + "/restores"
+		input := map[string]any{"id": cloneID, "manifestSha256": manifestDigest, "offsite": true, "name": "Recovered at second site",
+			"networkVlan": group.VLAN, "networkGeneration": group.Generation,
+			"additionalNetworks": []network.VMNetworkMapping{{Slot: 1, VLAN: group.VLAN, Generation: group.Generation}, {Slot: 3}}}
+		postPath(destinationURL, otherSession, input, true, http.StatusNotFound)
+		postPath(destinationURL, readOnlySession, input, true, http.StatusForbidden)
+		postPath(restoreURL, backupSession, input, true, http.StatusConflict)
+		input["networkGeneration"] = destinationGeneration
+		postPath(destinationURL, backupSession, input, true, http.StatusConflict)
+		input["networkGeneration"] = group.Generation
+		postPath(destinationURL, backupSession, input, true, http.StatusAccepted)
+		postPath(destinationURL, backupSession, input, true, http.StatusAccepted)
+		end := time.Now().Add(15 * time.Second)
+		for {
+			var history []jobs.Job
+			must(json.Unmarshal(read(destinationURL, backupSession, http.StatusOK), &history))
+			if len(history) == 1 && history[0].Status == "completed" {
+				var receipt backup.RestoreReceipt
+				must(json.Unmarshal(history[0].Result, &receipt))
+				if history[0].HostID != targetID || history[0].ID != cloneID || calls.Load() != 2 ||
+					receipt.VerificationRequest != targetSource || receipt.VMID != cloneID || receipt.NetworkGeneration != group.Generation {
+					t.Fatalf("incorrect destination restore receipt: %+v / %+v", history[0], receipt)
+				}
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("destination restore did not complete: %+v", history)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		var location string
+		must(db.QueryRow(ctx, "SELECT host_id::text FROM host_resources WHERE kind='vm' AND present AND external_id=$1", cloneID).Scan(&location))
+		if location != targetID {
+			t.Fatalf("recovered VM appeared on the wrong host: %s", location)
+		}
+	})
 	t.Run("restore disk through management", func(t *testing.T) {
 		var foreign []jobs.Job
 		must(json.Unmarshal(read(diskRestoreURL, otherSession, http.StatusOK), &foreign))

@@ -1,0 +1,20 @@
+[Unit]
+Description=BBHyper isolated VM restore from off-site backup %i
+AssertPathExists=!/run/bbh-update-reboot
+Requires=bbhyper-backup-restore-fetch@%i.service
+After=local-fs.target bbhyper-backup-restore-fetch@%i.service
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-restore-job %i
+ProtectSystem=full
+ReadWritePaths=/etc/bbhyper/vms
+StateDirectory=bbhyper/vm-restore-downloads
+StateDirectoryMode=0700
+ConfigurationDirectory=bbhyper/networks
+ConfigurationDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

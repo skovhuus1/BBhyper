@@ -152,6 +152,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup restore job id")
 		}
 		return compute.RunBackupRestore(ctx, args[1])
+	case "backup-restore-fetch":
+		if len(args) != 2 {
+			return errors.New("provide a restore job id")
+		}
+		return compute.RunBackupVMRestoreFetch(ctx, args[1])
 	case "backup-disk-restore-job":
 		if len(args) != 2 {
 			return errors.New("provide a backup disk restore job id")

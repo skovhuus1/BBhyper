@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,28 +26,52 @@ func DispatchBackupRestore(ctx context.Context, id string, input backup.RestoreR
 	if !input.Valid() {
 		return backup.RestoreStatus{}, ErrBackupJobConflict
 	}
-	return dispatchBackupJob(ctx, backupRestoreJobs, backupRestoreUnit, id, input, backup.RestoreStatus{State: "pending"},
-		func(status backup.RestoreStatus) bool { return status.State != "pending" && status.Valid(id, input) })
+	unit := backupRestoreUnit
+	if input.Offsite {
+		if !VMRestoreOffsiteReady() {
+			return backup.RestoreStatus{}, ErrBackupJobUnavailable
+		}
+		unit = backupRestoreOffsiteUnit
+	}
+	return dispatchBackupJob(ctx, backupRestoreJobs, unit, id, input, backup.RestoreStatus{State: "pending"},
+		func(status backup.RestoreStatus) bool { return restoreResultValid(id, input, status) })
 }
 
 func RunBackupRestore(ctx context.Context, id string) error {
 	return runBackupJob(ctx, backupRestoreJobs, id, backup.RestoreRequest.Valid,
 		func(input backup.RestoreRequest, status backup.RestoreStatus) bool {
-			return status.State != "pending" && status.Valid(id, input)
+			return restoreResultValid(id, input, status)
 		},
 		func(input backup.RestoreRequest) (backup.RestoreStatus, error) {
-			vm, err := restoreRegisteredBackup(ctx, id, input)
-			if err != nil {
-				return backup.RestoreStatus{State: "failed", ErrorCode: backupRestoreError(err)}, nil
+			if input.Offsite {
+				return completeOffsiteVMRestore(ctx, id, input)
 			}
-			receipt := backup.RestoreReceipt{RestoreRequest: input, VMID: vm.ID, VMName: strings.TrimSpace(vm.Name),
-				RestoredAt: time.Now().UTC(), VirtualBytes: vm.SystemDiskBytes()}
-			return backup.RestoreStatus{State: "completed", Receipt: &receipt}, nil
+			return vmRestoreResult(ctx, id, input), nil
 		})
 }
 
+func restoreResultValid(id string, input backup.RestoreRequest, status backup.RestoreStatus) bool {
+	return status.State != "pending" && status.Valid(id, input)
+}
+
+func vmRestoreResult(ctx context.Context, id string, input backup.RestoreRequest) backup.RestoreStatus {
+	vm, err := restoreRegisteredBackup(ctx, id, input)
+	if err != nil {
+		return backup.RestoreStatus{State: "failed", ErrorCode: backupRestoreError(err)}
+	}
+	receipt := backup.RestoreReceipt{RestoreRequest: input, VMID: vm.ID, VMName: strings.TrimSpace(vm.Name),
+		RestoredAt: time.Now().UTC(), VirtualBytes: vm.SystemDiskBytes()}
+	return backup.RestoreStatus{State: "completed", Receipt: &receipt}
+}
+
 func restoreRegisteredBackup(ctx context.Context, id string, input backup.RestoreRequest) (Definition, error) {
-	repository, err := backup.OpenRegisteredRepository(input.RepositoryID)
+	var repository *backup.Repository
+	var err error
+	if input.Offsite {
+		repository, err = backup.OpenRepository(filepath.Join(backupVMRestoreDownloads, id))
+	} else {
+		repository, err = backup.OpenRegisteredRepository(input.RepositoryID)
+	}
 	if err != nil {
 		return Definition{}, err
 	}
@@ -70,6 +95,12 @@ func backupRestoreError(err error) string {
 	switch {
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"
+	case errors.Is(err, backup.ErrSFTPHostKey):
+		return "backup_sftp_host_key"
+	case errors.Is(err, backup.ErrS3ObjectLock):
+		return "backup_s3_object_lock"
+	case errors.Is(err, backup.ErrRsyncHostKey):
+		return "backup_rsync_host_key"
 	case errors.Is(err, backup.ErrManagedRepository):
 		return "backup_repository_unavailable"
 	case errors.Is(err, ErrBackupJobConflict), errors.Is(err, ErrImportConflict), errors.Is(err, ErrVMRetired),

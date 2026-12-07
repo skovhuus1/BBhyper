@@ -32,6 +32,7 @@ func verifyManagedPoint(ctx context.Context, config string, input VerificationRe
 		receipt := verificationReceipt(input, manifest)
 		disks := manifest.VerifiedDiskLayout()
 		receipt.Disks = &disks
+		receipt.VM = verifiedRestoreVM(manifest)
 		if s3, ok := remote.(*s3Repository); ok {
 			receipt.ProtectedUntil = s3.protectedUntil
 		}

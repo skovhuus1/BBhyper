@@ -33,7 +33,7 @@ jobs:
           mkdir "$work/gotmp"
           export GOTMPDIR="$work/gotmp"
           cd "$work"
-          revision=7d9a04f52418e738d666f3aa478a41a7cda686b4
+          revision=9561b9ad40d96233976ebd21b235704b0026602f
           git init -q source
           cd source
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
@@ -44,9 +44,12 @@ jobs:
           go test -p 2 -count=1 ./backend/api -run '^TestBackupCatalogOrganizationAccess$'
           BBHYPER_TEST_RECOVERY_DISKS=1 BBHYPER_TEST_BACKUP_FILES=1 go test -p 2 -count=1 -v ./compute-engine -run '^(TestNativeRecoveryQCOW2Analysis|TestNativeRecoveryDiskInventory|TestNativeReconstructVMFromLocalRecoveryDisk|TestNativeRecoverPreservedQCOW2Files|TestRecoveryGPT|TestRecoveryGPTCopiesDisagree|TestRecoveryExtendedMBR|TestWaitDiskView.*)$'
           go build -p 2 -o "$work/bbhyper-compute" ./backend/cmd/bbhyper-compute
-          BBHYPER_TEST_BACKUP_FILES=1 BBHYPER_TEST_BACKUP_COMPUTE="$work/bbhyper-compute" \
-            go test -p 2 -count=1 -v ./compute-engine -run '^TestNativeBackupFileRecovery$' | tee "$work/file-recovery.log"
-          grep -Fq -- '--- PASS: TestNativeBackupFileRecovery/registered_repository' "$work/file-recovery.log"
+          (
+            umask 022
+            BBHYPER_TEST_BACKUP_FILES=1 BBHYPER_TEST_BACKUP_COMPUTE="$work/bbhyper-compute" \
+              go test -p 2 -count=1 -v ./compute-engine -run '^TestNativeBackupFileRecovery$'
+          ) | tee "$work/file-recovery.log"
+          grep -Fq -- '--- PASS: TestNativeBackupFileRecovery/registered_repository/chunked_point' "$work/file-recovery.log"
           bash -n tests/installed-appliance.sh
           bash -n tests/iso_install_smoke.sh
           echo BBHYPER_GAMER_DISK_RECOVERY_COMPLETED

@@ -2239,10 +2239,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Diskidentifikation er afprøvet med lokale QCOW2-filer. Klargøring og gendannelse af platformens metadata afventer.",
+      "testStatus": "Diskidentifikation er afprøvet med lokale QCOW2-filer og en skrivebeskyttet genimporteret OpenZFS-pulje. Klargøring og gendannelse af platformens metadata afventer.",
       "validationEvidence": [
         "På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.",
-        "En Go-prøve kontrollerer, at OpenZFS-opslag bevarer begge GUID’er og udelader volumener uden BBHyper-ejer. Et volumen med en migrationsmarkør vises til analyse, fordi markøren kan være bevaret efter en gennemført flytning.",
+        "Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).",
         "Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API."
       ],
       "deliveryTrack": "Product",

@@ -1779,6 +1779,27 @@ if [[ $start == true ]]; then
     sha256sum --status -c "$temp/kept-disk.sha256"
 
     request -b "$cookiejar" "$origin/api/v1/hosts/$host/storage/recovery-disks" > "$temp/recovery-disks"
+    analysis_body=$(python3 - "$temp/recovery-disks" "$vm" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    disk, = (row for row in json.load(handle)["disks"]
+             if row["vmId"] == sys.argv[2] and row["name"] == "disk.qcow2")
+print(json.dumps({"vmId": disk["vmId"], "revision": disk["revision"]}))
+PY
+    )
+    network_request --data-binary "$analysis_body" \
+        "$origin/api/v1/hosts/$host/storage/recovery-disk-analysis" > "$temp/recovery-disk-analysis"
+    python3 - "$temp/recovery-disk-analysis" "$analysis_body" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+assert report["source"] == json.loads(sys.argv[2]), report
+assert report["header"] == "standalone" and report["check"] == "consistent", report
+PY
+    sha256sum --status -c "$temp/kept-disk.sha256"
+    echo BBHYPER_INSTALLED_RECOVERY_DISK_ANALYSIS_OK
     recovery_import_url="$origin/api/v1/hosts/$host/disk-imports"
     recovery_import_body() {
         python3 - "$temp/recovery-disks" "$vm" "$1" "$2" <<'PY'

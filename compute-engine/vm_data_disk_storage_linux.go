@@ -47,8 +47,20 @@ func provisionVMDataDisk(ctx context.Context, state string, disk VMDataDisk) err
 	if !disk.Valid() {
 		return ErrVMDataDiskConflict
 	}
+	var owner unix.Stat_t
+	if err := unix.Stat(state, &owner); err != nil {
+		return err
+	}
+	if owner.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return ErrVMStateLayout
+	}
 	path := filepath.Join(state, disk.fileName())
 	if err := provisionDiskWithSetup(ctx, path, disk.SizeGiB, func(file *os.File) error {
+		// systemd maps the owner of the private state directory into the
+		// VM service. A host-owned file would be inaccessible at next boot.
+		if err := file.Chown(int(owner.Uid), int(owner.Gid)); err != nil {
+			return err
+		}
 		return unix.Fsetxattr(int(file.Fd()), dataDiskIdentityAttribute, []byte(disk.ID), unix.XATTR_CREATE)
 	}); err != nil {
 		return err

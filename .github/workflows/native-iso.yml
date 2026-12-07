@@ -82,7 +82,7 @@ jobs:
           RULES
             sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
           fi
-          sudo env BBHYPER_TEST_VM_BACKUP_DISPOSABLE=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMBackup$'
+          sudo env BBHYPER_TEST_VM_BACKUP_DISPOSABLE=1 BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(VMBackup|VMDataDiskSystemdOwner)$'
           sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
@@ -165,13 +165,14 @@ jobs:
             .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMDataDiskHotplug$'
       - name: Installér offline og genstart alle værtsroller
         run: |
+          sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/installed-hotplug.iso .bbhyper-build/image/BBHyper-amd64.iso
           minio="$PWD/.bbhyper-build/minio-s3-fixture"
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \
             https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
           printf '%s  %s\n' 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f "$minio" | sha256sum --check
           sudo bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
-            .bbhyper-build/console-guest-debian.iso "$minio"
+            .bbhyper-build/console-guest-debian.iso "$minio" .bbhyper-build/installed-hotplug.iso
       - name: Start RAID 1 fra hvert systemmedlem
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
       - id: image

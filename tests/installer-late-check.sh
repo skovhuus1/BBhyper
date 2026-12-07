@@ -54,6 +54,10 @@ if [ -f /bbh-ci-graphical.iso ]; then
     cp /bbh-ci-graphical.iso /target/usr/lib/bbhyper/bbh-ci-graphical.iso
     chmod 0644 /target/usr/lib/bbhyper/bbh-ci-graphical.iso
 fi
+if [ -f /bbh-ci-hotplug.iso ]; then
+    install -m 0644 /bbh-ci-hotplug.iso /target/usr/lib/bbhyper/bbh-ci-hotplug.iso
+    install -m 0644 /bbh-ci-hotplug /target/usr/lib/bbhyper/bbh-ci-hotplug
+fi
 if [ -f /bbh-ci-filesystem-guest.iso ]; then
     install -m 0644 /bbh-ci-filesystem-guest.iso /target/usr/lib/bbhyper/bbh-ci-filesystem-guest.iso
 fi

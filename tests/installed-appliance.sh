@@ -824,6 +824,10 @@ for ((waited=0; waited<20; waited++)); do
 done
 grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"
 echo BBHYPER_PORT_GROUP_API_OK
+if [[ -f /usr/lib/bbhyper/bbh-ci-hotplug ]]; then
+    test "$start" = true
+    ( . /usr/lib/bbhyper/bbh-ci-hotplug )
+fi
 
 uplink_mac=52:54:00:bb:06:62
 uplink_iface=$(grep -lFx "$uplink_mac" /sys/class/net/*/address)

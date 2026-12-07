@@ -8,11 +8,45 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestNativeVMDataDiskSystemdOwner(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_VM_DATA_DISK_SYSTEMD") != "1" || os.Geteuid() != 0 {
+		t.Skip("requires root on a disposable Linux node with systemd and QEMU")
+	}
+	stateName := "bbh-ci-data-disks-" + NewID()
+	state := filepath.Join("/var/lib/private", stateName)
+	t.Cleanup(func() {
+		if err := os.Remove(filepath.Join("/var/lib", stateName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+		if err := os.RemoveAll(state); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	runGuestService := func(command ...string) {
+		t.Helper()
+		args := []string{"--wait", "--pipe", "--collect", "--property=DynamicUser=yes",
+			"--property=StateDirectory=" + stateName, "--property=StateDirectoryMode=0700"}
+		if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(args, command...)...).CombinedOutput(); err != nil {
+			t.Fatalf("guest state service: %v: %s", err, output)
+		}
+	}
+	runGuestService("/usr/bin/true")
+	disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1}
+	if err := provisionVMDataDisk(ctx, state, disk); err != nil {
+		t.Fatal(err)
+	}
+	runGuestService("/bin/sh", "-ec", `test -r "$STATE_DIRECTORY/$1" && test -w "$STATE_DIRECTORY/$1"`, "disk-probe", disk.fileName())
+	t.Log("BBHYPER_VM_DATA_DISK_DYNAMIC_USER_OK A new guest service reopened the host-created disk")
+}
 
 func TestNativeVMDataDiskHotplug(t *testing.T) {
 	kernel, initrd := os.Getenv("BBHYPER_TEST_DATA_DISK_KERNEL"), os.Getenv("BBHYPER_TEST_DATA_DISK_INITRD")

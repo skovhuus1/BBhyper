@@ -210,7 +210,7 @@ EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
-if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
+if [[ $output != *.iso && ( ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ) ]]; then
     mkdir -p "$output"
     install -m 0644 "$boot/vmlinuz" "$boot/guest.img" "$output"
     exit 0
@@ -228,4 +228,7 @@ menuentry "BBHyper guest console probe" {
     echo 'BBHYPER_GRAPHICAL_GRUB_STARTING_KERNEL'
 }
 EOF
+if [[ ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
+    sed -i '/^[[:space:]]*linux /s/$/ memhp_default_state=online/' "$boot/grub/grub.cfg"
+fi
 grub-mkrescue --directory=/usr/lib/grub/i386-pc --output="$output" "$temp/iso"

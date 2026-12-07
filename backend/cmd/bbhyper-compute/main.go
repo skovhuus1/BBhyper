@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/cluster-engine"
@@ -47,7 +48,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
 	if args[0] == "metadata" {
 		return platformMetadata(ctx, args[1:])
@@ -301,6 +302,37 @@ func run(ctx context.Context, args []string) error {
 		return exportVM(ctx, args[1:])
 	case "recovery-import":
 		return reconstructVM(ctx, args[1:])
+	case "recovery-inspect":
+		flags := flag.NewFlagSet("recovery-inspect", flag.ContinueOnError)
+		var source compute.RecoveryDiskAnalysisRequest
+		agentResult := flags.Bool("agent-result", false, "Return the disk report or a changed-source result for the host agent")
+		flags.StringVar(&source.VMID, "source-vm", "", "Previous VM UUID from recovery-disks")
+		flags.StringVar(&source.DiskID, "disk", "", "Optional data disk UUID from recovery-disks")
+		flags.StringVar(&source.Revision, "revision", "", "Observed disk revision from recovery-disks")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || !source.Valid() {
+			return errors.New("provide --source-vm, --revision and optionally --disk")
+		}
+		if *agentResult {
+			// Leave time to report the header when the consistency check runs
+			// past its budget, before systemd terminates the worker.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 17*time.Second)
+			defer cancel()
+		}
+		report, err := compute.InspectRecoveryQCOW2(ctx, source)
+		if *agentResult && (errors.Is(err, compute.ErrImportChanged) || errors.Is(err, compute.ErrRecoverySourceMissing)) {
+			return json.NewEncoder(os.Stdout).Encode(compute.RecoveryDiskAnalysisResult{SourceChanged: true})
+		}
+		if err != nil {
+			return err
+		}
+		if *agentResult {
+			return json.NewEncoder(os.Stdout).Encode(compute.RecoveryDiskAnalysisResult{Report: &report})
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
 	case "recovery-disks":
 		if len(args) != 1 {
 			return errors.New("usage: bbhyper-compute recovery-disks")

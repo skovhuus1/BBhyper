@@ -26,6 +26,8 @@ func runSystemBootService(ctx context.Context, stateDir string, input []byte, pr
 
 type systemServiceSandbox struct {
 	writablePaths []string
+	privateTmp    bool
+	resultLimit   int64
 }
 
 func runLocalSystemService(ctx context.Context, stateDir string, input []byte, timeout time.Duration, sandbox *systemServiceSandbox, program string, args ...string) ([]byte, string, error) {
@@ -53,6 +55,9 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 		writable := append([]string{work}, sandbox.writablePaths...)
 		dispatch = append(dispatch, "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
 			"--property=NoNewPrivileges=yes", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+strings.Join(writable, " "))
+		if sandbox.privateTmp {
+			dispatch = append(dispatch, "--property=PrivateTmp=yes")
+		}
 	}
 	dispatch = append(dispatch, "--", program)
 	output, runErr := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(dispatch, args...)...).CombinedOutput()
@@ -64,7 +69,11 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 	if runErr != nil || logErr != nil {
 		return nil, reason, errors.Join(runErr, logErr)
 	}
-	body, err := readBootServiceFile(result, 8193)
+	resultLimit := int64(8193)
+	if sandbox != nil && sandbox.resultLimit > 0 {
+		resultLimit = sandbox.resultLimit
+	}
+	body, err := readBootServiceFile(result, resultLimit)
 	return body, reason, err
 }
 

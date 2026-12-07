@@ -5,9 +5,11 @@ package compute
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -243,7 +245,15 @@ func waitGuestFilesystemView(ctx context.Context, socket string, done <-chan err
 	for {
 		connection, err := dialer.DialContext(ready, "unix", socket)
 		if err == nil {
-			return connection.Close()
+			// A socket-activated server inherits an already listening socket.
+			// A successful dial can precede both QEMU startup and startup failure.
+			_ = connection.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+			var greeting [8]byte
+			_, err = io.ReadFull(connection, greeting[:])
+			_ = connection.Close()
+			if err == nil && binary.BigEndian.Uint64(greeting[:]) == nbdGreetingMagic {
+				return nil
+			}
 		}
 		select {
 		case <-ready.Done():

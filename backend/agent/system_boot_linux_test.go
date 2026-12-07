@@ -14,7 +14,11 @@ func TestNativeBootControlWithoutSystemBus(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_BOOT_CONTROL") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires root on a disposable Linux host with systemd")
 	}
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("/var/lib", "bbhyper-test-boot-control-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-system-bus"))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -34,6 +38,12 @@ func TestNativeBootControlWithoutSystemBus(t *testing.T) {
 	result, diagnostic, err = runLocalSystemService(ctx, dir, nil, 5*time.Second, &systemServiceSandbox{}, "/usr/bin/printf", "tracking-ready")
 	if err != nil || string(result) != "tracking-ready" || diagnostic != "" {
 		t.Fatalf("read-only oneshot did not return its full response without D-Bus: %q, %q, %v", result, diagnostic, err)
+	}
+	sandbox := &systemServiceSandbox{privateTmp: true, resultLimit: 32 << 10}
+	result, diagnostic, err = runLocalSystemService(ctx, dir, nil, 5*time.Second, sandbox, "/usr/bin/sh", "-ec",
+		"mktemp /tmp/bbh-inspect.XXXXXX >/dev/null; printf '%016000d' 0")
+	if err != nil || string(result) != strings.Repeat("0", 16000) || diagnostic != "" {
+		t.Fatalf("disk analysis transport did not return its full response: %d bytes, %q, %v", len(result), diagnostic, err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("oneshot transport left staging files: %v, %v", entries, err)

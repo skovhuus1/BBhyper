@@ -333,6 +333,10 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_disk_resize_unsupported": return t("Værten eller diskens opsætning understøtter ikke udvidelse under drift.", "The host or disk layout does not support online growth.");
     case "zfs_pool_not_found": return t("OpenZFS-puljen er ikke længere indlæst på værten.", "The OpenZFS pool is no longer loaded on this host.");
     case "invalid_zfs_pool": return t("Vælg en gyldig vært og OpenZFS-pulje.", "Select a valid host and OpenZFS pool.");
+    case "recovery_disk_analysis_changed": return t("Disken eller dens VM-status er ændret. Søg efter diskene igen.", "The disk or its VM status has changed. Scan for disks again.");
+    case "recovery_disk_analysis_unavailable": return t("Værten kunne ikke analysere disken. Prøv igen, når værten er tilgængelig.", "The host could not inspect the disk. Retry when the host is reachable.");
+    case "recovery_disk_analysis_unsupported": return t("Opdatér værtens BBHyper-agent for at analysere disken.", "Update the host’s BBHyper agent to inspect the disk.");
+    case "invalid_recovery_disk_analysis": return t("Vælg en QCOW2-disk fra den seneste søgning.", "Select a QCOW2 disk from the latest scan.");
     case "recovery_disks_unavailable": return t("Værten kunne ikke læse VM-diskene. Prøv igen, når værten er tilgængelig.", "The host could not read its VM disks. Retry when the host is reachable.");
     case "recovery_disks_unsupported": return t("Opdatér værtens BBHyper-agent for at søge efter VM-diske.", "Update the host’s BBHyper agent to scan for VM disks.");
     case "invalid_recovery_disks": return t("Vælg en gyldig vært.", "Select a valid host.");

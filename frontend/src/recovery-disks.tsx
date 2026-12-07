@@ -1,16 +1,20 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type RecoveryDisk, type RecoveryDiskInventory, type VMImportJob, type VMImportRequest } from "./api";
 import { errorText, type Translate } from "./i18n";
+import RecoveryDiskDiagnostic from "./recovery-disk-analysis";
 
-export default function RecoveryDisks({ hostId, current, capacity, t, csrf, uefi, onQueued }: {
+export default function RecoveryDisks({ hostId, current, capacity, t, csrf, analysisCSRF, uefi, onQueued }: {
   hostId: string; current: boolean; capacity: (bytes?: number) => string; t: Translate;
-  csrf?: string; uefi: boolean; onQueued: (id: string) => void;
+  csrf?: string; analysisCSRF?: string; uefi: boolean; onQueued: (id: string) => void;
 }) {
   const title = useId();
   const [request, setRequest] = useState(0);
   const [data, setData] = useState<RecoveryDiskInventory>();
   const [failure, setFailure] = useState<unknown>(null);
   const [selected, setSelected] = useState<RecoveryDisk>();
+  const [analysis, setAnalysis] = useState<RecoveryDisk & { revision: string }>();
+  const analysisAction = useRef<HTMLButtonElement>(null);
+  const actions = !!csrf || !!analysisCSRF;
   const loading = request > 0 && !data && failure === null;
 
   useEffect(() => {
@@ -30,12 +34,20 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, uefi
       <button type="button" className="secondary" disabled={!current || loading} onClick={() => {
         setData(undefined);
         setSelected(undefined);
+        setAnalysis(undefined);
         setFailure(null);
         setRequest(value => value + 1);
       }}>{data ? t("Søg igen", "Scan again") : t("Find VM-diske", "Find VM disks")}</button>
     </header>
     {loading && <p className="empty" role="status">{t("Læser diskene på værten…", "Reading disks on the host…")}</p>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+    {current && analysis && analysisCSRF && <RecoveryDiskDiagnostic
+      key={analysis.vmId + "/" + analysis.diskId + "/" + analysis.revision}
+      hostId={hostId} disk={analysis} csrf={analysisCSRF} capacity={capacity} t={t}
+      onClose={() => {
+        setAnalysis(undefined);
+        analysisAction.current?.focus();
+      }} />}
     {data && <>
       {data.zfsState === "unavailable" && <p className="field-note">
         {t("OpenZFS kunne ikke læses. Listen viser kun lokalt fundne filer.", "OpenZFS could not be read. The list shows local files only.")}
@@ -49,7 +61,7 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, uefi
             <th scope="col">{t("Tidligere VM-id", "Previous VM ID")}</th>
             <th scope="col">{t("Kapacitet", "Capacity")}</th>
             <th scope="col">Status</th>
-            {csrf && <th scope="col">{t("Handling", "Action")}</th>}
+            {actions && <th scope="col">{t("Handlinger", "Actions")}</th>}
           </tr></thead>
           <tbody>{data.disks.map(disk => <tr key={disk.vmId + "/" + disk.format + "/" + disk.name}>
             <th scope="row" className="digest">{disk.name}
@@ -61,8 +73,17 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, uefi
               {disk.retired && <small>{t("VM slettet", "VM deleted")}</small>}
               {disk.zfsReadOnly && <small>{t("Skrivebeskyttet", "Read-only")}</small>}
             </td>
-            {csrf && <td>{recoverable(disk) && <button className="secondary" type="button" disabled={!current}
-              onClick={() => setSelected(disk)}>{t("Gendan som ny VM", "Recover as a new VM")}</button>}</td>}
+            {actions && <td><div className="recovery-disk-actions">
+              {csrf && recoverable(disk) && <button className="secondary" type="button" disabled={!current}
+                onClick={() => { setAnalysis(undefined); setSelected(disk); }}>{t("Gendan som ny VM", "Recover as a new VM")}</button>}
+              {analysisCSRF && disk.format === "qcow2" && disk.revision && <button className="secondary" type="button" disabled={!current}
+                onClick={event => {
+                  if (!disk.revision) return;
+                  analysisAction.current = event.currentTarget;
+                  setSelected(undefined);
+                  setAnalysis({ ...disk, revision: disk.revision });
+                }}>{t("Analysér disk", "Inspect disk")}</button>}
+            </div></td>}
           </tr>)}</tbody>
         </table>
       </div>}

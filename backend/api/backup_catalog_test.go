@@ -89,8 +89,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	s3Connection := backup.S3ConnectionRequest{RepositoryID: compute.NewID(), Endpoint: "https://minio.example",
 		Bucket: "bbh-fixture", Region: "us-east-1", S3Credentials: backup.S3Credentials{AccessKey: "fixture-access", SecretKey: "fixture-secret"}}
 	s3Registration := backup.S3RegistrationRequest{S3ConnectionRequest: s3Connection, Name: "S3 fixture", RecoveryIdentity: "fixture-recovery-secret"}
-	var setupConnections, setupRegistrations, recoveryScans atomic.Int32
+	var setupConnections, setupRegistrations, recoveryScans, recoveryInspections atomic.Int32
 	recoveryVMID := compute.NewID()
+	recoveryAnalysis := compute.RecoveryDiskAnalysisRequest{VMID: recoveryVMID, Revision: strings.Repeat("a", 64)}
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
@@ -157,8 +158,16 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}
 			recoveryScans.Add(1)
 			return compute.RecoveryDiskInventory{ZFSState: "unsupported", Disks: []compute.RecoveryDisk{
-				{VMID: recoveryVMID, Name: "disk.qcow2", Format: "qcow2", SizeBytes: 1 << 30, Retired: true},
+				{VMID: recoveryVMID, Name: "disk.qcow2", Format: "qcow2", SizeBytes: 1 << 30, Revision: recoveryAnalysis.Revision, Retired: true},
 			}}, nil
+		},
+		InspectRecoveryDisk: func(_ context.Context, id string, input compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error) {
+			recoveryInspections.Add(1)
+			if id != agentID || input != recoveryAnalysis {
+				return compute.RecoveryDiskAnalysis{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
+			}
+			return compute.RecoveryDiskAnalysis{Source: input, Header: "standalone", Check: "consistent",
+				Version: 3, VirtualBytes: 1 << 30}, nil
 		},
 		TestS3Connection: func(_ context.Context, id string, input backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
 			if id != agentID || input != s3Connection {
@@ -473,6 +482,21 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	postPath := func(path, token string, input any, withCSRF bool, status int) {
 		t.Helper()
 		mutate(http.MethodPost, path, token, input, withCSRF, status)
+	}
+	analysisURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-analysis"
+	postPath(analysisURL, backupSession, recoveryAnalysis, false, http.StatusForbidden)
+	postPath(analysisURL, readOnlySession, recoveryAnalysis, true, http.StatusForbidden)
+	postPath(analysisURL, otherSession, recoveryAnalysis, true, http.StatusNotFound)
+	if recoveryInspections.Load() != 0 {
+		t.Fatal("an unauthorized disk inspection reached the node")
+	}
+	stale := recoveryAnalysis
+	stale.Revision = strings.Repeat("b", 64)
+	postPath(analysisURL, backupSession, stale, true, http.StatusConflict)
+	var report compute.RecoveryDiskAnalysis
+	must(json.Unmarshal(mutate(http.MethodPost, analysisURL, backupSession, recoveryAnalysis, true, http.StatusOK), &report))
+	if recoveryInspections.Load() != 2 || !report.ValidFor(recoveryAnalysis) || report.Check != "consistent" {
+		t.Fatalf("the node inspection was not delivered by mTLS: %+v", report)
 	}
 	connectionURL, registrationURL := catalogURL+"/s3/test", catalogURL+"/s3"
 	postPath(connectionURL, setupSession, s3Connection, false, http.StatusForbidden)

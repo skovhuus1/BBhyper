@@ -26,9 +26,9 @@ function PoolStatus({ health, t }: { health?: string; t: Translate }) {
   </span>;
 }
 
-export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, multipathCSRF, canReadRecoveryDisks, recoveryCSRF, onQueued }: {
+export default function Storage({ hosts, resources, loaded, language, t, csrf, policyCSRF, multipathCSRF, canReadRecoveryDisks, recoveryCSRF, recoveryAnalysisCSRF, onQueued }: {
   hosts: Host[]; resources: Resource[]; loaded: boolean; language: Language; t: Translate;
-  csrf?: string; policyCSRF?: string; multipathCSRF?: string; canReadRecoveryDisks: boolean; recoveryCSRF?: string; onQueued: (id: string) => void;
+  csrf?: string; policyCSRF?: string; multipathCSRF?: string; canReadRecoveryDisks: boolean; recoveryCSRF?: string; recoveryAnalysisCSRF?: string; onQueued: (id: string) => void;
 }) {
   const [hostId, setHostId] = useState("");
   const [creationHost, setCreationHost] = useState<string>();
@@ -82,6 +82,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
           "Showing the last known storage inventory. Current health is unknown.")}</p>}
         {canReadRecoveryDisks && host.capabilities.recoveryDiskInventory &&
           <RecoveryDisks key={host.id} hostId={host.id} current={current} capacity={capacity} t={t}
+            analysisCSRF={host.capabilities.recoveryDiskAnalysis ? recoveryAnalysisCSRF : undefined}
             csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
             uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />}
         {host.capabilities.multipath && <Multipath inventory={host.capabilities.multipath} hostId={host.id}

@@ -748,6 +748,10 @@ Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, in
 
 Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header, en uklar datadiskidentitet eller historik fra ZFS-diskflytning viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
 
+Vælg **Analysér disk** for en fundet QCOW2-disk. Panelet viser filnavnet fra en eventuel reference. En selvstændig disk kontrolleres med QEMU i et isoleret, skrivebeskyttet miljø. Kontrollen undersøger diskformatets metadata. Brug en gendannelsestest til at kontrollere gæstens opstart og filsystem.
+
+Hvis den kortere kontrol i panelet udløber, kan du analysere den samme disk på værten med `bbhyper-compute recovery-inspect --source-vm "$VM_ID" --revision "$REVISION"`. Brug værdierne fra `recovery-disks`. Tilføj `--disk "$DISK_ID"` for en datadisk.
+
 ### Gendan en systemdisk som en ny VM
 
 Vælg **Gendan som ny VM** ud for systemdisken i lagerpanelet. Handlingen kræver rettigheder til at oprette VM’er og gendanne backups. Angiv navn, vCPU, RAM, firmware og diskcontroller, og følg kopieringen i **Opgaver**. Hvis diskens identitet eller kapacitet er ændret siden søgningen, skal du søge igen. Ved en migrationsmarkør skal den identificerede ZFS-kilde være skrivebeskyttet, og du skal bekræfte den i formularen.

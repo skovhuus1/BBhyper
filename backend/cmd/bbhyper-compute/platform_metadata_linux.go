@@ -188,13 +188,14 @@ func recoverPlatformVM(ctx context.Context, args []string) error {
 	keyFile := flags.String("identity-file", "", "Private age identity file")
 	vmID := flags.String("vm", "", "VM UUID in the backup")
 	source := flags.String("source-node", "", "Source node UUID in the trusted backup receipt")
+	handoff := flags.String("handoff", "", "Completed fencing handoff UUID for a clustered VM")
 	apply := flags.Bool("apply", false, "Register the verified stopped VM on this host")
 	sourceStopped := flags.Bool("source-stopped", false, "Confirm the original host is stopped and cannot access the pool")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *input == "" || !compute.ValidMediaDigest(*digest) || *keyFile == "" ||
-		!compute.ValidID(*vmID) || !compute.ValidID(*source) {
+		!compute.ValidID(*vmID) || !compute.ValidID(*source) || (*handoff != "" && !compute.ValidID(*handoff)) {
 		return errors.New("provide an archive, its trusted SHA-256, the identity file, the VM UUID and the source node UUID")
 	}
 	if *apply && !*sourceStopped {
@@ -207,7 +208,7 @@ func recoverPlatformVM(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	result, err := compute.RecoverArchivedVM(ctx, *input, *digest, *vmID, *source, *apply, identities...)
+	result, err := compute.RecoverArchivedVM(ctx, *input, *digest, *vmID, *source, *handoff, *apply, identities...)
 	if err != nil {
 		return err
 	}

@@ -3,11 +3,19 @@ set -euo pipefail
 umask 077
 
 test "$#" -ge 1
-test "$#" -le 2
+test "$#" -le 3
 test "$EUID" = 0
 binary=$(realpath -- "$1")
 test -x "$binary"
-sftp_profile=${2:-}
+sftp_profile=
+mounted_repository=
+if [[ $# == 3 ]]; then
+    test "$2" = --mounted
+    [[ $3 =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+    mounted_repository=$3
+elif [[ $# == 2 ]]; then
+    sftp_profile=$2
+fi
 
 # This fixture uses the normal installed paths on a disposable Linux runner.
 units=/etc/systemd/system
@@ -18,6 +26,13 @@ service_dropin="$units/$service.d"
 stamp="/var/lib/systemd/timers/stamp-$timer"
 for name in /etc/bbhyper /etc/bbhyper-agent /var/lib/bbhyper/credentials /usr/lib/bbhyper \
     "$units/$service" "$units/$timer" "$dropin" "$service_dropin" "$stamp"; do
+
+    if [[ $name == /etc/bbhyper && -n $mounted_repository ]]; then
+        test -d /etc/bbhyper/backup-repositories
+        test ! -L /etc/bbhyper
+        test -z "$(find /etc/bbhyper -mindepth 1 -maxdepth 1 ! -name backup-repositories -print -quit)"
+        continue
+    fi
     if [[ -e $name || -L $name ]]; then
         printf 'The metadata fixture requires a disposable runner. Found %s\n' "$name" >&2
         exit 1
@@ -36,7 +51,12 @@ cleanup() {
     rmdir -- "$dropin" "$service_dropin" 2>/dev/null || true
     for private in /etc/bbhyper /etc/bbhyper-agent /usr/lib/bbhyper; do
         if [[ -f $private/.bbh-metadata-test && $(< "$private/.bbh-metadata-test") == "$fixture" ]]; then
-            rm -rf -- "$private"
+            if [[ $private == /etc/bbhyper && -n $mounted_repository ]]; then
+                rm -f -- "$private"/{compute-only,version,metadata-backup.json,.bbh-metadata-test}
+                rm -rf -- "$private/vms"
+            else
+                rm -rf -- "$private"
+            fi
         fi
     done
     rm -rf -- "$work"
@@ -44,7 +64,9 @@ cleanup() {
 }
 trap cleanup EXIT
 for private in /etc/bbhyper /etc/bbhyper-agent /usr/lib/bbhyper; do
-    mkdir -m 0755 -- "$private"
+    if [[ $private != /etc/bbhyper || -z $mounted_repository ]]; then
+        mkdir -m 0755 -- "$private"
+    fi
     printf '%s\n' "$fixture" > "$private/.bbh-metadata-test"
 done
 install -m 0755 -- "$binary" /usr/lib/bbhyper/bbhyper-compute
@@ -56,7 +78,10 @@ printf '%s\n' "$fixture" > /etc/bbhyper-agent/agent-id
 printf '%s\n' '{"name":"test","disk":"preserved"}' > /etc/bbhyper/vms/fixture.json
 
 public=$("$compute" backup offsite-keygen --file "$work/offline.age-key")
-if [[ -z $sftp_profile ]]; then
+if [[ -n $mounted_repository ]]; then
+    repository=$mounted_repository
+    "$compute" metadata schedule --repository "$repository" --recipient "$public"
+elif [[ -z $sftp_profile ]]; then
     repository=$(< /proc/sys/kernel/random/uuid)
     "$compute" backup init --repository "$work/repository"
     "$compute" backup register --repository "$work/repository" --id "$repository" --name "Metadata fixture"
@@ -83,7 +108,7 @@ Persistent=no
 RandomizedDelaySec=0
 TIMER
 systemctl daemon-reload
-if [[ -z $sftp_profile ]]; then
+if [[ -z $sftp_profile && -z $mounted_repository ]]; then
     exec {repository_lock}<"$work/repository"
     flock --exclusive "$repository_lock"
     systemctl start "$timer"
@@ -100,29 +125,65 @@ else
     systemctl start "$timer"
 fi
 
-shopt -s nullglob
-for ((attempt=0; attempt<60; attempt++)); do
-    receipts=("$receipt_directory"/*/receipt.json)
-    if (( ${#receipts[@]} == 1 )); then break; fi
-    sleep 1
-done
-test "${#receipts[@]}" = 1
-systemctl stop "$timer"
-systemctl start "$service"
-receipts=("$receipt_directory"/*/receipt.json)
-test "${#receipts[@]}" = 1
-published=$(dirname -- "${receipts[0]}")
-sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "${receipts[0]}")
-archive="$published/metadata.age"
-if [[ -n $sftp_profile ]]; then
-    generation=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["generation"])' "${receipts[0]}")
+if [[ -n $mounted_repository ]]; then
+    mounted_receipts() {
+        journalctl --no-pager -u "$service" -o cat | python3 -c '
+import json, sys
+
+for line in sys.stdin:
+    if not line.startswith("{"):
+        continue
+    receipt = json.loads(line)
+    if receipt.get("repository") == sys.argv[1]:
+        print(receipt["generation"], receipt["sha256"])
+' "$repository"
+    }
+    for ((attempt=0; attempt<60; attempt++)); do
+        mapfile -t receipts < <(mounted_receipts)
+        if (( ${#receipts[@]} == 1 )); then break; fi
+        sleep 1
+    done
+    test "${#receipts[@]}" = 1
+    first_receipt=${receipts[0]}
+    systemctl stop "$timer"
+    systemctl start "$service"
+    for ((attempt=0; attempt<60; attempt++)); do
+        mapfile -t receipts < <(mounted_receipts)
+        if (( ${#receipts[@]} == 2 )); then break; fi
+        sleep 1
+    done
+    test "${#receipts[@]}" = 2
+    test "${receipts[1]}" = "$first_receipt"
+    read -r generation sha <<< "$first_receipt"
     archive="$work/recovered.age"
-    "$compute" metadata fetch-sftp --sftp "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
+    "$compute" metadata fetch-mounted --repository "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
+else
+    shopt -s nullglob
+    for ((attempt=0; attempt<60; attempt++)); do
+        receipts=("$receipt_directory"/*/receipt.json)
+        if (( ${#receipts[@]} == 1 )); then break; fi
+        sleep 1
+    done
+    test "${#receipts[@]}" = 1
+    systemctl stop "$timer"
+    systemctl start "$service"
+    receipts=("$receipt_directory"/*/receipt.json)
+    test "${#receipts[@]}" = 1
+    published=$(dirname -- "${receipts[0]}")
+    sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "${receipts[0]}")
+    archive="$published/metadata.age"
+    if [[ -n $sftp_profile ]]; then
+        generation=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["generation"])' "${receipts[0]}")
+        archive="$work/recovered.age"
+        "$compute" metadata fetch-sftp --sftp "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
+    fi
 fi
 "$compute" metadata stage --input "$archive" --sha256 "$sha" \
     --identity-file "$work/offline.age-key" --output "$work/recovered"
 cmp /etc/bbhyper/vms/fixture.json "$work/recovered/node/etc/bbhyper/vms/fixture.json"
-if [[ -n $sftp_profile ]]; then
+if [[ -n $mounted_repository ]]; then
+    echo BBHYPER_METADATA_TIMER_MOUNTED_OK
+elif [[ -n $sftp_profile ]]; then
     echo BBHYPER_METADATA_TIMER_SFTP_OK
 else
     echo BBHYPER_METADATA_TIMER_REPOSITORY_OK

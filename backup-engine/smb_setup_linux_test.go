@@ -142,4 +142,5 @@ func TestNativeSMBRepositorySetup(t *testing.T) {
 	}
 	RefreshManagedBackupMounts(ctx)
 	assertMount()
+	testMountedPlatformMetadataOnHost(t, id, filepath.Dir(marker))
 }

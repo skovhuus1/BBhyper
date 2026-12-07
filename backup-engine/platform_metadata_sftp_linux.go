@@ -5,8 +5,6 @@ package backup
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -125,7 +123,7 @@ func (r *sftpRepository) capturePlatformMetadata(source, generation string, head
 		return RepositoryMetadataReceipt{}, err
 	}
 	stored := sftpPlatformMetadataReceipt{RepositoryMetadataReceipt: created, ArchiveBytes: info.Size()}
-	if err := r.copyVerifiedPlatformMetadata(archive, stored, io.Discard); err != nil {
+	if err := r.copyPlatformMetadataArchive(archive, stored, io.Discard); err != nil {
 		return RepositoryMetadataReceipt{}, err
 	}
 	encoded, err := json.Marshal(stored)
@@ -188,7 +186,7 @@ func (r *sftpRepository) replayPlatformMetadata(generation, node, recipient stri
 	if receipt.Node != node || receipt.Recipient != recipient {
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
-	if err := r.copyVerifiedPlatformMetadata(path.Join(folder, platformMetadataBundle), receipt, io.Discard); err != nil {
+	if err := r.copyPlatformMetadataArchive(path.Join(folder, platformMetadataBundle), receipt, io.Discard); err != nil {
 		return RepositoryMetadataReceipt{}, err
 	}
 	return receipt.RepositoryMetadataReceipt, nil
@@ -234,7 +232,7 @@ func (r *sftpRepository) readSFTPPlatformMetadataReceipt(generation string) (str
 	return folder, receipt, nil
 }
 
-func (r *sftpRepository) copyVerifiedPlatformMetadata(filename string, receipt sftpPlatformMetadataReceipt, output io.Writer) error {
+func (r *sftpRepository) copyPlatformMetadataArchive(filename string, receipt sftpPlatformMetadataReceipt, output io.Writer) error {
 	info, err := r.client.Lstat(filename)
 	if err != nil {
 		return errors.Join(ErrPlatformMetadataIntegrity, err)
@@ -247,15 +245,7 @@ func (r *sftpRepository) copyVerifiedPlatformMetadata(filename string, receipt s
 		return err
 	}
 	defer file.Close()
-	hash := sha256.New()
-	count, err := Copy(r.ctx, io.MultiWriter(output, hash), io.LimitReader(file, receipt.ArchiveBytes+1))
-	if err != nil {
-		return err
-	}
-	if count != receipt.ArchiveBytes || hex.EncodeToString(hash.Sum(nil)) != receipt.SHA256 {
-		return ErrPlatformMetadataIntegrity
-	}
-	return nil
+	return copyVerifiedPlatformMetadata(r.ctx, file, receipt.ArchiveBytes, receipt.SHA256, output)
 }
 
 // FetchSFTPPlatformMetadata verifies and publishes the encrypted archive locally.
@@ -280,25 +270,9 @@ func fetchSFTPPlatformMetadata(ctx context.Context, config, repository, generati
 	if receipt.SHA256 != digest {
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
-	target, err := os.CreateTemp(filepath.Dir(output), ".bbh-metadata-download-*")
-	if err != nil {
-		return RepositoryMetadataReceipt{}, err
-	}
-	defer os.Remove(target.Name())
-	defer target.Close()
-	if err := remote.copyVerifiedPlatformMetadata(path.Join(folder, platformMetadataBundle), receipt, target); err != nil {
-		return RepositoryMetadataReceipt{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return RepositoryMetadataReceipt{}, err
-	}
-	if err := target.Sync(); err != nil {
-		return RepositoryMetadataReceipt{}, err
-	}
-	if err := target.Close(); err != nil {
-		return RepositoryMetadataReceipt{}, err
-	}
-	if err := publishPlatformMetadata(target.Name(), output); err != nil {
+	if err := publishFetchedPlatformMetadata(ctx, output, func(target io.Writer) error {
+		return remote.copyPlatformMetadataArchive(path.Join(folder, platformMetadataBundle), receipt, target)
+	}); err != nil {
 		return RepositoryMetadataReceipt{}, err
 	}
 	return receipt.RepositoryMetadataReceipt, nil

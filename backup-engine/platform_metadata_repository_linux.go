@@ -6,10 +6,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -66,14 +68,106 @@ func scheduledPlatformMetadataID(node, repository, recipient string, now time.Ti
 	return fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])
 }
 
+type registeredPlatformMetadataTarget struct {
+	local   *Repository
+	mounted *mountedRepository
+}
+
+func openRegisteredPlatformMetadataTarget(ctx context.Context, config, id string) (registeredPlatformMetadataTarget, error) {
+	var target registeredPlatformMetadataTarget
+	if !ValidID(id) {
+		return target, ErrManagedRepository
+	}
+	registry, err := openDirectory(config)
+	if err != nil {
+		return target, err
+	}
+	defer registry.Close()
+
+	profile, err := readManagedRepository(registry.root, id)
+	switch {
+	case err == nil:
+		target.local, err = profile.open()
+	case errors.Is(err, os.ErrNotExist):
+		target.mounted, err = openMountedPlatformMetadataTarget(ctx, registry.root, id, false)
+	}
+	return target, err
+}
+
+func (target registeredPlatformMetadataTarget) close() {
+	if target.mounted != nil {
+		target.mounted.close()
+	} else {
+		target.local.Close()
+	}
+}
+
+func ValidateRegisteredPlatformMetadataTarget(ctx context.Context, id string) error {
+	target, err := openRegisteredPlatformMetadataTarget(ctx, ManagedRepositoriesDir, id)
+	if err != nil {
+		return err
+	}
+	defer target.close()
+	if target.mounted != nil {
+		return target.mounted.checkDestination()
+	}
+	return nil
+}
+
 func captureRegisteredPlatformMetadata(ctx context.Context, repositoryID, generation string, header PlatformMetadataHeader,
 	recipient *age.X25519Recipient, dump func(io.Writer) error) (RepositoryMetadataReceipt, error) {
-	repository, err := OpenRegisteredRepository(repositoryID)
+	return captureConfiguredPlatformMetadata(ctx, ManagedRepositoriesDir, "/", repositoryID, generation, header, recipient, dump)
+}
+
+func captureConfiguredPlatformMetadata(ctx context.Context, config, source, repositoryID, generation string, header PlatformMetadataHeader,
+	recipient *age.X25519Recipient, dump func(io.Writer) error) (RepositoryMetadataReceipt, error) {
+	target, err := openRegisteredPlatformMetadataTarget(ctx, config, repositoryID)
 	if err != nil {
 		return RepositoryMetadataReceipt{}, err
 	}
-	defer repository.Close()
-	return repository.capturePlatformMetadata(ctx, "/", repositoryID, generation, header, recipient, dump)
+	defer target.close()
+	if target.mounted != nil {
+		return target.mounted.capturePlatformMetadata(source, generation, header, recipient, dump)
+	}
+	return target.local.capturePlatformMetadata(ctx, source, repositoryID, generation, header, recipient, dump)
+}
+
+func copyVerifiedPlatformMetadata(ctx context.Context, input io.Reader, size int64, digest string, output io.Writer) error {
+	if size <= 0 || size == math.MaxInt64 {
+		return ErrPlatformMetadataIntegrity
+	}
+	hash := sha256.New()
+	count, err := Copy(ctx, io.MultiWriter(output, hash), io.LimitReader(input, size+1))
+	if err != nil {
+		return err
+	}
+	if count != size || hex.EncodeToString(hash.Sum(nil)) != digest {
+		return ErrPlatformMetadataIntegrity
+	}
+	return nil
+}
+
+func publishFetchedPlatformMetadata(ctx context.Context, output string, copyArchive func(io.Writer) error) error {
+	target, err := os.CreateTemp(filepath.Dir(output), ".bbh-metadata-download-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(target.Name())
+	defer target.Close()
+
+	if err := copyArchive(target); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := target.Sync(); err != nil {
+		return err
+	}
+	if err := target.Close(); err != nil {
+		return err
+	}
+	return publishPlatformMetadata(target.Name(), output)
 }
 
 func (r *Repository) capturePlatformMetadata(ctx context.Context, source, repositoryID, generation string,

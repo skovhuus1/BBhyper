@@ -88,10 +88,12 @@ func prepareBackupFileCache(ctx context.Context, path, id string, input backup.V
 		}
 		return receipt, err
 	}
-	if err := stageVerifiedOffsiteBackup(ctx, path, input); err != nil {
+	// The cache lease protects cleanup. The child repository keeps its own writer lock.
+	repository := filepath.Join(path, "repository")
+	if err := stageVerifiedOffsiteBackup(ctx, repository, input); err != nil {
 		return receipt, err
 	}
-	repo, err := backup.OpenRepository(path)
+	repo, err := backup.OpenRepository(repository)
 	if err != nil {
 		return receipt, err
 	}

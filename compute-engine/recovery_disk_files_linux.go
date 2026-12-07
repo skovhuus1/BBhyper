@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"virtualization-platform/backup-engine"
@@ -80,7 +81,7 @@ func recoveryQueryReader(ctx context.Context, query RecoveryDiskFileQuery) guest
 				return openErr
 			}
 			defer lock.Close()
-			repository, err = backup.OpenRepository(lock.Name())
+			repository, err = backup.OpenRepository(filepath.Join(lock.Name(), "repository"))
 		} else {
 			repository, err = backup.OpenRegisteredRepository(source.RepositoryID)
 		}

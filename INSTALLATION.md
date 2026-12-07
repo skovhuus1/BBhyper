@@ -746,7 +746,7 @@ Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, in
 
 Åbn **Lager**, vælg værten, og tryk **Find VM-diske** under **VM-diske til gendannelse**. Brug en konto med gendannelsesrettighed. Listen viser BBHyper-administrerede QCOW2-filer og VM-volumener på importerede OpenZFS-puljer med deres tidligere VM-id. En disk, hvis VM fortsat har en konfiguration eller et runtime-område på værten, udelades.
 
-Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header eller en uklar datadiskidentitet viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
+Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header, en uklar datadiskidentitet eller historik fra ZFS-diskflytning viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
 
 ### Indstil I/O-grænser for en systemdisk
 

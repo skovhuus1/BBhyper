@@ -4,13 +4,107 @@ package compute
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"virtualization-platform/storage-engine"
 )
+
+func TestNativeRecoveryDisksFromImportedZFS(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_ZFS_VM") != "1" || os.Geteuid() != 0 {
+		t.Skip("requires root on a disposable Linux node with OpenZFS")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	run := func(tool string, arguments ...string) string {
+		t.Helper()
+		output, err := exec.CommandContext(ctx, tool, arguments...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v: %s", tool, arguments[0], err, output)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	directory := t.TempDir()
+	first, second := filepath.Join(directory, "first.img"), filepath.Join(directory, "second.img")
+	run("truncate", "-s", "3G", first, second)
+	vmID := NewID()
+	pool := "bbh-recovery-" + vmID[:8]
+	run("zpool", "create", "-o", "cachefile=none", "-m", "none", pool, "mirror", first, second)
+	t.Cleanup(func() {
+		if _, err := exec.Command("zpool", "list", "-H", "-o", "guid", pool).Output(); err == nil {
+			if output, err := exec.Command("zpool", "export", pool).CombinedOutput(); err != nil {
+				t.Errorf("export the disposable pool: %v: %s", err, output)
+			}
+		}
+	})
+	poolGUID := run("zpool", "get", "-Hp", "-o", "value", "guid", pool)
+	volume, err := storage.CreateVMVolume(ctx, vmID, poolGUID, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, err := storage.OpenVMVolumeDevice(ctx, vmID, volume.Ref, volume.SizeBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := bytes.Repeat([]byte{0x36}, 4096)
+	if _, err := disk.WriteAt(marker, 1<<20); err != nil {
+		_ = disk.Close()
+		t.Fatal(err)
+	}
+	if err := disk.Sync(); err != nil {
+		_ = disk.Close()
+		t.Fatal(err)
+	}
+	if err := disk.Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := volume.Dataset + "@before-import"
+	run("zfs", "snapshot", snapshot)
+	snapshotGUID := run("zfs", "get", "-Hp", "-o", "value", "guid", snapshot)
+	// The migration tag survives a completed move. Its presence does not
+	// prove which copy is current after loss of the VM's configuration.
+	run("zfs", "set", "org.bbhyper:vm-copy="+NewID(), volume.Dataset)
+	run("zpool", "export", pool)
+	run("zpool", "import", "-N", "-o", "readonly=on", "-o", "cachefile=none", "-d", directory, poolGUID)
+	volumes, zfsState := storage.ObserveVMRecoveryVolumes(ctx)
+	if zfsState != "available" {
+		t.Fatalf("the imported volume inventory is %s", zfsState)
+	}
+	definitions, states, runtime := t.TempDir(), t.TempDir(), t.TempDir()
+	disks, err := collectRecoveryDisks(ctx, definitions, states, runtime, volumes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(disks, func(disk RecoveryDisk) bool { return disk.VMID == vmID })
+	if index < 0 {
+		t.Fatalf("did not find the imported volume: %+v", disks)
+	}
+	item := disks[index]
+	if item.ZFSVolume != volume.Ref || item.Name != volume.Dataset || item.SizeBytes != volume.SizeBytes ||
+		!item.ZFSReadOnly || !item.Review {
+		t.Fatalf("incorrect imported volume identity or access state: %+v", item)
+	}
+	if run("zpool", "get", "-Hp", "-o", "value", "readonly", pool) != "on" ||
+		run("zfs", "get", "-Hp", "-o", "value", "guid", snapshot) != snapshotGUID {
+		t.Fatal("reading recovery disks changed the pool access state or snapshot identity")
+	}
+	file, err := storage.OpenVMVolumeForRead(ctx, vmID, item.ZFSVolume, item.SizeBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	observed := make([]byte, len(marker))
+	if _, err := file.ReadAt(observed, 1<<20); err != nil || !bytes.Equal(observed, marker) {
+		t.Fatalf("the recovered volume did not preserve the disk data: %v", err)
+	}
+	t.Log("BBHYPER_RECOVERY_IMPORTED_ZFS_OK Discovered a read-only imported disk with the original pool, volume, snapshot and data")
+}
 
 func TestNativeRecoveryDiskInventory(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_RECOVERY_DISKS") != "1" {

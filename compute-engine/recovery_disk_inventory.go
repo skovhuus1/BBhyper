@@ -54,7 +54,7 @@ func (i RecoveryDiskInventory) Valid() bool {
 				return false
 			}
 		case "zvol":
-			if i.ZFSState != "available" || disk.Review || disk.DiskID != "" || !disk.ZFSVolume.Valid() ||
+			if i.ZFSState != "available" || disk.DiskID != "" || !disk.ZFSVolume.Valid() ||
 				!storage.ValidVMVolumeDataset(disk.Name, disk.VMID) {
 				return false
 			}

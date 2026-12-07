@@ -11,7 +11,8 @@ import (
 // RecoveryVMVolume describes a managed system volume on an imported pool.
 // Listing does not open the volume device, change a property or import a pool.
 type RecoveryVMVolume struct {
-	VMID string
+	VMID            string
+	MigrationRecord bool
 	VMVolume
 }
 
@@ -23,16 +24,25 @@ func ObserveVMRecoveryVolumes(ctx context.Context) ([]RecoveryVMVolume, string) 
 	if !inventory.Datasets {
 		return nil, "unavailable"
 	}
-	pools := make(map[string]string, len(inventory.Pools))
+	pools := make(map[string]recoveryPool, len(inventory.Pools))
 	var roots []string
 	for _, pool := range inventory.Pools {
 		if pool.GUID != "" {
-			pools[pool.Name] = pool.GUID
+			pools[pool.Name] = recoveryPool{guid: pool.GUID}
 			roots = append(roots, pool.Name)
 		}
 	}
 	if len(roots) == 0 {
 		return nil, "available"
+	}
+	zpool, err := exec.LookPath("zpool")
+	if err != nil {
+		return nil, "unavailable"
+	}
+	access, err := runZFSQuery(ctx, 3*time.Second, zpool, append(
+		[]string{"get", "-Hp", "-o", "name,value", "readonly"}, roots...)...)
+	if err != nil || readRecoveryPoolAccess(string(access), pools) != nil {
+		return nil, "unavailable"
 	}
 	zfs, err := exec.LookPath("zfs")
 	if err != nil {
@@ -51,7 +61,30 @@ func ObserveVMRecoveryVolumes(ctx context.Context) ([]RecoveryVMVolume, string) 
 	return candidates, "available"
 }
 
-func parseVMRecoveryVolumes(output string, pools map[string]string) ([]RecoveryVMVolume, error) {
+type recoveryPool struct {
+	guid     string
+	readOnly bool
+}
+
+func readRecoveryPoolAccess(output string, pools map[string]recoveryPool) error {
+	seen := make(map[string]bool, len(pools))
+	for line := range strings.SplitSeq(strings.TrimSpace(output), "\n") {
+		name, value, ok := strings.Cut(line, "\t")
+		pool, found := pools[name]
+		if !ok || !found || seen[name] || (value != "on" && value != "off") {
+			return errZFSOutput
+		}
+		seen[name] = true
+		pool.readOnly = value == "on"
+		pools[name] = pool
+	}
+	if len(seen) != len(pools) {
+		return errZFSOutput
+	}
+	return nil
+}
+
+func parseVMRecoveryVolumes(output string, pools map[string]recoveryPool) ([]RecoveryVMVolume, error) {
 	var candidates []RecoveryVMVolume
 	for line := range strings.SplitSeq(strings.TrimSpace(output), "\n") {
 		if line == "" {
@@ -63,9 +96,9 @@ func parseVMRecoveryVolumes(output string, pools map[string]string) ([]RecoveryV
 		}
 		dataset, owner := fields[0], fields[5]
 		pool, _, found := strings.Cut(dataset, "/")
-		ref := VMVolumeRef{PoolGUID: pools[pool], VolumeGUID: fields[1]}
-		if !found || !ref.Valid() || !ValidVMVolumeDataset(dataset, owner) ||
-			fields[6] != "-" || fields[7] != "-" {
+		entry := pools[pool]
+		ref := VMVolumeRef{PoolGUID: entry.guid, VolumeGUID: fields[1]}
+		if !found || !ref.Valid() || !ValidVMVolumeDataset(dataset, owner) {
 			continue
 		}
 		size, err := strconv.ParseUint(fields[2], 10, 64)
@@ -74,9 +107,13 @@ func parseVMRecoveryVolumes(output string, pools map[string]string) ([]RecoveryV
 			(fields[4] != "on" && fields[4] != "off") {
 			return nil, errZFSOutput
 		}
-		candidates = append(candidates, RecoveryVMVolume{VMID: owner, VMVolume: VMVolume{
-			Ref: ref, Dataset: dataset, SizeBytes: size, AllocatedBytes: allocated, ReadOnly: fields[4] == "on",
-		}})
+		// The copy property persists on a completed move. Preserve both
+		// candidates for inspection if the local VM definition is missing.
+		candidates = append(candidates, RecoveryVMVolume{
+			VMID: owner, MigrationRecord: fields[6] != "-" || fields[7] != "-",
+			VMVolume: VMVolume{Ref: ref, Dataset: dataset, SizeBytes: size, AllocatedBytes: allocated,
+				ReadOnly: entry.readOnly || fields[4] == "on"},
+		})
 	}
 	return candidates, nil
 }

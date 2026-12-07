@@ -76,7 +76,7 @@ func collectRecoveryDisks(ctx context.Context, definitions, stateRoot, runtimeRo
 		}
 		for _, volume := range zfsDisks[id] {
 			disks = append(disks, RecoveryDisk{VMID: id, Name: volume.Dataset, Format: "zvol",
-				SizeBytes: volume.SizeBytes, Retired: retired, ZFSVolume: volume.Ref, ZFSReadOnly: volume.ReadOnly})
+				SizeBytes: volume.SizeBytes, Review: volume.MigrationRecord, Retired: retired, ZFSVolume: volume.Ref, ZFSReadOnly: volume.ReadOnly})
 		}
 	}
 	slices.SortFunc(disks, func(a, b RecoveryDisk) int {

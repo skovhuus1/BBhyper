@@ -1320,7 +1320,7 @@ Backup af hele platformens konfiguration.
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
 - Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
-- Verifikationsbevis — En Go-prøve kontrollerede, at OpenZFS-opslag bevarer de to GUID’er og udelader volumener uden BBHyper-ejer samt migrationskopier og arkiverede kilder. Prøven brugte eksempeldata til ZFS-listen.
+- Verifikationsbevis — En Go-prøve kontrollerer, at OpenZFS-opslag bevarer begge GUID’er og udelader volumener uden BBHyper-ejer. Et volumen med en migrationsmarkør vises til analyse, fordi markøren kan være bevaret efter en gennemført flytning.
 - Verifikationsbevis — Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.
 
 **Acceptkriterier**

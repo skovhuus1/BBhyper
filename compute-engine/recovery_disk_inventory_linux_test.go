@@ -5,6 +5,7 @@ package compute
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,28 @@ func TestNativeRecoveryDisksFromImportedZFS(t *testing.T) {
 		t.Fatalf("the recovered volume did not preserve the disk data: %v", err)
 	}
 	t.Log("BBHYPER_RECOVERY_IMPORTED_ZFS_OK Discovered a read-only imported disk with the original pool, volume, snapshot and data")
+
+	vm := Definition{Version: Version, ID: NewID(), Name: "Recovered ZFS guest", VCPUs: 1, MemoryMiB: 192}
+	source := RecoverySystemDisk{VMID: vmID, ZFSVolume: item.ZFSVolume}
+	if _, err := reconstructVM(ctx, vm, source, definitions, states, runtime); !errors.Is(err, ErrRecoverySourceReview) {
+		t.Fatalf("a migration record was accepted without explicit confirmation: %v", err)
+	}
+	source.ConfirmMigrationRecord = true
+	reconstructed, err := reconstructVM(ctx, vm, source, definitions, states, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reconstructed.HasConnectedNetworkAdapters() || reconstructed.ZFSVolume.Valid() ||
+		reconstructed.ImportedDisk.SourceFormat != "raw" || reconstructed.SystemDiskBytes() != item.SizeBytes {
+		t.Fatalf("unexpected reconstruction from ZFS: %+v", reconstructed)
+	}
+	copy := filepath.Join(states, "private", "bbhyper-guest-"+vm.ID, "disk.qcow2")
+	run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 0x36 1M 4k", copy)
+	if run("zpool", "get", "-Hp", "-o", "value", "readonly", pool) != "on" ||
+		run("zfs", "get", "-Hp", "-o", "value", "guid", snapshot) != snapshotGUID {
+		t.Fatal("reconstruction changed the pool access state or snapshot identity")
+	}
+	t.Log("BBHYPER_RECOVERY_ZFS_COPY_OK Copied a confirmed ZFS disk into a disconnected VM without changing its source")
 }
 
 func TestNativeRecoveryDiskInventory(t *testing.T) {

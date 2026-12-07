@@ -34,7 +34,11 @@ func openColdSystemDisk(ctx context.Context, vm Definition, layout ManagedVMStat
 	if layout.Disk {
 		return openDiskImport{}, ErrVMStateLayout
 	}
-	file, err := storage.OpenVMVolumeForRead(ctx, vm.ID, vm.ZFSVolume, vm.SystemDiskBytes())
+	return openColdZFSSystemDisk(ctx, vm.ID, vm.ZFSVolume, vm.SystemDiskBytes())
+}
+
+func openColdZFSSystemDisk(ctx context.Context, vmID string, ref storage.VMVolumeRef, size uint64) (openDiskImport, error) {
+	file, err := storage.OpenVMVolumeForRead(ctx, vmID, ref, size)
 	if errors.Is(err, storage.ErrVMVolumeNotFound) || errors.Is(err, storage.ErrVMVolumeChanged) {
 		return openDiskImport{}, ErrExportSource
 	}
@@ -52,7 +56,7 @@ func openColdSystemDisk(ctx context.Context, vm Definition, layout ManagedVMStat
 	}
 	return openDiskImport{
 		file: file, info: info, format: "raw", driver: "raw",
-		argument: importSource, extent: importSource, size: int64(vm.SystemDiskBytes()),
+		argument: importSource, extent: importSource, size: int64(size),
 	}, nil
 }
 

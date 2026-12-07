@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"virtualization-platform/cluster-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const (
@@ -399,8 +400,15 @@ func writePlatformFile(ctx context.Context, archive *tar.Writer, directory *os.F
 		}
 		input = strings.NewReader(string(raw))
 	}
-	if err := archive.WriteHeader(&tar.Header{Name: platformFilePrefix + name, Typeflag: tar.TypeReg, Size: info.Size(),
-		Mode: int64(before.Mode & 07777), Uid: int(before.Uid), Gid: int(before.Gid)}); err != nil {
+	header := &tar.Header{Name: platformFilePrefix + name, Typeflag: tar.TypeReg, Size: info.Size(),
+		Mode: int64(before.Mode & 07777), Uid: int(before.Uid), Gid: int(before.Gid)}
+	if id, ok := platformVMDefinitionID(name); ok {
+		identity := platformLocalVMIdentity(ctx, directory, id)
+		if identity != "" {
+			header.PAXRecords = map[string]string{platformLocalDiskPAX: identity}
+		}
+	}
+	if err := archive.WriteHeader(header); err != nil {
 		return err
 	}
 	if written, err := Copy(ctx, archive, input); err != nil || written != info.Size() {
@@ -420,6 +428,36 @@ func writePlatformFile(ctx context.Context, archive *tar.Writer, directory *os.F
 		return fmt.Errorf("%w: file changed during backup", ErrPlatformMetadataIntegrity)
 	}
 	return nil
+}
+
+const platformLocalDiskPAX = "BBHyper.local-disk-identity"
+
+func platformVMDefinitionID(name string) (string, bool) {
+	file, underVMs := strings.CutPrefix(name, "etc/bbhyper/vms/")
+	id, hasSuffix := strings.CutSuffix(file, ".json")
+	return id, underVMs && hasSuffix && ValidID(id)
+}
+
+// A missing or unreadable local disk must not prevent preserving the node's
+// configuration. Recovery will require a verified disk identity before apply.
+func platformLocalVMIdentity(ctx context.Context, root *os.File, vmID string) string {
+	statePath := filepath.Join(root.Name(), "var/lib")
+	state, err := os.OpenRoot(statePath)
+	if err != nil {
+		return ""
+	}
+	defer state.Close()
+	directory, err := storage.ManagedVMStateDirectory(state, statePath, vmID)
+	if err != nil || directory == "" {
+		return ""
+	}
+	disk, err := openPlatformFile(root, filepath.Join("var/lib", directory, "disk.qcow2"))
+	if err != nil {
+		return ""
+	}
+	defer disk.Close()
+	identity, _ := storage.LocalDiskIdentity(ctx, disk)
+	return identity
 }
 
 func allowedPlatformPath(name string) bool {

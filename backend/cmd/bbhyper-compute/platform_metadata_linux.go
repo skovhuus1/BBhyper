@@ -196,8 +196,8 @@ func recoverPlatformVM(ctx context.Context, args []string) error {
 	if *apply && !*sourceStopped {
 		return errors.New("--apply requires --source-stopped after taking the original host offline")
 	}
-	if !hostos.GuestRuntimeAllowed(hostos.InstallationRole()) || !compute.ZFSSystemDiskReady() {
-		return errors.New("this host cannot run guests on OpenZFS volumes")
+	if !hostos.GuestRuntimeAllowed(hostos.InstallationRole()) {
+		return errors.New("this host role cannot register VMs")
 	}
 	identities, err := readPlatformIdentity(*keyFile)
 	if err != nil {

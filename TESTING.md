@@ -352,6 +352,8 @@ GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra De
 
 `TestPlatformMetadataReadVMDefinition` kontrollerer, at den valgte definition først bliver tilgængelig efter fuld integritetskontrol, og at en slettet konfiguration afvises. `TestNativeRegisterArchivedZFSVM` bruger den normale metadata-CLI, et disponibelt OpenZFS-spejl og systemd. Den opretter et krypteret arkiv i en separat monteringsnamespace, genimporterer den originale pulje under et nyt navn, kontrollerer afvisning ved skrivebeskyttet adgang, registrerer samme VM-id og starter gæsten fra den bevarede disk. Prøven kontrollerer snapshot-GUID’en og genbrug ved en gentaget registrering.
 
+`TestNativeRegisterArchivedQCOW2VM` bruger normalt platformarkiv, systemd og en disponibel disk med ext4 eller XFS. Prøven afviser en kopi på den samme sti, genkender originalen efter ekstra skrivninger og genmontering, kræver skrivbart lager ved registrering og starter samme VM fra den bevarede disk. Den kontrollerer interne snapshots, seneste diskbytes og genbrug ved en gentaget registrering.
+
 ## Test af ZFS-systemdiske
 
 - Chrome-prøven med et isoleret API viste den skrivbare pulje med 42 GiB ledig. Skrivebeskyttede og degraderede puljer kunne ikke vælges. En disk på 64 GiB blev afvist, og efter rettelse sendte guiden én anmodning med 20 GiB, puljens GUID og den tidligere valgte Debian-ISO. Opgaven viste **Afventer ISO**.

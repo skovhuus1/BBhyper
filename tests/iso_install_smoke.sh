@@ -81,7 +81,12 @@ if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)
-if [[ -n $node_role ]]; then overlay+=(bbh-ci-role); fi
+if [[ -n $node_role ]]; then
+    overlay+=(bbh-ci-role)
+else
+    install -m 0755 "$tests/installed-management-recovery.sh" "$work/overlay/bbh-ci-management-recovery"
+    overlay+=(bbh-ci-management-recovery)
+fi
 if [[ $node_role == backup ]]; then
     install -m 0755 "$tests/installed-backup-receiver.sh" "$work/overlay/bbh-ci-backup-receiver"
     overlay+=(bbh-ci-backup-receiver)
@@ -324,6 +329,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_NATIVE_METADATA_OK' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_MANAGEMENT_RECOVERY_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_RECOVERY_OK' "$work/installed.log"

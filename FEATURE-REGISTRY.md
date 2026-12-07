@@ -1318,7 +1318,7 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Genaktivering på en geninstalleret vært afventer.
+- Test — Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Lokal genregistrering af bevarede OpenZFS-volumener og lokale QCOW2-diske er afprøvet. Den lokale master kan gendannes fra database og nøgler med en vedvarende genoptagelsestilstand. Samlet præproduktionstest efter tab af systemdisken og genaktivering af klyngens ejerskab afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
@@ -1326,6 +1326,7 @@ Backup af hele platformens konfiguration.
 - Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
 - Verifikationsbevis — Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).
 - Verifikationsbevis — På gamer-pc’en startede QEMU en ny VM uden netværk fra en selvstændig kopi af en lokal systemdisk. Prøven bekræftede uændret kilde og sikker gentagelse med samme nye UUID.
+- Verifikationsbevis — Gamer-PC’en genregistrerede den samme VM fra arkivet på OpenZFS, ext4 og XFS og startede en KVM-gæst fra originaldisken. Den native ISO-kørsel bestod med den seneste QCOW2-kandidat. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47771953320/job/146470241576).
 - Verifikationsbevis — Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.
 - Verifikationsbevis — Den samlede ISO-prøve med quorumsnapshot bestod offlineinstallation og genstart af alle fire værtsroller samt RAID 1 i BIOS og UEFI. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47760746563/job/146434369324).
 - Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.

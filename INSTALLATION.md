@@ -1164,6 +1164,34 @@ bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
 
 Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `etcdutl snapshot restore` kontrollerer checksummen og tildeler den gendannede instans en ny identitet. Gennemgå de gendannede ejerskabsdata, og bekræft lageridentitet, aktuel ejer og fencing før en produktionsgenaktivering. [etcd-gendannelse](https://etcd.io/docs/v3.6/op-guide/recovery/)
 
+### Gendan management på en ny installation
+
+Installér Alt-i-én på den nye systemdisk med samme BBHyper-version som arkivet eller en nyere version. Lad installationskontoen være uregistreret i panelet. Sørg for, at den mistede master er slukket. Brug arkivets betroede SHA-256, offline-nøglen og det oprindelige node-id.
+
+```bash
+bbhyper-compute metadata recover-management --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --source-node "$KILDE_NODE_ID"
+```
+
+Når gennemgangen viser `ready`, gentag med `--apply --source-stopped`. BBHyper gendanner PostgreSQL, brugere, roller og værtsregistreringer med den oprindelige masternøgle og de tilhørende agentcertifikater. Den nye installations webadresse og HTTPS-konfiguration bevares. Den oprindelige tomme installationsdatabase bevares under navnet, som kvitteringen viser.
+
+Under genaktiveringen holdes manager, web og lokal agent stoppet, også efter en afbrydelse eller genstart. Gentag kommandoen med samme arkiv ved en afbrudt gendannelse. Når panelet kommer op, kan du logge ind med din tidligere konto. Gamle sessioner er udløbet, og tidligere opgaver og driftsplaner kræver gennemgang. Midlertidige ISO-filer bevares, hvis de stod til automatisk oprydning i arkivet. En klynge med genoprettet quorum kræver særskilt verificering af ejerskab og fencing før VM-genaktivering.
+
+### Genregistrér en lokal VM fra bevaret lager
+
+Brug denne vej på en virtualiseringsvært efter geninstallation. Find VM-id og kildeværtens node-id i den betroede metadata. Importér den oprindelige OpenZFS-pulje ved dens GUID, eller montér det oprindelige lokale filsystem, så VM’ens bevarede tilstand er tilgængelig i BBHypers sædvanlige mappe under `/var/lib`. Start gennemgangen med lageret skrivebeskyttet.
+
+Kommandoen læser VM-definitionen direkte fra det krypterede arkiv. For OpenZFS kontrollerer den volumenets GUID, størrelse, ejer og snapshot-GUID’er. For QCOW2 kontrollerer den identiteten af det oprindelige filsystem og den oprindelige fil, den virtuelle kapacitet og den interne snapshottabel. En nyere metadata-backup optager filidentiteten, når filsystemet leverer UUID og oprettelsestid. Ved flere Btrfs-subvolumener bruges også det oprindelige subvolumens id. Ved begge lagertyper kontrollerer kommandoen de datadiske og firmwarefiler, som definitionen kræver.
+
+```bash
+bbhyper-compute metadata recover-vm --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --vm "$VM_ID" --source-node "$KILDE_NODE_ID"
+```
+
+Når den oprindelige vært er slukket og afskåret fra lageret, kan erstatningsværten importere puljen eller montere filsystemet skrivbart. Bekræft disk og netværkskonfiguration før registrering. Gentag kommandoen med `--apply --source-stopped`. BBHyper bruger samme VM-id og systemdisk og registrerer VM’en stoppet med automatisk opstart slået fra. Kontrollér tilslutningerne i inventaret, før du starter VM’en manuelt. Gentag samme kommando, hvis kvitteringen fra en tidligere registrering gik tabt.
+
+En QCOW2-backup fra før arkivet gemte filidentiteter kan stadig bruges til at læse konfigurationen. Brug diskgenfinding og gendannelse som en ny VM, hvis du mangler en verificerbar identitet til den oprindelige disk. En VM med quorumbaseret ejerskab skal genaktiveres med verificeret ejerskab og fencing. OpenZFS-volumener med en bevaret migrationsmarkør eller en klonafhængighed kræver særskilt gennemgang. Hvis den lokale EFI-, TPM- eller datadisktilstand er gået tabt, skal de krævede filer gendannes, før registreringen kan gennemføres.
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

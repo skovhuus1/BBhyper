@@ -30,7 +30,7 @@ type platformMetadataPermissions struct {
 // VerifyPlatformMetadata authenticates the ciphertext against the digest
 // provided by the original backup receipt and reads the entire age stream.
 func VerifyPlatformMetadata(ctx context.Context, input, digest string, identities ...age.Identity) (PlatformMetadataReceipt, error) {
-	return readPlatformMetadata(ctx, input, digest, nil, identities...)
+	return readPlatformMetadata(ctx, input, digest, nil, nil, identities...)
 }
 
 // StagePlatformMetadata publishes a private directory only after the backup
@@ -50,7 +50,7 @@ func StagePlatformMetadata(ctx context.Context, input, digest, output string, id
 	}
 	defer directory.Close()
 
-	receipt, err := readPlatformMetadata(ctx, input, digest, directory, identities...)
+	receipt, err := readPlatformMetadata(ctx, input, digest, directory, nil, identities...)
 	if err != nil {
 		return PlatformMetadataReceipt{}, err
 	}
@@ -64,6 +64,64 @@ func StagePlatformMetadata(ctx context.Context, input, digest, output string, id
 		return PlatformMetadataReceipt{}, err
 	}
 	return receipt, nil
+}
+
+type ArchivedVMDefinition struct {
+	Config            []byte
+	LocalDiskIdentity string
+}
+
+// ReadPlatformVMDefinition extracts a single VM definition after checking the
+// entire ciphertext. It does not stage the management database or credentials.
+func ReadPlatformVMDefinition(ctx context.Context, input, digest, vmID string, identities ...age.Identity) (PlatformMetadataReceipt, ArchivedVMDefinition, error) {
+	if !ValidID(vmID) {
+		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, ErrPlatformMetadataIntegrity
+	}
+	selection := platformVMDefinitionSelection{id: vmID}
+	receipt, err := readPlatformMetadata(ctx, input, digest, nil, &selection, identities...)
+	if err != nil {
+		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, err
+	}
+	if selection.retired || len(selection.definition.Config) == 0 {
+		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, ErrPlatformVMDefinitionUnavailable
+	}
+	return receipt, selection.definition, nil
+}
+
+var ErrPlatformVMDefinitionUnavailable = errors.New("the archive has no active definition for the requested VM")
+
+type platformVMDefinitionSelection struct {
+	id         string
+	definition ArchivedVMDefinition
+	retired    bool
+}
+
+func (selection *platformVMDefinitionSelection) read(archive *tar.Reader, name string, entry *tar.Header) (bool, error) {
+	if selection == nil {
+		return false, nil
+	}
+	switch name {
+	case "etc/bbhyper/vms/.deleted/" + selection.id + ".json":
+		selection.retired = true
+	case "etc/bbhyper/vms/" + selection.id + ".json":
+		if entry.Size == 0 || entry.Size > 32*1024 {
+			return true, ErrPlatformMetadataIntegrity
+		}
+		var err error
+		selection.definition.Config, err = io.ReadAll(archive)
+		if err != nil || int64(len(selection.definition.Config)) != entry.Size {
+			return true, errors.Join(ErrPlatformMetadataIntegrity, err)
+		}
+		if digest := entry.PAXRecords[platformLocalDiskPAX]; digest != "" {
+			decoded, err := hex.DecodeString(digest)
+			if err != nil || len(decoded) != sha256.Size || hex.EncodeToString(decoded) != digest {
+				return true, ErrPlatformMetadataIntegrity
+			}
+			selection.definition.LocalDiskIdentity = digest
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 func syncPlatformMetadataTree(staged string) error {
@@ -80,7 +138,7 @@ func syncPlatformMetadataTree(staged string) error {
 	})
 }
 
-func readPlatformMetadata(ctx context.Context, input, digest string, directory *os.Root, identities ...age.Identity) (PlatformMetadataReceipt, error) {
+func readPlatformMetadata(ctx context.Context, input, digest string, directory *os.Root, selection *platformVMDefinitionSelection, identities ...age.Identity) (PlatformMetadataReceipt, error) {
 	expected, err := hex.DecodeString(digest)
 	if err != nil || len(expected) != sha256.Size || len(identities) == 0 {
 		return PlatformMetadataReceipt{}, ErrPlatformMetadataIntegrity
@@ -109,7 +167,7 @@ func readPlatformMetadata(ctx context.Context, input, digest string, directory *
 	if err != nil || json.Unmarshal(rawHeader, &header) != nil || !header.valid() {
 		return PlatformMetadataReceipt{}, errors.Join(ErrPlatformMetadataIntegrity, err)
 	}
-	contents, err := readPlatformEntries(ctx, archive, header, directory)
+	contents, err := readPlatformEntries(ctx, archive, header, directory, selection)
 	if err != nil {
 		return PlatformMetadataReceipt{}, err
 	}
@@ -122,7 +180,7 @@ func readPlatformMetadata(ctx context.Context, input, digest string, directory *
 		Files: contents.Files, DatabaseBytes: contents.DatabaseBytes, QuorumBytes: contents.QuorumBytes}, nil
 }
 
-func readPlatformEntries(ctx context.Context, archive *tar.Reader, header PlatformMetadataHeader, directory *os.Root) (platformMetadataContents, error) {
+func readPlatformEntries(ctx context.Context, archive *tar.Reader, header PlatformMetadataHeader, directory *os.Root, selection *platformVMDefinitionSelection) (platformMetadataContents, error) {
 	var contents platformMetadataContents
 	var permissions []platformMetadataPermissions
 	seen := make(map[string]bool)
@@ -200,8 +258,14 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 			return platformMetadataContents{}, ErrPlatformMetadataIntegrity
 		}
 		seen[name] = true
-		if err := readPlatformConfigFile(ctx, archive, directory, name, entry.Size, header); err != nil {
+		selected, err := selection.read(archive, name, entry)
+		if err != nil {
 			return platformMetadataContents{}, err
+		}
+		if !selected {
+			if err := readPlatformConfigFile(ctx, archive, directory, name, entry.Size, header); err != nil {
+				return platformMetadataContents{}, err
+			}
 		}
 		if directory != nil {
 			permissions = append(permissions, platformMetadataPermissions{Path: name, UID: entry.Uid, GID: entry.Gid, Mode: entry.Mode})

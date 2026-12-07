@@ -61,6 +61,33 @@ func ObserveVMRecoveryVolumes(ctx context.Context) ([]RecoveryVMVolume, string) 
 	return candidates, "available"
 }
 
+// ReadVMRecoverySnapshots confirms the original volume can be used without a
+// separate clone origin. It reports the existing snapshots without changing them.
+func ReadVMRecoverySnapshots(ctx context.Context, vmID string, ref VMVolumeRef) (map[string]string, error) {
+	if !ref.Valid() {
+		return nil, ErrVMVolumeChanged
+	}
+	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := target.read(ctx, ref.VolumeGUID); err != nil {
+		return nil, err
+	}
+	origin, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "value", "origin", target.name)
+	if err != nil || strings.TrimSpace(string(origin)) != "-" {
+		return nil, ErrVMVolumeChanged
+	}
+	snapshots, err := target.copySnapshotGUIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := target.read(ctx, ref.VolumeGUID); err != nil {
+		return nil, err
+	}
+	return snapshots, nil
+}
+
 type recoveryPool struct {
 	guid     string
 	readOnly bool

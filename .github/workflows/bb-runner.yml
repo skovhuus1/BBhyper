@@ -28,7 +28,7 @@ jobs:
           umask 077
           export GOMAXPROCS=2 CGO_ENABLED=0
           test -x /usr/bin/qemu-img && test -x /usr/bin/qemu-nbd && test -x /usr/bin/bwrap
-          work=$(mktemp -d /var/tmp/bbh-gamer-disk-recovery.XXXXXXXX)
+          work=$(mktemp -d /var/tmp/bbh-r.XXXXXX)
           trap 'rm -rf -- "$work"' EXIT
           mkdir "$work/gotmp"
           export GOTMPDIR="$work/gotmp"

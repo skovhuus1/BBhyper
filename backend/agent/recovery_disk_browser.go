@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	RecoveryDiskBrowseTimeout = 52 * time.Second
+	RecoveryDiskBrowseTimeout = 2 * time.Minute
 	recoveryFileResultLimit   = 1 << 20
 )
 

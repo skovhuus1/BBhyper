@@ -244,12 +244,14 @@ CPU- og RAM-reservationer, prioritering og grænser.
 
 Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
-- Implementering — In development
-- Test — KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.
+- Implementering — Implemented
+- Test — Den versionsbundne KVM-installationsprøve verificerede hotplug gennem management-API, jobkø og værtsagent med målinger inde i den kørende Linux-gæst.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
 - Rolle — Infrastructure Operator
+- Verificerede versioner — 0.1.0-dev.145
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/13)
+- Verifikationsbevis — Den signerede dev.145-kilde bestod den installerede KVM-prøve. Samme Linux-opstart registrerede flere vCPU’er, 128 MiB ekstra RAM, et nyt netkort og to SCSI-datadiske. Prøven afviste hotplug på en VM uden understøttelse og læste begge diskes skrivninger efter kold opstart. [Versionsbundet installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)
 - Verifikationsbevis — Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.
 - Verifikationsbevis — Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.
 - Verifikationsbevis — Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.
@@ -264,12 +266,14 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 Dynamisk hukommelsesstyring.
 
-- Implementering — In development
-- Test — På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.
+- Implementering — Implemented
+- Test — Versionsbundet QEMU/KVM-test verificerede ændring via QMP og inde i samme kørende Linux-gæst samt afslag under konfigureret minimum.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæstedriver og VirtIO-balloon
 - Rolle — Infrastructure Operator
+- Verificerede versioner — 0.1.0-dev.145
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/14)
+- Verifikationsbevis — I dev.145 bekræftede TestNativeMemoryBalloon, at RAM kunne sænkes og hæves i samme opstart, at et mål under minimum blev afvist, og at det gemte mål blev brugt ved næste opstart. [Versionsbundet KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)
 - Verifikationsbevis — TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30.
 
 **Acceptkriterier**

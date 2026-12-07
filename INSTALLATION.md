@@ -1084,7 +1084,7 @@ journalctl -u bbh-platform-metadata.service
 
 Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
 
-Til ekstern backup kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering.
+Til ekstern backup kan du bruge UUID’et fra et [registreret SFTP-mål](#registrér-sftp-som-backupmål). Planlæg daglig kørsel med `metadata schedule --sftp` eller kør en enkelt backup med `metadata capture --sftp`. SFTP-målet modtager kun det krypterede arkiv og dets kvittering. Hvis værten allerede har den tidligere standardtjeneste til lokal platformbackup, opgraderer `metadata schedule` tjenesten ved valg af det nye mål. En ændret tjenestefil kræver, at administratoren gennemgår sin lokale konfiguration.
 
 ```bash
 bbhyper-compute metadata schedule --sftp "$SFTP_ID" --recipient "$OFFENTLIG_MODTAGER"

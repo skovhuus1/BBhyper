@@ -5,6 +5,7 @@ package compute
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,11 @@ import (
 	"virtualization-platform/host-os"
 )
 
-const platformMetadataScheduleFile = "/etc/bbhyper/metadata-backup.json"
+const (
+	platformMetadataScheduleFile = "/etc/bbhyper/metadata-backup.json"
+	// The distributed local-only unit predates network backup destinations.
+	localPlatformMetadataServiceSHA256 = "25f500b3f6f28b6c982c44e292e63671f1aad41c811e28bf66c3be121c438049"
+)
 
 var platformMetadataUnitNames = []string{"bbh-platform-metadata.service", "bbh-platform-metadata.timer"}
 
@@ -64,6 +69,10 @@ func ConfigureScheduledPlatformMetadata(ctx context.Context, repository string, 
 		if err := installPlatformMetadataUnits("/"); err != nil {
 			return err
 		}
+		reload := exec.CommandContext(ctx, "/usr/bin/systemctl", "daemon-reload")
+		if output, err := reload.CombinedOutput(); err != nil {
+			return fmt.Errorf("reload platform metadata backup units: %w: %s", err, output)
+		}
 		if err := writePlatformMetadataSchedule(platformMetadataScheduleFile, schedule); err != nil {
 			return err
 		}
@@ -87,6 +96,12 @@ func RunScheduledPlatformMetadata(ctx context.Context) (backup.RepositoryMetadat
 }
 
 func installPlatformMetadataUnits(root string) error {
+	type pendingUnit struct {
+		path    string
+		data    []byte
+		replace bool
+	}
+	var pending []pendingUnit
 	for _, unit := range platformMetadataUnitNames {
 		relative := filepath.Join("etc/systemd/system", unit)
 		data, err := hostos.PlatformMetadataUnits.ReadFile("rootfs/" + filepath.ToSlash(relative))
@@ -94,22 +109,29 @@ func installPlatformMetadataUnits(root string) error {
 			return err
 		}
 		target := filepath.Join(root, relative)
-		err = runtimeFile(target)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			if err := installRuntimeFile(target, data, 0644); err != nil {
+		if err := runtimeFile(target); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-		case err != nil:
+			pending = append(pending, pendingUnit{path: target, data: data})
+			continue
+		}
+		existing, err := os.ReadFile(target)
+		if err != nil {
 			return err
-		default:
-			existing, err := os.ReadFile(target)
-			if err != nil {
-				return err
-			}
-			if !bytes.Equal(existing, data) {
-				return fmt.Errorf("the installed platform metadata unit %s has local changes", unit)
-			}
+		}
+		if bytes.Equal(existing, data) {
+			continue
+		}
+		if unit != "bbh-platform-metadata.service" ||
+			fmt.Sprintf("%x", sha256.Sum256(existing)) != localPlatformMetadataServiceSHA256 {
+			return fmt.Errorf("the installed platform metadata unit %s has local changes", unit)
+		}
+		pending = append(pending, pendingUnit{path: target, data: data, replace: true})
+	}
+	for _, unit := range pending {
+		if err := writeRuntimeFile(unit.path, unit.data, 0644, unit.replace); err != nil {
+			return err
 		}
 	}
 	return nil

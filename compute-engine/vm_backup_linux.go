@@ -371,18 +371,23 @@ func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 // RestoreLocalBackupDisk writes the verified system disk as a standalone QCOW2.
 // The destination must be a new file and the backup is opened read-only.
 func RestoreLocalBackupDisk(ctx context.Context, point *backup.Point, target string) (DiskConversion, error) {
+	return RestoreBackupDisk(ctx, point, "", target)
+}
+
+// RestoreBackupDisk writes one verified disk as a standalone QCOW2. An empty
+// disk ID selects the system disk. The destination must be new.
+func RestoreBackupDisk(ctx context.Context, point *backup.Point, diskID, target string) (DiskConversion, error) {
 	if !filepath.IsAbs(target) || filepath.Ext(target) != ".qcow2" {
 		return DiskConversion{}, errors.New("use an absolute .qcow2 destination path")
 	}
-	for _, entry := range point.Manifest.Files {
-		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
-			return restoreBackupDisk(ctx, point, entry, target)
-		}
+	entry, capacity, err := point.Manifest.DiskFile(diskID)
+	if err != nil {
+		return DiskConversion{}, err
 	}
-	return DiskConversion{}, backup.ErrIntegrity
+	return restoreBackupDisk(ctx, point, entry, capacity, target)
 }
 
-func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, target string) (DiskConversion, error) {
+func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, capacity uint64, target string) (DiskConversion, error) {
 	if entry.Name == backup.DiskIndexName {
 		root, name, err := openDiskConversionTarget(target)
 		if err != nil {
@@ -405,7 +410,7 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 		}
 		source := diskConverterInput(file, info)
 		source.format, source.driver, source.managedSnapshots = "raw", "raw", false
-		return convertOpenDiskAt(ctx, source, point.Manifest.VirtualBytes, root, name)
+		return convertOpenDiskAt(ctx, source, capacity, root, name)
 	}
 	file, err := point.OpenVerified(ctx, entry)
 	if err != nil {
@@ -418,7 +423,7 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 	}
 	source := diskConverterInput(file, info)
 	source.checkBeforePublish = func() error { return backup.CheckFile(ctx, file, entry) }
-	return convertOpenDisk(ctx, source, point.Manifest.VirtualBytes, target)
+	return convertOpenDisk(ctx, source, capacity, target)
 }
 
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
@@ -559,7 +564,7 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 	var result DiskConversion
 	for _, entry := range point.Manifest.Files {
 		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
-			result, err = restoreBackupDisk(ctx, point, entry, filepath.Join(stage, backup.DiskName))
+			result, err = restoreBackupDisk(ctx, point, entry, point.Manifest.VirtualBytes, filepath.Join(stage, backup.DiskName))
 			if err != nil {
 				return DiskConversion{}, err
 			}

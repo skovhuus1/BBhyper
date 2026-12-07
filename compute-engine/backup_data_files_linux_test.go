@@ -2,6 +2,7 @@ package compute
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,13 +138,80 @@ func TestNativeBackupDataDiskFileRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sealed.Close()
+	t.Run("restore whole data disk", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "data-disk.qcow2")
+		cancelled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := RestoreBackupDisk(cancelled, sealed, second.ID, target); !errors.Is(err, context.Canceled) {
+			t.Fatalf("restore of a cancelled data disk: %v", err)
+		}
+		if _, err := RestoreBackupDisk(t.Context(), sealed, missing.BackupDiskID, target); !errors.Is(err, backup.ErrDataDiskMissing) {
+			t.Fatalf("restore accepted an unknown disk: %v", err)
+		}
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("an incomplete restore was published: %v", err)
+		}
+		restored, err := RestoreBackupDisk(t.Context(), sealed, second.ID, target)
+		if err != nil || restored.Format != "qcow2" || restored.VirtualBytes != second.SizeGiB<<30 {
+			t.Fatalf("restore the selected data disk: %+v, %v", restored, err)
+		}
+		if _, err := RestoreBackupDisk(t.Context(), sealed, first.ID, target); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("restore replaced an occupied destination: %v", err)
+		}
+		checkRestoredDataDisk(t, filepath.Join(work, second.fileName()+".raw"), target)
+	})
+	if compute := os.Getenv("BBHYPER_TEST_BACKUP_COMPUTE"); compute != "" {
+		t.Run("restore whole data disk via CLI", func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "cli-data-disk.qcow2")
+			args := []string{"backup", "restore-disk", "--repository-id", registration.ID, "--id", id, "--target", target}
+			for _, invalid := range [][]string{
+				{"--disk-id", first.ID},
+				{"--disk-id", first.ID, "--expect-manifest", strings.Repeat("0", 64)},
+				{"--disk-id", missing.BackupDiskID, "--expect-manifest", point.SHA256},
+				{"--disk-id", first.ID, "--expect-manifest", point.SHA256, "--repository", repositoryPath},
+			} {
+				output, err := exec.CommandContext(t.Context(), compute, slices.Concat(args, invalid)...).CombinedOutput()
+				if err == nil {
+					t.Fatalf("an invalid source produced a successful receipt: %s", output)
+				}
+				if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("restore published a disk from an invalid source: %v", err)
+				}
+			}
+			args = append(args, "--disk-id", first.ID, "--expect-manifest", point.SHA256)
+			output, err := exec.CommandContext(t.Context(), compute, args...).CombinedOutput()
+			var receipt struct {
+				RecoveryPointID string `json:"recoveryPointId"`
+				ManifestSHA256  string `json:"manifestSha256"`
+				DiskID          string `json:"diskId"`
+				Target          string `json:"target"`
+				DiskConversion
+			}
+			if err != nil || json.Unmarshal(output, &receipt) != nil || receipt.DiskID != first.ID ||
+				receipt.RecoveryPointID != id || receipt.ManifestSHA256 != point.SHA256 || receipt.Target != target ||
+				receipt.Format != "qcow2" || receipt.VirtualBytes != first.SizeGiB<<30 {
+				t.Fatalf("restore-disk CLI receipt: %v: %s", err, output)
+			}
+			checkRestoredDataDisk(t, filepath.Join(work, first.fileName()+".raw"), target)
+		})
+	}
 	if err := sealed.Verify(ctx); err != nil {
-		t.Fatalf("reading guest files altered the backup: %v", err)
+		t.Fatalf("recovering guest files or disks altered the backup: %v", err)
 	}
 	mismatched := point.Manifest
 	mismatched.Definition = []byte("{}")
 	if _, _, err := mismatched.DiskFile(first.ID); !errors.Is(err, backup.ErrIntegrity) {
 		t.Fatalf("the backup file must match its recorded disk metadata: %v", err)
+	}
+}
+
+func checkRestoredDataDisk(t *testing.T, raw, target string) {
+	t.Helper()
+	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatalf("restored disk is not a private regular file: %v, %v", info, err)
+	}
+	if output, err := exec.CommandContext(t.Context(), imageTool, "compare", "-f", "raw", "-F", "qcow2", raw, target).CombinedOutput(); err != nil {
+		t.Fatalf("restored disk differs from the original: %v: %s", err, output)
 	}
 }
 

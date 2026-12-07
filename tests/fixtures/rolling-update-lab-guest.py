@@ -248,28 +248,78 @@ def report_guest_startup(api, source):
         print(f"Guest agent diagnostics unavailable: {exc}", flush=True)
 
     program = """
+import base64
+import gzip
+import json
+from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
 
 vm = sys.argv[1]
+runtime = Path(f"/run/bbhyper-guest-{vm}")
 unit = f"bbhyper-vm@{vm}.service"
 for command in (
     ["systemctl", "show", unit, "-p", "ActiveState", "-p", "Result", "-p", "MainPID"],
     ["journalctl", "--boot", "--no-pager", "-n", "25", "-u", unit],
-    ["ip", "-brief", "link"],
-    ["bridge", "vlan", "show"],
+    ["ip", "-brief", "address"],
+    ["ovs-vsctl", "--timeout=3", "show"],
 ):
     try:
         subprocess.run(command, check=False, timeout=4)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"{command[0]} diagnostics unavailable: {exc}")
+
+def qmp_command(channel, name, arguments=None):
+    request = {"execute": name, "id": name}
+    if arguments is not None:
+        request["arguments"] = arguments
+    channel.write(json.dumps(request).encode() + bytes([10]))
+    while line := channel.readline():
+        response = json.loads(line)
+        if response.get("id") != name:
+            continue
+        if "error" in response:
+            raise ValueError(f"{name}: {response['error']}")
+        return response["return"]
+    raise EOFError(f"no QMP response for {name}")
+
+try:
+    with socket.socket(socket.AF_UNIX) as qmp:
+        qmp.settimeout(2)
+        qmp.connect(str(runtime / "qmp.sock"))
+        with qmp.makefile("rwb", buffering=0) as channel:
+            json.loads(channel.readline())
+            qmp_command(channel, "qmp_capabilities")
+            for name in ("query-status", "query-kvm", "query-block"):
+                result = qmp_command(channel, name)
+                if name == "query-block":
+                    result = [{key: entry.get(key) for key in ("removable", "io-status")} |
+                              {"file": entry.get("inserted", {}).get("file")} for entry in result]
+                print(f"BBHYPER_ROLLING_LAB_GUEST_QMP {name} {json.dumps(result)}", flush=True)
+            registers = qmp_command(channel, "human-monitor-command", {"command-line": "info registers"})
+            for line in registers.splitlines():
+                if line.startswith(("RIP=", "EIP=", "CS =", "CR0=")):
+                    print("BBHYPER_ROLLING_LAB_GUEST_REGISTER", line, flush=True)
+            screenshot = runtime / "rolling-ci-boot.ppm"
+            try:
+                qmp_command(channel, "screendump", {"filename": str(screenshot)})
+                encoded = base64.b64encode(gzip.compress(screenshot.read_bytes())).decode()
+                if len(encoded) <= 32768:
+                    for offset in range(0, len(encoded), 1200):
+                        print(f"BBHYPER_ROLLING_LAB_GUEST_SCREEN {offset // 1200:03d} "
+                              f"{encoded[offset:offset + 1200]}", flush=True)
+            finally:
+                screenshot.unlink(missing_ok=True)
+except (OSError, ValueError, EOFError) as exc:
+    print(f"Guest QMP diagnostics unavailable: {exc}", flush=True)
+
 try:
     end = time.monotonic() + 4
     with socket.socket(socket.AF_UNIX) as serial:
         serial.settimeout(0.5)
-        serial.connect(f"/run/bbhyper-guest-{vm}/serial.sock")
+        serial.connect(str(runtime / "serial.sock"))
         while time.monotonic() < end:
             try:
                 data = serial.recv(4096)
@@ -283,7 +333,7 @@ except OSError as exc:
 """
     try:
         subprocess.run(acceptance["remote_python"](source.ssh, program, source.vm),
-                       stdin=subprocess.DEVNULL, timeout=28, check=False)
+                       stdin=subprocess.DEVNULL, timeout=42, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"Source host diagnostics unavailable: {exc}", flush=True)
 

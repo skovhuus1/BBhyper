@@ -83,6 +83,8 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
         {canReadRecoveryDisks && host.capabilities.recoveryDiskInventory &&
           <RecoveryDisks key={host.id} hostId={host.id} current={current} capacity={capacity} t={t}
             analysisCSRF={host.capabilities.recoveryDiskAnalysis ? recoveryAnalysisCSRF : undefined}
+            fileCSRF={host.capabilities.recoveryDiskFileBrowse ? recoveryAnalysisCSRF : undefined}
+            canDownloadFiles={host.capabilities.recoveryDiskFileDownload}
             csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
             uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />}
         {host.capabilities.multipath && <Multipath inventory={host.capabilities.multipath} hostId={host.id}

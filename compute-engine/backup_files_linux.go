@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,24 +23,9 @@ import (
 
 const (
 	guestfish          = "/usr/bin/guestfish"
-	guestRecoveryCache = "/var/cache/bbhyper/guestfs"
+	guestRecoveryCache = "/var/cache/" + GuestRecoveryCacheDirectory
 	maxGuestListing    = 16 << 20
 )
-
-type BackupFilesystem struct {
-	Device string `json:"device"`
-	Type   string `json:"type"`
-}
-
-type BackupDirectoryEntry struct {
-	Name       string `json:"name"`
-	NameBase64 string `json:"nameBase64,omitempty"`
-}
-
-type RecoveredFile struct {
-	Bytes  int64  `json:"bytes"`
-	SHA256 string `json:"sha256"`
-}
 
 type guestRecoveryReader func([]string, func(io.Reader) error) error
 
@@ -148,7 +132,7 @@ func (read guestRecoveryReader) recoverFile(ctx context.Context, device, guestPa
 		reader := bufio.NewReader(stream)
 		marker, err := reader.ReadSlice('\n')
 		if err != nil || string(marker) != "true\n" {
-			return errors.New("the selected guest path does not identify a regular file")
+			return ErrRecoveryNotRegularFile
 		}
 		count, err = backup.Copy(ctx, io.MultiWriter(output, digest), reader)
 		return err
@@ -170,15 +154,6 @@ func (read guestRecoveryReader) recoverFile(ctx context.Context, device, guestPa
 		return RecoveredFile{}, err
 	}
 	return RecoveredFile{Bytes: count, SHA256: fmt.Sprintf("%x", digest.Sum(nil))}, nil
-}
-
-func validGuestPath(p string) bool {
-	return path.IsAbs(p) && path.Clean(p) == p && len(p) < 4096 && !strings.ContainsRune(p, 0)
-}
-
-func validGuestDevice(device string) bool {
-	device = strings.TrimPrefix(device, "btrfsvol:")
-	return strings.HasPrefix(device, "/dev/") && validGuestPath(device) && !strings.ContainsAny(device, "\r\n")
 }
 
 func readGuestListing(raw *[]byte) func(io.Reader) error {
@@ -320,7 +295,7 @@ func runGuestRecovery(ctx context.Context, disk guestRecoveryDisk, operations []
 		return err
 	}
 	if processErr != nil && diagnostics.Len() != 0 {
-		return fmt.Errorf("read guest filesystem: %w: %s", processErr, strings.TrimSpace(diagnostics.String()))
+		return errors.Join(readErr, fmt.Errorf("read guest filesystem: %w: %s", processErr, strings.TrimSpace(diagnostics.String())))
 	}
 	if readErr != nil {
 		return readErr

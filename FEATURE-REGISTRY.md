@@ -1228,7 +1228,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Fra en bevaret selvstændig QCOW2-disk kan konsollen liste filsystemer og hente enkelte filer uden VM-konfiguration. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.
+- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Fra en bevaret selvstændig QCOW2-disk kan konsollen liste filsystemer og hente enkelte filer uden VM-konfiguration. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Panelet kan vise filsystemer og mapper fra en bevaret selvstændig QCOW2-disk og hente en valgt almindelig fil via den aktive session. Gendannelse til anden vært, overskrivning og diskvalg fra en backup i panelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
@@ -1239,6 +1239,9 @@ Gendan VM, virtuel disk eller enkelte filer.
 - Verifikationsbevis — En disponibel Debian 13-node gendannede via systemd, sammenlignede den nye disk med QEMU og læste BIOS-gæstens serielle bootmarkør. Prøven afviste forkert digest og portgrupperevision og genbrugte disken efter en fjernet kvittering. Managementprøven med PGlite og mTLS afprøvede tilladelser, omvalg af portgruppe og opdatering af inventaret.
 - Verifikationsbevis — TestNativeBackupRestoreMappedAdapters på udviklingsmaskinen gendannede en QCOW2 med samme indhold som kildedisken, bevarede to netkort med faste pladser, genererede ny MAC-adresse og afviste en ændret portgruppe. Den gendannede gæst startede med begge frakoblede netkort synlige i QEMU. Chromium med simuleret API afprøvede individuelle netværksvalg og gentagelse af samme bestilling på dansk desktop og engelsk mobil.
 - Verifikationsbevis — Gamer-PC’en læste et ext4-filsystem og hentede en fil fra en selvstændig QCOW2-disk ejet af et tidligere VM-bruger-id. Den native prøve og værtskommandoen bekræftede uændret kildedisk. Prøven afviste forældet revision, optaget destination og symbolsk link.
+- Verifikationsbevis — På Gamer-PC’en afprøvede Chromium filbrowseren på dansk desktop og engelsk mobil gennem et simuleret API. PostgreSQL-prøven afprøvede adgang til værtsagenten over mTLS og afviste forkert organisation og rolle, manglende CSRF, forældet diskrevision og ugyldig gæstesti.
+- Verifikationsbevis — På Gamer-PC’en gemte Chromium de forventede binære bytes på dansk desktop og engelsk mobil. PostgreSQL og Redis afprøvede et downloadlink over management og mTLS. Prøven afviste den samme brugers anden session og en fremmed organisation og verificerede en genoptaget del af filen.
+- Verifikationsbevis — På Gamer-PC’en bestod HTTPS-prøven på en installeret BBHyper-vært. Den afviste download uden login, hentede en fil fra en bevaret ext4-gæstedisk, kontrollerede SHA-256 og et byteinterval og bekræftede uændret kildedisk. Den særskilte systemd-prøve stoppede læseprocessen ved et afbrudt kald.
 
 **Acceptkriterier**
 

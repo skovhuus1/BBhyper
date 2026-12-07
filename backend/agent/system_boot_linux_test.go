@@ -2,10 +2,13 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -47,5 +50,55 @@ func TestNativeBootControlWithoutSystemBus(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("oneshot transport left staging files: %v, %v", entries, err)
+	}
+}
+
+func TestNativeCancelledRecoveryWorkerStops(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_BOOT_CONTROL") != "1" || os.Geteuid() != 0 {
+		t.Skip("requires root on a disposable Linux host with systemd")
+	}
+	dir, err := os.MkdirTemp("/var/lib", "bbhyper-test-cancel-recovery-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-system-bus"))
+	worker, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pidPath := filepath.Join(dir, "pid")
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := runLocalSystemService(worker, dir, nil, 25*time.Second,
+			&systemServiceSandbox{stopOnCancel: true, writablePaths: []string{dir}},
+			"/usr/bin/sh", "-ec", "printf '%s' \"$$\" > \"$1\"; exec /usr/bin/sleep 20", "worker", pidPath)
+		result <- err
+	}()
+	start := time.NewTimer(5 * time.Second)
+	defer start.Stop()
+	poll := time.NewTicker(25 * time.Millisecond)
+	defer poll.Stop()
+	var pid int
+	for pid == 0 {
+		select {
+		case <-start.C:
+			t.Fatal("cancellable guest worker did not start")
+		case err := <-result:
+			t.Fatalf("guest worker stopped before cancellation: %v", err)
+		case <-poll.C:
+			data, _ := os.ReadFile(pidPath)
+			pid, _ = strconv.Atoi(string(data))
+		}
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("the cancelled operation returned success")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancelled operation did not return")
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("systemd left the cancelled worker alive: %v", err)
 	}
 }

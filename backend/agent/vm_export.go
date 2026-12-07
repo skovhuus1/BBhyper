@@ -79,7 +79,11 @@ func (c *Client) VMExportDownload(r *http.Request, agentID, id string, artifact 
 	if !ValidID(id) || !artifact.Valid() || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return nil, ErrProtocol
 	}
-	request, err := http.NewRequestWithContext(r.Context(), r.Method, c.endpoint+"/v1/vm-exports/"+id, nil)
+	return c.downloadArtifact(r, agentID, "/v1/vm-exports/"+id, artifact.Bytes, exportETag(artifact), VMExportDownloadTimeout)
+}
+
+func (c *Client) downloadArtifact(r *http.Request, agentID, path string, size int64, tag string, timeout time.Duration) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(r.Context(), r.Method, c.endpoint+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -92,16 +96,16 @@ func (c *Client) VMExportDownload(r *http.Request, agentID, id string, artifact 
 		}
 	}
 	client := *c.client
-	client.Timeout = VMExportDownloadTimeout
+	client.Timeout = timeout
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
 	switch response.StatusCode {
 	case http.StatusOK, http.StatusPartialContent:
-		if response.Header.Get("ETag") == exportETag(artifact) && response.Header.Get("Content-Encoding") == "" &&
-			response.ContentLength > 0 && response.ContentLength <= artifact.Bytes &&
-			(response.StatusCode == http.StatusPartialContent || response.ContentLength == artifact.Bytes) {
+		if response.Header.Get("ETag") == tag && response.Header.Get("Content-Encoding") == "" &&
+			(response.StatusCode == http.StatusOK && response.ContentLength == size ||
+				response.StatusCode == http.StatusPartialContent && response.ContentLength > 0 && response.ContentLength <= size) {
 			return response, nil
 		}
 		response.Body.Close()

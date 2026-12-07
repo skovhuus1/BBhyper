@@ -12,12 +12,14 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -25,6 +27,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backend/inventory"
@@ -56,6 +59,17 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var organization, otherOrganization string
 	must(db.QueryRow(ctx, "INSERT INTO organizations (name) VALUES ('Backup catalog') RETURNING id::text").Scan(&organization))
 	must(db.QueryRow(ctx, "INSERT INTO organizations (name) VALUES ('Other backup catalog') RETURNING id::text").Scan(&otherOrganization))
+	session := func(account auth.User) string {
+		t.Helper()
+		raw := make([]byte, 32)
+		_, err := rand.Read(raw)
+		must(err)
+		digest := sha256.Sum256(raw)
+		_, err = db.Exec(ctx, "INSERT INTO sessions (token_digest,user_id,expires_at) VALUES ($1,$2,$3)",
+			digest[:], account.ID, time.Now().Add(time.Hour))
+		must(err)
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
 	user := func(org, role string) (auth.User, string) {
 		t.Helper()
 		account := auth.User{OrganizationID: org, Email: compute.NewID() + "@example.test"}
@@ -63,15 +77,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			org, account.Email).Scan(&account.ID))
 		_, err := db.Exec(ctx, "INSERT INTO role_assignments (user_id,role_id,scope_kind,scope_id) VALUES ($1,$2,'organization',$3)", account.ID, role, org)
 		must(err)
-		raw := make([]byte, 32)
-		rand.Read(raw)
-		digest := sha256.Sum256(raw)
-		_, err = db.Exec(ctx, "INSERT INTO sessions (token_digest,user_id,expires_at) VALUES ($1,$2,$3)",
-			digest[:], account.ID, time.Now().Add(time.Hour))
-		must(err)
-		return account, base64.RawURLEncoding.EncodeToString(raw)
+		return account, session(account)
 	}
 	owner, backupSession := user(organization, "backup-admin")
+	secondBackupSession := session(owner)
 	_, readOnlySession := user(organization, "read-only")
 	_, otherSession := user(otherOrganization, "backup-admin")
 	_, setupSession := user(organization, "super-admin")
@@ -92,6 +101,11 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var setupConnections, setupRegistrations, recoveryScans, recoveryInspections atomic.Int32
 	recoveryVMID := compute.NewID()
 	recoveryAnalysis := compute.RecoveryDiskAnalysisRequest{VMID: recoveryVMID, Revision: strings.Repeat("a", 64)}
+	downloadContent := []byte{0, 0xff, 0x7f, 0x85}
+	downloadPath := filepath.Join(t.TempDir(), "recovered-file")
+	must(os.WriteFile(downloadPath, downloadContent, 0600))
+	downloadDigest := sha256.Sum256(downloadContent)
+	var preparedDownload atomic.Pointer[compute.RecoveryDownload]
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
@@ -168,6 +182,30 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}
 			return compute.RecoveryDiskAnalysis{Source: input, Header: "standalone", Check: "consistent",
 				Version: 3, VirtualBytes: 1 << 30}, nil
+		},
+		BrowseRecoveryDisk: func(_ context.Context, id string, query compute.RecoveryDiskFileQuery) (compute.RecoveryDiskFilePage, error) {
+			if id != agentID || query.Source != recoveryAnalysis {
+				return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
+			}
+			return compute.RecoveryDiskFilePage{Action: query.Action,
+				Filesystems: []compute.BackupFilesystem{{Device: "/dev/sda1", Type: "ext4"}}}, nil
+		},
+		PrepareRecoveryDownload: func(_ context.Context, id string, input compute.RecoveryDownloadRequest) (compute.RecoveryDownload, error) {
+			if id != agentID || input.Query.Source != recoveryAnalysis {
+				return compute.RecoveryDownload{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
+			}
+			result := compute.RecoveryDownload{ID: input.ID, Name: "bevis.bin",
+				RecoveredFile: compute.RecoveredFile{Bytes: int64(len(downloadContent)), SHA256: fmt.Sprintf("%x", downloadDigest)}}
+			preparedDownload.Store(&result)
+			return result, nil
+		},
+		OpenRecoveryDownload: func(id string) (*os.File, compute.RecoveryDownload, error) {
+			result := preparedDownload.Load()
+			if result == nil || result.ID != id {
+				return nil, compute.RecoveryDownload{}, os.ErrNotExist
+			}
+			file, err := os.Open(downloadPath)
+			return file, *result, err
 		},
 		TestS3Connection: func(_ context.Context, id string, input backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
 			if id != agentID || input != s3Connection {
@@ -410,6 +448,11 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		SnapshotCatalog:    inventoryService.FilesystemSnapshotCatalog,
 	})
 	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
+	if address := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); address != "" {
+		s.redis = redis.NewClient(&redis.Options{Addr: address})
+		t.Cleanup(func() { _ = s.redis.Close() })
+		must(s.redis.Ping(ctx).Err())
+	}
 	handler := s.Handler()
 	read := func(path, token string, status int) []byte {
 		t.Helper()
@@ -497,6 +540,53 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(mutate(http.MethodPost, analysisURL, backupSession, recoveryAnalysis, true, http.StatusOK), &report))
 	if recoveryInspections.Load() != 2 || !report.ValidFor(recoveryAnalysis) || report.Check != "consistent" {
 		t.Fatalf("the node inspection was not delivered by mTLS: %+v", report)
+	}
+	browseURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-files"
+	browse := compute.RecoveryDiskFileQuery{Source: recoveryAnalysis, Action: "filesystems"}
+	postPath(browseURL, backupSession, browse, false, http.StatusForbidden)
+	postPath(browseURL, readOnlySession, browse, true, http.StatusForbidden)
+	postPath(browseURL, otherSession, browse, true, http.StatusNotFound)
+	postPath(browseURL, backupSession, compute.RecoveryDiskFileQuery{Source: recoveryAnalysis, Action: "directory",
+		Device: "/dev/sda1", PathBase64: base64.StdEncoding.EncodeToString([]byte("/../escape"))}, true, http.StatusBadRequest)
+	postPath(browseURL, backupSession, compute.RecoveryDiskFileQuery{Source: stale, Action: "filesystems"}, true, http.StatusConflict)
+	var filePage compute.RecoveryDiskFilePage
+	must(json.Unmarshal(mutate(http.MethodPost, browseURL, backupSession, browse, true, http.StatusOK), &filePage))
+	if !filePage.ValidFor(browse) || len(filePage.Filesystems) != 1 || filePage.Filesystems[0].Device != "/dev/sda1" {
+		t.Fatalf("the node file browser was not delivered by mTLS: %+v", filePage)
+	}
+	if s.redis != nil {
+		exportURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-file-export"
+		query := compute.RecoveryDiskFileQuery{Source: recoveryAnalysis, Action: "entry", Device: "/dev/sda1",
+			PathBase64: base64.StdEncoding.EncodeToString([]byte("/bevis.bin"))}
+		postPath(exportURL, backupSession, query, false, http.StatusForbidden)
+		postPath(exportURL, readOnlySession, query, true, http.StatusForbidden)
+		postPath(exportURL, otherSession, query, true, http.StatusNotFound)
+		if preparedDownload.Load() != nil {
+			t.Fatal("an unauthorized download reached the node")
+		}
+		var prepared compute.RecoveryDownload
+		must(json.Unmarshal(mutate(http.MethodPost, exportURL, backupSession, query, true, http.StatusCreated), &prepared))
+		if !prepared.Valid() || prepared.Name != "bevis.bin" {
+			t.Fatalf("invalid recovered download: %+v", prepared)
+		}
+		downloadURL := "/api/v1/recovery-files/" + prepared.ID
+		read(downloadURL, secondBackupSession, http.StatusNotFound)
+		read(downloadURL, otherSession, http.StatusNotFound)
+		read(downloadURL, readOnlySession, http.StatusForbidden)
+		if file := read(downloadURL, backupSession, http.StatusOK); !bytes.Equal(file, downloadContent) {
+			t.Fatal("the recovered file changed during delivery")
+		}
+		ranged := httptest.NewRequest(http.MethodGet, downloadURL, nil)
+		ranged.AddCookie(&http.Cookie{Name: s.cookieName(), Value: backupSession})
+		ranged.Header.Set("Range", "bytes=1-2")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, ranged)
+		if res.Code != http.StatusPartialContent || res.Header().Get("Content-Range") != "bytes 1-2/4" ||
+			res.Header().Get("Content-Disposition") != "attachment; filename=bevis.bin" || !bytes.Equal(res.Body.Bytes(), downloadContent[1:3]) {
+			t.Fatalf("the recovered file could not be resumed: %d %v %x", res.Code, res.Header(), res.Body.Bytes())
+		}
+		must(s.redis.Del(ctx, recoveryGrantKey(owner, backupSession, prepared.ID)).Err())
+		read(downloadURL, backupSession, http.StatusNotFound)
 	}
 	connectionURL, registrationURL := catalogURL+"/s3/test", catalogURL+"/s3"
 	postPath(connectionURL, setupSession, s3Connection, false, http.StatusForbidden)

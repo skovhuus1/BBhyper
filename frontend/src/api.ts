@@ -224,6 +224,8 @@ export interface Host {
     vmDataDisks?: boolean;
     recoveryDiskInventory?: boolean;
     recoveryDiskAnalysis?: boolean;
+    recoveryDiskFileBrowse?: boolean;
+    recoveryDiskFileDownload?: boolean;
     recoveryDiskImport?: boolean;
     vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
@@ -1222,6 +1224,16 @@ export interface RecoveryDiskAnalysis {
   leaks?: number;
   partitions?: RecoveryPartitionTable;
 }
+
+export type RecoveryDiskFileEntry = { name: string; nameBase64?: string };
+export type RecoveryDiskFilePage = {
+  action: "filesystems" | "directory" | "entry";
+  filesystems?: {device: string; type: string}[];
+  entries?: RecoveryDiskFileEntry[];
+  nextOffset?: number;
+  kind?: "directory" | "file" | "other";
+};
+export type RecoveryDiskDownload = { id: string; name: string; bytes: number; sha256: string; expiresAt: string };
 
 export interface RecoveryPartitionTable {
   scheme: "gpt" | "mbr" | "unknown";

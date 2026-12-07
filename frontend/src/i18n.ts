@@ -334,6 +334,12 @@ export function errorText(error: unknown, t: Translate) {
     case "zfs_pool_not_found": return t("OpenZFS-puljen er ikke længere indlæst på værten.", "The OpenZFS pool is no longer loaded on this host.");
     case "invalid_zfs_pool": return t("Vælg en gyldig vært og OpenZFS-pulje.", "Select a valid host and OpenZFS pool.");
     case "recovery_disk_analysis_changed": return t("Disken eller dens VM-status er ændret. Søg efter diskene igen.", "The disk or its VM status has changed. Scan for disks again.");
+    case "recovery_disk_files_format": return t("Filvisning kræver en selvstændig QCOW2-disk.", "Browsing files requires a standalone QCOW2 disk.");
+    case "recovery_disk_files_unavailable": return t("Værten kunne ikke læse den valgte mappe eller det valgte filsystem.", "The host could not read the selected folder or filesystem.");
+    case "recovery_disk_files_unsupported": return t("Værtsagenten understøtter endnu ikke filvisning. Opdatér værten.", "The host agent does not support browsing files yet. Update the host.");
+    case "recovery_download_not_regular": return t("Vælg en almindelig fil. Links og særlige filtyper kan ikke hentes.", "Select a regular file. Links and special file types cannot be downloaded.");
+    case "recovery_download_unavailable": return t("Værten kunne ikke klargøre filen. Prøv igen.", "The host could not prepare the file. Try again.");
+    case "recovery_download_unsupported": return t("Opdatér værtsagenten for at hente gendannede filer.", "Update the host agent to download recovered files.");
     case "recovery_disk_analysis_unavailable": return t("Værten kunne ikke analysere disken. Prøv igen, når værten er tilgængelig.", "The host could not inspect the disk. Retry when the host is reachable.");
     case "recovery_disk_analysis_unsupported": return t("Opdatér værtens BBHyper-agent for at analysere disken.", "Update the host’s BBHyper agent to inspect the disk.");
     case "invalid_recovery_disk_analysis": return t("Vælg en QCOW2-disk fra den seneste søgning.", "Select a QCOW2 disk from the latest scan.");

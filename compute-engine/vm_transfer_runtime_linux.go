@@ -35,6 +35,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-backup-copy-remote@.service",
 	"/etc/systemd/system/bbh-backup-node.service",
 	"/etc/tmpfiles.d/bbhyper-disk-import.conf",
+	"/etc/tmpfiles.d/bbhyper-recovery-downloads.conf",
 }
 
 // EnsureVMTransferRuntime runs on agent startup after either a fresh

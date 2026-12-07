@@ -754,6 +754,8 @@ Hvis den kortere kontrol i panelet udløber, kan du analysere den samme disk på
 
 ### Hent filer fra en bevaret QCOW2-disk
 
+Vælg **Gennemse filer** ud for disken i **Gendannelsescenter** eller **Lager**. Vælg et filsystem for at se mapper og filer. Brug **Op ét niveau** til at gå tilbage. Vælg en almindelig fil, tryk **Klargør fil til download**, og vælg derefter **Hent fil**. Linket virker i 30 minutter i den session, der klargjorde filen. BBHyper rydder den midlertidige kopi op på værten.
+
 Kør `bbhyper-compute recovery-files --source-vm "$VM_ID" --revision "$REVISION"` som root på den vært, hvor den selvstændige disk blev fundet. Det viser gæstens filsystemer. Tilføj `--device "$DEVICE" --path /documents` for at se en mappe, eller `--device "$DEVICE" --path /documents/rapport.pdf --target /srv/recovery/rapport.pdf` for at hente en almindelig fil og få dens størrelse og SHA-256. Opret destinationsmappen før filudtrækket. Tilføj `--disk "$DISK_ID"` for en fundet datadisk.
 
 Filsystemet monteres skrivebeskyttet i den isolerede Guestfish-maskine. Den nye fil publiceres med adgang for værtsbrugeren alene, efter værten har kontrolleret kildens revision igen. Vælg et nyt filnavn, hvis destinationen findes i forvejen. Ved ændret diskrevision hentes en ny revision med `recovery-disks`.

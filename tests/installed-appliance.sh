@@ -1848,6 +1848,84 @@ PY
     rmdir -- "$partition_state"
     echo BBHYPER_INSTALLED_RECOVERY_PARTITION_ANALYSIS_OK
 
+    file_vm=$(< /proc/sys/kernel/random/uuid)
+    file_state="/var/lib/bbhyper-guest-$file_vm"
+    install -d -m 0700 "$file_state" "$temp/recovery-tree"
+    printf 'Recovered file fixture\n' > "$temp/recovery-tree/proof.txt"
+    truncate -s 48M "$temp/recovery-files.raw"
+    mkfs.ext4 -F -q -d "$temp/recovery-tree" "$temp/recovery-files.raw"
+    file_disk="$file_state/disk.qcow2"
+    qemu-img convert -f raw -O qcow2 "$temp/recovery-files.raw" "$file_disk"
+    chmod 0600 "$file_disk"
+    chown 65534:65534 "$file_disk"
+    sha256sum "$file_disk" > "$temp/recovery-file-disk.sha256"
+    request -b "$cookiejar" "$origin/api/v1/hosts/$host/storage/recovery-disks" > "$temp/recovery-file-disks"
+    file_browse_body=$(python3 - "$temp/recovery-file-disks" "$file_vm" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    disk, = (row for row in json.load(handle)["disks"] if row["vmId"] == sys.argv[2])
+print(json.dumps({"action": "filesystems", "source": {"vmId": disk["vmId"], "revision": disk["revision"]}}))
+PY
+    )
+    file_browse_url="$origin/api/v1/hosts/$host/storage/recovery-disk-files"
+    network_request --max-time 126 --data-binary "$file_browse_body" "$file_browse_url" > "$temp/recovery-filesystems"
+    file_directory_body=$(python3 - "$temp/recovery-filesystems" "$file_browse_body" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+assert report["action"] == "filesystems", report
+filesystem, = report["filesystems"]
+assert filesystem["type"] == "ext4", filesystem
+print(json.dumps({"action": "directory", "source": json.loads(sys.argv[2])["source"],
+                  "device": filesystem["device"], "pathBase64": "Lw=="}))
+PY
+    )
+    network_request --max-time 126 --data-binary "$file_directory_body" "$file_browse_url" > "$temp/recovery-directory"
+    python3 - "$temp/recovery-directory" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+assert report["action"] == "directory" and {"name": "proof.txt"} in report["entries"], report
+PY
+    file_download_body=$(python3 - "$file_directory_body" <<'PY'
+import base64
+import json
+import sys
+body = json.loads(sys.argv[1])
+body["action"] = "entry"
+body["pathBase64"] = base64.b64encode(b"/proof.txt").decode()
+print(json.dumps(body))
+PY
+    )
+    file_download_prepare_url="$origin/api/v1/hosts/$host/storage/recovery-disk-file-export"
+    network_request --max-time 200 --data-binary "$file_download_body" "$file_download_prepare_url" > "$temp/recovery-receipt"
+    recovered_id=$(python3 - "$temp/recovery-receipt" "$temp/recovery-tree/proof.txt" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+receipt = json.loads(Path(sys.argv[1]).read_text())
+expected = Path(sys.argv[2]).read_bytes()
+assert receipt["name"] == "proof.txt" and receipt["bytes"] == len(expected), receipt
+assert receipt["sha256"] == hashlib.sha256(expected).hexdigest(), receipt
+print(receipt["id"])
+PY
+    )
+    file_download_url="$origin/api/v1/recovery-files/$recovered_id"
+    request -b "$cookiejar" -D "$temp/recovery-file-headers" "$file_download_url" > "$temp/recovered-file"
+    grep -qi '^content-disposition: attachment; filename=proof.txt' "$temp/recovery-file-headers"
+    cmp -- "$temp/recovery-tree/proof.txt" "$temp/recovered-file"
+    test "$(request -b "$cookiejar" --range 0-8 -o "$temp/recovered-range" -w '%{http_code}' "$file_download_url")" = 206
+    cmp -- "$temp/recovered-range" <(head -c 9 "$temp/recovered-file")
+    echo BBHYPER_INSTALLED_RECOVERY_FILE_DOWNLOAD_OK
+    sha256sum --status -c "$temp/recovery-file-disk.sha256"
+    rm -- "$file_disk"
+    rmdir -- "$file_state"
+    echo BBHYPER_INSTALLED_RECOVERY_FILE_BROWSER_OK
+
     recovery_import_url="$origin/api/v1/hosts/$host/disk-imports"
     recovery_import_body() {
         python3 - "$temp/recovery-disks" "$vm" "$1" "$2" <<'PY'

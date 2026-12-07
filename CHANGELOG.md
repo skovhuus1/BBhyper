@@ -1,5 +1,10 @@
 # Versionshistorik
 
+## 0.1.0-dev.148
+
+- Ved gendannelse til en anden vært kan du registrere det eksisterende krypterede backupmål direkte i gendannelsesdialogen. Panelet bevarer det valgte gendannelsespunkt og bruger automatisk backupmålets oprindelige id.
+- Under **Backup og gendannelse** kan en administrator se backupmålets id og bruge det til at registrere samme eksterne mål på en anden vært. Angiv backupplacering og gendannelsesnøgle på destinationsværten.
+
 ## 0.1.0-dev.147
 
 - Opdateringscenteret bruger GitHubs offentlige releasefiler, når det anonyme API rammer forespørgselsgrænsen. Signatur og pakkens kontrolsum verificeres stadig.

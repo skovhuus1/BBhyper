@@ -31,9 +31,13 @@ async function check(browser, language, width) {
   const pointList = repositoryPath + "/lab-repository/points";
   const pointPath = pointList + "/lab-point";
   const offsitePointID = "396af6c5-67f5-4afa-a389-9a8175d1bedd";
-  const offsitePointPath = repositoryPath + "/lab-sftp/points/" + offsitePointID;
+  const sharedRepositoryID = "fd2bb802-dfd0-43f9-8ee8-d6aba0552af8";
+  const offsitePointPath = repositoryPath + "/" + sharedRepositoryID + "/points/" + offsitePointID;
   const destinationBase = "/api/v1/hosts/dr-host";
-  const destinationRestorePath = destinationBase + "/backup-repositories/dr-sftp/points/" + offsitePointID + "/restores";
+  const destinationRepositoryPath = destinationBase + "/backup-repositories";
+  const destinationRestorePath = destinationRepositoryPath + "/" + sharedRepositoryID + "/points/" + offsitePointID + "/restores";
+  let registeredSharedRepository = false;
+  const repositoryChecks = [];
   const destinationNetwork = { name: "Recovery VLAN", vlan: 220, generation: gen("e") };
   const exportedBackupDisks = [];
   const diskRestoreRequests = [];
@@ -86,7 +90,7 @@ async function check(browser, language, width) {
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
           ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage"] : []),
-          ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
+          ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify", "backups.repositories.manage"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
       if (pathname === directoryPath && request.method() === "GET") {
         assert.ok(directoryAccess);
         const search = new URL(request.url()).searchParams.get("search");
@@ -190,9 +194,26 @@ async function check(browser, language, width) {
       if (pathname === destinationBase + "/backup-restore-target") return reply({
         available: true, offsite: true, networkMapping: true, portGroups: [destinationNetwork],
       });
-      if (pathname === destinationBase + "/backup-repositories") return reply({
-        repositories: [{ id: "dr-sftp", name: "Recovery SFTP", kind: "sftp", available: true }],
+      if (pathname === destinationRepositoryPath) return reply({
+        repositories: [
+          { id: "dr-sftp", name: "Other SFTP repository", kind: "sftp", available: true },
+          ...(registeredSharedRepository ? [{ id: sharedRepositoryID, name: "Recovery SFTP", kind: "sftp", available: true }] : []),
+        ],
       });
+      if ([destinationRepositoryPath + "/sftp/test", destinationRepositoryPath + "/sftp", repositoryPath + "/sftp/test"].includes(pathname)) {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const registering = pathname === destinationRepositoryPath + "/sftp";
+        assert.deepEqual(request.postDataJSON(), {
+          repositoryId: sharedRepositoryID, host: "backup.example.test", port: 22, user: "recovery",
+          remotePath: "/vault", hostFingerprint: "SHA256:" + "A".repeat(43), password: "fixture-password",
+          privateKey: "", bandwidthKiBps: 0,
+          ...(registering ? { name: "Recovery SFTP", recoveryIdentity: "fixture-recovery-key" } : {}),
+        });
+        repositoryChecks.push(pathname);
+        if (registering) registeredSharedRepository = true;
+        return reply({ ready: true, probeCleaned: true });
+      }
       if (pathname === destinationRestorePath) {
         if (request.method() === "GET") return reply([restoredAtDestination].filter(Boolean));
         const { id, ...input } = request.postDataJSON();
@@ -200,7 +221,7 @@ async function check(browser, language, width) {
         assert.deepEqual(input, { manifestSha256: gen("b"), name: "Recovered VM", offsite: true, networkVlan: 220,
           networkGeneration: gen("e"), additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
         restoredAtDestination = { id, kind: "backup.restore", status: "completed", createdAt: new Date().toISOString(),
-          request: { ...input, repositoryId: "dr-sftp", pointId: offsitePointID },
+          request: { ...input, repositoryId: sharedRepositoryID, pointId: offsitePointID },
           result: { vmId: id, vmName: "Recovered VM" } };
         return reply(restoredAtDestination, 202);
       }
@@ -209,7 +230,7 @@ async function check(browser, language, width) {
       ]);
       if (pathname === repositoryPath) return reply({ repositories: [
         { id: "lab-repository", name: "Lab backup", available: true },
-        { id: "lab-sftp", name: "Lab SFTP", kind: "sftp", available: true },
+        { id: sharedRepositoryID, name: "Lab SFTP", kind: "sftp", available: true },
       ] });
       if (pathname === offsitePointPath + "/file-preparations") {
         if (request.method() === "GET") return reply([preparedOffsiteFiles].filter(Boolean));
@@ -217,7 +238,7 @@ async function check(browser, language, width) {
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const { id, manifestSha256 } = request.postDataJSON();
         assert.equal(manifestSha256, gen("b"));
-        const source = { repositoryId: "lab-sftp", pointId: offsitePointID, manifestSha256, offsite: true };
+        const source = { repositoryId: sharedRepositoryID, pointId: offsitePointID, manifestSha256, offsite: true };
         preparedOffsiteFiles = { id, status: "completed", request: source,
           result: { id, ...source, preparedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 45 * 60 * 1000).toISOString(),
             disks: { systemBytes: 2 ** 32, dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] } } };
@@ -253,7 +274,7 @@ async function check(browser, language, width) {
         const input = request.postDataJSON();
         assert.equal(input.offsite, true);
         assert.equal(input.manifestSha256, gen("b"));
-        const source = { repositoryId: "lab-sftp", pointId: offsitePointID, manifestSha256: input.manifestSha256, offsite: true };
+        const source = { repositoryId: sharedRepositoryID, pointId: offsitePointID, manifestSha256: input.manifestSha256, offsite: true };
         if (verification) {
           verifiedOffsite = { id: input.id, status: "completed", request: source, createdAt: "2026-02-01T10:00:00Z",
             result: { ...source, verifiedAt: "2026-02-01T10:01:00Z", files: 2,
@@ -802,9 +823,28 @@ async function check(browser, language, width) {
     assert.ok(await prepareFiles.isEnabled());
     console.log(`BBHYPER_OFFSITE_FILE_RECOVERY_PANEL_OK ${language} ${width}px`);
     const vmRestore = page.getByRole("region", { name: t("Gendan som ny VM", "Restore as new VM") });
-    await vmRestore.getByLabel(t("Destinationsvært", "Destination host")).selectOption("dr-host");
+    await vmRestore.getByLabel(t("Destinationsvært", "Destination host"), { exact: true }).selectOption("dr-host");
     const destinationRepository = vmRestore.getByLabel(t("Backup-lager på destinationsværten", "Backup repository on destination host"));
-    await destinationRepository.selectOption("dr-sftp");
+    await vmRestore.getByRole("button", { name: t("Tilslut samme backupmål", "Connect the same backup repository") }).press("Enter");
+    assert.ok(await vmRestore.getByLabel(t("Destinationsvært", "Destination host"), { exact: true }).isDisabled());
+    const fillSFTP = async form => {
+      const hostField = form.getByLabel(t("Værtsnavn eller IP", "Hostname or IP"));
+      assert.equal(await hostField.inputValue(), "");
+      await hostField.fill("backup.example.test");
+      await form.getByLabel(t("SFTP-brugernavn", "SFTP username")).fill("recovery");
+      await form.getByLabel(t("Mappe på serveren", "Remote directory")).fill("/vault");
+      await form.getByLabel(t("Serverens SSH-fingeraftryk", "Server SSH fingerprint")).fill("SHA256:" + "A".repeat(43));
+      await form.getByLabel(t("SFTP-adgangskode", "SFTP password")).fill("fixture-password");
+      await form.getByRole("button", { name: t("Test forbindelse", "Test connection"), exact: true }).press("Enter");
+    };
+    await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "host");
+    await fillSFTP(vmRestore);
+    await vmRestore.getByLabel(t("Navn på backupmål", "Repository name")).fill("Recovery SFTP");
+    await vmRestore.getByLabel(t("Privat age-gendannelsesnøgle", "Private age recovery identity")).fill("fixture-recovery-key");
+    await vmRestore.getByRole("button", { name: t("Registrér backupmål", "Register repository"), exact: true }).press("Enter");
+    await destinationRepository.getByRole("option", { name: "Recovery SFTP · SFTP" }).waitFor({ state: "attached" });
+    assert.equal(await destinationRepository.inputValue(), sharedRepositoryID);
+    assert.deepEqual(repositoryChecks, [destinationRepositoryPath + "/sftp/test", destinationRepositoryPath + "/sftp"]);
     const generation = "220/" + gen("e");
     await vmRestore.getByRole("textbox", { name: t("VM-navn", "VM name") }).fill("Recovered VM");
     await vmRestore.getByRole("combobox", { name: t("Destinationsnetværk", "Destination network"), exact: true }).selectOption(generation);
@@ -813,6 +853,18 @@ async function check(browser, language, width) {
     await vmRestore.getByText(/^Recovered VM ·/).waitFor();
     assert.ok(restoredAtDestination);
     console.log(`BBHYPER_CROSS_HOST_RESTORE_PANEL_OK ${language} ${width}px`);
+    const repositorySection = page.getByRole("region", { name: t("Backupmål", "Backup repositories"), exact: true });
+    await repositorySection.getByText(t("Backupmålets id", "Backup repository ID"), { exact: true }).press("Enter");
+    assert.equal(await repositorySection.getByLabel(t("Backupmålets id", "Backup repository ID")).inputValue(), sharedRepositoryID);
+    await repositorySection.getByRole("button", { name: t("Tilføj backupmål", "Add backup repository") }).press("Enter");
+    await repositorySection.getByLabel(t("Type af backupmål", "Repository type")).selectOption("sftp");
+    await repositorySection.getByText(t("Brug et eksisterende backupmål", "Use an existing backup repository"), { exact: true }).press("Enter");
+    await repositorySection.locator('input[name="repositoryId"]').fill(sharedRepositoryID.toUpperCase());
+    await fillSFTP(repositorySection);
+    await repositorySection.getByRole("button", { name: t("Registrér backupmål", "Register repository"), exact: true }).waitFor();
+    assert.equal(repositoryChecks.at(-1), repositoryPath + "/sftp/test");
+    await repositorySection.getByRole("button", { name: t("Annullér", "Cancel"), exact: true }).press("Enter");
+    console.log(`BBHYPER_REUSE_BACKUP_REPOSITORY_PANEL_OK ${language} ${width}px`);
 
     host.capabilities.isoImport = true;
     host.capabilities.isoUrl = true;

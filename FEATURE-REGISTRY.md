@@ -244,12 +244,14 @@ CPU- og RAM-reservationer, prioritering og grænser.
 
 Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
-- Implementering — In development
-- Test — KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.
+- Implementering — Implemented
+- Test — Den versionsbundne KVM-installationsprøve verificerede hotplug gennem management-API, jobkø og værtsagent med målinger inde i den kørende Linux-gæst.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
 - Rolle — Infrastructure Operator
+- Verificerede versioner — 0.1.0-dev.145
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/13)
+- Verifikationsbevis — Den signerede dev.145-kilde bestod den installerede KVM-prøve. Samme Linux-opstart registrerede flere vCPU’er, 128 MiB ekstra RAM, et nyt netkort og to SCSI-datadiske. Prøven afviste hotplug på en VM uden understøttelse og læste begge diskes skrivninger efter kold opstart. [Versionsbundet installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)
 - Verifikationsbevis — Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.
 - Verifikationsbevis — Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.
 - Verifikationsbevis — Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.
@@ -264,12 +266,14 @@ Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
 Dynamisk hukommelsesstyring.
 
-- Implementering — In development
-- Test — På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.
+- Implementering — Implemented
+- Test — Versionsbundet QEMU/KVM-test verificerede ændring via QMP og inde i samme kørende Linux-gæst samt afslag under konfigureret minimum.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæstedriver og VirtIO-balloon
 - Rolle — Infrastructure Operator
+- Verificerede versioner — 0.1.0-dev.145
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/14)
+- Verifikationsbevis — I dev.145 bekræftede TestNativeMemoryBalloon, at RAM kunne sænkes og hæves i samme opstart, at et mål under minimum blev afvist, og at det gemte mål blev brugt ved næste opstart. [Versionsbundet KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)
 - Verifikationsbevis — TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30.
 
 **Acceptkriterier**
@@ -1314,13 +1318,14 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Skrivebeskyttet diskidentifikation og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Genaktivering på en geninstalleret vært afventer.
+- Test — Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Genaktivering på en geninstalleret vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
 - Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
 - Verifikationsbevis — Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).
+- Verifikationsbevis — På gamer-pc’en startede QEMU en ny VM uden netværk fra en selvstændig kopi af en lokal systemdisk. Prøven bekræftede uændret kilde og sikker gentagelse med samme nye UUID.
 - Verifikationsbevis — Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.
 - Verifikationsbevis — Den samlede ISO-prøve med quorumsnapshot bestod offlineinstallation og genstart af alle fire værtsroller samt RAID 1 i BIOS og UEFI. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47760746563/job/146434369324).
 - Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.

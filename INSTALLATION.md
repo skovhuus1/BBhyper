@@ -748,6 +748,18 @@ Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, in
 
 Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header, en uklar datadiskidentitet eller historik fra ZFS-diskflytning viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
 
+### Gendan en systemdisk som en ny VM
+
+Kør `bbhyper-compute recovery-import` som root på den vært, hvor disken blev fundet. Vælg et nyt UUID med `uuidgen`, og gem det sammen med kommandoen. Brug samme UUID og indstillinger ved et afbrudt forsøg. Sæt firmware og diskcontroller til de værdier, gæsten tidligere brugte.
+
+```bash
+sudo bbhyper-compute recovery-import --source-vm "$TIDLIGERE_VM_ID" \
+  --id "$NYT_VM_ID" --name "Gendannet VM" --vcpus 2 --ram 2048 \
+  --firmware bios --disk-bus sata
+```
+
+Tilføj `--pool-guid` og `--volume-guid` med de to id’er fra `recovery-disks`, hvis du har valgt et OpenZFS-volumen. Ved en migrationsmarkør skal du først identificere den rigtige kopi, importere kildepuljen skrivebeskyttet og tilføje `--confirm-migration-record`. BBHyper kopierer og sammenligner systemdiskens aktuelle indhold, før den registrerer den nye stoppede VM med netværket frakoblet. Datadiske, snapshothistorik og tidligere UEFI- eller TPM-tilstand kræver særskilt gendannelse.
+
 ### Indstil I/O-grænser for en systemdisk
 
 Vælg en VM i **Inventar** som lager- eller superadministrator, og åbn **I/O-grænser for systemdisk**. Angiv, hvor mange byte og I/O-operationer gæsten må læse og skrive pr. sekund på sin lokale QCOW2-systemdisk. Brug værdien `0` for ubegrænset i det enkelte felt. QEMU håndhæver de valgte grænser på diskens blok-I/O. Ændringer på en kørende eller pauset VM verificeres direkte hos QEMU, og gemte grænser bliver anvendt, før gæsten kører ved næste opstart. Færdiggør en igangværende Ubuntu Autoinstall, før du indstiller grænserne.

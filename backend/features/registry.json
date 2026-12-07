@@ -414,10 +414,13 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.",
+      "supportedVersions": [
+        "0.1.0-dev.145"
+      ],
+      "status": "Implemented",
+      "testStatus": "Den versionsbundne KVM-installationsprøve verificerede hotplug gennem management-API, jobkø og værtsagent med målinger inde i den kørende Linux-gæst.",
       "validationEvidence": [
+        "Den signerede dev.145-kilde bestod den installerede KVM-prøve. Samme Linux-opstart registrerede flere vCPU’er, 128 MiB ekstra RAM, et nyt netkort og to SCSI-datadiske. Prøven afviste hotplug på en VM uden understøttelse og læste begge diskes skrivninger efter kold opstart. [Versionsbundet installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)",
         "Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.",
         "Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.",
         "Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.",
@@ -447,10 +450,13 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "På BB sænkede og hævede KVM RAM i samme Linux-gæsteopstart. Det gemte mål blev anvendt ved ny gæsteopstart. Versionsbundet ISO-prøve afventer.",
+      "supportedVersions": [
+        "0.1.0-dev.145"
+      ],
+      "status": "Implemented",
+      "testStatus": "Versionsbundet QEMU/KVM-test verificerede ændring via QMP og inde i samme kørende Linux-gæst samt afslag under konfigureret minimum.",
       "validationEvidence": [
+        "I dev.145 bekræftede TestNativeMemoryBalloon, at RAM kunne sænkes og hæves i samme opstart, at et mål under minimum blev afvist, og at det gemte mål blev brugt ved næste opstart. [Versionsbundet KVM-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47758229328/job/146426423716)",
         "TestNativeMemoryBalloon bekræftede 384 → 256 → 384 MiB i QMP og målte ændringen i Linux MemTotal. En ny gæsteboot brugte det gemte mål på 288 MiB. BB med WSL2, Debian 6.12.118 og QEMU 10.0.13, commit a40605c695684e6886515346e94cfcc74a2cbb30."
       ],
       "deliveryTrack": "Product",
@@ -2239,10 +2245,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Skrivebeskyttet diskidentifikation og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Genaktivering på en geninstalleret vært afventer.",
+      "testStatus": "Skrivebeskyttet diskidentifikation, opstart fra en verificeret diskkopi og daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Genaktivering på en geninstalleret vært afventer.",
       "validationEvidence": [
         "På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.",
         "Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).",
+        "På gamer-pc’en startede QEMU en ny VM uden netværk fra en selvstændig kopi af en lokal systemdisk. Prøven bekræftede uændret kilde og sikker gentagelse med samme nye UUID.",
         "Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.",
         "Den samlede ISO-prøve med quorumsnapshot bestod offlineinstallation og genstart af alle fire værtsroller samt RAID 1 i BIOS og UEFI. [Native installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/47760746563/job/146434369324).",
         "På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.",

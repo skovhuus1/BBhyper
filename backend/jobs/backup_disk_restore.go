@@ -30,7 +30,8 @@ func (s *Service) SubmitBackupDiskRestore(ctx context.Context, actor auth.User, 
 		}
 		var available bool
 		err = tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"backupDiskRestore":true}'
-			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID).Scan(&available)
+			AND ($3='' OR capabilities @> '{"backupDiskRestoreStorage":true}')
+			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID, input.StorageID).Scan(&available)
 		if err != nil {
 			return err
 		}

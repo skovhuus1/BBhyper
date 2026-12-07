@@ -1098,8 +1098,8 @@ export interface BackupRestoreJob extends JobBase {
 export interface BackupDiskRestoreJob extends JobBase {
   kind: "backup.restore-disk";
   phase?: "backup_restore_on_host";
-  request: BackupVerificationRequest & { diskId?: string };
-  result?: { diskName: string; restoredAt: string; virtualBytes: number };
+  request: BackupVerificationRequest & { diskId?: string; storageId?: string };
+  result?: { diskName: string; restoredAt: string; virtualBytes: number; storageName?: string; directory?: string };
 }
 
 export interface BackupCheckJob extends JobBase {

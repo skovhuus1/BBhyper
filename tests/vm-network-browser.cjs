@@ -32,7 +32,10 @@ async function check(browser, language, width) {
   const pointPath = pointList + "/lab-point";
   const exportedBackupDisks = [];
   const diskRestoreRequests = [];
+  const diskRestoreStorageID = "12b1910b-9a9f-49ac-b577-de82eea0afef";
+  const diskStoragePath = "/mnt/bbhyper-backup-volumes/ci-usb/.bbhyper-restored-disks";
   let restoredDiskJob;
+  let restoredStorageJob;
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -118,7 +121,10 @@ async function check(browser, language, width) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
-      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true }]);
+      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true, diskRestoreStorageAvailable: true }]);
+      if (pathname === "/api/v1/hosts/host/backup-disk-restore-targets") return reply([
+        { id: diskRestoreStorageID, name: "CI USB", freeBytes: 4 * 2 ** 30, capacityBytes: 8 * 2 ** 30, externalDrive: true }
+      ]);
       if (pathname === repositoryPath) return reply({ repositories: [{ id: "lab-repository", name: "Lab backup", available: true }] });
       if (pathname === pointList) return reply({ points: [{ id: "lab-point", vmName: "Backup VM",
         createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true,
@@ -146,18 +152,25 @@ async function check(browser, language, width) {
           expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, 201);
       }
       if (pathname === pointPath + "/disk-restores") {
-        if (request.method() === "GET") return reply(restoredDiskJob ? [restoredDiskJob] : []);
+        if (request.method() === "GET") return reply([restoredStorageJob, restoredDiskJob].filter(Boolean));
         assert.equal(request.method(), "POST");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const input = request.postDataJSON();
         diskRestoreRequests.push(input);
         assert.equal(input.diskId, dataDiskID);
         assert.equal(input.manifestSha256, gen("a"));
+        assert.equal(input.storageId, diskRestoreRequests.length < 3 ? undefined : diskRestoreStorageID);
         if (diskRestoreRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
         const job = { id: input.id, kind: "backup.restore-disk", status: "running",
-          request: { repositoryId: "lab-repository", pointId: "lab-point", manifestSha256: input.manifestSha256, diskId: input.diskId } };
-        restoredDiskJob = { ...job, status: "completed", result: { diskName: "restore-" + input.id + ".qcow2",
+          request: { repositoryId: "lab-repository", pointId: "lab-point", manifestSha256: input.manifestSha256, diskId: input.diskId,
+            storageId: input.storageId } };
+        const completed = { ...job, status: "completed", result: { diskName: "restore-" + input.id + ".qcow2",
           restoredAt: "2026-02-01T10:01:00Z", virtualBytes: 8 * 2 ** 30 } };
+        if (input.storageId) {
+          restoredStorageJob = { ...completed, result: { ...completed.result, directory: diskStoragePath, storageName: "CI USB" } };
+        } else {
+          restoredDiskJob = completed;
+        }
         return reply(job, 202);
       }
       if (pathname === "/api/v1/recovery-files/" + dataFileID) {
@@ -553,7 +566,14 @@ async function check(browser, language, width) {
     await completeDisk.getByText(/^restore-[a-f0-9-]{36}\.qcow2$/).waitFor();
     assert.equal(diskRestoreRequests.length, 2);
     assert.deepEqual(diskRestoreRequests[0], diskRestoreRequests[1]);
-    await completeDisk.getByRole("button", { name: t("Åbn diskimport", "Open disk import") }).press("Enter");
+    const restoredDefaultPath = restoredDiskJob.result.diskName;
+    await diskRestore.getByRole("combobox", { name: t("Destination", "Destination") }).selectOption(diskRestoreStorageID);
+    await prepareDisk.press("Enter");
+    const storedDisk = diskRestore.getByRole("listitem").filter({ hasText: diskStoragePath });
+    await storedDisk.getByText(/^\/mnt\/bbhyper-backup-volumes\/ci-usb\/\.bbhyper-restored-disks\/restore-[a-f0-9-]{36}\.qcow2$/).waitFor();
+    assert.equal(diskRestoreRequests.length, 3);
+    assert.equal(await storedDisk.getByRole("button", { name: t("Åbn diskimport", "Open disk import") }).count(), 0);
+    await completeDisk.filter({ hasText: restoredDefaultPath }).getByRole("button", { name: t("Åbn diskimport", "Open disk import") }).press("Enter");
     await page.locator('input[name="disk-file"]').waitFor();
     assert.equal(await page.locator('input[name="disk-file"]').inputValue(), restoredDiskJob.result.diskName);
 

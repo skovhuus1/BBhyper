@@ -12,11 +12,13 @@ type BackupHost = {
   retentionAvailable?: boolean;
   fileRecoveryAvailable?: boolean;
   diskRestoreAvailable?: boolean;
+  diskRestoreStorageAvailable?: boolean;
 };
 type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
 type PointNetworkAdapter = { slot: number; vlan: number };
 type PointDataDisk = { id: string; slot: number; sizeGiB: number };
+type DiskRestoreStorage = { id: string; name: string; freeBytes: number; externalDrive?: boolean };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number;
   manifestSha256?: string; mode?: BackupMode; readable: boolean; additionalNetworkAdapters?: PointNetworkAdapter[];
   dataDisks?: PointDataDisk[]; dataDiskMetadataInvalid?: boolean };
@@ -321,18 +323,24 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
 }) {
   const { jobs, setJobs, failure } = useBackupHistory<BackupDiskRestoreJob>(path);
   const [diskId, setDiskId] = useState("");
+  const [storageId, setStorageId] = useState("");
+  const [storageRefresh, setStorageRefresh] = useState(0);
+  const storage = useBackupRead<DiskRestoreStorage[]>(host.diskRestoreStorageAvailable ? "/hosts/" + host.id + "/backup-disk-restore-targets" : "", storageRefresh);
+  const destinations = storage?.data ?? [];
+  const missingStorage = !!storageId && !destinations.some(item => item.id === storageId);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
-  const pending = useRef<{ id: string; manifestSha256: string; diskId?: string } | null>(null);
+  const pending = useRef<{ id: string; manifestSha256: string; diskId?: string; storageId?: string } | null>(null);
   const currentJobs = jobs?.filter(job => job.request.manifestSha256 === digest);
-  const running = currentJobs?.some(job => (job.request.diskId ?? "") === diskId &&
+  const running = currentJobs?.some(job => (job.request.diskId ?? "") === diskId && (job.request.storageId ?? "") === storageId &&
     ["queued", "running", "retrying"].includes(job.status));
-  const canSubmit = host.diskRestoreAvailable && jobs !== undefined && failure === null && !running && !busy;
+  const canSubmit = host.diskRestoreAvailable && jobs !== undefined && failure === null && !running && !busy && !missingStorage;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!canSubmit || busy) return;
-    const input = pending.current ?? {id: crypto.randomUUID(), manifestSha256: digest, diskId: diskId || undefined};
+    const input = pending.current ?? {id: crypto.randomUUID(), manifestSha256: digest, diskId: diskId || undefined,
+      storageId: storageId || undefined};
     pending.current = input;
     setBusy(true);
     setSubmitError(null);
@@ -355,8 +363,26 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
           <BackupDiskOptions systemBytes={point.virtualBytes} dataDisks={point.dataDisks} size={size} t={t} />
         </select>
       </label>
+      {(host.diskRestoreStorageAvailable || storageId) ? <label>{t("Destination", "Destination")}
+        <select value={storageId} disabled={busy} onChange={event => {
+          setStorageId(event.target.value); setSubmitError(null); pending.current = null;
+        }}>
+          <option value="">{t("Diskimport på", "Disk import on")} {host.name}</option>
+          {destinations.map(item => <option key={item.id} value={item.id}>
+            {item.name} · {item.externalDrive ? "USB · " : ""}{size(item.freeBytes)} {t("ledig", "free")}
+          </option>)}
+          {missingStorage && <option value={storageId} disabled>{t("Valgt lager utilgængeligt", "Selected storage unavailable")}</option>}
+        </select>
+      </label> : <p className="field-note">{t("Destination", "Destination")} · {host.name} · {t("Diskimport", "Disk import")}</p>}
       <button type="submit" className="primary" disabled={!canSubmit}>{t("Klargør QCOW2", "Prepare QCOW2")}</button>
-      <p className="field-note">{t("Destination", "Destination")} · {host.name} · {t("Diskimport", "Disk import")}</p>
+      {host.diskRestoreStorageAvailable && (!storage || storage.failure !== undefined || missingStorage) && <>
+        <p className="field-note" role="status">{!storage ? t("Henter lagre…", "Loading storage…") :
+          missingStorage ? t("Vælg en tilgængelig destination eller hent lagerlisten igen.", "Choose an available destination or refresh storage.") :
+            errorText(storage.failure, t)}</p>
+        {storage && <button className="secondary" type="button" onClick={() => setStorageRefresh(value => value + 1)}>
+          {t("Hent lagerliste igen", "Refresh storage list")}
+        </button>}
+      </>}
     </form> : <p className="field-note">{errorText(new RequestError(409, "backup_disk_restore_unavailable"), t)}</p>}
     {point.dataDiskMetadataInvalid && <p className="field-note">
       {t("Datadiskene kunne ikke bekræftes i backuppunktet.", "The data disks could not be verified in this recovery point.")}
@@ -372,9 +398,10 @@ function BackupDiskRestoreForm({ path, point, digest, host, size, csrf, t, openJ
         return <li key={job.id} className="filters">
           <strong>{name}</strong>
           <span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span>
-          {restored && <><code>{restored.diskName}</code><span>{size(restored.virtualBytes)}</span></>}
+          {restored?.storageName && <span>{restored.storageName}</span>}
+          {restored && <><code>{restored.directory ? restored.directory + "/" + restored.diskName : restored.diskName}</code><span>{size(restored.virtualBytes)}</span></>}
           {job.errorCode && <span>{errorText(new RequestError(409, job.errorCode), t)}</span>}
-          {restored && openDiskImport && host.diskRestoreAvailable && <button type="button" className="secondary"
+          {restored && !job.request.storageId && openDiskImport && host.diskRestoreAvailable && <button type="button" className="secondary"
             onClick={() => openDiskImport(host.id, restored.diskName)}>{t("Åbn diskimport", "Open disk import")}</button>}
           {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
         </li>;

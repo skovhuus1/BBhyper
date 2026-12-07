@@ -29,6 +29,7 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-backup-create@.service",
 	"/etc/systemd/system/bbhyper-backup-restore@.service",
 	"/etc/systemd/system/bbhyper-backup-disk-restore@.service",
+	"/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service",
 	"/etc/systemd/system/bbhyper-backup-check@.service",
 	"/etc/systemd/system/bbhyper-backup-check-fetch@.service",
 	"/etc/systemd/system/bbhyper-backup-check-remote@.service",

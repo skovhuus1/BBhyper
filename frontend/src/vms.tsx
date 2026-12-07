@@ -1444,8 +1444,9 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         {detail.kind === "backup.restore-disk" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
           <dt>{t("Disk", "Disk")}</dt><dd>{detail.request.diskId ?? t("Systemdisk", "System disk")}</dd>
-          <dt>{t("Destination", "Destination")}</dt><dd>{t("Diskimport på værten", "Disk import on host")}</dd>
-          {detail.result && <><dt>{t("Gendannet fil", "Restored file")}</dt><dd className="mono">{detail.result.diskName}</dd></>}
+          <dt>{t("Destination", "Destination")}</dt><dd>{detail.result?.storageName ?? detail.request.storageId ?? t("Diskimport på værten", "Disk import on host")}</dd>
+          {detail.result && <><dt>{t("Gendannet fil", "Restored file")}</dt><dd className="mono">
+            {detail.result.directory ? detail.result.directory + "/" + detail.result.diskName : detail.result.diskName}</dd></>}
         </dl>}
         {detail.kind === "backup.check" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>

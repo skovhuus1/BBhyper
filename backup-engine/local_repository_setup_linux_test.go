@@ -41,6 +41,34 @@ func TestNativeLocalRepositoryCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("restore storage directory", func(t *testing.T) {
+		reserved := filepath.Join(root, DiskRestoreDirectory)
+		if err := os.Symlink(t.TempDir(), reserved); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openDiskRestoreStorage(storage, true); !errors.Is(err, ErrLocalBackupStorage) {
+			t.Fatalf("restore accepted a symlink: %v", err)
+		}
+		if err := os.Remove(reserved); err != nil {
+			t.Fatal(err)
+		}
+		incorrectMount := storage
+		incorrectMount.mountID = "changed"
+		if _, err := openDiskRestoreStorage(incorrectMount, true); !errors.Is(err, ErrLocalBackupStorage) {
+			t.Fatalf("restore accepted replaced storage: %v", err)
+		}
+		selected, err := openDiskRestoreStorage(storage, true)
+		if err != nil || selected.Path != reserved || selected.Name != storage.Name {
+			t.Fatalf("restore did not open the selected storage: %+v, %v", selected, err)
+		}
+		defer selected.Dir.Close()
+		if err := os.Chmod(reserved, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openDiskRestoreStorage(storage, false); !errors.Is(err, ErrLocalBackupStorage) {
+			t.Fatalf("restore accepted a nonprivate directory: %v", err)
+		}
+	})
 	repositoryID := "579e64c6-40b1-443c-82e7-942df1530103"
 	request := LocalRepositoryRegistration{LocalRepositoryRequest: LocalRepositoryRequest{
 		RepositoryID: repositoryID, StorageID: storage.ID, Directory: "Guest backups/Datacenter", MaximumBytes: DiskChunkBytes + (128 << 10),

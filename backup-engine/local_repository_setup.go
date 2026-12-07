@@ -8,6 +8,8 @@ import (
 )
 
 const LocalRepositoryRequestLimit = 12 << 10
+const localBackupRoot = "/var/lib/bbhyper/backups"
+const localBackupVolumes = "/mnt/bbhyper-backup-volumes"
 
 var ErrLocalBackupStorage = errors.New("the selected local backup storage is unavailable or has changed")
 

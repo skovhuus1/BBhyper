@@ -4,9 +4,25 @@ import (
 	"errors"
 	"net/http"
 
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/backup-engine"
 )
+
+func (s *Server) getBackupDiskRestoreTargets(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	user, ok := s.authorize(w, r, jobs.RestoreBackupPermission)
+	if !ok {
+		return
+	}
+	host := r.PathValue("id")
+	if !agent.ValidID(host) {
+		writeError(w, http.StatusBadRequest, "invalid_backup_disk_restore", "Provide a valid backup host.")
+		return
+	}
+	storage, err := s.inventory.ListLocalBackupStorage(r.Context(), user.OrganizationID, host)
+	writeLocalRepositoryResult(w, storage, err)
+}
 
 func (s *Server) getBackupDiskRestoreHistory(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, backupReadPermission)
@@ -33,6 +49,7 @@ func (s *Server) submitBackupDiskRestore(w http.ResponseWriter, r *http.Request)
 		ID             string `json:"id"`
 		ManifestSHA256 string `json:"manifestSha256"`
 		DiskID         string `json:"diskId,omitempty"`
+		StorageID      string `json:"storageId,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
@@ -41,7 +58,7 @@ func (s *Server) submitBackupDiskRestore(w http.ResponseWriter, r *http.Request)
 		VerificationRequest: backup.VerificationRequest{
 			RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256,
 		},
-		DiskID: input.DiskID,
+		DiskID: input.DiskID, StorageID: input.StorageID,
 	})
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):

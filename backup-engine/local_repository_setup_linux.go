@@ -15,9 +15,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const localBackupRoot = "/var/lib/bbhyper/backups"
-const localBackupVolumes = "/mnt/bbhyper-backup-volumes"
-
 type localBackupStorage struct {
 	LocalBackupStorage
 	path        string
@@ -131,15 +128,26 @@ func pickLocalBackupStorage(ctx context.Context, request LocalRepositoryRequest)
 	if !request.Valid() {
 		return localBackupStorage{}, ErrLocalBackupStorage
 	}
+	choice, err := findLocalBackupStorage(ctx, request.StorageID, request.ExternalDrive)
+	if err != nil {
+		return localBackupStorage{}, err
+	}
+	if request.MaximumBytes > choice.CapacityBytes {
+		return localBackupStorage{}, ErrRepositoryCapacity
+	}
+	return choice, nil
+}
+
+func findLocalBackupStorage(ctx context.Context, id string, external bool) (localBackupStorage, error) {
+	if !ValidID(id) {
+		return localBackupStorage{}, ErrLocalBackupStorage
+	}
 	choices, err := localBackupStorageChoices(ctx)
 	if err != nil {
 		return localBackupStorage{}, err
 	}
 	for _, choice := range choices {
-		if choice.ID == request.StorageID && (!request.ExternalDrive || choice.ExternalDrive) {
-			if request.MaximumBytes > choice.CapacityBytes {
-				return localBackupStorage{}, ErrRepositoryCapacity
-			}
+		if choice.ID == id && (!external || choice.ExternalDrive) {
 			return choice, nil
 		}
 	}

@@ -38,10 +38,11 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	t.Run("automatic HA recovery", func(t *testing.T) { testNativeVMFailover(t, "automatic") })
 	t.Run("quorum archive recovery", func(t *testing.T) { testNativeVMFailover(t, "quorum") })
 	t.Run("quorum recovered VM restart", func(t *testing.T) { testNativeVMFailover(t, "quorum_restart") })
+	t.Run("quorum recovered VM takeover", func(t *testing.T) { testNativeVMFailover(t, "quorum_takeover") })
 }
 
 func testNativeVMFailover(t *testing.T, mode string) {
-	quorumRecovery := mode == "quorum" || mode == "quorum_restart"
+	quorumRecovery := mode == "quorum" || mode == "quorum_restart" || mode == "quorum_takeover"
 	ha := mode == "approved" || mode == "automatic"
 	automatic := mode == "automatic"
 	checkAdapters := mode == "approved" && os.Getenv("BBHYPER_TEST_MULTIPLE_NICS") == "1"
@@ -147,7 +148,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	if quorumRecovery {
 		machine["startPolicy"] = map[string]any{"autostart": true}
 		archive := captureClusterRecoveryArchive(t, run, compute, files, source.NodeID, vm.ID, machine)
-		testNativeVMQuorumArchive(t, ctx, run, etcd, compute, archive, definition, unit, volume, configuration, members, previous, destination, mode == "quorum_restart")
+		testNativeVMQuorumArchive(t, ctx, run, etcd, compute, archive, definition, unit, volume, configuration, members, previous, destination, mode)
 		return
 	}
 	const additionalVLAN = 3425

@@ -1218,7 +1218,20 @@ bbhyper-compute metadata restart-recovered-vm --vm "$VM_ID" \
     --operation "$GENSTART_ID" --phase resume --isolation-receipt "$NY_ISOLATION"
 ```
 
-Ved genoptagelse kontrollerer BBHyper isolation og disk igen. Quorum bruger samme node med et nyt opstarts-id og næste ejerskabsgeneration. Gentag den anvendte genoptagelseskommando efter en afbrydelse, og start derefter VM’en manuelt. Hvis værten stadig er på den oprindelige opstart, og genstarten er aflyst, kan `--phase cancel --apply` med samme genstart-id genåbne det tidligere ejerskab. Efter et uplanlagt udfald uden genstartspunkt kræves en ny verificeret gendannelse.
+Ved genoptagelse kontrollerer BBHyper isolation og disk igen. Quorum bruger samme node med et nyt opstarts-id og næste ejerskabsgeneration. Gentag den anvendte genoptagelseskommando efter en afbrydelse, og start derefter VM’en manuelt. Hvis værten stadig er på den oprindelige opstart, og genstarten er aflyst, kan `--phase cancel --apply` med samme genstart-id genåbne det tidligere ejerskab. Efter et uplanlagt udfald uden genstartspunkt kan en anden erstatningsvært overtage VM’en med den seneste ejers arkiv.
+
+#### Overtag en gendannet VM efter værtsudfald
+
+Brug en anden erstatningsvært, som er tilmeldt det fungerende gendannelsesquorum. Find metadataarkivet fra VM’ens seneste ejer. Gem den oprindelige disk og den betroede SHA-256 for arkivet. Afskær den seneste ejer fra lageret, og kontrollér, at den forbliver slukket.
+
+Lav en kopi af det uafhængige adgangsinventar. Tilføj `takeoverVm` med VM’ens UUID, og medtag den seneste ejer med node-id og fysisk Redfish-system-id i `retiredWriters`. Bevar alle tidligere diskbrugere og angiv referencen til den udførte lagerisolation. Kør en ny isoleringskontrol på erstatningsværten.
+
+```bash
+bbhyper-compute metadata attest-quorum-isolation \
+    --inventory /etc/bbhyper/fencing/takeover-writers.json --operation "$NY_ISOLATION"
+```
+
+Kvitteringen viser den aktuelle ejer og ejerskabsrevision i quorum. BBHyper afviser den, hvis ejerskabet har ændret sig undervejs. Brug proceduren for genregistrering med `metadata recover-vm --isolation-receipt "$NY_ISOLATION"` og VM’ens nyeste arkiv fra den seneste ejer. Tilføj `--source-stopped --apply`, når lager og tilslutninger er klar. Quorum kontrollerer isoleringen igen og tildeler den næste ejerskabsgeneration. VM’en registreres stoppet til manuel opstart på erstatningsværten. Andre VM’er følger hver deres ejerskab og gendannelsesstatus.
 
 ### Gendan management på en ny installation
 

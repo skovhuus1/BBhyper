@@ -121,13 +121,14 @@ func ReadArchivedQuorumState(ctx context.Context, filename string, rawConfig []b
 		}
 		// In the next disaster this writer is the historical owner, and
 		// its prior owner remains part of the old-writer evidence.
-		move := Handoff{ID: writer.ReceiptID, Previous: writer.Previous, Destination: writer.Claim.Owner}
-		evidence := "quorum-recovery:" + writer.ReceiptID
+		activation := writer.request()
+		move := Handoff{ID: activation.ReceiptID, Previous: activation.Previous, Destination: writer.Claim.Owner}
+		evidence := "quorum-recovery:" + activation.ReceiptID
 		if writer.LastRestart != (RecoveryRestart{}) {
 			move = Handoff{ID: writer.LastRestart.ID, Previous: writer.LastRestart.From, Destination: writer.Claim.Owner}
 			evidence = "quorum-restart:" + writer.LastRestart.IsolationReceipt
 		}
-		prior := (clusterRecoveryRecord{Claim: old}).physicalWriters()
+		prior := append((clusterRecoveryRecord{Claim: old}).physicalWriters(), writer.RetiredWriters...)
 		slices.Sort(prior)
 		claim := ArchivedQuorumClaim{Revision: release.revision, Ownership: Ownership{Claim: writer.Claim,
 			Fenced: &FenceProof{Handoff: move, Evidence: evidence}}, PriorWriters: slices.Compact(prior)}

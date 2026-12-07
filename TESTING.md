@@ -244,6 +244,12 @@ sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinu
   go test -v ./compute-engine -run '^TestNativeVMCPUHotplug$'
 ~~~
 
+## Prøv backup og gendannelse af platformmetadata
+
+Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.
+
+Byg derefter `go test -c -o /sti/til/metadata.test ./backup-engine` og kør `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` på en testvært med Docker. Prøven opretter to isolerede PostgreSQL 17-instanser. Den gemmer en VM-lagerkobling og dens adgangspolitik, krypterer databaseudtrækket sammen med nodekonfigurationen, og gendanner data på den anden instans. Begge containere fjernes efter prøven.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

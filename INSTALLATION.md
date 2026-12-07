@@ -1057,6 +1057,24 @@ Tilføj `guestLimit` med `vcpus` og `memoryMiB` til værternes budgetter for at 
 
 Brug de samme læserettigheder til HA-politikker og ejerskab på alle værter, hvor `guestLimit` håndhæves. Værten tæller aktive, pauserede og allerede godkendte samtidige opstarter. Et afslag vises i **Opgaver**. En ny opstart kan gennemføres, når der er plads efter nedlukning af en gæst. Ved afbrudt quorumforbindelse afventer nye opstarter, at budgettet igen kan verificeres.
 
+## Krypteret backup af platformmetadata
+
+Opret en separat age-nøgle med `bbhyper-compute backup offsite-keygen --file /beskyttet/offline.age-key` på gendannelsesværten, og overfør den offentlige `age1…`-værdi til den vært, der skal sikkerhedskopieres. Kør følgende som root med en destinationsmappe på et beskyttet backupmedie. Gem JSON-kvitteringen og den private nøgle, så de kan nås efter tab af systemdisken. Brug kvitteringens SHA-256 fra en betroet kopi ved gendannelse.
+
+```bash
+bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTAGER" > "$KVITTERING"
+```
+
+Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
+
+Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
+
+```bash
+bbhyper-compute metadata verify --input "$ARKIV" --sha256 "$SHA256" --identity-file "$PRIVAT_NØGLE"
+bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --output "$NY_GENDANNELSESMAPPE"
+```
+
 ## Lokal VM-backup og gendannelse
 
 Værtskonsollen kan gemme en stoppet VM med én administreret systemdisk på et lokalt Linux-filsystem. Opret en privat mappe på den ønskede disk. Eksemplet bruger en allerede monteret disk under `/mnt/backupdisk`.

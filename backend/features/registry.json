@@ -2237,9 +2237,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Krypteret arkiv, offline-verifikation og klargøring er afprøvet. Automatisk backup og aktivering på en geninstalleret vært afventer.",
+      "validationEvidence": [
+        "På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.",
+        "Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej",
       "acceptanceCriteria": [

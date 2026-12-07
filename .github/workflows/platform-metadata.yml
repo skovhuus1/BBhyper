@@ -1,0 +1,31 @@
+name: Backup og gendannelse af platformmetadata
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/platform-metadata.yml'
+      - 'backup-engine/platform_metadata*.go'
+      - 'backend/cmd/bbhyper-compute/platform_metadata*.go'
+      - 'tests/platform-metadata-postgres.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  platform-metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Kontrollér kryptering, afbrudt backup og gendannelse på en separat databaseinstans
+        run: |
+          go test -v ./backup-engine -run '^TestPlatformMetadata'
+          go test -c -o "$RUNNER_TEMP/metadata.test" ./backup-engine
+          bash tests/platform-metadata-postgres.sh "$RUNNER_TEMP/metadata.test"

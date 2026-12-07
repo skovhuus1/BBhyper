@@ -1,0 +1,297 @@
+//go:build linux
+
+package backup
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"filippo.io/age"
+	"golang.org/x/sys/unix"
+)
+
+type platformMetadataPermissions struct {
+	Path string `json:"path"`
+	UID  int    `json:"uid"`
+	GID  int    `json:"gid"`
+	Mode int64  `json:"mode"`
+}
+
+// VerifyPlatformMetadata authenticates the ciphertext against the digest
+// provided by the original backup receipt and reads the entire age stream.
+func VerifyPlatformMetadata(ctx context.Context, input, digest string, identities ...age.Identity) (PlatformMetadataReceipt, error) {
+	return readPlatformMetadata(ctx, input, digest, nil, identities...)
+}
+
+// StagePlatformMetadata publishes a private directory only after the backup
+// has been authenticated and every entry has been checked and written.
+func StagePlatformMetadata(ctx context.Context, input, digest, output string, identities ...age.Identity) (PlatformMetadataReceipt, error) {
+	if !filepath.IsAbs(output) {
+		return PlatformMetadataReceipt{}, ErrPlatformMetadataIntegrity
+	}
+	staged, err := os.MkdirTemp(filepath.Dir(output), ".bbh-metadata-stage-*")
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	defer os.RemoveAll(staged)
+	directory, err := os.OpenRoot(staged)
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	defer directory.Close()
+
+	receipt, err := readPlatformMetadata(ctx, input, digest, directory, identities...)
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	if err := syncPlatformMetadataTree(staged); err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	if err := publishPlatformMetadata(staged, output); err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func syncPlatformMetadataTree(staged string) error {
+	return filepath.WalkDir(staged, func(name string, entry os.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		dir, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		return dir.Sync()
+	})
+}
+
+func readPlatformMetadata(ctx context.Context, input, digest string, directory *os.Root, identities ...age.Identity) (PlatformMetadataReceipt, error) {
+	expected, err := hex.DecodeString(digest)
+	if err != nil || len(expected) != sha256.Size || len(identities) == 0 {
+		return PlatformMetadataReceipt{}, ErrPlatformMetadataIntegrity
+	}
+	file, err := os.OpenFile(input, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return PlatformMetadataReceipt{}, ErrPlatformMetadataIntegrity
+	}
+
+	hash := sha256.New()
+	decrypted, err := age.Decrypt(io.TeeReader(contextReader{ctx, file}, hash), identities...)
+	if err != nil {
+		return PlatformMetadataReceipt{}, errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	archive := tar.NewReader(decrypted)
+	rawHeader, err := readOffsiteMetadata(archive, platformMetadataHeader, 1024)
+	var header PlatformMetadataHeader
+	if err != nil || json.Unmarshal(rawHeader, &header) != nil || !header.valid() {
+		return PlatformMetadataReceipt{}, errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	contents, err := readPlatformEntries(ctx, archive, header, directory)
+	if err != nil {
+		return PlatformMetadataReceipt{}, err
+	}
+	var trailing [1]byte
+	if count, err := io.ReadFull(decrypted, trailing[:]); count != 0 || !errors.Is(err, io.EOF) ||
+		!bytes.Equal(expected, hash.Sum(nil)) {
+		return PlatformMetadataReceipt{}, errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	return PlatformMetadataReceipt{PlatformMetadataHeader: header, SHA256: hex.EncodeToString(expected),
+		Files: contents.Files, DatabaseBytes: contents.DatabaseBytes}, nil
+}
+
+func readPlatformEntries(ctx context.Context, archive *tar.Reader, header PlatformMetadataHeader, directory *os.Root) (platformMetadataContents, error) {
+	var contents platformMetadataContents
+	var permissions []platformMetadataPermissions
+	seen := make(map[string]bool)
+	database := io.Discard
+	var databaseFile *os.File
+	defer func() {
+		if databaseFile != nil {
+			_ = databaseFile.Close()
+		}
+	}()
+	chunk := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return platformMetadataContents{}, err
+		}
+		entry, err := archive.Next()
+		if err != nil {
+			return platformMetadataContents{}, errors.Join(ErrPlatformMetadataIntegrity, err)
+		}
+		if entry.Typeflag != tar.TypeReg || entry.Size < 0 {
+			return platformMetadataContents{}, ErrPlatformMetadataIntegrity
+		}
+		if entry.Name == platformMetadataEnd {
+			break
+		}
+		if entry.Name == platformDatabasePrefix+strconv.Itoa(chunk) && header.Database {
+			if entry.Size == 0 || entry.Size > platformDatabaseChunk {
+				return platformMetadataContents{}, ErrPlatformMetadataIntegrity
+			}
+			if chunk == 0 {
+				if err := checkPlatformDumpSignature(archive, entry.Size); err != nil {
+					return platformMetadataContents{}, err
+				}
+				if directory != nil {
+					databaseFile, err = directory.OpenFile(platformDatabaseFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+					if err != nil {
+						return platformMetadataContents{}, err
+					}
+					database = databaseFile
+				}
+				if _, err := io.WriteString(database, "PGDMP"); err != nil {
+					return platformMetadataContents{}, err
+				}
+				entry.Size -= 5
+				contents.DatabaseBytes += 5
+			}
+			count, err := Copy(ctx, database, archive)
+			if err != nil || count != entry.Size {
+				return platformMetadataContents{}, errors.Join(ErrPlatformMetadataIntegrity, err)
+			}
+			contents.DatabaseBytes += count
+			chunk++
+			continue
+		}
+		name, ok := platformMetadataFileName(entry.Name)
+		if !ok || seen[name] || chunk != 0 || entry.Mode < 0 || entry.Mode > 07777 || entry.Uid < 0 || entry.Gid < 0 {
+			return platformMetadataContents{}, ErrPlatformMetadataIntegrity
+		}
+		seen[name] = true
+		if err := readPlatformConfigFile(ctx, archive, directory, name, entry.Size, header); err != nil {
+			return platformMetadataContents{}, err
+		}
+		if directory != nil {
+			permissions = append(permissions, platformMetadataPermissions{Path: name, UID: entry.Uid, GID: entry.Gid, Mode: entry.Mode})
+		}
+		contents.Files++
+	}
+	if !seen["etc/bbhyper-agent/agent-id"] || !seen["etc/bbhyper/version"] || header.Database != (chunk > 0) {
+		return platformMetadataContents{}, ErrPlatformMetadataIntegrity
+	}
+	if err := validatePlatformMetadataEnd(archive, contents); err != nil {
+		return platformMetadataContents{}, err
+	}
+	if databaseFile != nil {
+		if err := databaseFile.Sync(); err != nil {
+			return platformMetadataContents{}, err
+		}
+		if err := databaseFile.Close(); err != nil {
+			return platformMetadataContents{}, err
+		}
+		databaseFile = nil
+	}
+	if directory != nil {
+		encoded, err := json.Marshal(permissions)
+		if err != nil {
+			return platformMetadataContents{}, err
+		}
+		if err := writeStagedPlatformFile(ctx, directory, "node-permissions.json", bytes.NewReader(encoded), int64(len(encoded))); err != nil {
+			return platformMetadataContents{}, err
+		}
+	}
+	return contents, nil
+}
+
+func platformMetadataFileName(entry string) (string, bool) {
+	name, found := strings.CutPrefix(entry, platformFilePrefix)
+	return name, found && allowedPlatformPath(name)
+}
+
+func validatePlatformMetadataEnd(archive *tar.Reader, observed platformMetadataContents) error {
+	summary, err := io.ReadAll(io.LimitReader(archive, 1025))
+	if err != nil || len(summary) > 1024 {
+		return errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	var expected platformMetadataContents
+	if json.Unmarshal(summary, &expected) != nil || expected != observed {
+		return ErrPlatformMetadataIntegrity
+	}
+	if _, err := archive.Next(); !errors.Is(err, io.EOF) {
+		return errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	return nil
+}
+
+func checkPlatformDumpSignature(archive *tar.Reader, size int64) error {
+	var marker [5]byte
+	if size < int64(len(marker)) {
+		return ErrPlatformMetadataIntegrity
+	}
+	if _, err := io.ReadFull(archive, marker[:]); err != nil || string(marker[:]) != "PGDMP" {
+		return errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	return nil
+}
+
+func readPlatformConfigFile(ctx context.Context, archive *tar.Reader, directory *os.Root, name string,
+	size int64, header PlatformMetadataHeader) error {
+	var expected string
+	switch name {
+	case "etc/bbhyper-agent/agent-id":
+		expected = header.Node
+	case "etc/bbhyper/version":
+		expected = header.PlatformVersion
+	}
+	var input io.Reader = archive
+	if expected != "" {
+		if size > 1024 {
+			return ErrPlatformMetadataIntegrity
+		}
+		value, err := io.ReadAll(archive)
+		if err != nil || string(bytes.TrimSpace(value)) != expected {
+			return errors.Join(ErrPlatformMetadataIntegrity, err)
+		}
+		input = bytes.NewReader(value)
+	}
+	if directory == nil {
+		count, err := Copy(ctx, io.Discard, input)
+		if count != size || err != nil {
+			return errors.Join(ErrPlatformMetadataIntegrity, err)
+		}
+		return nil
+	}
+	return writeStagedPlatformFile(ctx, directory, filepath.Join("node", name), input, size)
+}
+
+func writeStagedPlatformFile(ctx context.Context, directory *os.Root, name string, input io.Reader, size int64) error {
+	if err := directory.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		return err
+	}
+	target, err := directory.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer target.Close()
+	if written, err := Copy(ctx, target, input); err != nil || written != size {
+		return errors.Join(ErrPlatformMetadataIntegrity, err)
+	}
+	if err := target.Sync(); err != nil {
+		return err
+	}
+	return target.Close()
+}

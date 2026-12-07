@@ -14,7 +14,11 @@ func TestNativeBootControlWithoutSystemBus(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_BOOT_CONTROL") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires root on a disposable Linux host with systemd")
 	}
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("/var/lib", "bbhyper-test-boot-control-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-system-bus"))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

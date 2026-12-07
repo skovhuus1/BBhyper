@@ -6,6 +6,9 @@ on:
       - '.github/workflows/platform-metadata.yml'
       - 'backup-engine/platform_metadata*.go'
       - 'backup-engine/s3_*.go'
+      - 'backup-engine/native_*.go'
+      - 'backup-engine/webdav*_linux.go'
+      - 'backend/cmd/bbhyper-compute/backup_linux.go'
       - 'backend/cmd/bbhyper-compute/platform_metadata*.go'
       - 'tests/platform-metadata-*.sh'
       - 'compute-engine/platform_metadata_schedule*.go'
@@ -54,3 +57,9 @@ jobs:
             https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
           chmod 0755 "$minio"
           sudo bash tests/platform-metadata-s3.sh "$RUNNER_TEMP/metadata.test" "$RUNNER_TEMP/bbhyper-compute" "$minio"
+      - name: Afprøv platformbackup til en BBHyper-backupnode
+        run: |
+          sudo env BBHYPER_TEST_METADATA_TIMER="$PWD/tests/platform-metadata-systemd.sh" \
+            BBHYPER_TEST_METADATA_COMPUTE="$RUNNER_TEMP/bbhyper-compute" \
+            "$RUNNER_TEMP/metadata.test" -test.v \
+            -test.run '^Test(NativePlatformMetadataBackupNode|BBHyperBackupNodeCopyAndRecovery|NativeBackupRebootAdmission)$' -test.timeout 2m

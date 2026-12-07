@@ -58,8 +58,8 @@ func TestNativePlatformMetadataMounted(t *testing.T) {
 
 	const generation = "174da942-557c-486d-8065-67308e357459"
 	const interrupted = "64987411-cd6e-4d4a-a409-b9c0321be575"
-	bundle := filepath.Join(share, generation+mountedPlatformMetadataSuffix)
-	incomplete := filepath.Join(share, interrupted+mountedPlatformMetadataSuffix)
+	bundle := filepath.Join(share, generation+platformMetadataBundleSuffix)
+	incomplete := filepath.Join(share, interrupted+platformMetadataBundleSuffix)
 	for _, path := range []string{bundle, incomplete} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("existing fixture backup at %s: %v", path, err)
@@ -147,7 +147,7 @@ func TestNativePlatformMetadataMounted(t *testing.T) {
 		if !bytes.Contains(out, []byte("BBHYPER_METADATA_TIMER_MOUNTED_OK")) {
 			t.Fatalf("the actual metadata timer did not publish and fetch the mounted backup:\n%s", out)
 		}
-		matches, err := filepath.Glob(filepath.Join(share, "*"+mountedPlatformMetadataSuffix))
+		matches, err := filepath.Glob(filepath.Join(share, "*"+platformMetadataBundleSuffix))
 		must(err)
 		if len(matches) != 2 {
 			t.Fatalf("the scheduler did not publish exactly one new generation: %v", matches)

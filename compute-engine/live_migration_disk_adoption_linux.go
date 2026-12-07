@@ -96,7 +96,8 @@ func planLiveMigrationDiskAdoption(journal string, current Definition, input Liv
 	return adoption, nil
 }
 
-func (adoption liveMigrationDiskAdoption) commit(ctx context.Context, journal string, current Definition) error {
+func (adoption liveMigrationDiskAdoption) commit(ctx context.Context, journal string, current Definition, stage func(string)) error {
+	stage("record-disk-adoption")
 	record := adoption.Record
 	name := liveMigrationDiskAdoptionName(record.Request.Handoff.ID)
 	var saved liveMigrationDiskAdoptionRecord
@@ -111,10 +112,12 @@ func (adoption liveMigrationDiskAdoption) commit(ctx context.Context, journal st
 	case saved != record:
 		return ErrLiveMigrationDestination
 	}
+	stage("rename-zvol")
 	disk := record.Reservation.storage()
 	if _, err := disk.Adopt(ctx, record.Reservation.VolumeGUID); err != nil {
 		return err
 	}
+	stage("open-adopted-zvol")
 	device, err := storage.OpenVMVolumeForRead(ctx, adoption.Target.ID, adoption.Target.ZFSVolume, adoption.Target.SystemDiskBytes())
 	if err != nil {
 		return err
@@ -122,6 +125,7 @@ func (adoption liveMigrationDiskAdoption) commit(ctx context.Context, journal st
 	if err := device.Close(); err != nil {
 		return err
 	}
+	stage("persist-disk-definition")
 	if current.Revision() == adoption.Target.Revision() {
 		return SyncDefinitions(journal)
 	}

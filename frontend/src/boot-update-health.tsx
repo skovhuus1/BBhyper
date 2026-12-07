@@ -19,6 +19,7 @@ const checks: Record<string, [string, string]> = {
   network: ["Netværk", "Network"],
   storage: ["Lager og virtualisering", "Storage and virtualization"],
   quorum: ["Klyngemedlemskab", "Cluster membership"],
+  inventory: ["Værtsinventar", "Host inventory"],
 };
 
 const reasons: Record<string, [string, string]> = {
@@ -28,6 +29,7 @@ const reasons: Record<string, [string, string]> = {
   update_health_plan_missing: ["Den klargjorte plan kunne ikke findes.", "The prepared update plan could not be found."],
   update_health_waiting_for_installation: ["Afventer installationens kvittering.", "Waiting for the installation receipt."],
   update_health_waiting_for_boot: ["Afventer bevis for den nye opstart.", "Waiting for evidence of the new boot."],
+  update_health_inventory_unconfirmed: ["Afventer, at management registrerer værtens nye opstart.", "Waiting for management to record the host’s new boot."],
   update_health_wrong_operation: ["Værten rapporterer en anden opdateringsopgave.", "The host reports a different update operation."],
   update_health_install_failed: ["Værten rapporterer en fejl under genstart eller installation.", "The host reports a reboot or installation failure."],
   update_health_install_not_verified: ["Installationskvitteringen kunne ikke matches med pakken.", "The installation receipt could not be matched to the package."],

@@ -119,7 +119,13 @@ boot_probe=$(read_hotplug_guest 0 1 "" one)
 read -r boot_id baseline_kib <<< "$boot_probe"
 edit_hotplug cpu-hotplug vcpus 2
 edit_hotplug memory-hotplug memoryMiB 512
-generation=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["generation"])' < "$temp/network-job")
+generation=$(request -b "$cookiejar" "$origin/api/v1/inventory" | python3 -c '
+import json,re,sys
+host,=(host for host in json.load(sys.stdin)["hosts"] if host["id"] == sys.argv[1])
+group,=(group for group in host["capabilities"]["portGroups"] if group["vlan"] == 203)
+assert group["name"] == "Testnet" and re.fullmatch(r"[a-f0-9]{64}", group.get("generation", "")), group
+print(group["generation"])
+' "$host")
 edit_hotplug network-hotplug adapter "$(printf '{"slot":1,"vlan":203,"generation":"%s","model":"virtio-net-pci"}' "$generation")"
 edit_hotplug data-disks diskGiB 2
 second_disk=$hotplug_operation
@@ -132,9 +138,9 @@ vm=json.load(sys.stdin)
 assert vm["status"]=="running" and vm["actualVcpus"]==2 and vm["installedMemoryMiB"]==512,vm
 assert vm["dataDisks"]==[{"id":sys.argv[1],"slot":1,"sizeGiB":1,"attached":True},{"id":sys.argv[2],"slot":2,"sizeGiB":2,"attached":True}],vm
 nic,=vm["additionalNetworkAdapters"]
-assert nic["slot"]==1 and nic["vlan"]==203,nic
+assert nic["slot"]==1 and nic["vlan"]==203 and nic["generation"]==sys.argv[3],nic
 print(nic["macAddress"])
-' "$first_disk" "$second_disk")
+' "$first_disk" "$second_disk" "$generation")
 expanded_probe=$(read_hotplug_guest 0-1 "$((baseline_kib + 112 * 1024))" "$hotplug_mac" two)
 test "${expanded_probe%% *}" = "$boot_id"
 

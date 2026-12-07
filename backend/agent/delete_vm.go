@@ -35,12 +35,13 @@ func (input VMDeleteInput) Valid() bool {
 }
 
 type VMDeleteResult struct {
-	ID           string                `json:"id"`
-	Disk         string                `json:"disk"`
-	DiskPath     string                `json:"diskPath,omitempty"`
-	DiskVolume   storage.VMVolumeRef   `json:"diskVolume,omitzero"`
-	DiskDataset  string                `json:"diskDataset,omitempty"`
-	TemporaryISO *media.CacheReference `json:"temporaryISO,omitempty"`
+	ID            string                `json:"id"`
+	Disk          string                `json:"disk"`
+	DataDiskCount int                   `json:"dataDiskCount,omitempty"`
+	DiskPath      string                `json:"diskPath,omitempty"`
+	DiskVolume    storage.VMVolumeRef   `json:"diskVolume,omitzero"`
+	DiskDataset   string                `json:"diskDataset,omitempty"`
+	TemporaryISO  *media.CacheReference `json:"temporaryISO,omitempty"`
 }
 
 type deletedVM struct {
@@ -64,6 +65,11 @@ func (record deletedVM) temporaryISO() *media.CacheReference {
 
 func (record deletedVM) result() VMDeleteResult {
 	result := VMDeleteResult{ID: record.Definition.ID, Disk: "absent", TemporaryISO: record.temporaryISO()}
+	for _, disk := range record.Definition.DataDisks {
+		if disk != (compute.VMDataDisk{}) {
+			result.DataDiskCount++
+		}
+	}
 	if record.HadDisk {
 		if record.Input.DiskPolicy == "keep" {
 			result.Disk = "retained"
@@ -114,6 +120,7 @@ func loadDeletedVM(dir, id string) (deletedVM, error) {
 type vmDeletionOperations struct {
 	state            func(context.Context, string) (string, error)
 	inspect          func(string) (compute.ManagedVMState, error)
+	verifyDataDisks  func(compute.Definition) error
 	inspectVolume    func(context.Context, string, storage.VMVolumeRef) (storage.VMVolume, error)
 	checkVolume      func(context.Context, compute.Definition) error
 	removeVolume     func(context.Context, string, storage.VMVolumeRef) error
@@ -135,8 +142,9 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 		var err error
 		result, err = deleteVM(ctx, dir, id, input, vmDeletionOperations{
 			state: compute.PowerState, validateCleanup: compute.VMStateCleanable, cleanup: compute.CleanVMState,
-			inspect:       func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },
-			inspectVolume: storage.ReadVMVolume, checkVolume: compute.CheckZFSSystemDiskDeletion, removeVolume: storage.DestroyVMVolume,
+			inspect:         func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },
+			verifyDataDisks: compute.VerifyRetainedVMDataDisks,
+			inspectVolume:   storage.ReadVMVolume, checkVolume: compute.CheckZFSSystemDiskDeletion, removeVolume: storage.DestroyVMVolume,
 			removeCredential: func(id string) error { return compute.RemoveUbuntuCredential(compute.UbuntuCredentialsDir, id) },
 		})
 		return err
@@ -241,6 +249,11 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 				}
 			}
 		}
+		if input.DiskPolicy == "keep" && current.DataDisks != (compute.VMDataDisks{}) {
+			if err := ops.verifyDataDisks(current); err != nil {
+				return VMDeleteResult{}, VMError{"vm_delete_storage"}
+			}
+		}
 		if err := os.Mkdir(archive, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			return VMDeleteResult{}, err
 		}
@@ -281,6 +294,11 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 	} else if state, err := ops.inspect(id); err != nil || state.Disk != record.HadDisk {
 		return VMDeleteResult{}, VMError{"vm_delete_unknown"}
 	}
+	if input.DiskPolicy == "keep" && record.Definition.DataDisks != (compute.VMDataDisks{}) {
+		if err := ops.verifyDataDisks(record.Definition); err != nil {
+			return VMDeleteResult{}, VMError{"vm_delete_unknown"}
+		}
+	}
 	if record.Definition.UbuntuAutoinstall {
 		if err := ops.removeCredential(id); err != nil {
 			return VMDeleteResult{}, err
@@ -301,7 +319,8 @@ func (c *Client) DeleteVM(ctx context.Context, agentID, id string, input VMDelet
 	if err := c.jsonOperation(ctx, agentID, "/v1/vms/"+id+"/deletion", input, &result); err != nil {
 		return VMDeleteResult{}, err
 	}
-	if result.ID != id || (result.TemporaryISO != nil && !result.TemporaryISO.Valid()) {
+	if result.ID != id || result.DataDiskCount < 0 || result.DataDiskCount > compute.MaxVMDataDiskSlots ||
+		(result.TemporaryISO != nil && !result.TemporaryISO.Valid()) {
 		return VMDeleteResult{}, ErrProtocol
 	}
 	switch {

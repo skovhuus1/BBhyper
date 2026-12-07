@@ -150,6 +150,9 @@ func stoppedExportVM(ctx context.Context, directory, id string) (Definition, err
 	if vm.GuestFirmware.TPM2 {
 		return Definition{}, ErrExportTPM
 	}
+	if vm.DataDisks != (VMDataDisks{}) {
+		return Definition{}, ErrExportDataDisks
+	}
 	power, err := PowerState(ctx, id)
 	if err != nil {
 		return Definition{}, err

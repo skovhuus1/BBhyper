@@ -310,6 +310,14 @@ export function errorText(error: unknown, t: Translate) {
       "The new vCPU count was saved. The host has yet to confirm all the CPUs.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");
     case "vm_edit_unknown": return t("Ændringen kunne ikke bekræftes. Kontrollér konfigurationen på værten.", "The change could not be confirmed. Check the configuration on the host.");
+    case "vm_data_disk_unsupported": return t("Klargør VM’ens diskkontroller efter installationen, før du tilslutter en datadisk under drift.", "Prepare the VM’s disk controller after installation before attaching a data disk while it runs.");
+    case "vm_data_disk_inactive": return t("Vent, til VM’en er stoppet eller kører, før du tilføjer en datadisk.", "Wait until the VM is stopped or running before adding a data disk.");
+    case "vm_data_disk_controller_in_use": return t("Diskkontrolleren bruges af VM’ens datadiske.", "The VM’s data disks use the disk controller.");
+    case "vm_data_disk_conflict": return t("Værten fandt en anden disk med samme disk-id eller diskplads.", "The host found a different disk using the same disk ID or slot.");
+    case "vm_data_disk_slots_full": return t("Alle otte diskpladser er i brug.", "All eight disk slots are in use.");
+    case "vm_data_disk_local_only": return t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.", "Local data disks can be added to VMs with local ownership.");
+    case "vm_data_disk_pending": return t("Disken er klargjort. Værten prøver igen at bekræfte tilslutningen.", "The disk is prepared. The host is retrying attachment confirmation.");
+    case "vm_export_data_disks": return t("Brug en kold VM-backup til at gemme systemdisken og datadiskene.", "Use a cold VM backup to preserve the system disk and data disks.");
     case "invalid_vm_disk_resize": return t("Kontrollér VM-revisionen og den ønskede størrelse i GiB.", "Check the VM revision and the requested capacity in GiB.");
     case "vm_disk_resize_size": return t("Den nye størrelse skal udvide systemdisken.", "The new capacity must extend the system disk.");
     case "vm_disk_resize_running": return t("Start VM’en, før du udvider systemdisken.", "Start the VM before extending its system disk.");

@@ -1,5 +1,12 @@
 # Versionshistorik
 
+## 0.1.0-dev.145
+
+- Reservér ekstra vCPU og RAM under **VM → Indstillinger**, mens VM’en er stoppet. Efter opstart kan du øge tildelingen på en kørende KVM-gæst inden for den gemte reservation.
+- Tilføj en lokal datadisk under **VM → Lager → Datadiske**. Klargjorte VM’er kan få disken tilsluttet under drift. En gentaget opgave bruger samme disk, og diskene bevares ved genstart og indgår i lokal backup af en stoppet VM.
+- Et afbrudt håndtryk med QEMU genopretter forbindelsen, før VM-kommandoen sendes.
+- Planlæg daglig krypteret backup af platformens konfiguration til et registreret lokalt backupmål. Gendannelses-CLI’en kan verificere arkivet offline og pakke konfigurationen samt et eventuelt PostgreSQL-udtræk ud til gennemgang.
+
 ## 0.1.0-dev.144
 
 - Under **VM → Netværk** kan du tilslutte det første eller et ekstra VirtIO-netkort til en kørende, klargjort VM. Vælg portgruppen, og følg tilslutningen fra samme fane.

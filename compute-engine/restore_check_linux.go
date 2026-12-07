@@ -158,6 +158,20 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 	if err != nil {
 		return err
 	}
+	if vm.DataDiskController {
+		args = addQEMUDataDiskController(args)
+	}
+	// The disposable work directory is the only persistent mount in the
+	// restore sandbox. QEMU opens the restored copies from that directory.
+	for _, disk := range vm.DataDisks {
+		if disk == (VMDataDisk{}) {
+			continue
+		}
+		args, err = appendQEMUDataDiskPath(args, disk, filepath.Join(work, disk.fileName()))
+		if err != nil {
+			return err
+		}
+	}
 	mac := network.MAC(vm.ID)
 	args = append(args,
 		"-netdev", "user,id=bbh-test,restrict=on,net=192.0.2.0/24,ipv6=off",

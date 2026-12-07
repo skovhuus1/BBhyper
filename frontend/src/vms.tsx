@@ -814,7 +814,9 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
-  if (job.kind === "vm.edit") return job.request.memoryTargetMiB !== undefined ? t("Justér VM-RAM", "Adjust VM RAM") :
+  if (job.kind === "vm.edit") return job.request.dataDiskGiB !== undefined ? t("Tilføj datadisk", "Add data disk") :
+    job.request.dataDiskController !== undefined ? t("Indstil datadiskcontroller", "Set data disk controller") :
+    job.request.memoryTargetMiB !== undefined ? t("Justér VM-RAM", "Adjust VM RAM") :
     job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
   if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
   if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
@@ -1174,7 +1176,12 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         </dl>}
         {detail.kind === "vm.edit" && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
-          {detail.request.memoryTargetMiB !== undefined ? <>
+          {detail.request.dataDiskGiB !== undefined ? <>
+            <dt>{t("Datadiskens kapacitet", "Data disk capacity")}</dt><dd>{detail.request.dataDiskGiB} GiB</dd>
+          </> : detail.request.dataDiskController !== undefined ? <>
+            <dt>{t("Live-tilslutning af datadiske", "Live data disk attachment")}</dt>
+            <dd>{detail.request.dataDiskController ? t("Klargør", "Prepare") : t("Fjern klargøring", "Remove preparation")}</dd>
+          </> : detail.request.memoryTargetMiB !== undefined ? <>
             <dt>{t("Mål for RAM", "RAM target")}</dt><dd>{detail.request.memoryTargetMiB} MiB</dd>
           </> : detail.request.networkRateOnly ? <>
             <dt>{t("Netkort", "Adapter")}</dt><dd>VIF #{detail.request.networkAdapterSlot ?? 0}</dd>
@@ -1213,12 +1220,16 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         {detail.kind === "vm.delete" && <>
           <dl className="properties">
             <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
-            <dt>{t("Valg for systemdisken", "System disk policy")}</dt>
+            <dt>{t("Valg for VM-diske", "VM disk policy")}</dt>
             <dd>{detail.request.diskPolicy === "delete" ? t("Slet disk og lokal tilstand", "Delete disk and local state") : t("Behold disk", "Keep disk")}</dd>
             {detail.result && <>
               <dt>{t("Systemdisk", "System disk")}</dt>
               <dd>{detail.result.disk === "retained" ? t("Bevaret", "Retained") : detail.result.disk === "removed" ?
                 t("Slettet", "Deleted") : t("Ingen disk fundet", "No disk found")}</dd>
+              {Boolean(detail.result.dataDiskCount) && <>
+                <dt>{t("Datadiske", "Data disks")}</dt>
+                <dd>{detail.result.dataDiskCount} · {detail.request.diskPolicy === "delete" ? t("Slettet", "Deleted") : t("Bevaret", "Retained")}</dd>
+              </>}
               {detail.result.diskPath && <><dt>{t("Sti på værten", "Path on host")}</dt><dd className="mono digest">{detail.result.diskPath}</dd></>}
               {detail.result.diskDataset && <><dt>OpenZFS</dt><dd className="mono digest">{detail.result.diskDataset}</dd></>}
             </>}

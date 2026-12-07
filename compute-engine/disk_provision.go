@@ -17,7 +17,11 @@ var ErrDiskCapacity = errors.New("insufficient space to create the system disk")
 // DiskCapacityExitCode carries a capacity refusal across the VM systemd unit.
 const DiskCapacityExitCode = 75
 
-func provisionDisk(ctx context.Context, disk string, size uint64) (err error) {
+func provisionDisk(ctx context.Context, disk string, size uint64) error {
+	return provisionDiskWithSetup(ctx, disk, size, nil)
+}
+
+func provisionDiskWithSetup(ctx context.Context, disk string, size uint64, prepare func(*os.File) error) (err error) {
 	defer func() {
 		if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
 			err = fmt.Errorf("%w: %w", ErrDiskCapacity, err)
@@ -57,6 +61,11 @@ func provisionDisk(ctx context.Context, disk string, size uint64) (err error) {
 			return capacityErr
 		}
 		return fmt.Errorf("create VM disk: %w: %s", err, message)
+	}
+	if prepare != nil {
+		if err := prepare(temp); err != nil {
+			return err
+		}
 	}
 	if err := temp.Sync(); err != nil {
 		return err

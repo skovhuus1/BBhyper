@@ -1075,6 +1075,8 @@ bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTA
 
 Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
 
+Planlæg platformbackup på den vært, hvor quorumadministratorens legitimationsoplysninger er registreret, for at medtage et snapshot af den aktive klyngetilstand. BBHyper henter snapshot fra klyngens aktuelle leder over den registrerede mTLS-forbindelse og verificerer etcd’s checksum. Hvis quorum eller lederskab ikke kan bekræftes, afbryder tjenesten den generation og prøver igen. Kvitteringen angiver `quorum` og `quorumBytes`, når arkivet indeholder et snapshot.
+
 For et registreret lokalt backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
 
 ```bash
@@ -1134,13 +1136,15 @@ bbhyper-compute metadata fetch-backup-node --backup-node "$NODE_EXPORT_ID" --id 
   --sha256 "$SHA256" --output "$ARKIV"
 ```
 
-Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
+Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json`, et eventuelt PostgreSQL-udtræk i `management.pgcustom` og et eventuelt quorumsnapshot i `quorum.etcd.db`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash
 bbhyper-compute metadata verify --input "$ARKIV" --sha256 "$SHA256" --identity-file "$PRIVAT_NØGLE"
 bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
   --identity-file "$PRIVAT_NØGLE" --output "$NY_GENDANNELSESMAPPE"
 ```
+
+Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `etcdutl snapshot restore` kontrollerer checksummen og tildeler den gendannede instans en ny identitet. Gennemgå de gendannede ejerskabsdata, og bekræft lageridentitet, aktuel ejer og fencing før en produktionsgenaktivering. [etcd-gendannelse](https://etcd.io/docs/v3.6/op-guide/recovery/)
 
 ## Lokal VM-backup og gendannelse
 

@@ -58,7 +58,7 @@ func CaptureS3PlatformMetadata(ctx context.Context, repository, generation strin
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
 	if generation == "" {
-		generation = scheduledPlatformMetadataID(header.Node, repository, recipient.String(), time.Now())
+		generation = scheduledPlatformMetadataID(header, repository, recipient.String(), time.Now())
 	}
 	return captureS3PlatformMetadata(ctx, ManagedRepositoriesDir, "/", repository, generation, header, recipient, dump)
 }
@@ -108,7 +108,7 @@ func (r *s3Repository) capturePlatformMetadata(source, generation string, header
 		if err != nil {
 			return s3PlatformMetadataIndex{}, err
 		}
-		if index.Node != header.Node || index.Recipient != recipient.String() {
+		if index.Node != header.Node || index.Quorum != header.Quorum || index.Recipient != recipient.String() {
 			return s3PlatformMetadataIndex{}, ErrPlatformMetadataIntegrity
 		}
 		if err := r.copyPlatformMetadataArchive(index, io.Discard); err != nil {

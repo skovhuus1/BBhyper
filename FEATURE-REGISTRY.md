@@ -1314,7 +1314,7 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Daglig krypteret backup til lokale mål, registreret SFTP, NFS, SMB, S3 eller en BBHyper-backupnode samt offline-klargøring er afprøvet. Øvrige metadata-mål og genaktivering på en geninstalleret vært afventer.
+- Test — Daglig krypteret backup til lokale og registrerede netværksmål er afprøvet. Klyngens quorumsnapshot er gendannet i en uafhængig etcd-instans. Fuld genaktivering på en geninstalleret vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
@@ -1327,6 +1327,7 @@ Backup af hele platformens konfiguration.
 - Verifikationsbevis — Gamer-pc’en brugte et registreret NFS 4.2-mål og et krypteret SMB 3.1.1-mål med Samba. Den rigtige systemd-timer publicerede én generation pr. mål ved genforsøg. CLI’en hentede, verificerede og dekrypterede begge kopier. Prøverne afviste afbrudt publicering, ændrede bytes og ændret kvittering.
 - Verifikationsbevis — På Gamer-pc’en verificerede en TLS-forbindelse til MinIO multipart-upload, samtidige genforsøg, afbrudt overførsel og gendannelse fra en betroet kvittering. Med Object Lock overlevede den beskyttede generation en slettemarkør. Den faktiske systemd-timer publicerede én S3-generation ved to gennemførte kørsler.
 - Verifikationsbevis — Gamer-pc’en afprøvede backupnodens TLS-modtager, eksporttoken og lagergrænse. Samme backup kunne hentes efter genforsøg fra en selvstændig registrering. Modtageren afviste overskrivning og et token fra en anden eksport. CLI’en afviste ændrede bytes og verificerede en daglig generation oprettet af den faktiske systemd-timer.
+- Verifikationsbevis — Gamer-PC’en tog et krypteret snapshot fra en autentificeret quorumleder med to af tre medlemmer tilgængelige. Både etcd 3.5.16 og 3.6.16 bevarede VM’ens ejerskab efter gendannelse i en uafhængig instans. Prøven afviste en ny generation, da kun én stemme var tilbage.
 
 **Acceptkriterier**
 

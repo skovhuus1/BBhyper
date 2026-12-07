@@ -37,7 +37,8 @@ type RepositoryMetadataReceipt struct {
 func (receipt RepositoryMetadataReceipt) validFor(repository, generation string) bool {
 	return receipt.PlatformMetadataHeader.valid() && receipt.Generation == generation && receipt.Repository == repository &&
 		receipt.Recipient != "" && !receipt.CapturedAt.IsZero() && receipt.Files >= 2 && receipt.DatabaseBytes >= 0 &&
-		receipt.Database == (receipt.DatabaseBytes > 0) && digestPattern.MatchString(receipt.SHA256)
+		receipt.Database == (receipt.DatabaseBytes > 0) && ((receipt.Quorum && validPlatformQuorumSize(receipt.QuorumBytes)) ||
+		(!receipt.Quorum && receipt.QuorumBytes == 0)) && digestPattern.MatchString(receipt.SHA256)
 }
 
 func CaptureRegisteredPlatformMetadata(ctx context.Context, repositoryID, generation string,
@@ -57,12 +58,16 @@ func CaptureScheduledPlatformMetadata(ctx context.Context, repository string, re
 	if recipient == nil {
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
-	generation := scheduledPlatformMetadataID(header.Node, repository, recipient.String(), now)
+	generation := scheduledPlatformMetadataID(header, repository, recipient.String(), now)
 	return captureRegisteredPlatformMetadata(ctx, repository, generation, header, recipient, dump)
 }
 
-func scheduledPlatformMetadataID(node, repository, recipient string, now time.Time) string {
-	digest := sha256.Sum256([]byte("bbhyper-platform-backup-v1\x00" + node + "\x00" + repository + "\x00" + recipient + "\x00" + now.UTC().Format(time.DateOnly)))
+func scheduledPlatformMetadataID(header PlatformMetadataHeader, repository, recipient string, now time.Time) string {
+	namespace := "bbhyper-platform-backup-v1"
+	if header.Quorum {
+		namespace = "bbhyper-platform-backup-v2"
+	}
+	digest := sha256.Sum256([]byte(namespace + "\x00" + header.Node + "\x00" + repository + "\x00" + recipient + "\x00" + now.UTC().Format(time.DateOnly)))
 	digest[6] = digest[6]&0x0f | 0x80
 	digest[8] = digest[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])
@@ -208,7 +213,11 @@ func (r *Repository) capturePlatformMetadata(ctx context.Context, source, reposi
 		if err != nil {
 			return RepositoryMetadataReceipt{}, err
 		}
-		return readPlatformRepositoryGeneration(ctx, shelf, repositoryID, generation, header.Node, recipient.String())
+		receipt, err := readPlatformRepositoryGeneration(ctx, shelf, repositoryID, generation, header.Node, recipient.String())
+		if err == nil && receipt.Quorum != header.Quorum {
+			return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
+		}
+		return receipt, err
 	}
 	capacity, err := r.capacityLimit()
 	if err != nil {

@@ -119,7 +119,7 @@ func readPlatformMetadata(ctx context.Context, input, digest string, directory *
 		return PlatformMetadataReceipt{}, errors.Join(ErrPlatformMetadataIntegrity, err)
 	}
 	return PlatformMetadataReceipt{PlatformMetadataHeader: header, SHA256: hex.EncodeToString(expected),
-		Files: contents.Files, DatabaseBytes: contents.DatabaseBytes}, nil
+		Files: contents.Files, DatabaseBytes: contents.DatabaseBytes, QuorumBytes: contents.QuorumBytes}, nil
 }
 
 func readPlatformEntries(ctx context.Context, archive *tar.Reader, header PlatformMetadataHeader, directory *os.Root) (platformMetadataContents, error) {
@@ -127,13 +127,10 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 	var permissions []platformMetadataPermissions
 	seen := make(map[string]bool)
 	database := io.Discard
-	var databaseFile *os.File
-	defer func() {
-		if databaseFile != nil {
-			_ = databaseFile.Close()
-		}
-	}()
-	chunk := 0
+	var databaseFile, quorumFile *os.File
+	quorumDigest := newPlatformQuorumDigest()
+	var quorum io.Writer = quorumDigest
+	chunk, quorumChunk := 0, 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return platformMetadataContents{}, err
@@ -148,7 +145,7 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 		if entry.Name == platformMetadataEnd {
 			break
 		}
-		if entry.Name == platformDatabasePrefix+strconv.Itoa(chunk) && header.Database {
+		if entry.Name == platformDatabasePrefix+strconv.Itoa(chunk) && header.Database && quorumChunk == 0 {
 			if entry.Size == 0 || entry.Size > platformDatabaseChunk {
 				return platformMetadataContents{}, ErrPlatformMetadataIntegrity
 			}
@@ -161,6 +158,7 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 					if err != nil {
 						return platformMetadataContents{}, err
 					}
+					defer databaseFile.Close()
 					database = databaseFile
 				}
 				if _, err := io.WriteString(database, "PGDMP"); err != nil {
@@ -177,8 +175,28 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 			chunk++
 			continue
 		}
+		if entry.Name == platformQuorumPrefix+strconv.Itoa(quorumChunk) && header.Quorum && header.Database == (chunk > 0) {
+			if entry.Size == 0 || entry.Size > platformDatabaseChunk {
+				return platformMetadataContents{}, ErrPlatformMetadataIntegrity
+			}
+			if quorumChunk == 0 && directory != nil {
+				quorumFile, err = directory.OpenFile(platformQuorumFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+				if err != nil {
+					return platformMetadataContents{}, err
+				}
+				defer quorumFile.Close()
+				quorum = io.MultiWriter(quorumFile, quorumDigest)
+			}
+			count, err := Copy(ctx, quorum, archive)
+			if err != nil || count != entry.Size {
+				return platformMetadataContents{}, errors.Join(ErrPlatformMetadataIntegrity, err)
+			}
+			contents.QuorumBytes += count
+			quorumChunk++
+			continue
+		}
 		name, ok := platformMetadataFileName(entry.Name)
-		if !ok || seen[name] || chunk != 0 || entry.Mode < 0 || entry.Mode > 07777 || entry.Uid < 0 || entry.Gid < 0 {
+		if !ok || seen[name] || chunk != 0 || quorumChunk != 0 || entry.Mode < 0 || entry.Mode > 07777 || entry.Uid < 0 || entry.Gid < 0 {
 			return platformMetadataContents{}, ErrPlatformMetadataIntegrity
 		}
 		seen[name] = true
@@ -190,20 +208,19 @@ func readPlatformEntries(ctx context.Context, archive *tar.Reader, header Platfo
 		}
 		contents.Files++
 	}
-	if !seen["etc/bbhyper-agent/agent-id"] || !seen["etc/bbhyper/version"] || header.Database != (chunk > 0) {
+	if !seen["etc/bbhyper-agent/agent-id"] || !seen["etc/bbhyper/version"] || header.Database != (chunk > 0) ||
+		header.Quorum != (quorumChunk > 0) || header.Quorum && !quorumDigest.valid() {
 		return platformMetadataContents{}, ErrPlatformMetadataIntegrity
 	}
 	if err := validatePlatformMetadataEnd(archive, contents); err != nil {
 		return platformMetadataContents{}, err
 	}
-	if databaseFile != nil {
-		if err := databaseFile.Sync(); err != nil {
-			return platformMetadataContents{}, err
+	for _, file := range []*os.File{databaseFile, quorumFile} {
+		if file != nil {
+			if err := errors.Join(file.Sync(), file.Close()); err != nil {
+				return platformMetadataContents{}, err
+			}
 		}
-		if err := databaseFile.Close(); err != nil {
-			return platformMetadataContents{}, err
-		}
-		databaseFile = nil
 	}
 	if directory != nil {
 		encoded, err := json.Marshal(permissions)

@@ -36,7 +36,7 @@ func CaptureNativePlatformMetadata(ctx context.Context, repository, generation s
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
 	if generation == "" {
-		generation = scheduledPlatformMetadataID(header.Node, repository, recipient.String(), time.Now())
+		generation = scheduledPlatformMetadataID(header, repository, recipient.String(), time.Now())
 	}
 	return captureNativePlatformMetadata(ctx, ManagedRepositoriesDir, "/", repository, generation, header, recipient, dump)
 }
@@ -86,7 +86,7 @@ func (r *webDAVRepository) captureNativePlatformMetadata(source, generation stri
 		if err != nil {
 			return RepositoryMetadataReceipt{}, err
 		}
-		if receipt.Node != header.Node || receipt.Recipient != recipient.String() {
+		if receipt.Node != header.Node || receipt.Quorum != header.Quorum || receipt.Recipient != recipient.String() {
 			return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 		}
 		return receipt, nil

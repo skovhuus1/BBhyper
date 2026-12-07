@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"virtualization-platform/backup-engine"
 )
 
 func ListRecoveryDiskFilesystems(ctx context.Context, source RecoveryDiskAnalysisRequest) ([]BackupFilesystem, error) {
@@ -45,8 +47,7 @@ func recoveryDiskGuestReader(ctx context.Context, source RecoveryDiskAnalysisReq
 		if err != nil {
 			return err
 		}
-		guestDisk := guestRecoveryDisk{format: "raw", socketDirectory: view.work}
-		err = runGuestRecovery(operation, guestDisk, operations, consume)
+		err = runGuestRecovery(operation, view.work, operations, consume)
 		view.Close()
 		if err != nil {
 			return err
@@ -62,7 +63,33 @@ func recoveryDiskGuestReader(ctx context.Context, source RecoveryDiskAnalysisReq
 }
 
 func BrowseRecoveryDisk(ctx context.Context, query RecoveryDiskFileQuery) (RecoveryDiskFilePage, error) {
-	return browseRecoveryDisk(query, recoveryDiskGuestReader(ctx, query.Source, DefinitionsDir, "/var/lib", "/run"))
+	return browseRecoveryDisk(query, recoveryQueryReader(ctx, query))
+}
+
+func recoveryQueryReader(ctx context.Context, query RecoveryDiskFileQuery) guestRecoveryReader {
+	if query.Backup == nil {
+		return recoveryDiskGuestReader(ctx, query.Source, DefinitionsDir, "/var/lib", "/run")
+	}
+	source := *query.Backup
+	return func(operations []string, consume func(io.Reader) error) error {
+		repository, err := backup.OpenRegisteredRepository(source.RepositoryID)
+		if err != nil {
+			return errors.Join(backup.ErrManagedRepository, err)
+		}
+		defer repository.Close()
+		point, err := repository.OpenPoint(source.PointID)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && !errors.Is(err, backup.ErrIntegrity) {
+				return ErrRecoveryBackupPointMissing
+			}
+			return err
+		}
+		defer point.Close()
+		if point.SHA256 != source.ManifestSHA256 {
+			return backup.ErrIntegrity
+		}
+		return readGuestBackup(ctx, point, operations, consume)
+	}
 }
 
 func RecoveryDiskFileBrowserReady() bool {

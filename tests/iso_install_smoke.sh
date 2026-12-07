@@ -265,7 +265,7 @@ PYTHON
 first_f2_sent=false
 second_f2_sent=false
 # Includes the graphical guest's first boot and the ordered guest boots after restart.
-installed_timeout=810
+installed_timeout=990
 if [[ -n $hotplug_guest ]]; then installed_timeout=1080; fi
 for ((waited=0; waited<installed_timeout; waited+=2)); do
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result" 2>/dev/null; then
@@ -394,6 +394,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
             grep -F 'BBHYPER_INSTALLED_RECOVERY_PARTITION_ANALYSIS_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_RECOVERY_FILE_BROWSER_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_RECOVERY_FILE_DOWNLOAD_OK' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_BACKUP_POINT_FILE_DOWNLOAD_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_RECOVERY_DISK_IMPORT_OK' "$work/installed.log"
             if [[ -n $graphical_guest ]]; then
                 grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"

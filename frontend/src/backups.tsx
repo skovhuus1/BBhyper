@@ -4,11 +4,13 @@ import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 import { RepositorySetup } from "./backup-repository-setup";
 import { NativeBackupNode } from "./native-backup-node";
+import RecoveryFileBrowser from "./recovery-file-browser";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
+  fileRecoveryAvailable?: boolean;
 };
 type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
@@ -196,6 +198,10 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       </div>}
       {points?.data && <Pagination offset={pointOffset} next={points.data.nextOffset}
         onOffset={value => { setPointOffset(value); setPointId(""); setReportOffset(0); }} t={t} />}
+      {canRestore && csrf && point?.manifestSha256 && host && <BackupPointFiles
+        key={pointURL + "/" + point.id + "/" + point.manifestSha256}
+        pointPath={pointURL + "/" + point.id} name={point.vmName || point.vmId || point.id} manifestSha256={point.manifestSha256}
+        available={!!host.fileRecoveryAvailable} csrf={csrf} t={t} />}
     </section>}
     {host && <BackupCheckSchedules key={host.id} host={host} repositories={repositories?.data?.repositories ?? []}
       points={points?.data?.points ?? []} selectedPoint={point} repositoryId={repo?.id}
@@ -235,6 +241,29 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       </div>}
       {reports?.data && <Pagination offset={reportOffset} next={reports.data.nextOffset} onOffset={setReportOffset} t={t} />}
     </section>}
+  </>;
+}
+
+function BackupPointFiles({ pointPath, name, manifestSha256, available, csrf, t }: {
+  pointPath: string; name: string; manifestSha256: string; available: boolean; csrf: string; t: Translate;
+}) {
+  const [open, setOpen] = useState(false);
+  const action = useRef<HTMLButtonElement>(null);
+  if (!available) {
+    return <p className="field-note">
+      {t("Filgendannelse er ikke tilgængelig på værten. Kontrollér at den er online og opdateret.",
+        "File recovery is unavailable on the host. Check that it is online and up to date.")}
+    </p>;
+  }
+  return <>
+    <button ref={action} type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      {t("Gennemse filer", "Browse files")}
+    </button>
+    {open && <RecoveryFileBrowser source={{pointPath, name, manifestSha256}} csrf={csrf} canDownload t={t}
+      onClose={() => {
+        setOpen(false);
+        action.current?.focus();
+      }} />}
   </>;
 }
 

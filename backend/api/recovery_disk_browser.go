@@ -6,16 +6,51 @@ import (
 	"time"
 
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 )
+
+func readRecoveryFileQuery(w http.ResponseWriter, r *http.Request) (compute.RecoveryDiskFileQuery, bool) {
+	var query compute.RecoveryDiskFileQuery
+	repository := r.PathValue("repository")
+	if repository == "" {
+		if !decodeBody(w, r, &query, 12<<10) {
+			return query, false
+		}
+		if query.Backup != nil {
+			writeError(w, http.StatusBadRequest, "invalid_recovery_disk_files", "Select an observed recovery disk.")
+			return query, false
+		}
+		return query, true
+	}
+	var selected struct {
+		ManifestSHA256 string `json:"manifestSha256"`
+		Action         string `json:"action"`
+		Device         string `json:"device,omitempty"`
+		PathBase64     string `json:"pathBase64,omitempty"`
+		Offset         int    `json:"offset,omitempty"`
+	}
+	if !decodeBody(w, r, &selected, 12<<10) {
+		return query, false
+	}
+	query = compute.RecoveryDiskFileQuery{
+		Backup: &backup.VerificationRequest{RepositoryID: repository, PointID: r.PathValue("point"), ManifestSHA256: selected.ManifestSHA256},
+		Action: selected.Action, Device: selected.Device, PathBase64: selected.PathBase64, Offset: selected.Offset,
+	}
+	if !query.Valid() {
+		writeError(w, http.StatusBadRequest, "invalid_backup_file_query", "Select a recovery point with its manifest digest and a valid guest location.")
+		return query, false
+	}
+	return query, true
+}
 
 func (s *Server) browseRecoveryDisk(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, "backups.restore")
 	if !ok {
 		return
 	}
-	var query compute.RecoveryDiskFileQuery
-	if !decodeBody(w, r, &query, 12<<10) {
+	query, ok := readRecoveryFileQuery(w, r)
+	if !ok {
 		return
 	}
 	host := r.PathValue("id")
@@ -32,6 +67,9 @@ func (s *Server) browseRecoveryDisk(w http.ResponseWriter, r *http.Request) {
 	}
 	var failure agent.VMError
 	if errors.As(err, &failure) {
+		if query.Backup != nil && writeBackupFileError(w, failure.Code) {
+			return
+		}
 		switch failure.Code {
 		case "host_not_found":
 			writeError(w, http.StatusNotFound, failure.Code, "The host was not found.")
@@ -49,8 +87,26 @@ func (s *Server) browseRecoveryDisk(w http.ResponseWriter, r *http.Request) {
 	}
 	var response *agent.HTTPError
 	if errors.As(err, &response) && response.Status == http.StatusNotFound {
+		if query.Backup != nil {
+			writeError(w, http.StatusConflict, "backup_file_recovery_unsupported", "The agent does not support browsing files from backups.")
+			return
+		}
 		writeError(w, http.StatusConflict, "recovery_disk_files_unsupported", "The agent does not support browsing recovery disks.")
 		return
 	}
 	s.internalError(w, "browse recovery disk", err)
+}
+
+func writeBackupFileError(w http.ResponseWriter, code string) bool {
+	switch code {
+	case "backup_catalog_integrity":
+		writeError(w, http.StatusConflict, code, "The recovery metadata or disk could not be verified.")
+	case "backup_catalog_missing":
+		writeError(w, http.StatusNotFound, code, "The recovery point is no longer available.")
+	case "backup_repository_unavailable":
+		writeError(w, http.StatusServiceUnavailable, code, "The registered backup repository is unavailable.")
+	default:
+		return false
+	}
+	return true
 }

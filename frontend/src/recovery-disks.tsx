@@ -54,7 +54,7 @@ export default function RecoveryDisks({ hostId, current, capacity, t, csrf, anal
       }} />}
     {current && fileDisk && fileCSRF && <RecoveryFileBrowser
       key={fileDisk.vmId + "/" + fileDisk.diskId + "/" + fileDisk.revision}
-      hostId={hostId} disk={fileDisk} csrf={fileCSRF} canDownload={canDownloadFiles} t={t}
+      source={{hostId, disk: fileDisk}} csrf={fileCSRF} canDownload={canDownloadFiles} t={t}
       onClose={() => {
         setFileDisk(undefined);
         fileAction.current?.focus();

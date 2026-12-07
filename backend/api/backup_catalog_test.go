@@ -108,6 +108,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var preparedDownload atomic.Pointer[compute.RecoveryDownload]
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
+	pointSource := backup.VerificationRequest{RepositoryID: repositoryID, PointID: pointID, ManifestSHA256: manifestDigest}
+	var backupFileRequests atomic.Int32
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
 	retentionJobID, protectionJobID, collectionJobID := compute.NewID(), compute.NewID(), compute.NewID()
 	var resumeRetention atomic.Bool
@@ -153,6 +155,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
 				VMRestoreNetworkMapping: true,
+				BackupFileRecovery:      true,
 				VMBackupCheckSchedule:   true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
@@ -184,14 +187,24 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				Version: 3, VirtualBytes: 1 << 30}, nil
 		},
 		BrowseRecoveryDisk: func(_ context.Context, id string, query compute.RecoveryDiskFileQuery) (compute.RecoveryDiskFilePage, error) {
-			if id != agentID || query.Source != recoveryAnalysis {
+			if query.Backup != nil {
+				backupFileRequests.Add(1)
+				if id != agentID || *query.Backup != pointSource {
+					return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "backup_catalog_integrity"}
+				}
+			} else if id != agentID || query.Source != recoveryAnalysis {
 				return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
 			}
 			return compute.RecoveryDiskFilePage{Action: query.Action,
 				Filesystems: []compute.BackupFilesystem{{Device: "/dev/sda1", Type: "ext4"}}}, nil
 		},
 		PrepareRecoveryDownload: func(_ context.Context, id string, input compute.RecoveryDownloadRequest) (compute.RecoveryDownload, error) {
-			if id != agentID || input.Query.Source != recoveryAnalysis {
+			if source := input.Query.Backup; source != nil {
+				backupFileRequests.Add(1)
+				if id != agentID || *source != pointSource {
+					return compute.RecoveryDownload{}, agent.VMError{Code: "backup_catalog_integrity"}
+				}
+			} else if id != agentID || input.Query.Source != recoveryAnalysis {
 				return compute.RecoveryDownload{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
 			}
 			result := compute.RecoveryDownload{ID: input.ID, Name: "bevis.bin",
@@ -488,7 +501,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
 	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable ||
-		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable || !hosts[0].RetentionAvailable {
+		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable || !hosts[0].RetentionAvailable ||
+		!hosts[0].FileRecoveryAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -554,6 +568,23 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	if !filePage.ValidFor(browse) || len(filePage.Filesystems) != 1 || filePage.Filesystems[0].Device != "/dev/sda1" {
 		t.Fatalf("the node file browser was not delivered by mTLS: %+v", filePage)
 	}
+	backupFilePath := catalogURL + "/" + repositoryID + "/points/" + pointID
+	backupBrowseURL := backupFilePath + "/files"
+	backupExportURL := backupFilePath + "/file-export"
+	browsePoint := map[string]string{"manifestSha256": manifestDigest, "action": "filesystems"}
+	postPath(backupBrowseURL, backupSession, browsePoint, false, http.StatusForbidden)
+	postPath(backupBrowseURL, readOnlySession, browsePoint, true, http.StatusForbidden)
+	postPath(backupBrowseURL, otherSession, browsePoint, true, http.StatusNotFound)
+	postPath(backupBrowseURL, backupSession, map[string]string{"action": "filesystems"}, true, http.StatusBadRequest)
+	postPath(browseURL, backupSession, compute.RecoveryDiskFileQuery{Backup: &pointSource, Action: "filesystems"}, true, http.StatusBadRequest)
+	if backupFileRequests.Load() != 0 {
+		t.Fatal("an invalid or unauthorized backup file request reached the host")
+	}
+	postPath(backupBrowseURL, backupSession, map[string]string{"manifestSha256": stale.Revision, "action": "filesystems"}, true, http.StatusConflict)
+	must(json.Unmarshal(mutate(http.MethodPost, backupBrowseURL, backupSession, browsePoint, true, http.StatusOK), &filePage))
+	if !filePage.ValidFor(compute.RecoveryDiskFileQuery{Backup: &pointSource, Action: "filesystems"}) || backupFileRequests.Load() != 2 {
+		t.Fatalf("the selected backup file browser was not delivered by mTLS: %+v", filePage)
+	}
 	if s.redis != nil {
 		exportURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-file-export"
 		query := compute.RecoveryDiskFileQuery{Source: recoveryAnalysis, Action: "entry", Device: "/dev/sda1",
@@ -587,6 +618,19 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		must(s.redis.Del(ctx, recoveryGrantKey(owner, backupSession, prepared.ID)).Err())
 		read(downloadURL, backupSession, http.StatusNotFound)
+
+		exportPoint := map[string]string{"manifestSha256": manifestDigest, "action": query.Action,
+			"device": query.Device, "pathBase64": query.PathBase64}
+		postPath(backupExportURL, backupSession, exportPoint, false, http.StatusForbidden)
+		postPath(backupExportURL, readOnlySession, exportPoint, true, http.StatusForbidden)
+		postPath(backupExportURL, otherSession, exportPoint, true, http.StatusNotFound)
+		must(json.Unmarshal(mutate(http.MethodPost, backupExportURL, backupSession, exportPoint, true, http.StatusCreated), &prepared))
+		downloadURL = "/api/v1/recovery-files/" + prepared.ID
+		read(downloadURL, secondBackupSession, http.StatusNotFound)
+		read(downloadURL, otherSession, http.StatusNotFound)
+		if file := read(downloadURL, backupSession, http.StatusOK); !bytes.Equal(file, downloadContent) || backupFileRequests.Load() != 3 {
+			t.Fatal("backup file delivery changed the file or accepted an unauthorized preparation")
+		}
 	}
 	connectionURL, registrationURL := catalogURL+"/s3/test", catalogURL+"/s3"
 	postPath(connectionURL, setupSession, s3Connection, false, http.StatusForbidden)

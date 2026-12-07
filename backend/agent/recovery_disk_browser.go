@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	RecoveryDiskBrowseTimeout = 2 * time.Minute
+	RecoveryDiskBrowseTimeout = 4 * time.Minute
 	recoveryFileResultLimit   = 1 << 20
 )
 
@@ -33,8 +33,12 @@ func (l Linux) BrowseRecoveryDisk(ctx context.Context, _ string, query compute.R
 		if result.Page != nil && result.ErrorCode == "" && result.Page.ValidFor(query) {
 			return *result.Page, nil
 		}
-		if result.Page == nil && (result.ErrorCode == "recovery_disk_analysis_changed" || result.ErrorCode == "recovery_disk_files_format") {
-			return compute.RecoveryDiskFilePage{}, VMError{result.ErrorCode}
+		if result.Page == nil {
+			switch result.ErrorCode {
+			case "recovery_disk_analysis_changed", "recovery_disk_files_format", "backup_catalog_integrity",
+				"backup_catalog_missing", "backup_repository_unavailable":
+				return compute.RecoveryDiskFilePage{}, VMError{result.ErrorCode}
+			}
 		}
 	}
 	return compute.RecoveryDiskFilePage{}, VMError{"recovery_disk_files_unavailable"}
@@ -61,7 +65,11 @@ func (c *Client) BrowseRecoveryDisk(ctx context.Context, agentID string, query c
 	}
 	ctx, cancel := context.WithTimeout(ctx, RecoveryDiskBrowseTimeout+2*time.Second)
 	defer cancel()
-	request, err := c.operationRequest(ctx, agentID, "/v1/storage/"+agentID+"/recovery-disk-files", query)
+	route := "/recovery-disk-files"
+	if query.Backup != nil {
+		route = "/backup-point-files"
+	}
+	request, err := c.operationRequest(ctx, agentID, "/v1/storage/"+agentID+route, query)
 	if err != nil {
 		return page, err
 	}

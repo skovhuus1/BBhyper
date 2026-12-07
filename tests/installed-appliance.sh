@@ -1869,7 +1869,7 @@ print(json.dumps({"action": "filesystems", "source": {"vmId": disk["vmId"], "rev
 PY
     )
     file_browse_url="$origin/api/v1/hosts/$host/storage/recovery-disk-files"
-    network_request --max-time 126 --data-binary "$file_browse_body" "$file_browse_url" > "$temp/recovery-filesystems"
+    network_request --max-time 246 --data-binary "$file_browse_body" "$file_browse_url" > "$temp/recovery-filesystems"
     file_directory_body=$(python3 - "$temp/recovery-filesystems" "$file_browse_body" <<'PY'
 import json
 import sys
@@ -1882,7 +1882,7 @@ print(json.dumps({"action": "directory", "source": json.loads(sys.argv[2])["sour
                   "device": filesystem["device"], "pathBase64": "Lw=="}))
 PY
     )
-    network_request --max-time 126 --data-binary "$file_directory_body" "$file_browse_url" > "$temp/recovery-directory"
+    network_request --max-time 246 --data-binary "$file_directory_body" "$file_browse_url" > "$temp/recovery-directory"
     python3 - "$temp/recovery-directory" <<'PY'
 import json
 import sys
@@ -1940,7 +1940,7 @@ PY
         'import json,sys; print(next(row["manifestSha256"] for row in json.load(sys.stdin)["points"] if row["id"] == sys.argv[1] and row["readable"]))' "$backup_file_point")
     backup_file_base="$backup_file_catalog/$backup_file_point"
     printf '{"manifestSha256":"%s","action":"filesystems"}' "$backup_file_manifest" > "$temp/backup-file-query"
-    network_request --max-time 126 --data-binary "@$temp/backup-file-query" "$backup_file_base/files" > "$temp/backup-file-filesystems"
+    network_request --max-time 246 --data-binary "@$temp/backup-file-query" "$backup_file_base/files" > "$temp/backup-file-filesystems"
     python3 - "$temp/backup-file-filesystems" "$backup_file_manifest" > "$temp/backup-file-export" <<'PY'
 import base64
 import json
@@ -1952,7 +1952,7 @@ assert report["action"] == "filesystems" and filesystem["type"] == "ext4", repor
 print(json.dumps({"action": "entry", "manifestSha256": sys.argv[2], "device": filesystem["device"],
                   "pathBase64": base64.b64encode(b"/proof.txt").decode()}))
 PY
-    network_request --max-time 200 --data-binary "@$temp/backup-file-export" "$backup_file_base/file-export" > "$temp/backup-file-receipt"
+    network_request --max-time 246 --data-binary "@$temp/backup-file-export" "$backup_file_base/file-export" > "$temp/backup-file-receipt"
     backup_file_download=$(python3 - "$temp/backup-file-receipt" "$temp/recovery-tree/proof.txt" <<'PY'
 import hashlib
 import json

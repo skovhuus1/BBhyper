@@ -271,6 +271,8 @@ Kør `BBHYPER_TEST_SFTP_SERVER=/usr/lib/openssh/sftp-server go test -v ./backup-
 
 De native NFS- og SMB-prøver registrerer et mål hos en rigtig NFS 4.2-server eller på en krypteret SMB 3.1.1-forbindelse til Samba. Kør `tests/native-nfs-repository.sh` eller `tests/native-smb-repository.sh` på en disponibel Linux-vært med testbinæren fra `go test -c ./backup-engine` som første argument og den nye compute-binær som andet argument. Prøven verificerer afbrudt publicering, genforsøg, gendannelse til en ny fil og afvisning af ændrede bytes og ændret kvittering. Med compute-binæren afprøver systemd-timeren også automatisk publicering og `metadata fetch-mounted`. NFS-prøven kræver `nfs-kernel-server` og `nfs-common`. SMB-prøven kræver `samba` og `cifs-utils`.
 
+Kør `tests/platform-metadata-s3.sh` som root på en disponibel Linux-vært med backup-testbinæren, den nye compute-binær og den checksumkontrollerede MinIO-binær fra `.github/workflows/platform-metadata.yml` som argumenter. Prøven afprøver TLS, multipart-upload, to samtidige forsøg med samme generation, afbrudt upload og gendannelse. Object Lock-prøven skjuler kvitteringen med en slettemarkør og henter den beskyttede version. Systemd-timeren publicerer og verificerer en S3-generation ved to kørsler samme dag.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

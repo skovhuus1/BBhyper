@@ -18,7 +18,7 @@ import (
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|recover-management|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|recover-management|recover-quorum|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -31,6 +31,8 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return recoverPlatformVM(ctx, args[1:])
 	case "recover-management":
 		return recoverPlatformManagement(ctx, args[1:])
+	case "recover-quorum":
+		return recoverPlatformQuorum(ctx, args[1:])
 	case "fetch-mounted", "fetch-sftp", "fetch-s3", "fetch-backup-node":
 		return fetchPlatformMetadata(ctx, args[0], args[1:])
 	case "schedule":

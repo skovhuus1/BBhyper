@@ -1162,7 +1162,18 @@ bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
   --identity-file "$PRIVAT_NØGLE" --output "$NY_GENDANNELSESMAPPE"
 ```
 
-Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `etcdutl snapshot restore` kontrollerer checksummen og tildeler den gendannede instans en ny identitet. Gennemgå de gendannede ejerskabsdata, og bekræft lageridentitet, aktuel ejer og fencing før en produktionsgenaktivering. [etcd-gendannelse](https://etcd.io/docs/v3.6/op-guide/recovery/)
+### Gendan ejerskabsdata efter tab af quorum
+
+Gennemgå et autentificeret quorumsnapshot med arkivet, SHA-256-kvitteringen og den oprindelige nodes id. Rapporten viser det logiske klynge-id, kildens etcd-id og ejerskab ved snapshotrevisionen. Kommandoen kan læse arkivet offline og tager højde for slettede ejerskabsnøgler.
+
+```bash
+bbhyper-compute metadata recover-quorum --input "$ARKIV" --sha256 "$SHA256" \
+    --identity-file /media/recovery/offline.age --source-node "$KILDENODE"
+```
+
+Klargør et nyt, separat quorum med frisk mTLS-tillid, samme logiske klynge-id og eget etcd-id. Brug den nye administratoradgang fra en tilsluttet værts aktuelle installation. Gentag kommandoen med `--apply --target-etcd-cluster "$NYT_ETCD_ID"`. ID’et er heltallet fra den nye tilslutningskonfiguration. Importen kræver tomt ejerskabsområde og gemmer arkivets oplysninger i det nye quorum med status `ownership-held`. Samme arkiv og kontrolsum kan bruges til at fortsætte efter en afbrydelse.
+
+Spærringen omfatter opstart, overdragelse og nye VM-ejerskaber i den berørte klynge. En ny etcd-identitet beskytter mod gamle quorumforbindelser. Sikker produktionsgenaktivering kræver desuden bekræftelse af de tidligere mulige diskbrugere, isolation af dem og verificeret lageridentitet før nyt skriveejerskab. [Etcds gendannelsesvejledning](https://etcd.io/docs/v3.6/op-guide/recovery/)
 
 ### Gendan management på en ny installation
 
@@ -1194,7 +1205,7 @@ En QCOW2-backup fra før arkivet gemte filidentiteter kan stadig bruges til at l
 
 For en klynge-VM tilslutter du først erstatningsværten til det fungerende quorum med dens eget node-id. Kør arkivgennemgangen uden `--apply`. Status `awaiting-fenced-handoff` betyder, at lageret er genkendt, og at quorum stadig bekræfter ejeren vist i `sourceOwnership`. Møder du en nyere ejer eller en igangværende overdragelse i quorum, skal den gennemgås og afsluttes før registrering.
 
-Brug `sourceOwnership.vm.clusterId`, `owner.nodeId`, `owner.bootId` og `generation` fra gennemgangen ved den administrative overdragelse med `vm-ownership-handoff`. Gem handoffets UUID. Når overdragelsen har bekræftet fencing, gentager du `metadata recover-vm` med `--handoff <uuid> --apply --source-stopped`. BBHyper bekræfter overdragelsen i quorum for den aktuelle destinationsopstart, kontrollerer lager og portgrupper og gemmer VM'en med den nye ejer og automatisk opstart slået fra. Start den derefter via det almindelige VM-flow. Et isoleret gendannet quorumsnapshot er beregnet til gennemgang. Produktionsbrug af et gendannet quorum og ny tilslutning af dets medlemmer kræver et særskilt forløb.
+Brug `sourceOwnership.vm.clusterId`, `owner.nodeId`, `owner.bootId` og `generation` fra gennemgangen ved den administrative overdragelse med `vm-ownership-handoff`. Gem handoffets UUID. Når overdragelsen har bekræftet fencing, gentager du `metadata recover-vm` med `--handoff <uuid> --apply --source-stopped`. BBHyper bekræfter overdragelsen i quorum for den aktuelle destinationsopstart, kontrollerer lager og portgrupper og gemmer VM'en med den nye ejer og automatisk opstart slået fra. Start den derefter via det almindelige VM-flow. Ved tab af hele quorum bruges arkivgennemgangen og det nye quorums gendannelsesspærring ovenfor. Tildeling af nyt skriveejerskab kræver særskilt afklaring af fencing og lager.
 
 ## Lokal VM-backup og gendannelse
 

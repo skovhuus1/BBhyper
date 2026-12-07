@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 )
 
@@ -102,6 +103,8 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 			receipt.ErrorCode = "vm_shutdown_timeout"
 		case errors.Is(err, compute.ErrShutdownProtected):
 			receipt.ErrorCode = "vm_shutdown_protected"
+		case errors.Is(err, cluster.ErrOwnershipRecoveryHeld):
+			receipt.ErrorCode = "vm_ownership_recovery_held"
 		case errors.Is(err, compute.ErrVMOwnership):
 			receipt.ErrorCode = "vm_ownership_unconfirmed"
 		case errors.Is(err, compute.ErrVMStorageMoveInProgress):

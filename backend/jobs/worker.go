@@ -660,7 +660,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "vm_autoinstall_unavailable", "vm_autoinstall_profile", "vm_autoinstall_failed",
 			"vm_autoinstall_verification", "vm_autoinstall_interrupted", "vm_autoinstall_timeout",
-			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout", "vm_shutdown_protected", "vm_ownership_unconfirmed",
+			"invalid_vm_power", "vm_power_state", "vm_power_conflict", "vm_shutdown_timeout", "vm_shutdown_protected", "vm_ownership_unconfirmed", "vm_ownership_recovery_held",
 			"invalid_vm_edit", "invalid_vm_cpu_topology", "invalid_vm_cpu_policy", "vm_edit_conflict", "vm_revision_changed", "vm_edit_active", "vm_start_policy_unavailable",
 			"vm_start_dependency_cycle", "vm_start_dependency_unavailable",
 			"vm_memory_balloon_unavailable", "vm_memory_balloon_range",

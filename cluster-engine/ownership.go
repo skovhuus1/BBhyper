@@ -213,14 +213,25 @@ func (s *OwnershipStore) read(ctx context.Context, vm VM) (Ownership, int64, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.kv.Get(ctx, vm.key())
+	result, err := s.kv.Txn(ctx).Then(clientv3.OpGet(clusterRecoverySeal(vm.ClusterID)), clientv3.OpGet(vm.key())).Commit()
 	if err != nil {
 		return Ownership{}, 0, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
 	if result.Header == nil || result.Header.ClusterId != s.clusterID {
 		return Ownership{}, 0, ErrConsensusIdentity
 	}
-	return decodeOwnership(vm, result.Kvs)
+	if len(result.Responses) != 2 {
+		return Ownership{}, 0, ErrConsensusUnavailable
+	}
+	seal := result.Responses[0].GetResponseRange()
+	record := result.Responses[1].GetResponseRange()
+	if seal == nil || record == nil {
+		return Ownership{}, 0, ErrConsensusUnavailable
+	}
+	if len(seal.Kvs) != 0 {
+		return Ownership{}, 0, ErrOwnershipRecoveryHeld
+	}
+	return decodeOwnership(vm, record.Kvs)
 }
 
 func decodeOwnership(vm VM, records []*mvccpb.KeyValue) (Ownership, int64, error) {
@@ -248,7 +259,9 @@ func (s *OwnershipStore) writeOwnership(ctx context.Context, entry Ownership, re
 	key := entry.Claim.VM.key()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	conditions = append(conditions, clientv3.Compare(clientv3.ModRevision(key), "=", revision))
+	conditions = append(conditions,
+		clientv3.Compare(clientv3.Version(clusterRecoverySeal(entry.Claim.VM.ClusterID)), "=", 0),
+		clientv3.Compare(clientv3.ModRevision(key), "=", revision))
 	changes := append([]clientv3.Op{clientv3.OpPut(key, string(body))}, effects...)
 	result, err := s.kv.Txn(ctx).If(conditions...).Then(changes...).Commit()
 	if err != nil {

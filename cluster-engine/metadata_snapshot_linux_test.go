@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -81,6 +82,13 @@ func TestNativeQuorumMetadataSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	retired := VM{ClusterID: vm.ClusterID, ID: fixtureID(516)}
+	if _, err := store.Bootstrap(ctx, retired, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Delete(ctx, retired.key()); err != nil {
+		t.Fatal(err)
+	}
 	// The vault still needs a current snapshot with one member unavailable.
 	if err := members[2].Kill(); err != nil {
 		t.Fatal(err)
@@ -153,6 +161,30 @@ func TestNativeQuorumMetadataSnapshot(t *testing.T) {
 		t.Fatalf("restored quorum has wrong VM ownership: %+v, %v", observed, err)
 	}
 	t.Log("BBHYPER_QUORUM_METADATA_RESTORED_OK Verified authenticated snapshot with two voters and the same VM ownership in an independent restored quorum")
+
+	rawConfig, err := os.ReadFile(filepath.Join(output, "node", "etc", "bbhyper", "quorum-admin", "quorum.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotPath := filepath.Join(output, "quorum.etcd.db")
+	snapshot, err := os.Open(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	if err := os.Remove(snapshotPath); err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := ReadArchivedQuorumState(ctx, fmt.Sprintf("/proc/self/fd/%d", snapshot.Fd()), rawConfig)
+	if err != nil || evidence.EtcdCluster != config.ClusterID || evidence.ClusterID != vm.ClusterID ||
+		len(evidence.Claims) != 1 || evidence.Claims[0].Ownership.Claim != claim {
+		t.Fatalf("offline recovery evidence has the wrong identity or includes a deleted claim: %+v, %v", evidence, err)
+	}
+	digest, err := os.ReadFile(filepath.Join(output, "archive.sha256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testNativeQuorumRecoveryHold(t, ctx, etcd, node, string(digest), evidence, claim, retired)
 
 	if err := members[1].Kill(); err != nil {
 		t.Fatal(err)

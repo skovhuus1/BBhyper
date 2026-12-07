@@ -47,3 +47,8 @@ var ManagedJoinUnits embed.FS
 //go:embed rootfs/usr/lib/bbhyper/bbhyper-management-gateway rootfs/etc/systemd/system/bbh-management-gateway.service rootfs/etc/systemd/system/bbh-management-gateway.timer
 //go:embed rootfs/etc/systemd/system/bbh-management-gateway.socket rootfs/etc/systemd/system/bbh-management-gateway@.service
 var ManagementGateway embed.FS
+
+// PlatformMetadataUnits carries the automatic metadata backup runtime for upgraded hosts.
+//
+//go:embed rootfs/etc/systemd/system/bbh-platform-metadata.service rootfs/etc/systemd/system/bbh-platform-metadata.timer
+var PlatformMetadataUnits embed.FS

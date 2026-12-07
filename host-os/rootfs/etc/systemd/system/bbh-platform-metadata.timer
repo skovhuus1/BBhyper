@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule encrypted BBHyper platform metadata backups
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=yes
+RandomizedDelaySec=240
+
+[Install]
+WantedBy=timers.target

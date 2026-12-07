@@ -160,7 +160,8 @@
 | Netværksvalg ved VM-oprettelse | Chrome mod produktionsbuild med simuleret API på dansk og engelsk ved 320, 390 og 1440 px | Feltet er synligt før avancerede indstillinger og giver en forklaring på værter uden portgrupper. Tastaturvalg sender VLAN og generation til den valgte vært. Skift til en vært uden portgrupper bevarer VM-navn og vCPU og sender ingen portgruppe. |
 | VM-opstart og nedlukning | `TestOrderedVMStartupAndShutdown`, `TestEditVMStartDependenciesRejectsCyclesAndMissingGuests`, `tests/installed-appliance.sh` | Go-prøverne dækker parallelle startforsøg, timeout, afvisning af cykler og omvendt nedlukning. ISO-prøven opretter tre afhængige gæster gennem management, kontrollerer rækkefølgen efter værtsgenstart og verificerer kontrolleret ACPI-nedlukning af alle tre via værtskommandoen. |
 | Nested virtualisering | `TestNestedVirtualizationHostAndQEMUArguments` og `TestNativeNestedVirtualization` | Værtsprøven dækker AMD, Intel, manglende CPU-funktion og deaktiveret KVM-modul. Den native prøve starter en Linux-VM med standardprofilen, hvor VMX og SVM er slået fra, og med værtens CPU-profil. Kun med den aktiverede profil skal gæsten kunne starte en ekstra VM via KVM og læse dens forventede portoutput. |
-| Dynamisk RAM | `TestEditLiveMemoryLimitsAndReplay` og `TestNativeMemoryBalloon` | Redigeringsprøven kontrollerer minimum, maksimum, genforsøg og afbrudt bekræftelse. KVM-prøven sænker og hæver RAM under samme gæsteopstart og kontrollerer både QMP og gæstens `MemTotal`. En ny opstart skal anvende det gemte mål. |
+| Dynamisk RAM | `TestEditLiveMemoryLimitsAndReplay` og `TestNativeMemoryBalloon` | Redigeringsprøven kontrollerer minimum, maksimum, genforsøg og afbrudt bekræftelse. KVM-prøven sænker og hæver RAM under samme gæsteopstart og kontrollerer både QMP og gæstens `MemTotal`. En ny opstart skal anvende det gemte mål. Efter rettelsen af QMP-forbindelsen bestod KVM-prøven 15 gange i træk på Gamer-pc’en. |
+| QMP-forbindelse | `TestMonitorReconnectsBeforeNegotiation` | En asynkron besked før QMP-hilsenen udløser en ny forbindelse. Der sendes først en VM-kommando, når hilsenen og forhandlingen er bekræftet. |
 | Felter og faner i VM-vinduet | Chrome mod produktionsbuild med simuleret API ved 1544, 390 og 768 px | Bekræfter flugtende, lige brede felter, fuldt arbejdsområde, synlige mobilfaner og danske og engelske tekster. Navigering mellem indstillinger, netværk og lager, indholdet af én gemmeanmodning og den uændrede slettebekræftelse blev afprøvet. |
 | Værtsmenu, opgavetæller og konsolzoom | Chrome mod produktionsbuild med isolerede API- og RFB-svar | Afprøver højreklik og trepunktsknap, afgrænsning til den valgte vært, opgavetæller fra nul til to og tilbage, åbning af grafisk konsol fra trepunktsmenu, zoom af selve framebufferen og lukning af VM-vinduet ved klik på baggrunden. |
 | Forbrugshistorik | `BBHYPER_TEST_METRICS_DB=<disponibel DSN> go test ./backend/inventory -run TestMetricHistoryDatabase` | Kontrollerer kendte CPU-, I/O wait-, RAM-, disk- og netværksværdier, manglende og faldende I/O-tællere, tællernulstilling, journalisering én gang pr. interval, afgrænsning mellem organisationer og sletning efter retention. |
@@ -255,6 +256,16 @@ sudo env BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 go test -v ./compute-engine -run '^
 ~~~
 
 Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken. Prøven kontrollerer også, at den første disk til en stoppet VM oprettes i den private tilstandsmappe.
+
+## Prøv backup og gendannelse af platformmetadata
+
+Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.
+
+Kør `sudo /sti/til/metadata.test -test.v -test.run '^TestPlatformMetadataRepositoryPublishesVerifiedGeneration$'` med testbinæren fra `go test -c -o /sti/til/metadata.test ./backup-engine`. Prøven verificerer den publicerede generation, gentager en operation med samme id og bekræfter, at tidligere backup kan læses efter en afbrydelse eller et forsøg, der overskrider kapaciteten.
+
+Kør derefter `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` på en testvært med Docker. Prøven opretter to isolerede PostgreSQL 17-instanser. Den gemmer en VM-lagerkobling og dens adgangspolitik, krypterer databaseudtrækket sammen med nodekonfigurationen, og gendanner data på den anden instans. Begge containere fjernes efter prøven.
+
+På en disponibel Linux-vært med systemd kan `tests/platform-metadata-systemd.sh` starte hele forløbet med en nybygget `bbhyper-compute` som argument. Prøven registrerer et lokalt mål, sætter timerintervallet midlertidigt ned, holder målet optaget under første forsøg og kontrollerer, at systemd prøver igen. Den verificerer det krypterede arkiv og bekræfter én publiceret generation efter to vellykkede kørsler samme dag.
 
 ## Prøv installation og genstart af alle værtsroller
 

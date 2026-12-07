@@ -112,20 +112,27 @@ fi
 . /etc/load-input
 if [ -f /etc/measure-data-disk-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
-    marker='BBHyper data disk OK'
-    while true; do
-        if [ -b /dev/sda ]; then
-            data=$(/bin/busybox dd if=/dev/sda bs=20 count=1 2>/dev/null | /bin/busybox tr -d '\000')
-            if [ "$data" = "$marker" ]; then
-                printf 'BBH_DISK_DATA_PRESENT %s\n' "$boot"
-            elif [ -z "$data" ]; then
-                printf '%s' "$marker" | /bin/busybox dd of=/dev/sda bs=512 count=1 conv=sync 2>/dev/null
+    probe_disk() {
+        device=$1
+        marker=$2
+        prefix=$3
+        [ -b "$device" ] || return 0
+        data=$(/bin/busybox dd if="$device" bs=20 count=1 2>/dev/null | /bin/busybox tr -d '\000')
+        if [ "$data" = "$marker" ]; then
+            printf '%s_PRESENT %s\n' "$prefix" "$boot"
+        elif [ -z "$data" ]; then
+            if printf '%s' "$marker" | /bin/busybox dd of="$device" bs=512 count=1 conv=sync 2>/dev/null; then
                 /bin/busybox sync
-                printf 'BBH_DISK_DATA_WRITTEN %s\n' "$boot"
+                printf '%s_WRITTEN %s\n' "$prefix" "$boot"
             fi
-        else
+        fi
+    }
+    while true; do
+        if [ ! -b /dev/sda ]; then
             printf 'BBH_DISK_WAITING %s\n' "$boot"
         fi
+        probe_disk /dev/sda 'BBHyper data disk OK' BBH_DISK_DATA
+        probe_disk /dev/sdb 'BBHyper next disk OK' BBH_DISK_SECOND
         /bin/busybox sleep 0.3
     done
 fi

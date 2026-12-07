@@ -22,14 +22,25 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
 	defer cancel()
 	disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1}
-	state := t.TempDir()
-	path := filepath.Join(state, disk.fileName())
-	if err := provisionVMDataDisk(ctx, state, disk); err != nil {
+	second := VMDataDisk{ID: NewID(), Slot: 2, SizeGiB: 2}
+	vm := Definition{Version: Version, ID: NewID(), Name: "Data disk probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	stateRoot := t.TempDir()
+	state := filepath.Join(stateRoot, "bbhyper-guest-"+vm.ID)
+	if err := os.Mkdir(state, 0700); err != nil {
 		t.Fatal(err)
 	}
-	vm := Definition{Version: Version, ID: NewID(), Name: "Data disk probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	path := filepath.Join(state, disk.fileName())
+	definitions := t.TempDir()
+	if err := Save(definitions, vm); err != nil {
+		t.Fatal(err)
+	}
 	boot := runDataDiskProbe(t, ctx, vm, kernel, initrd, state, func(socket string, serial *bufio.Scanner) string {
 		before := waitDataDiskProbe(t, serial, "BBH_DISK_WAITING")
+		var err error
+		vm, err = recordLocalVMDataDisk(ctx, definitions, state, vm, disk)
+		if err != nil {
+			t.Fatalf("record the intended disk before staging QEMU: %v", err)
+		}
 		file, err := openVMDataDisk(state, disk)
 		if err != nil {
 			t.Fatal(err)
@@ -58,20 +69,22 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 			t.Fatalf("expected the staged disk to block an unrelated attachment: %v", err)
 		}
 		for range 2 {
-			if err := applyLiveDataDisk(ctx, socket, disk, neverOpen); err != nil {
+			if _, err := attachLocalVMDataDisk(ctx, definitions, stateRoot, socket, vm, disk, "running"); err != nil {
 				t.Fatalf("attach or confirm the saved disk: %v", err)
 			}
 		}
 		if after := waitDataDiskProbe(t, serial, "BBH_DISK_DATA_WRITTEN"); after != before {
 			t.Fatalf("disk attachment rebooted the Linux guest: %s vs %s", before, after)
 		}
+		vm, err = attachLocalVMDataDisk(ctx, definitions, stateRoot, socket, vm, second, "running")
+		if err != nil {
+			t.Fatalf("attach an additional disk to a different target: %v", err)
+		}
+		if after := waitDataDiskProbe(t, serial, "BBH_DISK_SECOND_WRITTEN"); after != before {
+			t.Fatalf("second disk attachment rebooted the Linux guest: %s vs %s", before, after)
+		}
 		return before
 	})
-	vm.DataDisks[disk.Slot-1] = disk
-	definitions := t.TempDir()
-	if err := Save(definitions, vm); err != nil {
-		t.Fatal(err)
-	}
 	saved, err := Load(definitions, vm.ID)
 	if err != nil || saved != vm {
 		t.Fatalf("read the persisted disk layout: %+v, %v", saved, err)
@@ -80,14 +93,22 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 		if after := waitDataDiskProbe(t, serial, "BBH_DISK_DATA_PRESENT"); after == boot {
 			t.Fatal("expected a fresh boot with the saved disk and its existing data")
 		}
-		state, err := observeLiveDataDisk(ctx, socket, disk)
-		if err != nil || !state.attached {
-			t.Fatalf("cold start changed the saved disk identity: %+v, %v", state, err)
+		if after := waitDataDiskProbe(t, serial, "BBH_DISK_SECOND_PRESENT"); after == boot {
+			t.Fatal("expected a fresh boot with data from the second disk")
+		}
+		for _, expected := range []VMDataDisk{disk, second} {
+			observed, err := observeLiveDataDisk(ctx, socket, expected)
+			if err != nil || !observed.attached {
+				t.Fatalf("cold start changed saved disk %d: %+v, %v", expected.Slot, observed, err)
+			}
 		}
 		return ""
 	})
 	if err := os.Rename(path, path+".moved"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := attachLocalVMDataDisk(ctx, definitions, stateRoot, "", saved, disk, "stopped"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replay recreated a missing disk: %v", err)
 	}
 	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a missing data disk must stop VM startup: %v", err)
@@ -98,7 +119,7 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, ErrVMDataDiskConflict) {
 		t.Fatalf("a replacement disk with the same filename must be refused: %v", err)
 	}
-	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux wrote to the new disk without restarting and read the data after cold boot")
+	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux wrote to two added disks without restarting and read their data after cold boot")
 }
 
 func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd, state string,

@@ -274,7 +274,7 @@ Kør `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativ
 
 Go-prøven for ZFS kontrollerer, at volumen-id og pulje-id bevares, at migrationsmærkede volumener vises til analyse, og at volumener uden BBHyper-ejer udelades. Den native prøve eksporterer en disponibel spejlet pulje og importerer den skrivebeskyttet. Den bekræftede det genfundne volumen, skrivebeskyttelsen, den oprindelige snapshotidentitet og diskens testdata. [Native OpenZFS-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591). PostgreSQL-prøven `TestBackupCatalogOrganizationAccess` bruger en TLS-vært til at afprøve godkendt opslag, manglende session, manglende gendannelsesrettighed og fremmed organisation.
 
-På Gamer-pc’en oprettede `TestNativeReconstructVMFromLocalRecoveryDisk` en ny VM med samme logiske kapacitet og frakoblet netværk. Prøven sammenlignede kopiens diskindhold, kontrollerede at kilden var byte for byte uændret, gentog importen med samme UUID efter at have fjernet adgang til kilden og startede kopien i QEMU til gæstens serielle bootmarkør. Kør den med `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativeReconstructVMFromLocalRecoveryDisk$'` på Linux med QEMU, binutils og bubblewrap.
+På Gamer-pc’en oprettede `TestNativeReconstructVMFromLocalRecoveryDisk` en ny VM med samme logiske kapacitet og frakoblet netværk. Prøven sammenlignede kopiens diskindhold, kontrollerede at kilden var byte for byte uændret, gentog importen med samme UUID efter at have fjernet adgang til kilden og startede kopien i QEMU til gæstens serielle bootmarkør. Kør den med `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativeReconstructVMFromLocalRecoveryDisk$'` på Linux med QEMU, binutils og bubblewrap. Prøven afviser en gammel diskrevision og ændret forventet kapacitet. ISO-prøven finder en bevaret systemdisk via management-API’et, afviser en gammel revision, opretter en stoppet VM fra den aktuelle disk og sammenligner begge diskes indhold. Browserprøven bruger dansk desktop og engelsk mobil til at afprøve formularen, et genforsøg med samme opgave-id og visningen for en rolle uden oprettelsesrettighed.
 
 ## Prøv backup og gendannelse af platformmetadata
 
@@ -360,6 +360,8 @@ GitHub-jobbet **Signerede Debian-afhængigheder** bygger standardprofilen fra De
 - `TestNativeZFSPoolInventory` opretter spejlet med BBHypers OpenZFS-kommando, afviser genbrug med en fremmed kvittering og importerer det samme GUID fra en kopi af konfigurationscachen. Prøven fortsætter med komprimering og snapshots.
 - Puljeprøverne afviser ændrede diskrevisioner, eksisterende signaturer og reserverede navne. Agenten genbruger den verificerede kvittering efter et mistet svar. Køprøven kontrollerer den eksplicitte navnebekræftelse og det gemte pulje-GUID.
 - Det isolerede webpanel viste utilgængelig systemdisk og arkivdisk med signatur. Efter afvisning af en ændret diskrevision krævede guiden et nyt diskvalg og en ny navnebekræftelse. Opgavevisningen viste spejlets GUID. En læserrolle kunne se lagerinventaret.
+
+Kør `TestNativeReconstructVMFromLocalRecoveryDisk` på Debian med `BBHYPER_TEST_RECOVERY_DISKS=1` og `BBHYPER_TEST_RECOVERY_DISKS_OWNER=1` som root for at afprøve en privat disk ejet af VM’ens tidligere systemd-bruger. Den installerede ISO-prøve bruger en disk bevaret efter sletning af en rigtig VM og kører gendannelsen gennem HTTPS og jobkøen.
 
 ## Test af gendannelse af management
 

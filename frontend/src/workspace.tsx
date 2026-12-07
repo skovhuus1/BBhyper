@@ -160,6 +160,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canImport = user.permissions.includes("media.import");
   const canDeleteISO = user.permissions.includes("media.delete");
   const canReadJobs = user.permissions.includes("tasks.read");
+  const recoveryCSRF = canReadRecoveryDisks && canCreateVM && canReadJobs ? csrf : undefined;
   const canReadBackups = user.permissions.includes("backups.read");
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
@@ -824,7 +825,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
-            canReadRecoveryDisks={canReadRecoveryDisks}
+            canReadRecoveryDisks={canReadRecoveryDisks} recoveryCSRF={recoveryCSRF}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""} language={language} t={t} />
@@ -841,7 +842,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "recovery" && canOpenRecovery ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser gendannelsescenter…", "Loading Recovery Center…")}</p>}>
             <RecoveryCenter hosts={hosts} loaded={data !== null} canReadQuorum={canManageQuorum}
-              canReadDisks={canReadRecoveryDisks} language={language} t={t} csrf={csrf} />
+              canReadDisks={canReadRecoveryDisks} language={language} t={t} csrf={csrf}
+              recoveryCSRF={recoveryCSRF} onQueued={showJob} />
           </Suspense> :
           view === "metrics" && canManageMetricTokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter målingseksport…", "Loading metrics export…")}</p>}>
             <MetricsExport csrf={csrf} language={language} t={t} />

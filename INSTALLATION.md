@@ -744,13 +744,15 @@ Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, in
 
 ### Find VM-diske til gendannelse
 
-Åbn **Lager**, vælg værten, og tryk **Find VM-diske** under **VM-diske til gendannelse**. Brug en konto med gendannelsesrettighed. Listen viser BBHyper-administrerede QCOW2-filer og VM-volumener på importerede OpenZFS-puljer med deres tidligere VM-id. En disk, hvis VM fortsat har en konfiguration eller et runtime-område på værten, udelades.
+Åbn **Drift → Gendannelsescenter** eller **Lager**, vælg værten, og tryk **Find VM-diske** under **VM-diske til gendannelse**. Brug en konto med gendannelsesrettighed. Listen viser BBHyper-administrerede QCOW2-filer og VM-volumener på importerede OpenZFS-puljer med deres tidligere VM-id. En disk, hvis VM fortsat har en konfiguration eller et runtime-område på værten, udelades.
 
 Prøven læser diskfilernes headere og volumenoplysninger. Ved en backing-kæde, en ukendt header, en uklar datadiskidentitet eller historik fra ZFS-diskflytning viser panelet **Kræver analyse**. Brug det tidligere VM-id til at sammenholde fundet med backup, migrationshistorik eller sletningskvitteringer, før du vælger en gendannelsesvej. CLI-kommandoen `bbhyper-compute recovery-disks` viser samme inventar på værten. Begge veje bevarer kildefiler og puljeindstillinger.
 
 ### Gendan en systemdisk som en ny VM
 
-Kør `bbhyper-compute recovery-import` som root på den vært, hvor disken blev fundet. Vælg et nyt UUID med `uuidgen`, og gem det sammen med kommandoen. Brug samme UUID og indstillinger ved et afbrudt forsøg. Sæt firmware og diskcontroller til de værdier, gæsten tidligere brugte.
+Vælg **Gendan som ny VM** ud for systemdisken i lagerpanelet. Handlingen kræver rettigheder til at oprette VM’er og gendanne backups. Angiv navn, vCPU, RAM, firmware og diskcontroller, og følg kopieringen i **Opgaver**. Hvis diskens identitet eller kapacitet er ændret siden søgningen, skal du søge igen. Ved en migrationsmarkør skal den identificerede ZFS-kilde være skrivebeskyttet, og du skal bekræfte den i formularen.
+
+Du kan også køre `bbhyper-compute recovery-import` som root på den vært, hvor disken blev fundet. Vælg et nyt UUID med `uuidgen`, og gem det sammen med kommandoen. Brug samme UUID og indstillinger ved et afbrudt forsøg. Sæt firmware og diskcontroller til de værdier, gæsten tidligere brugte.
 
 ```bash
 sudo bbhyper-compute recovery-import --source-vm "$TIDLIGERE_VM_ID" \

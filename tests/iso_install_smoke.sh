@@ -222,8 +222,13 @@ if [[ $acceleration == kvm && -z $filesystem_guest ]]; then
         -drive "file=$work/backup-usb.raw,if=none,format=raw,id=backupusbdrive"
         -device usb-storage,bus=backupusb.0,drive=backupusbdrive)
 fi
+result_serial=()
+role_result="$work/role-results.log"
+if [[ -n $node_role ]]; then
+    result_serial=(-serial "file:$role_result")
+fi
 qemu-system-x86_64 "${common[@]}" "${installed_network[@]}" "${usb_fixture[@]}" -serial "file:$work/installed.log" \
-    -qmp "unix:$work/installed.qmp,server=on,wait=off" -boot c &
+    "${result_serial[@]}" -qmp "unix:$work/installed.qmp,server=on,wait=off" -boot c &
 pid=$!
 if [[ -n $snapshot_web_driver ]]; then
     "$snapshot_web_driver" "https://127.0.0.1:$browser_port" "$work/overlay/bbh-ci-login" \
@@ -263,19 +268,22 @@ second_f2_sent=false
 installed_timeout=810
 if [[ -n $hotplug_guest ]]; then installed_timeout=1080; fi
 for ((waited=0; waited<installed_timeout; waited+=2)); do
-    if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log" 2>/dev/null; then
-        grep -F "BBHYPER_INSTALLED_ZFS_HOST_ID $node_role " "$work/installed.log"
+    if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result" 2>/dev/null; then
+        grep -F "BBHYPER_INSTALLED_ZFS_HOST_ID $node_role " "$role_result"
         if [[ $node_role == compute ]]; then
-            grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED' "$work/installed.log"
-            grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED' "$role_result"
+            grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED' "$role_result"
         fi
-        grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$work/installed.log"
-        grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$work/installed.log"
+        grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$role_result"
+        grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result"
         if [[ $node_role == quorum ]]; then
-            grep -F 'BBHYPER_QUORUM_ROLE_MAJORITY_OK' "$work/installed.log"
-            grep -F 'BBHYPER_QUORUM_ROLE_STORED_VOTE_OK' "$work/installed.log"
+            grep -F 'BBHYPER_QUORUM_ROLE_MAJORITY_OK' "$role_result"
+            grep -F 'BBHYPER_QUORUM_ROLE_STORED_VOTE_OK' "$role_result"
         fi
         exit 0
+    fi
+    if [[ -n $node_role ]] && grep -Fq 'BBHYPER_INSTALLED_SMOKE_FAILED' "$role_result" 2>/dev/null; then
+        break
     fi
     if [[ -n $browser_pid ]] && ! kill -0 "$browser_pid" 2>/dev/null; then
         if ! wait "$browser_pid" || ! grep -Fx BBHYPER_INSTALLED_SNAPSHOT_BROWSER_OK "$work/browser.log"; then
@@ -382,6 +390,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
             grep -F 'BBHYPER_EXTERNAL_ISO_LIBRARY_OK' "$work/installed.log"
             grep -F 'BBHYPER_PERMANENT_ISO_UPLOAD_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_DELETE_OK' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_RECOVERY_DISK_IMPORT_OK' "$work/installed.log"
             if [[ -n $graphical_guest ]]; then
                 grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"
                 grep -F 'BBHYPER_VM_GRACEFUL_SHUTDOWN_OK' "$work/installed.log"
@@ -402,6 +411,9 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
     fi
     sleep 2
 done
+if [[ -n $node_role && -f $role_result ]]; then
+    tail -120 "$role_result" >&2
+fi
 tail -120 "$work/installed.log" | sed '/BBHYPER_GRAPHICAL_TEST:/d' >&2
 grep -F 'BBHYPER_GRAPHICAL_TEST:' "$work/installed.log" >&2 || true
 exit 1

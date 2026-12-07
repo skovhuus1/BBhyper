@@ -38,10 +38,11 @@ func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kin
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var status string
-		var fromExport bool
-		err := tx.QueryRow(ctx, `SELECT status,kind='vm.import' AND request->'source'->'export' IS NOT NULL
+		var fromExport, fromRecovery bool
+		err := tx.QueryRow(ctx, `SELECT status,kind='vm.import' AND request->'source'->'export' IS NOT NULL,
+			kind='vm.import' AND request->'source'->'recovery' IS NOT NULL
 			FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 FOR UPDATE`,
-			id, actor.OrganizationID, kind).Scan(&status, &fromExport)
+			id, actor.OrganizationID, kind).Scan(&status, &fromExport, &fromRecovery)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -50,6 +51,9 @@ func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kin
 		}
 		if fromExport && !actor.Can(ExportVMPermission) {
 			return ErrVMImportExportPermission
+		}
+		if fromRecovery && !actor.Can(RestoreBackupPermission) {
+			return ErrVMRecoveryPermission
 		}
 		if status != "recovery_required" {
 			return ErrDiskChangeResume

@@ -1778,6 +1778,56 @@ if [[ $start == true ]]; then
     wait_job "$keep_id" "$temp/kept-deletion-replay"
     sha256sum --status -c "$temp/kept-disk.sha256"
 
+    request -b "$cookiejar" "$origin/api/v1/hosts/$host/storage/recovery-disks" > "$temp/recovery-disks"
+    recovery_import_url="$origin/api/v1/hosts/$host/disk-imports"
+    recovery_import_body() {
+        python3 - "$temp/recovery-disks" "$vm" "$1" "$2" <<'PY'
+import json
+import re
+import sys
+
+file, vm, operation, mode = sys.argv[1:]
+with open(file) as handle:
+    disk, = (row for row in json.load(handle)["disks"] if row["vmId"] == vm and row["name"] == "disk.qcow2")
+assert disk["retired"] and re.fullmatch(r"[a-f0-9]{64}", disk["revision"]), disk
+revision = disk["revision"]
+if mode == "stale":
+    revision = ("1" if revision[0] == "0" else "0") + revision[1:]
+print(json.dumps({
+    "id": operation, "name": "CI VM recovered", "vcpus": 1, "memoryMiB": 256, "diskBus": "sata",
+    "source": {"name": "disk.qcow2", "revision": revision, "virtualBytes": disk["sizeBytes"], "recovery": {"vmId": vm}},
+}))
+PY
+    }
+    rejected_recovery=$(< /proc/sys/kernel/random/uuid)
+    rejected_recovery_body=$(recovery_import_body "$rejected_recovery" stale)
+    network_request --data-binary "$rejected_recovery_body" "$recovery_import_url" > /dev/null
+    if wait_job "$rejected_recovery" "$temp/rejected-recovery" 2>/dev/null; then
+        echo 'A stale disk revision created a recovered VM.' >&2
+        exit 1
+    fi
+    grep -Fq '"errorCode":"vm_import_changed"' "$temp/rejected-recovery"
+    test ! -e "/etc/bbhyper/vms/$rejected_recovery.json"
+    recovered_vm=$(< /proc/sys/kernel/random/uuid)
+    recovery_body=$(recovery_import_body "$recovered_vm" current)
+    network_request --data-binary "$recovery_body" "$recovery_import_url" > /dev/null
+    wait_job "$recovered_vm" "$temp/recovered-vm-job"
+    grep -Fq "\"vmId\":\"$recovered_vm\"" "$temp/recovered-vm-job"
+    test "$(systemctl show -p ActiveState --value "bbhyper-vm@$recovered_vm.service")" = inactive
+    python3 - "$recovered_vm" <<'PY'
+import json
+import sys
+with open("/etc/bbhyper/vms/" + sys.argv[1] + ".json") as handle:
+    vm = json.load(handle)
+assert vm["name"] == "CI VM recovered" and not vm.get("networkVlan") and not vm.get("additionalNetworkAdapters"), vm
+PY
+    qemu-img compare -q -f qcow2 -F qcow2 "$kept_disk" "/var/lib/private/bbhyper-guest-$recovered_vm/disk.qcow2"
+    network_request --data-binary "$recovery_body" "$recovery_import_url" > /dev/null
+    wait_job "$recovered_vm" "$temp/recovered-vm-replay"
+    cmp "$temp/recovered-vm-job" "$temp/recovered-vm-replay"
+    sha256sum --status -c "$temp/kept-disk.sha256"
+    echo BBHYPER_INSTALLED_RECOVERY_DISK_IMPORT_OK
+
     purge_vm=$(< /proc/sys/kernel/random/uuid)
     manual_library="$store/bbh-ci-delete-keep.iso"
     install -m 0644 "$probe" "$manual_library"

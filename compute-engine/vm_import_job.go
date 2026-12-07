@@ -32,6 +32,7 @@ type DiskImportSource struct {
 	VirtualBytes uint64               `json:"virtualBytes"`
 	Suggested    DiskImportSuggestion `json:"suggested,omitzero"`
 	Export       VMImportExport       `json:"export,omitzero"`
+	Recovery     RecoverySystemDisk   `json:"recovery,omitzero"`
 }
 
 type VMImportExport struct {
@@ -97,6 +98,15 @@ func DiskImportSourceFormat(name string) string {
 func (disk DiskImportSource) Valid() bool {
 	format := DiskImportSourceFormat(disk.Name)
 	image := ImportedDisk{VirtualBytes: disk.VirtualBytes}
+	if disk.Recovery != (RecoverySystemDisk{}) {
+		name := "disk.qcow2"
+		if disk.Recovery.ZFSVolume.Valid() {
+			name = "disk.raw"
+		}
+		return disk.Recovery.Valid() && disk.Recovery.ExpectedRevision == "" && disk.Recovery.ExpectedBytes == 0 &&
+			disk.Name == name && ValidMediaDigest(disk.Revision) && image.validBytes() &&
+			disk.Export == (VMImportExport{}) && disk.Suggested == (DiskImportSuggestion{})
+	}
 	return disk.Export.MatchesName(disk.Name) && ValidMediaDigest(disk.Revision) && image.validBytes() && disk.Suggested.valid() &&
 		((format == "ova" || format == "ovf") || (disk.Suggested.PrimaryNICModel == "" && disk.Suggested.AdditionalNetworkAdapters == "")) &&
 		(packagedImport(format) || disk.Suggested == (DiskImportSuggestion{}))
@@ -128,6 +138,10 @@ func (spec VMImportSpec) Definition(id string) Definition {
 }
 
 func (spec VMImportSpec) Valid(id string) bool {
+	if spec.Source.Recovery != (RecoverySystemDisk{}) && (spec.Source.Recovery.VMID == id ||
+		spec.NetworkVLAN != 0 || spec.NetworkGeneration != "" || spec.AdditionalNetworks != "") {
+		return false
+	}
 	if _, err := spec.Source.Suggested.AdditionalNetworkAdapters.configuration(spec.AdditionalNetworks); err != nil {
 		return false
 	}

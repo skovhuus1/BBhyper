@@ -34,6 +34,18 @@ func TestNativeReconstructVMFromLocalRecoveryDisk(t *testing.T) {
 	if output, err := exec.CommandContext(t.Context(), imageTool, "convert", "-f", "raw", "-O", "qcow2", raw, disk).CombinedOutput(); err != nil {
 		t.Fatalf("create recovery source: %v: %s", err, output)
 	}
+	if err := os.Chmod(disk, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("BBHYPER_TEST_RECOVERY_DISKS_OWNER") == "1" {
+		if os.Geteuid() != 0 {
+			t.Fatal("the DynamicUser disk fixture requires root")
+		}
+		// systemd's DynamicUser state survives removal of the guest definition.
+		if err := os.Chown(disk, 61715, 61715); err != nil {
+			t.Fatal(err)
+		}
+	}
 	original, err := os.ReadFile(disk)
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +62,29 @@ func TestNativeReconstructVMFromLocalRecoveryDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	findSource := func() RecoveryDisk {
+		t.Helper()
+		found, err := collectRecoveryDisks(t.Context(), definitions, states, runtime, nil)
+		if err != nil || len(found) != 1 || !ValidMediaDigest(found[0].Revision) {
+			t.Fatalf("scan the retained disk: %+v, %v", found, err)
+		}
+		return found[0]
+	}
+	scanned := findSource()
+	source.ExpectedRevision, source.ExpectedBytes = scanned.Revision, scanned.SizeBytes
+	changed := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(disk, changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reconstructVM(t.Context(), vm, source, definitions, states, runtime); !errors.Is(err, ErrImportChanged) {
+		t.Fatalf("reconstruction accepted a stale disk revision: %v", err)
+	}
+	source.ExpectedRevision = findSource().Revision
+	source.ExpectedBytes++
+	if _, err := reconstructVM(t.Context(), vm, source, definitions, states, runtime); !errors.Is(err, ErrImportChanged) {
+		t.Fatalf("reconstruction accepted a different capacity: %v", err)
+	}
+	source.ExpectedBytes--
 	machine, err := reconstructVM(t.Context(), vm, source, definitions, states, runtime)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +103,7 @@ func TestNativeReconstructVMFromLocalRecoveryDisk(t *testing.T) {
 		t.Fatalf("compare recovery copy: %v: %s", err, output)
 	}
 	after, err := os.ReadFile(disk)
-	if err != nil || !bytes.Equal(original, after) {
+	if err != nil || !bytes.Equal(original, after) || findSource().Revision != source.ExpectedRevision {
 		t.Fatalf("the recovery source changed: %v", err)
 	}
 	if err := os.Rename(sourceDirectory, sourceDirectory+".unavailable"); err != nil {

@@ -17,10 +17,13 @@ type RecoverySystemDisk struct {
 	VMID                   string              `json:"vmId"`
 	ZFSVolume              storage.VMVolumeRef `json:"zfsVolume,omitzero"`
 	ConfirmMigrationRecord bool                `json:"confirmMigrationRecord,omitempty"`
+	ExpectedRevision       string              `json:"expectedRevision,omitempty"`
+	ExpectedBytes          uint64              `json:"expectedBytes,omitempty"`
 }
 
 func (source RecoverySystemDisk) Valid() bool {
-	if !ValidID(source.VMID) {
+	if !ValidID(source.VMID) || (source.ExpectedRevision != "" || source.ExpectedBytes != 0) &&
+		(!ValidMediaDigest(source.ExpectedRevision) || source.ExpectedBytes == 0) {
 		return false
 	}
 	if source.ZFSVolume == (storage.VMVolumeRef{}) {

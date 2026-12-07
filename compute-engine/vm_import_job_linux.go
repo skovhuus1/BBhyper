@@ -181,16 +181,7 @@ func RunVMImportJob(ctx context.Context, id string) error {
 		status = VMImportStatus{State: "failed", ErrorCode: "vm_firmware_unavailable"}
 		return writePrivateJobRecord(importJobs, id+".result", status)
 	}
-	path := filepath.Join(DiskImportInbox, spec.Source.Name)
-	if spec.Source.Export.HostID != "" {
-		path = filepath.Join(vmImportArchives, id, "archive.ova")
-	} else if spec.Source.Export != (VMImportExport{}) {
-		path = filepath.Join(VMExportDirectory, spec.Source.Name)
-	}
-	origin := diskImportOrigin{Path: path, Format: DiskImportSourceFormat(spec.Source.Name),
-		Revision: spec.Source.Revision, VirtualBytes: spec.Source.VirtualBytes, Export: spec.Source.Export,
-		OVFModel: spec.Source.Suggested.PrimaryNICModel, OVFAdapters: spec.Source.Suggested.AdditionalNetworkAdapters}
-	guest, err := importVMFromDisk(ctx, vm, origin, DefinitionsDir, "/var/lib", network.GroupsDir)
+	guest, err := runVMImport(ctx, vm, spec.Source)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -205,17 +196,35 @@ func RunVMImportJob(ctx context.Context, id string) error {
 	return writePrivateJobRecord(importJobs, id+".result", status)
 }
 
+func runVMImport(ctx context.Context, vm Definition, source DiskImportSource) (Definition, error) {
+	if recovery := source.Recovery; recovery != (RecoverySystemDisk{}) {
+		recovery.ExpectedRevision = source.Revision
+		recovery.ExpectedBytes = source.VirtualBytes
+		return ReconstructVM(ctx, vm, recovery)
+	}
+	path := filepath.Join(DiskImportInbox, source.Name)
+	if source.Export.HostID != "" {
+		path = filepath.Join(vmImportArchives, vm.ID, "archive.ova")
+	} else if source.Export != (VMImportExport{}) {
+		path = filepath.Join(VMExportDirectory, source.Name)
+	}
+	origin := diskImportOrigin{Path: path, Format: DiskImportSourceFormat(source.Name),
+		Revision: source.Revision, VirtualBytes: source.VirtualBytes, Export: source.Export,
+		OVFModel: source.Suggested.PrimaryNICModel, OVFAdapters: source.Suggested.AdditionalNetworkAdapters}
+	return importVMFromDisk(ctx, vm, origin, DefinitionsDir, "/var/lib", network.GroupsDir)
+}
+
 func VMImportErrorCode(err error) string {
 	switch {
 	case errors.Is(err, ErrVMNICModelUnavailable):
 		return "vm_nic_model_unavailable"
-	case errors.Is(err, ErrImportUnavailable):
+	case errors.Is(err, ErrImportUnavailable), errors.Is(err, ErrRecoveryDiskInventoryUnavailable):
 		return "vm_import_unavailable"
 	case errors.Is(err, ErrImportChanged):
 		return "vm_import_changed"
-	case errors.Is(err, ErrImportSource):
+	case errors.Is(err, ErrImportSource), errors.Is(err, ErrRecoverySourceMissing):
 		return "vm_import_source"
-	case errors.Is(err, ErrImportFormat):
+	case errors.Is(err, ErrImportFormat), errors.Is(err, ErrRecoverySourceReview):
 		return "vm_import_format"
 	case errors.Is(err, ErrImportPackage):
 		return "vm_import_package"

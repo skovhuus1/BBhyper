@@ -20,6 +20,7 @@ const (
 )
 
 var ErrVMImportExportPermission = errors.New("managed export import requires export permission")
+var ErrVMRecoveryPermission = errors.New("recovery disk import requires restore permission")
 
 func (s *Service) VMImportExport(ctx context.Context, actor auth.User, host, id string) (compute.VMImportExport, error) {
 	if !actor.Can(ExportVMPermission) {
@@ -68,6 +69,10 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		return Job{}, ErrInvalid
 	}
 	fromExport := spec.Source.Export != (compute.VMImportExport{})
+	fromRecovery := spec.Source.Recovery != (compute.RecoverySystemDisk{})
+	if fromRecovery && (!actor.Can(RestoreBackupPermission) || !actor.Can("vms.create")) {
+		return Job{}, ErrVMRecoveryPermission
+	}
 	if fromExport && !actor.Can(ExportVMPermission) {
 		return Job{}, ErrVMImportExportPermission
 	}
@@ -98,9 +103,10 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 			AND (NOT $3::boolean OR capabilities @> '{"vmPackageImport":true}')
 			AND (NOT $4::boolean OR capabilities @> '{"vmXvaImport":true}')
 			AND (NOT $5::boolean OR capabilities @> '{"vmMultipleNetworkAdapters":true}')
+			AND (NOT $6::boolean OR capabilities @> '{"recoveryDiskImport":true}')
 			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID,
 			spec.Source.Packaged(), compute.DiskImportSourceFormat(spec.Source.Name) == "xva",
-			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "").Scan(&available); err != nil {
+			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "", fromRecovery).Scan(&available); err != nil {
 			return err
 		}
 		if !available {

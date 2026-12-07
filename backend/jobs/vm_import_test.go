@@ -151,6 +151,41 @@ func TestVMImportExportQueue(t *testing.T) {
 	}
 	must(service.ResumeVMImport(ctx, actor, id))
 
+	t.Run("recovery requires permission and a compatible host", func(t *testing.T) {
+		recovery := compute.VMImportSpec{Name: "Recovered VM", VCPUs: 1, MemoryMiB: 384, DiskBus: compute.DiskBusSATA,
+			Source: compute.DiskImportSource{Name: "disk.qcow2", Revision: strings.Repeat("c", 64),
+				VirtualBytes: 12 << 20, Recovery: compute.RecoverySystemDisk{VMID: compute.NewID()}}}
+		recoveryID := compute.NewID()
+		if _, err := service.SubmitVMImport(ctx, creator, host, recoveryID, recovery); !errors.Is(err, ErrVMRecoveryPermission) {
+			t.Fatalf("recovery queued without restore permission: %v", err)
+		}
+		recoverer := creator
+		recoverer.Permissions = []string{"vms.create", RestoreBackupPermission}
+		_, err := service.SubmitVMImport(ctx, recoverer, host, recoveryID, recovery)
+		wantCode(err, "vm_import_unavailable")
+		_, err = db.Exec(ctx, "UPDATE host_connections SET capabilities=capabilities || '{\"recoveryDiskImport\":true}' WHERE id=$1", host)
+		must(err)
+		guestWithNetwork := recovery
+		guestWithNetwork.NetworkVLAN = 20
+		if _, err := service.SubmitVMImport(ctx, recoverer, host, recoveryID, guestWithNetwork); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("recovery accepted a connected network: %v", err)
+		}
+		queued, err := service.SubmitVMImport(ctx, recoverer, host, recoveryID, recovery)
+		if err != nil || queued.ID != recoveryID || queued.HostID != host || queued.Status != "queued" {
+			t.Fatalf("recovery job did not queue: %+v, %v", queued, err)
+		}
+		replay, err := service.SubmitVMImport(ctx, recoverer, host, recoveryID, recovery)
+		if err != nil || replay.ID != queued.ID {
+			t.Fatalf("recovery was not idempotent: %+v, %v", replay, err)
+		}
+		_, err = db.Exec(ctx, "UPDATE jobs SET status='recovery_required' WHERE id=$1", recoveryID)
+		must(err)
+		if err := service.ResumeVMImport(ctx, creator, recoveryID); !errors.Is(err, ErrVMRecoveryPermission) {
+			t.Fatalf("resume without restore permission: %v", err)
+		}
+		must(service.ResumeVMImport(ctx, recoverer, recoveryID))
+	})
+
 	t.Run("XVA requires a compatible agent", func(t *testing.T) {
 		xva := spec
 		xva.Source.Export = compute.VMImportExport{}

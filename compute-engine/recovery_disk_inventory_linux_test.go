@@ -107,11 +107,16 @@ func TestNativeRecoveryDisksFromImportedZFS(t *testing.T) {
 	t.Log("BBHYPER_RECOVERY_IMPORTED_ZFS_OK Discovered a read-only imported disk with the original pool, volume, snapshot and data")
 
 	vm := Definition{Version: Version, ID: NewID(), Name: "Recovered ZFS guest", VCPUs: 1, MemoryMiB: 192}
-	source := RecoverySystemDisk{VMID: vmID, ZFSVolume: item.ZFSVolume}
+	source := RecoverySystemDisk{VMID: vmID, ZFSVolume: item.ZFSVolume, ExpectedRevision: item.Revision, ExpectedBytes: item.SizeBytes}
 	if _, err := reconstructVM(ctx, vm, source, definitions, states, runtime); !errors.Is(err, ErrRecoverySourceReview) {
 		t.Fatalf("a migration record was accepted without explicit confirmation: %v", err)
 	}
 	source.ConfirmMigrationRecord = true
+	source.ExpectedBytes++
+	if _, err := reconstructVM(ctx, vm, source, definitions, states, runtime); !errors.Is(err, ErrImportChanged) {
+		t.Fatalf("reconstruction accepted a different ZFS volume capacity: %v", err)
+	}
+	source.ExpectedBytes--
 	reconstructed, err := reconstructVM(ctx, vm, source, definitions, states, runtime)
 	if err != nil {
 		t.Fatal(err)

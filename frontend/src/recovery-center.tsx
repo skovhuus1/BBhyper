@@ -17,8 +17,9 @@ const messages: Record<"inactive" | "unconfigured" | "importing" | "administrato
 };
 const pageSize = 25;
 
-export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDisks, language, t, csrf }: {
+export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDisks, language, t, csrf, recoveryCSRF, onQueued }: {
   hosts: Host[]; loaded: boolean; canReadQuorum: boolean; canReadDisks: boolean; language: Language; t: Translate; csrf?: string;
+  recoveryCSRF?: string; onQueued: (jobId: string) => void;
 }) {
   const hostPicker = useId();
   const [selected, setSelected] = useState("");
@@ -40,7 +41,9 @@ export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDi
     {host && canReadQuorum && <RecoveryQuorumStatus key={host.id + "/" + host.status} host={host} language={language} t={t} csrf={csrf} />}
     {host && canReadDisks && host.capabilities.recoveryDiskInventory && <section className="surface">
       <RecoveryDisks key={host.id} hostId={host.id} current={host.status === "reachable"}
-        capacity={bytes => bytes === undefined ? "—" : format.format(bytes / 2 ** 30) + " GiB"} t={t} />
+        capacity={bytes => bytes === undefined ? "—" : format.format(bytes / 2 ** 30) + " GiB"} t={t}
+        csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
+        uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />
     </section>}
     {host && canReadDisks && !canReadQuorum && !host.capabilities.recoveryDiskInventory &&
       <p className="empty" role="status">{t("Vælg en virtualiseringsvært med diskgenfinding.", "Select a virtualization host that supports disk discovery.")}</p>}

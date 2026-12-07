@@ -223,6 +223,7 @@ export interface Host {
     vmMemoryHotplug?: boolean;
     vmDataDisks?: boolean;
     recoveryDiskInventory?: boolean;
+    recoveryDiskImport?: boolean;
     vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
@@ -459,6 +460,7 @@ export interface DiskImportSource {
   revision: string;
   virtualBytes: number;
   export?: { id: string; hostId?: string; artifact: { bytes: number; sha256: string } };
+  recovery?: { vmId: string; zfsVolume?: { poolGuid: string; volumeGuid: string }; confirmMigrationRecord?: boolean };
   suggested?: {
     name?: string;
     vcpus?: number;
@@ -1194,16 +1196,21 @@ export interface Feature {
   deliveryTrack: string;
 }
 
+export interface RecoveryDisk {
+  vmId: string;
+  diskId?: string;
+  name: string;
+  format: "qcow2" | "zvol";
+  sizeBytes?: number;
+  revision?: string;
+  review?: boolean;
+  retired?: boolean;
+  zfsVolume?: { poolGuid: string; volumeGuid: string };
+  zfsReadOnly?: boolean;
+}
+
 export interface RecoveryDiskInventory {
-  disks: {
-    vmId: string;
-    name: string;
-    format: "qcow2" | "zvol";
-    sizeBytes?: number;
-    review?: boolean;
-    retired?: boolean;
-    zfsReadOnly?: boolean;
-  }[];
+  disks: RecoveryDisk[];
   zfsState: "available" | "unavailable" | "unsupported";
 }
 

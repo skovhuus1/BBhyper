@@ -154,7 +154,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
           </div> : <div className="dashboard-facts">
           <span>{icon("site")}{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
           <span>{icon("host")}{hosts.length} {hosts.length === 1 ? t("vært", "host") : t("værter", "hosts")}</span>
-          <span>{icon("vm")}er, VMs)}' '{virtualMachines.length} {virtualMachines.length === 1 ? VM : t(VMer", "VMs")}’er", "VMs")}</span>
+          <span>{icon("vm")}{virtualMachines.length} {virtualMachines.length === 1 ? "VM" : t("VM’er", "VMs")}</span>
           <span>{icon("container")}{containers.length} {t("containere", "containers")}</span>
           </div>}
         </div>

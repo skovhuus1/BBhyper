@@ -45,7 +45,7 @@ func CaptureSFTPPlatformMetadata(ctx context.Context, repository, generation str
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
 	if generation == "" {
-		generation = scheduledPlatformMetadataID(header.Node, repository, recipient.String(), time.Now())
+		generation = scheduledPlatformMetadataID(header, repository, recipient.String(), time.Now())
 	}
 	return captureSFTPPlatformMetadata(ctx, ManagedRepositoriesDir, "/", repository, generation, header, recipient, dump)
 }
@@ -88,7 +88,14 @@ func (r *sftpRepository) capturePlatformMetadata(source, generation string, head
 	recipient *age.X25519Recipient, dump func(io.Writer) error) (RepositoryMetadataReceipt, error) {
 	leaf := platformSFTPGenerationPrefix + generation
 	final := path.Join(r.profile.RemotePath, leaf)
-	receipt, err := r.replayPlatformMetadata(generation, header.Node, recipient.String())
+	replay := func() (RepositoryMetadataReceipt, error) {
+		receipt, err := r.replayPlatformMetadata(generation, header.Node, recipient.String())
+		if err == nil && receipt.Quorum != header.Quorum {
+			return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
+		}
+		return receipt, err
+	}
+	receipt, err := replay()
 	if err == nil {
 		return receipt, nil
 	}
@@ -140,7 +147,7 @@ func (r *sftpRepository) capturePlatformMetadata(source, generation string, head
 		return RepositoryMetadataReceipt{}, err
 	}
 	if err := r.client.Rename(staging, final); err != nil {
-		replayed, replayError := r.replayPlatformMetadata(generation, header.Node, recipient.String())
+		replayed, replayError := replay()
 		if replayError != nil {
 			return RepositoryMetadataReceipt{}, errors.Join(err, replayError)
 		}

@@ -44,7 +44,11 @@ func (r *mountedRepository) capturePlatformMetadata(source, generation string, h
 	}
 	name := generation + platformMetadataBundleSuffix
 	replay := func() (RepositoryMetadataReceipt, error) {
-		return r.verifyPlatformMetadataBundle(name, generation, header.Node, recipient.String())
+		receipt, err := r.verifyPlatformMetadataBundle(name, generation, header.Node, recipient.String())
+		if err == nil && receipt.Quorum != header.Quorum {
+			return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
+		}
+		return receipt, err
 	}
 	if receipt, err := replay(); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {

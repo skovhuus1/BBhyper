@@ -38,7 +38,9 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	additionalAdapters := input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0
 	newNetworkHotplug := input.LiveNetworkAdapter != nil || input.NetworkHotplug != nil && *input.NetworkHotplug
 	newCPUHotplug := input.LiveVCPUs != nil || input.CPUHotplugCapacity != nil && *input.CPUHotplugCapacity != 0
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange && !additionalAdapters && !newNetworkHotplug && !newCPUHotplug {
+	newMemoryHotplug := input.LiveMemoryMiB != nil || input.MemoryHotplugCapacityMiB != nil && *input.MemoryHotplugCapacityMiB != 0
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange &&
+		!additionalAdapters && !newNetworkHotplug && !newCPUHotplug && !newMemoryHotplug {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -47,13 +49,14 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
-			if prior == nil && newCPUHotplug {
-				var supported bool
-				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmCpuHotplug":true}'::jsonb
-					FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+			if prior == nil && (newCPUHotplug || newMemoryHotplug) {
+				var cpuSupported, memorySupported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmCpuHotplug":true}'::jsonb,
+					capabilities @> '{"vmMemoryHotplug":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&cpuSupported, &memorySupported); err != nil {
 					return err
 				}
-				if !supported {
+				if newCPUHotplug && !cpuSupported || newMemoryHotplug && !memorySupported {
 					return ErrPowerUnavailable
 				}
 			}

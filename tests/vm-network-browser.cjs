@@ -16,10 +16,11 @@ async function check(browser, language, width) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true,
+    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true,
       kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
+  let firstMemoryAttempt = true;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
@@ -32,12 +33,22 @@ async function check(browser, language, width) {
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
-      if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug"].some(path => pathname === endpoint + path)) {
+      if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const change = request.postDataJSON();
         requests.push(change);
-        if (pathname === endpoint + "/cpu-hotplug") {
+        if (pathname === endpoint + "/memory-hotplug") {
+          if ("capacityMiB" in change) {
+            vm.memoryHotplug = { baseMiB: vm.totalMemory / 2 ** 20, capacityMiB: change.capacityMiB };
+          } else if (firstMemoryAttempt) {
+            firstMemoryAttempt = false;
+            return reply({ error: { code: "host_unavailable" } }, 503);
+          } else {
+            vm.totalMemory = change.memoryMiB * 2 ** 20;
+            vm.installedMemoryMiB = change.memoryMiB;
+          }
+        } else if (pathname === endpoint + "/cpu-hotplug") {
           if ("capacity" in change) vm.cpuHotplugCapacity = change.capacity;
           else Object.assign(vm, { cpuCapacity: change.vcpus, actualVcpus: change.vcpus });
         } else if ("enabled" in change) {
@@ -160,6 +171,49 @@ async function check(browser, language, width) {
     await panel.getByRole("button", { name: t("Tilføj vCPU’er", "Add vCPUs"), exact: true }).click();
     assert.equal((await addCPUs).request().postDataJSON().vcpus, 4);
     assert.equal(requests[6].revision, gen("6"));
+
+    async function openSettings() {
+      await page.reload();
+      await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+      await dialog.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).press("Enter");
+    }
+
+    vm.status = "stopped";
+    await openSettings();
+    const ramLimit = panel.getByRole("spinbutton", { name: t("RAM-loft efter næste opstart (MiB)", "RAM limit after next boot (MiB)"), exact: true });
+    await ramLimit.fill("2560");
+    const ramEndpoint = origin + endpoint + "/memory-hotplug";
+    const saveRAM = page.waitForResponse(response => response.url() === ramEndpoint);
+    await panel.getByRole("button", { name: t("Gem RAM-loft", "Save RAM limit"), exact: true }).click();
+    assert.equal((await saveRAM).status(), 202);
+    assert.equal(requests[7].capacityMiB, 2560);
+    assert.equal(requests[7].revision, gen("7"));
+
+    vm.status = "running";
+    await openSettings();
+    const expand = panel.getByRole("button", { name: t("Udvid RAM", "Expand RAM"), exact: true });
+    await panel.getByText(t("Værten har endnu ikke bekræftet den indstillede RAM. Se status under Opgaver.",
+      "The host has yet to confirm the configured RAM. Check Tasks for the status."), { exact: true }).waitFor();
+    assert.equal(await expand.count(), 0);
+
+    vm.installedMemoryMiB = 2048;
+    await openSettings();
+    const ramTarget = panel.getByRole("spinbutton", { name: t("Ny samlet RAM (MiB)", "New total RAM (MiB)"), exact: true });
+    assert.equal(await ramTarget.getAttribute("step"), "128");
+    assert.equal(await ramTarget.getAttribute("max"), "2560");
+    assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    await ramTarget.fill("2304");
+    await expand.press("Enter");
+    const retry = panel.getByRole("button", { name: t("Prøv igen", "Retry"), exact: true });
+    await retry.waitFor();
+    const retryResult = page.waitForResponse(response => response.url() === ramEndpoint);
+    await retry.click();
+    assert.equal((await retryResult).status(), 202);
+    assert.equal(requests[8].memoryMiB, 2304);
+    assert.equal(requests[8].revision, gen("8"));
+    assert.deepEqual(requests[9], requests[8]);
+    await openSettings();
+    assert.equal(await ramTarget.inputValue(), "2432");
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

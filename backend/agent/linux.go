@@ -126,6 +126,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMGuestAgent = true
 		result.Capabilities.VMMemoryBalloon = true
+		result.Capabilities.VMMemoryHotplug = result.Capabilities.KVMDevice
 		result.Capabilities.VMCPUHotplug = result.Capabilities.KVMDevice
 		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMProtection = true
@@ -326,6 +327,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
 			MemoryBalloon: machine.MemoryBalloon, MemoryActualBytes: state.MemoryActualBytes,
+			MemoryHotplug: machine.MemoryHotplug, InstalledMemoryMiB: state.InstalledMemoryMiB,
 			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
 			StoragePolicy:         machine.StoragePolicy,

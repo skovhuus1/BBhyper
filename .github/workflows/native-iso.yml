@@ -140,12 +140,12 @@ jobs:
         run: |
           sudo env BBHYPER_TEST_MEMORY_BALLOON=1 bash tests/build-console-guest.sh .bbhyper-build/balloon-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_MEMORY_BALLOON_ISO="$PWD/.bbhyper-build/balloon-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeMemoryBalloon$'
-      - name: Tilføj vCPU’er under drift og genstart med det gemte antal
+      - name: Tilføj vCPU og RAM under drift, og genstart med den gemte konfiguration
         run: |
           sudo env BBHYPER_TEST_CPU_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/cpu-hotplug .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinuz" \
             BBHYPER_TEST_CPU_HOTPLUG_INITRD="$PWD/.bbhyper-build/cpu-hotplug/guest.img" \
-            .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMCPUHotplug$'
+            .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVM(CPU|Memory)Hotplug$'
       - name: Installér offline og genstart alle værtsroller
         run: |
           minio="$PWD/.bbhyper-build/minio-s3-fixture"

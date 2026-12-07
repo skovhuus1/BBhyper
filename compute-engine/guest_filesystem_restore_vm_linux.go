@@ -82,6 +82,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
 			DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
 			MemoryBalloon: original.MemoryBalloon,
+			MemoryHotplug: original.MemoryHotplug,
 			StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
 			GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
 			NestedVirtualization: original.NestedVirtualization, NetworkHotplug: original.NetworkHotplug,

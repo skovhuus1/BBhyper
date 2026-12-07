@@ -13,11 +13,19 @@ import (
 )
 
 type Status struct {
-	State             string `json:"status"`
-	Running           bool   `json:"running"`
-	SystemDiskDiscard *bool  `json:"systemDiskDiscard,omitempty"`
-	MemoryActualBytes uint64 `json:"memoryActualBytes,omitempty"`
-	ActualVCPUs       uint   `json:"actualVcpus,omitempty"`
+	State              string `json:"status"`
+	Running            bool   `json:"running"`
+	SystemDiskDiscard  *bool  `json:"systemDiskDiscard,omitempty"`
+	MemoryActualBytes  uint64 `json:"memoryActualBytes,omitempty"`
+	ActualVCPUs        uint   `json:"actualVcpus,omitempty"`
+	InstalledMemoryMiB uint64 `json:"installedMemoryMiB,omitempty"`
+}
+
+type runtimeObservation struct {
+	systemDisk    bool
+	memoryBalloon bool
+	vcpus         bool
+	memoryHotplug MemoryHotplug
 }
 
 type reply struct {
@@ -74,18 +82,21 @@ func (m *qmp) fdSet(id int) ([]qmpFD, bool, error) {
 }
 
 func State(ctx context.Context, socket string) (Status, error) {
-	return readState(ctx, socket, false, false, false)
+	return readState(ctx, socket, runtimeObservation{})
 }
 
 func StateWithSystemDisk(ctx context.Context, socket string) (Status, error) {
-	return readState(ctx, socket, true, false, false)
+	return readState(ctx, socket, runtimeObservation{systemDisk: true})
 }
 
 func ObserveVMRuntime(ctx context.Context, vm Definition) (Status, error) {
-	return readState(ctx, SocketPath(vm.ID), true, vm.MemoryBalloon.MinimumMiB != 0, vm.CPUHotplugCapacity != 0)
+	return readState(ctx, SocketPath(vm.ID), runtimeObservation{
+		systemDisk: true, memoryBalloon: vm.MemoryBalloon.MinimumMiB != 0,
+		vcpus: vm.CPUHotplugCapacity != 0, memoryHotplug: vm.MemoryHotplug,
+	})
 }
 
-func readState(ctx context.Context, socket string, includeDisk, includeMemory, includeVCPUs bool) (Status, error) {
+func readState(ctx context.Context, socket string, observe runtimeObservation) (Status, error) {
 	if _, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
 		return Status{State: "stopped"}, nil
 	} else if err != nil {
@@ -99,17 +110,22 @@ func readState(ctx context.Context, socket string, includeDisk, includeMemory, i
 		if state.State != "running" && state.State != "paused" {
 			return nil
 		}
-		if includeVCPUs {
+		if observe.vcpus {
 			if actual, err := monitor.cpuCount(); err == nil {
 				state.ActualVCPUs = actual
 			}
 		}
-		if includeMemory {
+		if observe.memoryBalloon {
 			if actual, err := queryMemoryBalloon(monitor); err == nil {
 				state.MemoryActualBytes = actual
 			}
 		}
-		if includeDisk {
+		if observe.memoryHotplug.CapacityMiB != 0 {
+			if actual, err := monitor.memoryHotplugLayout(observe.memoryHotplug); err == nil {
+				state.InstalledMemoryMiB = actual
+			}
+		}
+		if observe.systemDisk {
 			var discard *bool
 			err := monitor.callWith("qom-get", map[string]string{
 				"path": "/machine/peripheral/" + systemDiskDevice + "/virtio-backend", "property": "discard",

@@ -559,6 +559,16 @@ Vælg en VM i inventaret som superadministrator eller infrastrukturoperatør. Pa
 
 Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pause`, `/resume`, `/reboot` og `/force-stop`. Brug samme VM-UUID for hver sti. Send et nyt UUID i JSON-feltet `id`, og send `"confirmed": true` ved hård genstart eller tvunget stop. Ved flere mulige værter kan du angive værten via `POST /api/v1/hosts/{host}/vms/{vm}/power` med `id` og `action`. Mutationer kræver login, samme origin og sessionens CSRF-token. Ved HTTP 202 peger `Location` på opgaven.
 
+### Udvid RAM på en kørende VM
+
+1. Stop VM’en og åbn **Indstillinger → VM-grænser**. Vælg et RAM-loft i trin på 128 MiB over den konfigurerede RAM og klik **Gem RAM-loft**.
+2. Start VM’en. Angiv den nye samlede RAM-værdi i samme afsnit og klik **Udvid RAM**. Følg opgaven og sammenlign konfigureret RAM med den mængde, værten har bekræftet.
+3. Kontrollér den tilføjede hukommelse i gæsten. Gæste-OS’et og dets hukommelsespolitik bestemmer, hvornår det tager de ekstra moduler i brug.
+
+Værten kontrollerer ledig RAM og eventuel HA-reserve, inden den gemmer ændringen. De tilføjede moduler bevares efter genstart. Hvis alle pladser er brugt, kan du på en stoppet VM gemme et RAM-loft igen for at klargøre flere pladser. **Slå RAM-udvidelse fra** beholder den gemte RAM-mængde og fjerner reservationen ved næste start.
+
+API’et tager imod `PATCH /api/v1/hosts/{vært}/vms/{vm}/memory-hotplug` med et opgave-UUID i `id`, den aktuelle konfigurations-`revision` og enten `capacityMiB` til klargøring på en stoppet VM eller `memoryMiB` til udvidelse under drift. En kapacitet på 0 fjerner reservationen. Kaldet kræver `vms.edit` og CSRF-token. Genbrug samme opgave-id, hvis forbindelsen blev afbrudt, mens anmodningen blev sendt.
+
 ### Tag et aktivt disksnapshot
 
 Brug VM’ens UUID på dens værts lokale konsol. Gæsten skal køre med QEMU Guest Agent og en selvstændig lokal QCOW2-systemdisk. Ved oprettelse fra konsollen tilføjer `bbhyper-compute define --guest-agent` agentkanalen. Gem opgave-id’et, så du kan gentage den samme anmodning efter en afbrudt konsolforbindelse.

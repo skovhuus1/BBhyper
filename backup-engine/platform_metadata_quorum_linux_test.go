@@ -83,6 +83,23 @@ func TestPlatformQuorumBackupFixture(t *testing.T) {
 	if stagedDump, err := os.ReadFile(filepath.Join(staged, platformDatabaseFile)); err != nil || !bytes.Equal(stagedDump, dump) {
 		t.Fatalf("the database and quorum streams were not kept separate: %v", err)
 	}
+	var evidence bytes.Buffer
+	got, config, err := CopyPlatformQuorumEvidence(t.Context(), archive, receipt.SHA256, &evidence, identity)
+	originalConfig, configErr := os.ReadFile(filepath.Join(root, platformArchivedQuorumConfig))
+	if err != nil || configErr != nil || got != receipt || !bytes.Equal(config, originalConfig) {
+		t.Fatalf("read only the verified quorum evidence and identity: %v, %v", err, configErr)
+	}
+	snapshot, err := os.ReadFile(filepath.Join(staged, platformQuorumFile))
+	if err != nil || !bytes.Equal(evidence.Bytes(), snapshot) {
+		t.Fatalf("selective evidence differs from the verified staged snapshot: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(staged, "archive.sha256"), []byte(receipt.SHA256), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := CopyPlatformQuorumEvidence(t.Context(), archive, wrongDigest, io.Discard, identity); !errors.Is(err, ErrPlatformMetadataIntegrity) {
+		t.Fatalf("quorum extraction accepted an incorrect archive checksum: %v", err)
+	}
+
 	info, err := os.Stat(filepath.Join(staged, platformQuorumFile))
 	if err != nil || info.Size() != receipt.QuorumBytes || info.Mode().Perm() != 0600 {
 		t.Fatalf("quorum snapshot did not stage as a private exact file: %+v, %v", info, err)

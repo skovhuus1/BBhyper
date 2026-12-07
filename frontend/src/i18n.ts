@@ -191,6 +191,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_storage_move": return t("Vælg en anden OpenZFS-pulje, og kontrollér VM’ens revision.", "Select another OpenZFS pool and check the VM revision.");
     case "vm_storage_balance_changed": return t("Betingelserne for automatisk flytning ændrede sig, før flytningen begyndte.", "The conditions for automatic balancing changed before the move began.");
     case "vm_storage_move_active": return t("Stop VM’en før diskflytning.", "Stop the VM before moving its disk.");
+    case "vm_ownership_recovery_held": return t("Klyngens VM-ejerskab gennemgås efter gendannelse. Kontrollér lager og fencing, før VM’en startes.", "The cluster’s VM ownership is under recovery review. Verify storage and fencing before starting the VM.");
     case "vm_ownership_unconfirmed": return t("Klyngen kunne ikke bekræfte, at denne vært må betjene VM’en.", "The cluster could not confirm that this host can operate the VM.");
     case "vm_storage_live_inactive": return t("Start VM’en før liveflytning af systemdisken.", "Start the VM before moving its system disk live.");
     case "vm_storage_live_cancel_committed": return t("Værten var begyndt at skifte systemdisk, da annulleringen kom frem.", "The host had started switching the system disk when cancellation arrived.");

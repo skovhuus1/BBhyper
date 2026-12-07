@@ -47,8 +47,7 @@ func recoveryDiskGuestReader(ctx context.Context, source RecoveryDiskAnalysisReq
 		if err != nil {
 			return err
 		}
-		guestDisk := guestRecoveryDisk{format: "raw", socketDirectory: view.work}
-		err = runGuestRecovery(operation, guestDisk, operations, consume)
+		err = runGuestRecovery(operation, view.work, operations, consume)
 		view.Close()
 		if err != nil {
 			return err

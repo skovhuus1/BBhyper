@@ -197,11 +197,71 @@ func TestNativeBackupFileRecovery(t *testing.T) {
 			if _, err := prepareRecoveryDownload(t.Context(), downloads, request); !errors.Is(err, ErrRecoveryBackupPointMissing) {
 				t.Fatalf("missing backup point was not identified: %v", err)
 			}
+			t.Run("chunked point", func(t *testing.T) {
+				repo, err := backup.OpenRegisteredRepository(repository.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer repo.Close()
+				chunked := writeChunkedRecoveryPoint(t, repo, point.Manifest.VMID, raw)
+				source := backup.VerificationRequest{RepositoryID: repository.ID, PointID: chunked.Manifest.ID, ManifestSHA256: chunked.SHA256}
+				fileQuery := query
+				fileQuery.Backup = &source
+				result, err := prepareRecoveryDownload(t.Context(), downloads, RecoveryDownloadRequest{ID: NewID(), Query: fileQuery})
+				if err != nil || result.RecoveredFile != restored {
+					t.Fatalf("read a file from a chunked backup: %+v, %v", result, err)
+				}
+				file, _, err := openRecoveryDownload(downloads, result.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer file.Close()
+				content, err := io.ReadAll(file)
+				if err != nil || !bytes.Equal(content, data) {
+					t.Fatalf("chunked backup file bytes differ: %x, %v", content, err)
+				}
+			})
 			if err := point.Verify(t.Context()); err != nil {
 				t.Fatalf("backup file browser changed the backup: %v", err)
 			}
 		})
 	}
+}
+
+func writeChunkedRecoveryPoint(t *testing.T, repository *backup.Repository, vmID, raw string) backup.RecoveryPoint {
+	t.Helper()
+	file, err := os.Open(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := uint64(info.Size())
+	id := NewID()
+	stage, err := repository.Begin(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	entry, err := stage.WriteChunkedDisk(t.Context(), vmID, size, file, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	point, err := stage.Seal(backup.Manifest{
+		Version: backup.ChunkedVersion, ID: id, VMID: vmID, CreatedAt: time.Now().UTC(),
+		Definition: []byte("{}"), VirtualBytes: size, Files: []backup.File{entry},
+		ChunkedDisk: &backup.ChunkedDisk{Mode: backup.FullDiskBackup, StoredBytes: stage.ChunkedDiskStoredBytes()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stage.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	return point
 }
 
 func TestNativeBackupFileRecoveryFilesystems(t *testing.T) {

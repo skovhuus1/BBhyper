@@ -204,7 +204,15 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 		if image.VirtualSize != point.Manifest.VirtualBytes {
 			return backup.ErrIntegrity
 		}
-		if err := runGuestRecovery(ctx, guestRecoveryDisk{file: file, format: format}, operations, consume); err != nil {
+		// Chunk reconstruction returns an unnamed file. Expose both formats
+		// through a read-only socket using the inherited disk descriptor.
+		view, err := openReadOnlyDiskView(ctx, openDiskImport{file: file, info: before}, format, "")
+		if err != nil {
+			return err
+		}
+		err = runGuestRecovery(ctx, view.work, operations, consume)
+		view.Close()
+		if err != nil {
 			return err
 		}
 		if entry.Name == backup.DiskName {
@@ -224,13 +232,7 @@ func readGuestBackup(ctx context.Context, point *backup.Point, operations []stri
 	return backup.ErrIntegrity
 }
 
-type guestRecoveryDisk struct {
-	file            *os.File
-	format          string
-	socketDirectory string
-}
-
-func runGuestRecovery(ctx context.Context, disk guestRecoveryDisk, operations []string, consume func(io.Reader) error) error {
+func runGuestRecovery(ctx context.Context, socketDirectory string, operations []string, consume func(io.Reader) error) error {
 	if err := os.MkdirAll(guestRecoveryCache, 0700); err != nil {
 		return err
 	}
@@ -259,24 +261,14 @@ func runGuestRecovery(ctx context.Context, disk guestRecoveryDisk, operations []
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/kvm", "/dev/kvm", "--tmpfs", "/tmp", "--symlink", "../tmp", "/var/tmp",
 		"--bind", "/proc/self/fd/3", "/cache",
+		"--ro-bind", socketDirectory, diskToolSocketDirectory,
+		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format=raw",
+		"-a", "nbd://?socket=" + diskToolSocketDirectory + "/" + backupViewSocket, "--", "run", ":",
 	}
-	files := []*os.File{cache}
-	source := "/disk.qcow2"
-	if disk.file != nil {
-		files = append(files, disk.file)
-		args = append(args, "--ro-bind", "/proc/self/fd/4", source)
-	} else {
-		args = append(args, "--ro-bind", disk.socketDirectory, diskToolSocketDirectory)
-		source = "nbd://?socket=" + diskToolSocketDirectory + "/" + backupViewSocket
-	}
-	args = append(args,
-		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format="+disk.format, "-a", source,
-		"--", "run", ":",
-	)
 	processContext, cancel := context.WithCancel(ctx)
 	defer cancel()
 	command := exec.CommandContext(processContext, diskConverter, append(args, operations...)...)
-	command.ExtraFiles = files
+	command.ExtraFiles = []*os.File{cache}
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
 	stdout, err := command.StdoutPipe()

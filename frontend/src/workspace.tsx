@@ -820,6 +820,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
+            canReadRecoveryDisks={user.permissions.includes("backups.restore")}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
             <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""} language={language} t={t} />

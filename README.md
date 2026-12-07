@@ -286,6 +286,8 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Datadiske** under VM’ens lagerfane tilføjer lokal kapacitet under drift efter klargøring af diskkontrolleren. En kold backup inkluderer VM’ens lokale datadiske. [Tilføj en lokal datadisk](INSTALLATION.md#tilføj-en-lokal-datadisk)
 
+Under **Lager → VM-diske til gendannelse** kan en administrator finde BBHyper-diske uden aktiv VM-konfiguration og se deres tidligere VM-id. Søgningen bevarer kildefiler og puljeindstillinger. [Find VM-diske til gendannelse](INSTALLATION.md#find-vm-diske-til-gendannelse)
+
 **Udvid systemdisk** giver lager- og superadministratorer adgang til at øge en kørende VM’s lokale QCOW2-disk. Værtsagenten verificerer kapaciteten hos QEMU, før opgaven afsluttes. [Udvid en systemdisk](INSTALLATION.md#udvid-en-systemdisk)
 
 **I/O-grænser for systemdisk** giver lager- og superadministratorer separate grænser for læsning og skrivning i byte/s og IOPS på lokale QCOW2-systemdiske. En kørende VM får ændringen via QMP. En stoppet VM får sine gemte grænser, før gæsten begynder at køre ved næste start. [Indstil I/O-grænser for en systemdisk](INSTALLATION.md#indstil-io-grænser-for-en-systemdisk)

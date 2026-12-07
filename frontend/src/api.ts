@@ -202,6 +202,7 @@ export interface Host {
     vmMemoryBalloon?: boolean;
     vmMemoryHotplug?: boolean;
     vmDataDisks?: boolean;
+    recoveryDiskInventory?: boolean;
     vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
@@ -1171,6 +1172,19 @@ export interface Feature {
   compatibility: string;
   acceptanceCriteria: string[];
   deliveryTrack: string;
+}
+
+export interface RecoveryDiskInventory {
+  disks: {
+    vmId: string;
+    name: string;
+    format: "qcow2" | "zvol";
+    sizeBytes?: number;
+    review?: boolean;
+    retired?: boolean;
+    zfsReadOnly?: boolean;
+  }[];
+  zfsState: "available" | "unavailable" | "unsupported";
 }
 
 export class RequestError extends Error {

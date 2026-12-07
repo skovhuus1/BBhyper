@@ -89,7 +89,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	s3Connection := backup.S3ConnectionRequest{RepositoryID: compute.NewID(), Endpoint: "https://minio.example",
 		Bucket: "bbh-fixture", Region: "us-east-1", S3Credentials: backup.S3Credentials{AccessKey: "fixture-access", SecretKey: "fixture-secret"}}
 	s3Registration := backup.S3RegistrationRequest{S3ConnectionRequest: s3Connection, Name: "S3 fixture", RecoveryIdentity: "fixture-recovery-secret"}
-	var setupConnections, setupRegistrations atomic.Int32
+	var setupConnections, setupRegistrations, recoveryScans atomic.Int32
+	recoveryVMID := compute.NewID()
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
@@ -150,6 +151,15 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		return result, nil
 	}, nil, nil, nil, nil, nil, nil, nil, agent.NativeOperations{
+		ReadRecoveryDisks: func(_ context.Context, id string, _ struct{}) (compute.RecoveryDiskInventory, error) {
+			if id != agentID {
+				return compute.RecoveryDiskInventory{}, agent.VMError{Code: "invalid_recovery_disks"}
+			}
+			recoveryScans.Add(1)
+			return compute.RecoveryDiskInventory{ZFSState: "unsupported", Disks: []compute.RecoveryDisk{
+				{VMID: recoveryVMID, Name: "disk.qcow2", Format: "qcow2", SizeBytes: 1 << 30, Retired: true},
+			}}, nil
+		},
 		TestS3Connection: func(_ context.Context, id string, input backup.S3ConnectionRequest) (backup.S3RepositoryCheck, error) {
 			if id != agentID || input != s3Connection {
 				return backup.S3RepositoryCheck{}, agent.VMError{Code: "backup_s3_connection_failed"}
@@ -405,6 +415,16 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		return response.Body.Bytes()
 	}
+	recoveryURL := "/api/v1/hosts/" + host + "/storage/recovery-disks"
+	read(recoveryURL, "", http.StatusUnauthorized)
+	read(recoveryURL, readOnlySession, http.StatusForbidden)
+	read(recoveryURL, otherSession, http.StatusNotFound)
+	var recovery compute.RecoveryDiskInventory
+	must(json.Unmarshal(read(recoveryURL, backupSession, http.StatusOK), &recovery))
+	if !recovery.Valid() || len(recovery.Disks) != 1 || recovery.Disks[0].VMID != recoveryVMID || recoveryScans.Load() != 1 {
+		t.Fatalf("recovery disk inventory was unscoped or invalid: %+v, calls=%d", recovery, recoveryScans.Load())
+	}
+
 	catalogURL := "/api/v1/hosts/" + host + "/backup-repositories"
 	read(catalogURL, "", http.StatusUnauthorized)
 	read(catalogURL, readOnlySession, http.StatusForbidden)

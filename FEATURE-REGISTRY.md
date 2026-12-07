@@ -1314,11 +1314,14 @@ Krypteret backup til anden lokation.
 Backup af hele platformens konfiguration.
 
 - Implementering — In development
-- Test — Daglig krypteret backup til et registreret lokalt mål og offline-klargøring er afprøvet. Eksterne metadata-mål og genaktivering på en geninstalleret vært afventer.
+- Test — Skrivebeskyttet diskidentifikation, krypteret backup til et registreret lokalt mål og offline-klargøring er afprøvet. Eksterne metadata-mål og genaktivering på en geninstalleret vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
+- Verifikationsbevis — På gamer-pc’en fandt den native prøve en bevaret systemdisk og datadisk og markerede en manglende backing-fil til analyse. Den udelod aktive VM’er og symbolske disklinks. Kildens diskbytes var uændrede.
+- Verifikationsbevis — Den native OpenZFS-prøve genimporterer en disponibel spejlet pulje skrivebeskyttet. Den bekræftede oprindelig pulje-, volumen- og snapshot-GUID samt de samme diskbytes. Volumenet med en migrationsmarkør var synligt til analyse. [OpenZFS-prøven](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591).
+- Verifikationsbevis — Chromium afprøvede dansk desktop og engelsk mobil. Visningen viste fund, status ved en analyseret header, genforsøg efter midlertidig fejl og fravær af handlingen uden gendannelsesrettighed. Browserprøven brugte test-API.
 - Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.
 - Verifikationsbevis — Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.
 - Verifikationsbevis — Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt.

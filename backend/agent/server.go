@@ -97,6 +97,7 @@ type NativeOperations struct {
 	ContainerJob             func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN                    VXLANOperations
 	Uplinks                  UplinkOperations
+	ReadRecoveryDisks        func(context.Context, string, struct{}) (compute.RecoveryDiskInventory, error)
 	ReadZFSDatasets          func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
 	ChangeMultipathPath      func(context.Context, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
 	ChangeZFSDataset         func(context.Context, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
@@ -411,6 +412,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}/status",
 			operationHandler(agentID, statusSlots, "invalid_vxlan", operations.VXLAN.Inspect,
 				func(_ string, input VXLANStatusRequest) bool { return input.Valid() }))
+	}
+	if operations.ReadRecoveryDisks != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disks",
+			timedOperationHandler(agentID, make(chan struct{}, 1), "invalid_recovery_disks", operations.ReadRecoveryDisks,
+				func(id string, _ struct{}) bool { return id == agentID }, 12*time.Second))
 	}
 	if operations.ReadZFSDatasets != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-datasets",

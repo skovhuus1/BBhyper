@@ -48,44 +48,9 @@ func InspectVMState(directory, id string) (ManagedVMState, error) {
 		return ManagedVMState{}, err
 	}
 	defer root.Close()
-	name := "bbhyper-guest-" + id
-	private := filepath.Join("private", name)
-	public, err := statOptional(root, name)
-	if err != nil {
+	target, err := managedVMStateDirectory(root, directory, id)
+	if err != nil || target == "" {
 		return ManagedVMState{}, err
-	}
-	privateParent, err := statOptional(root, "private")
-	if err != nil {
-		return ManagedVMState{}, err
-	}
-	if privateParent != nil && !privateParent.IsDir() {
-		return ManagedVMState{}, ErrVMStateLayout
-	}
-	privateInfo, err := statOptional(root, private)
-	if err != nil {
-		return ManagedVMState{}, err
-	}
-	target := name
-	switch {
-	case public == nil || public.Mode()&os.ModeSymlink != 0:
-		if public != nil {
-			link, err := root.Readlink(name)
-			if err != nil {
-				return ManagedVMState{}, err
-			}
-			if link != private && link != filepath.Join(directory, private) {
-				return ManagedVMState{}, ErrVMStateLayout
-			}
-		}
-		if privateInfo == nil {
-			return ManagedVMState{}, nil
-		}
-		if !privateInfo.IsDir() {
-			return ManagedVMState{}, ErrVMStateLayout
-		}
-		target = private
-	case !public.IsDir() || privateInfo != nil:
-		return ManagedVMState{}, ErrVMStateLayout
 	}
 	diskPath := filepath.Join(target, "disk.qcow2")
 	disk, err := statOptional(root, diskPath)
@@ -101,6 +66,49 @@ func InspectVMState(directory, id string) (ManagedVMState, error) {
 		result.diskPath = filepath.Join(directory, diskPath)
 	}
 	return result, nil
+}
+
+func managedVMStateDirectory(root *os.Root, directory, id string) (string, error) {
+	name := "bbhyper-guest-" + id
+	private := filepath.Join("private", name)
+	public, err := statOptional(root, name)
+	if err != nil {
+		return "", err
+	}
+	privateParent, err := statOptional(root, "private")
+	if err != nil {
+		return "", err
+	}
+	if privateParent != nil && !privateParent.IsDir() {
+		return "", ErrVMStateLayout
+	}
+	privateInfo, err := statOptional(root, private)
+	if err != nil {
+		return "", err
+	}
+	target := name
+	switch {
+	case public == nil || public.Mode()&os.ModeSymlink != 0:
+		if public != nil {
+			link, err := root.Readlink(name)
+			if err != nil {
+				return "", err
+			}
+			if link != private && link != filepath.Join(directory, private) {
+				return "", ErrVMStateLayout
+			}
+		}
+		if privateInfo == nil {
+			return "", nil
+		}
+		if !privateInfo.IsDir() {
+			return "", ErrVMStateLayout
+		}
+		target = private
+	case !public.IsDir() || privateInfo != nil:
+		return "", ErrVMStateLayout
+	}
+	return target, nil
 }
 
 func statOptional(root *os.Root, path string) (os.FileInfo, error) {

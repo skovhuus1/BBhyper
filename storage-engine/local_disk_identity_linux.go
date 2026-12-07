@@ -27,11 +27,12 @@ var ErrLocalDiskIdentityUnavailable = errors.New("the filesystem cannot prove th
 // contents, allocation, device number and modification time may change during use.
 func LocalDiskIdentity(ctx context.Context, file *os.File) (string, error) {
 	var info unix.Statx_t
-	mask := unix.STATX_TYPE | unix.STATX_INO | unix.STATX_BTIME | unix.STATX_NLINK
+	required := unix.STATX_TYPE | unix.STATX_INO | unix.STATX_BTIME | unix.STATX_NLINK
+	mask := required | unix.STATX_SUBVOL
 	if err := unix.Statx(int(file.Fd()), "", unix.AT_EMPTY_PATH, mask, &info); err != nil {
 		return "", errors.Join(ErrLocalDiskIdentityUnavailable, err)
 	}
-	if info.Mask&uint32(mask) != uint32(mask) || info.Mode&unix.S_IFMT != unix.S_IFREG ||
+	if info.Mask&uint32(required) != uint32(required) || info.Mode&unix.S_IFMT != unix.S_IFREG ||
 		info.Ino == 0 || info.Nlink != 1 || info.Btime.Sec <= 0 {
 		return "", ErrLocalDiskIdentityUnavailable
 	}
@@ -40,6 +41,17 @@ func LocalDiskIdentity(ctx context.Context, file *os.File) (string, error) {
 		return "", err
 	}
 	token := fmt.Sprintf("bbhyper-local-disk-v1/%s/%d/%d/%d", uuid, info.Ino, info.Btime.Sec, info.Btime.Nsec)
+	var filesystem unix.Statfs_t
+	if err := unix.Fstatfs(int(file.Fd()), &filesystem); err != nil {
+		return "", errors.Join(ErrLocalDiskIdentityUnavailable, err)
+	}
+	if filesystem.Type == unix.BTRFS_SUPER_MAGIC {
+		// Subvolume snapshots can repeat the inode number and birth time.
+		if info.Mask&unix.STATX_SUBVOL == 0 || info.Subvol == 0 {
+			return "", ErrLocalDiskIdentityUnavailable
+		}
+		token += fmt.Sprintf("/subvolume/%d", info.Subvol)
+	}
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:]), nil
 }

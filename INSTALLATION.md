@@ -1156,7 +1156,7 @@ Afprøv quorumsnapshot i en ny, isoleret etcd-instans på et separat netværk. `
 
 Brug denne vej på en virtualiseringsvært efter geninstallation. Find VM-id og kildeværtens node-id i den betroede metadata. Importér den oprindelige OpenZFS-pulje ved dens GUID, eller montér det oprindelige lokale filsystem, så VM’ens bevarede tilstand er tilgængelig i BBHypers sædvanlige mappe under `/var/lib`. Start gennemgangen med lageret skrivebeskyttet.
 
-Kommandoen læser VM-definitionen direkte fra det krypterede arkiv. For OpenZFS kontrollerer den volumenets GUID, størrelse, ejer og snapshot-GUID’er. For QCOW2 kontrollerer den identiteten af det oprindelige filsystem og den oprindelige fil, den virtuelle kapacitet og den interne snapshottabel. En nyere metadata-backup optager filidentiteten, når filsystemet leverer UUID og oprettelsestid. Ved begge lagertyper kontrollerer kommandoen de datadiske og firmwarefiler, som definitionen kræver.
+Kommandoen læser VM-definitionen direkte fra det krypterede arkiv. For OpenZFS kontrollerer den volumenets GUID, størrelse, ejer og snapshot-GUID’er. For QCOW2 kontrollerer den identiteten af det oprindelige filsystem og den oprindelige fil, den virtuelle kapacitet og den interne snapshottabel. En nyere metadata-backup optager filidentiteten, når filsystemet leverer UUID og oprettelsestid. Ved flere Btrfs-subvolumener bruges også det oprindelige subvolumens id. Ved begge lagertyper kontrollerer kommandoen de datadiske og firmwarefiler, som definitionen kræver.
 
 ```bash
 bbhyper-compute metadata recover-vm --input "$ARKIV" --sha256 "$SHA256" \

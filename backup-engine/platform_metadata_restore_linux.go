@@ -66,13 +66,13 @@ func StagePlatformMetadata(ctx context.Context, input, digest, output string, id
 	return receipt, nil
 }
 
-// ReadPlatformVMDefinition extracts a single VM definition after checking the
-// entire ciphertext. It does not stage the management database or credentials.
 type ArchivedVMDefinition struct {
 	Config            []byte
 	LocalDiskIdentity string
 }
 
+// ReadPlatformVMDefinition extracts a single VM definition after checking the
+// entire ciphertext. It does not stage the management database or credentials.
 func ReadPlatformVMDefinition(ctx context.Context, input, digest, vmID string, identities ...age.Identity) (PlatformMetadataReceipt, ArchivedVMDefinition, error) {
 	if !ValidID(vmID) {
 		return PlatformMetadataReceipt{}, ArchivedVMDefinition{}, ErrPlatformMetadataIntegrity

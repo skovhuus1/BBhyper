@@ -22,14 +22,15 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
 	defer cancel()
 	disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1}
-	path := filepath.Join(t.TempDir(), "data.qcow2")
-	if err := provisionDisk(ctx, path, disk.SizeGiB); err != nil {
+	state := t.TempDir()
+	path := filepath.Join(state, disk.fileName())
+	if err := provisionVMDataDisk(ctx, state, disk); err != nil {
 		t.Fatal(err)
 	}
-	vm := Definition{Version: Version, ID: NewID(), Name: "Data disk probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1}
-	boot := runDataDiskProbe(t, ctx, vm, kernel, initrd, VMDataDisk{}, path, func(socket string, serial *bufio.Scanner) string {
+	vm := Definition{Version: Version, ID: NewID(), Name: "Data disk probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	boot := runDataDiskProbe(t, ctx, vm, kernel, initrd, state, func(socket string, serial *bufio.Scanner) string {
 		before := waitDataDiskProbe(t, serial, "BBH_DISK_WAITING")
-		file, err := os.OpenFile(path, os.O_RDWR, 0)
+		file, err := openVMDataDisk(state, disk)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +67,16 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 		}
 		return before
 	})
-	runDataDiskProbe(t, ctx, vm, kernel, initrd, disk, path, func(socket string, serial *bufio.Scanner) string {
+	vm.DataDisks[disk.Slot-1] = disk
+	definitions := t.TempDir()
+	if err := Save(definitions, vm); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Load(definitions, vm.ID)
+	if err != nil || saved != vm {
+		t.Fatalf("read the persisted disk layout: %+v, %v", saved, err)
+	}
+	runDataDiskProbe(t, ctx, saved, kernel, initrd, state, func(socket string, serial *bufio.Scanner) string {
 		if after := waitDataDiskProbe(t, serial, "BBH_DISK_DATA_PRESENT"); after == boot {
 			t.Fatal("expected a fresh boot with the saved disk and its existing data")
 		}
@@ -76,10 +86,22 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 		}
 		return ""
 	})
+	if err := os.Rename(path, path+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a missing data disk must stop VM startup: %v", err)
+	}
+	if err := provisionDisk(ctx, path, disk.SizeGiB); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, ErrVMDataDiskConflict) {
+		t.Fatalf("a replacement disk with the same filename must be refused: %v", err)
+	}
 	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux wrote to the new disk without restarting and read the data after cold boot")
 }
 
-func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd string, disk VMDataDisk, path string,
+func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd, state string,
 	check func(string, *bufio.Scanner) string,
 ) string {
 	t.Helper()
@@ -94,20 +116,11 @@ func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	args = addQEMUDataDiskController(args)
-	var files []*os.File
-	if disk != (VMDataDisk{}) {
-		file, err := os.OpenFile(path, os.O_RDWR, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		files = append(files, file)
-		args, err = appendQEMUDataDisk(args, disk, 3)
-		if err != nil {
-			t.Fatal(err)
-		}
+	args, files, err := prepareVMDataDiskLaunch(args, state, vm, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer closeVMDataDiskFiles(files)
 	args = append(args, "-kernel", kernel, "-initrd", initrd, "-append", "rdinit=/init console=ttyS0 loglevel=4 panic=-1")
 	process, err := startQEMU(ctx, args, files...)
 	if err != nil {

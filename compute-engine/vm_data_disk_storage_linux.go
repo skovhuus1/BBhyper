@@ -1,0 +1,111 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+)
+
+const dataDiskIdentityAttribute = "user.bbhyper.disk-id"
+
+func prepareVMDataDiskLaunch(args []string, state string, vm Definition, existingFDs int) ([]string, []*os.File, error) {
+	if !vm.DataDiskController {
+		return args, nil, nil
+	}
+	args = addQEMUDataDiskController(args)
+	files := make([]*os.File, 0)
+	for _, disk := range vm.DataDisks {
+		if disk == (VMDataDisk{}) {
+			continue
+		}
+		option, err := appendQEMUDataDisk(args, disk, 3+existingFDs+len(files))
+		if err != nil {
+			closeVMDataDiskFiles(files)
+			return nil, nil, err
+		}
+		file, err := openVMDataDisk(state, disk)
+		if err != nil {
+			closeVMDataDiskFiles(files)
+			return nil, nil, err
+		}
+		args = option
+		files = append(files, file)
+	}
+	return args, files, nil
+}
+
+// provisionVMDataDisk publishes a local QCOW2 file with its identity already
+// written. It is called for a new disk operation, never during VM startup.
+func provisionVMDataDisk(ctx context.Context, state string, disk VMDataDisk) error {
+	if !disk.Valid() {
+		return ErrVMDataDiskConflict
+	}
+	path := filepath.Join(state, disk.fileName())
+	if err := provisionDiskWithSetup(ctx, path, disk.SizeGiB, func(file *os.File) error {
+		return unix.Fsetxattr(int(file.Fd()), dataDiskIdentityAttribute, []byte(disk.ID), unix.XATTR_CREATE)
+	}); err != nil {
+		return err
+	}
+	file, err := openVMDataDisk(state, disk)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
+	if !disk.Valid() {
+		return nil, ErrVMDataDiskConflict
+	}
+	root, err := os.OpenRoot(state)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.OpenFile(disk.fileName(), os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkVMDataDisk(file, disk); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func checkVMDataDisk(file *os.File, disk VMDataDisk) error {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return ErrVMDataDiskConflict
+	}
+	var id [36]byte
+	n, err := unix.Fgetxattr(int(file.Fd()), dataDiskIdentityAttribute, id[:])
+	if err != nil || n != len(id) || string(id[:]) != disk.ID {
+		return errors.Join(ErrVMDataDiskConflict, err)
+	}
+
+	// Managed disks use the QCOW2 v3 header. Refuse external backing/data
+	// files, encryption and incompatible features before passing the FD to QEMU.
+	var header [104]byte
+	if _, err := file.ReadAt(header[:], 0); err != nil {
+		return fmt.Errorf("%w: %w", ErrVMDataDiskConflict, err)
+	}
+	dirtyBit := uint64(1)
+	if string(header[:4]) != "QFI\xfb" || binary.BigEndian.Uint32(header[4:8]) != 3 ||
+		binary.BigEndian.Uint64(header[8:16]) != 0 || binary.BigEndian.Uint32(header[16:20]) != 0 ||
+		binary.BigEndian.Uint64(header[24:32]) != disk.SizeGiB<<30 || binary.BigEndian.Uint32(header[32:36]) != 0 ||
+		binary.BigEndian.Uint64(header[72:80])&^dirtyBit != 0 {
+		return ErrVMDataDiskConflict
+	}
+	return nil
+}

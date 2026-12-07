@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -29,9 +30,29 @@ type VMDataDisk struct {
 	SizeGiB uint64 `json:"sizeGiB"`
 }
 
+// VMDataDisks keeps the definition comparable and gives each drive a stable
+// SCSI slot across edits, failed requests and starts.
+type VMDataDisks [MaxVMDataDiskSlots]VMDataDisk
+
+func (disks VMDataDisks) Valid(vmID string) bool {
+	seen := make(map[string]bool)
+	for slot, disk := range disks {
+		if disk == (VMDataDisk{}) {
+			continue
+		}
+		if !disk.Valid() || disk.Slot != uint8(slot+1) || disk.ID == vmID || seen[disk.ID] {
+			return false
+		}
+		seen[disk.ID] = true
+	}
+	return true
+}
+
 func (d VMDataDisk) Valid() bool {
 	return ValidID(d.ID) && d.Slot >= 1 && d.Slot <= MaxVMDataDiskSlots && ValidDiskGiB(d.SizeGiB)
 }
+
+func (d VMDataDisk) fileName() string { return "data-" + d.ID + ".qcow2" }
 
 func (d VMDataDisk) deviceID() string { return fmt.Sprintf("bbh-data-disk-%d", d.Slot) }
 func (d VMDataDisk) nodeName() string { return fmt.Sprintf("bbh-data-node-%d", d.Slot) }
@@ -55,6 +76,12 @@ func (d VMDataDisk) deviceOptions() map[string]any {
 
 func addQEMUDataDiskController(args []string) []string {
 	return append(args, "-device", "virtio-scsi-pci,id="+vmDataSCSIController+",bus=pcie.0,addr=0x18")
+}
+
+func closeVMDataDiskFiles(files []*os.File) {
+	for _, file := range files {
+		_ = file.Close()
+	}
 }
 
 // appendQEMUDataDisk attaches the same descriptor and address at cold boot

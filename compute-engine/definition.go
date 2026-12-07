@@ -46,6 +46,8 @@ type Definition struct {
 	MemoryBalloon             MemoryBalloon               `json:"memoryBalloon,omitzero"`
 	MemoryHotplug             MemoryHotplug               `json:"memoryHotplug,omitzero"`
 	DiskGiB                   uint64                      `json:"diskGiB"`
+	DataDisks                 VMDataDisks                 `json:"dataDisks,omitzero"`
+	DataDiskController        bool                        `json:"dataDiskController,omitempty"`
 	ISO                       string                      `json:"iso,omitempty"`
 	ExternalISO               ExternalISO                 `json:"externalISO,omitzero"`
 	ISOSHA256                 string                      `json:"isoSha256,omitempty"`
@@ -182,6 +184,10 @@ func (d Definition) Validate() error {
 	}
 	if !d.MemoryHotplug.Valid(d.MemoryMiB) {
 		return errors.New("invalid VM memory hotplug layout")
+	}
+	if !d.DataDisks.Valid(d.ID) || d.DataDisks != (VMDataDisks{}) && !d.DataDiskController ||
+		d.DataDiskController && d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
+		return ErrVMDataDiskConflict
 	}
 	if !d.CPUPolicy.Valid(d.VCPUs) {
 		return errors.New("invalid VM CPU resource policy")

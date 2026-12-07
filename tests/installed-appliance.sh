@@ -1974,12 +1974,13 @@ assert job["result"]["diskName"] == sys.argv[3] and job["result"]["virtualBytes"
 ' "$backup_disk_restore" "$backup_file_data_disk" "$backup_disk_restore_name"
     qemu-img compare -f raw -F qcow2 "$temp/backup-data-files.raw" "/var/lib/bbhyper/content/disk-import/$backup_disk_restore_name"
     network_request --data-binary "$(printf '{"name":"%s"}' "$backup_disk_restore_name")" \
-        "$origin/api/v1/hosts/$host/disk-imports/preview" | python3 -c '
+        "$origin/api/v1/hosts/$host/disk-imports/preview" > "$temp/backup-disk-restore-preview"
+    python3 -c '
 import json
 import sys
 source = json.load(sys.stdin)
 assert source["name"] == sys.argv[1] and source["virtualBytes"] == 2**30, source
-' "$backup_disk_restore_name"
+' "$backup_disk_restore_name" < "$temp/backup-disk-restore-preview"
     echo BBHYPER_INSTALLED_BACKUP_DISK_RESTORE_OK
     recover_backup_proof() {
         local disk_id=$1 expected=$2 download

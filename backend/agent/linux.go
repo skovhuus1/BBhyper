@@ -118,6 +118,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.GuestRestart, _ = update.ObserveGuestRestart(l.AgentID)
 	}
 	if guestRuntime {
+		result.Capabilities.RecoveryDiskInventory = true
 		result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
 		result.Capabilities.VMBackupOffsiteVerify = compute.VMBackupOffsiteVerificationReady()
 		result.Capabilities.VMBackupRetention = compute.VMBackupRetentionReady()

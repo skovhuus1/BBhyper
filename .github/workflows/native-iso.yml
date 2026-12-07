@@ -83,6 +83,7 @@ jobs:
             sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
           fi
           sudo env BBHYPER_TEST_VM_BACKUP_DISPOSABLE=1 BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(VMBackup|VMDataDiskSystemdOwner)$'
+          sudo env BBHYPER_TEST_RECOVERY_DISKS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeRecoveryDiskInventory$'
           sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'

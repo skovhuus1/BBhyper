@@ -324,6 +324,12 @@ sudo env BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 go test -v ./compute-engine -run '^
 
 Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken. Prøven kontrollerer også, at den første disk til en stoppet VM oprettes i den private tilstandsmappe.
 
+## Find VM-diske til gendannelse
+
+Kør `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativeRecoveryDiskInventory$'` på Linux med QEMU-værktøjer. Prøven opretter rigtige QCOW2-filer, læser en bevaret systemdisk og datadisk, udelader en VM med konfiguration og en VM med aktivt runtime-område og afviser symbolske disklinks. Et QCOW2-image med en manglende backing-fil markeres til analyse. Prøven sammenligner kildediskens bytes før og efter søgningen.
+
+Go-prøven for ZFS kontrollerer, at volumen-id og pulje-id bevares, at migrationsmærkede volumener vises til analyse, og at volumener uden BBHyper-ejer udelades. Den native prøve eksporterer en disponibel spejlet pulje og importerer den skrivebeskyttet. Den bekræftede det genfundne volumen, skrivebeskyttelsen, den oprindelige snapshotidentitet og diskens testdata. [Native OpenZFS-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47736328621/job/146357120591). PostgreSQL-prøven `TestBackupCatalogOrganizationAccess` bruger en TLS-vært til at afprøve godkendt opslag, manglende session, manglende gendannelsesrettighed og fremmed organisation.
+
 ## Prøv backup og gendannelse af platformmetadata
 
 Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.

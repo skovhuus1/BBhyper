@@ -181,6 +181,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			Peers:                  agent.NewLiveMigrationPeerOperations(ctx),
 		},
 		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
+		ReadRecoveryDisks:     provider.ReadRecoveryDisks,
 		ReadZFSDatasets:       provider.ReadZFSDatasets,
 		ChangeMultipathPath:   provider.ChangeMultipathPath,
 		ChangeZFSDataset:      provider.ChangeZFSDataset,

@@ -1,5 +1,10 @@
 # Versionshistorik
 
+## 0.1.0-dev.144
+
+- Under **VM → Netværk** kan du tilslutte det første eller et ekstra VirtIO-netkort til en kørende, klargjort VM. Vælg portgruppen, og følg tilslutningen fra samme fane.
+- Klargør live-tilslutning én gang, mens VM’en er stoppet. Efter opstart bevarer værten netkortenes pladser ved genforsøg, genstart og isoleret gendannelse.
+
 ## 0.1.0-dev.143
 
 - Den lokale værtskonsol kan prøve en ny statisk IPv4-gateway. Værten vender selv tilbage til den tidligere rute, hvis ændringen afbryder managementadgangen og aldrig bekræftes.

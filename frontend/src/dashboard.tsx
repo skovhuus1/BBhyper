@@ -153,8 +153,8 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             {selectedHost.version && <span>BBHyper {selectedHost.version}</span>}
           </div> : <div className="dashboard-facts">
           <span>{icon("site")}{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
-          <span>{icon("host")}{hosts.length} {t("værter", "hosts")}</span>
-          <span>{icon("vm")}{virtualMachines.length} {t("VM’er", "VMs")}</span>
+          <span>{icon("host")}{hosts.length} {hosts.length === 1 ? t("vært", "host") : t("værter", "hosts")}</span>
+          <span>{icon("vm")}er, VMs)}' '{virtualMachines.length} {virtualMachines.length === 1 ? VM : t(VMer", "VMs")}’er", "VMs")}</span>
           <span>{icon("container")}{containers.length} {t("containere", "containers")}</span>
           </div>}
         </div>
@@ -255,7 +255,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
           </dl>
         </section>
         {actions.length > 0 && <section className="surface dash-panel">
-          <h2>{icon("bolt")}{t("Hurtig handling", "Quick actions")}</h2>
+          <h2>{icon("bolt")}{t("Hurtige handlinger", "Quick actions")}</h2>
           <div className="dashboard-quick">{actions.map(({ icon: name, label, run }) =>
             <button type="button" key={label} onClick={run}>{icon(name)}{label}</button>)}</div>
         </section>}

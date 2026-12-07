@@ -63,6 +63,7 @@ async function exercise(browser, locale, width, authorized) {
       catch { return route.fulfill({ status: 404 }); }
     });
     await page.goto(origin);
+    if (width <= 832) await page.getByRole("button", { name: t("Navigation", "Navigation"), exact: true }).press("Enter");
     const nav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
     await nav.waitFor();
     const recovery = nav.getByRole("button", { name: t("Gendannelsescenter", "Recovery Center"), exact: true });

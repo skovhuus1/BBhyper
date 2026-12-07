@@ -523,7 +523,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     return <TreeBranch key={host.id} title={host.name} icon="host" initialOpen={inventory.hosts.length === 1} active={currentScope && sameScope(currentScope,hostScope) && selectedID === root?.id}
       onSelect={() => chooseScope(hostScope,root?.id)} onMenu={(event, anchored) => openHostMenu(event, host, anchored)} t={t}>
       {guests.length > 0 ? guests.map(guest =>
-        <button key={guest.id} className="tree-select tree-leaf" aria-current={view === "overview" && selected?.id === guest.id ? "true" : undefined}
+        <button key={guest.id} className="tree-select tree-leaf" aria-current={activeView === "overview" && (vmWindow?.id === guest.id || selectedID === guest.id) ? "true" : undefined}
           title={guest.name} aria-haspopup={guest.kind === "vm" ? "dialog" : undefined}
           onContextMenu={guest.kind === "vm" ? event => openVMMenu(event, guest) : undefined}
           onClick={() => { setNavigationOpen(false); if (guest.kind === "vm") openVM(guest.id); else chooseScope(hostScope, guest.id); }}>

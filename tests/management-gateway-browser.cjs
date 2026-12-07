@@ -81,6 +81,7 @@ async function exercise(browser, locale, width, loseConnection) {
     assert.equal(await title.count(), 0);
     await back.press("Enter");
     await dialog.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
+    if (width <= 832) await page.getByRole("button", { name: t("Navigation", "Navigation"), exact: true }).press("Enter");
     await page.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }).first().click();
     await title.press("Enter");
     const card = page.locator("details").filter({ has: title });

@@ -72,7 +72,18 @@ func recoveryQueryReader(ctx context.Context, query RecoveryDiskFileQuery) guest
 	}
 	source := *query.Backup
 	return func(operations []string, consume func(io.Reader) error) error {
-		repository, err := backup.OpenRegisteredRepository(source.RepositoryID)
+		var repository *backup.Repository
+		var err error
+		if source.Offsite {
+			lock, openErr := openPreparedBackupFiles(query.OffsiteStageID, source)
+			if openErr != nil {
+				return openErr
+			}
+			defer lock.Close()
+			repository, err = backup.OpenRepository(lock.Name())
+		} else {
+			repository, err = backup.OpenRegisteredRepository(source.RepositoryID)
+		}
 		if err != nil {
 			return errors.Join(backup.ErrManagedRepository, err)
 		}

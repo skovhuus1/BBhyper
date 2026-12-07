@@ -15,6 +15,11 @@ type PointDataDisk struct {
 	SizeGiB uint64 `json:"sizeGiB"`
 }
 
+func (m Manifest) VerifiedDiskLayout() VerifiedBackupDisks {
+	disks, err := m.DataDiskSummaries()
+	return VerifiedBackupDisks{SystemBytes: m.VirtualBytes, DataDisks: disks, DataDiskMetadataInvalid: err != nil}
+}
+
 func validPointDataDisks(vmID string, disks []PointDataDisk) bool {
 	seen := make(map[string]bool, len(disks))
 	var previous uint8

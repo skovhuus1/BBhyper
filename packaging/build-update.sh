@@ -40,6 +40,9 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-disk-restore-storage@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-disk-restore-fetch@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-disk-restore-offsite@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-file-prepare@.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-file-expiry.service" \
+    "$stage/etc/systemd/system/bbhyper-backup-file-expiry.timer" \
     "$stage/etc/systemd/system/bbhyper-backup-check@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check-fetch@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-check-remote@.service" \

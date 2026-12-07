@@ -120,6 +120,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.RecoveryDiskFileBrowse = compute.RecoveryDiskFileBrowserReady()
 		result.Capabilities.RecoveryDiskFileDownload = result.Capabilities.RecoveryDiskFileBrowse
 		result.Capabilities.BackupFileRecovery = result.Capabilities.RecoveryDiskFileDownload
+		result.Capabilities.BackupFileRecoveryOffsite = result.Capabilities.BackupFileRecovery && compute.BackupFilePreparationReady()
 		result.Capabilities.VMBackupCopy = compute.VMBackupCopyReady()
 		result.Capabilities.VMBackupOffsiteVerify = compute.VMBackupOffsiteVerificationReady()
 		result.Capabilities.VMBackupRetention = compute.VMBackupRetentionReady()

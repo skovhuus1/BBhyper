@@ -1,0 +1,14 @@
+[Unit]
+Description=Expire BBHyper off-site file recovery caches
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/lib/bbhyper/bbhyper-compute backup-file-expire
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=bbhyper/file-recovery-downloads
+StateDirectoryMode=0700
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

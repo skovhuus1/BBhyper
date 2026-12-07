@@ -563,6 +563,13 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_restore_failed": return t("Værten kunne ikke gendanne VM’en.", "The host could not restore the VM.");
     case "invalid_backup_disk_restore": return t("Vælg en gyldig disk og et gendannelsespunkt.", "Select a valid disk and recovery point.");
     case "backup_disk_restore_unavailable": return t("Diskgendannelse kræver, at værten er online og opdateret.", "Disk recovery requires an online, up-to-date host.");
+    case "backup_file_preparation_unavailable": return t("Filgendannelse fra offsite kræver en online, opdateret vært.", "Off-site file recovery requires an online, up-to-date host.");
+    case "backup_file_preparation_expired": return t("Adgangen til de klargjorte filer er udløbet. Klargør filbrowseren igen.", "Access to the prepared files has expired. Prepare the file browser again.");
+    case "backup_file_preparation_conflict": return t("Opgave-id’et er allerede i brug. Start klargøringen igen.", "The job ID is already in use. Start the preparation again.");
+    case "backup_file_preparation_timeout": return t("Værten nåede ikke at klargøre filerne. Start klargøringen igen.", "The host timed out preparing the files. Start the preparation again.");
+    case "backup_file_preparation_unknown": return t("Værten kunne ikke bekræfte klargøringen.", "The host could not confirm the preparation.");
+    case "backup_file_preparation_cleanup_failed": return t("Værten kunne ikke rydde op efter den afbrudte klargøring.", "The host could not clean up after the interrupted preparation.");
+    case "invalid_backup_file_preparation": return t("Vælg et gyldigt gendannelsespunkt og kontrollér manifestets SHA-256.", "Choose a valid recovery point and check the manifest SHA-256.");
     case "backup_disk_restore_conflict": return t("Gendannelsesopgaven eller destinationsfilen findes allerede.", "The restore job or destination file is already in use.");
     case "backup_disk_restore_failed": return t("Værten kunne ikke gendanne den valgte disk.", "The host could not restore the selected disk.");
     case "backup_disk_restore_storage_unavailable": return t("Destinationslageret er utilgængeligt eller er blevet skiftet. Kontrollér lageret og prøv igen.", "The destination storage is unavailable or has changed. Check the storage and retry.");

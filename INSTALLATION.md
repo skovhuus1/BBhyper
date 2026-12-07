@@ -1354,6 +1354,8 @@ Vælg et tilgængeligt lokalt lager, hvis kopien skal gemmes separat. Panelet vi
 
 Fra et krypteret offsite-lager kan du også åbne **Gendan disk**. Angiv gendannelsespunktets id og backupmanifestets SHA-256. Systemdisken kan vælges direkte. Tryk **Kontrollér backup** for at se datadiskene i det bekræftede manifest. Gendannelsesværten henter og verificerer backupen igen med lagerets registrerede gendannelsesnøgle. Værten klargør den valgte QCOW2 og fjerner derefter den midlertidigt dekrypterede backup. Der skal være ledig plads på værten til det midlertidige arbejdsområde ud over pladsen på destinationen.
 
+Vælg **Gennemse filer** og **Klargør filbrowser** på samme offsite-punkt for at hente en enkelt fil. Opgaven henter og verificerer den krypterede backup i værtens midlertidige arbejdsområde. Når den er klar, kan du vælge disk, filsystem og mappe og hente den ønskede fil. Den klargjorte kopi kan bruges i 45 minutter fra din konto. Værten rydder selv kopien op efter udløb. Downloadlinket gælder for den session, hvor du oprettede det.
+
 Brug `filesystems`, `browse` og `restore-file` til at finde og hente en enkelt almindelig fil. Vælg `device` fra det første svar, og brug de viste fil- og mappenavne med deres nøjagtige stavning. Stierne i gæsten starter ved roden af det valgte filsystem.
 
 ```bash

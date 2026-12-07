@@ -1,15 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, type RecoveryDisk, type RecoveryDiskDownload, type RecoveryDiskFileEntry, type RecoveryDiskFilePage } from "./api";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { api, RequestError, type RecoveryDisk, type RecoveryDiskDownload, type RecoveryDiskFileEntry, type RecoveryDiskFilePage } from "./api";
 import { errorText, type Translate } from "./i18n";
 
 type Folder = { device: string; parts: RecoveryDiskFileEntry[]; offset: number; page: RecoveryDiskFilePage };
 type Query = { action: RecoveryDiskFilePage["action"]; device?: string; pathBase64?: string; offset?: number };
 
 type FileSource = { hostId: string; disk: RecoveryDisk & { revision: string } } |
-  { pointPath: string; manifestSha256: string; name: string; diskId?: string };
+  { pointPath: string; manifestSha256: string; name: string; diskId?: string; offsiteStageId?: string };
 
-export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onClose }: {
-  source: FileSource; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void;
+export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onClose, onStageExpired }: {
+  source: FileSource; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void; onStageExpired?: () => void;
 }) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -25,8 +25,16 @@ export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onCl
   const disk = "disk" in source ? source.disk : undefined;
   const manifestSha256 = "pointPath" in source ? source.manifestSha256 : undefined;
   const diskId = "pointPath" in source ? source.diskId : undefined;
+  const offsiteStageId = "pointPath" in source ? source.offsiteStageId : undefined;
   const body = useMemo(() => disk ? {source: {vmId: disk.vmId, diskId: disk.diskId, revision: disk.revision}} :
-    {manifestSha256, diskId}, [disk, manifestSha256, diskId]);
+    {manifestSha256, diskId, offsiteStageId}, [disk, manifestSha256, diskId, offsiteStageId]);
+  const reportFailure = useCallback((error: unknown) => {
+    if (onStageExpired && error instanceof RequestError && error.code === "backup_file_preparation_expired") {
+      onStageExpired();
+    } else {
+      setFailure(error);
+    }
+  }, [onStageExpired]);
   const storagePath = "hostId" in source ? "/hosts/" + encodeURIComponent(source.hostId) + "/storage" : "";
   const endpoint = "pointPath" in source ? source.pointPath + "/files" : storagePath + "/recovery-disk-files";
   const prepareEndpoint = "pointPath" in source ? source.pointPath + "/file-export" : storagePath + "/recovery-disk-file-export";
@@ -42,12 +50,12 @@ export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onCl
       { signal: request.signal }).then(page => {
       if (!request.signal.aborted) setFilesystemPage(page);
     }, error => {
-      if (!request.signal.aborted) setFailure(error);
+      if (!request.signal.aborted) reportFailure(error);
     }).finally(() => {
       if (!request.signal.aborted) setWaiting(false);
     });
     return () => request.abort();
-  }, [endpoint, csrf, body, refresh]);
+  }, [endpoint, csrf, body, refresh, reportFailure]);
 
   useEffect(() => {
     if (!download) return;
@@ -67,7 +75,7 @@ export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onCl
       await task(query => api<RecoveryDiskFilePage>(endpoint, "POST", { ...body, ...query },
         csrf, { signal: request.signal }));
     } catch (error) {
-      if (!request.signal.aborted) setFailure(error);
+      if (!request.signal.aborted) reportFailure(error);
     } finally {
       action.current = null;
       if (!request.signal.aborted) setWaiting(false);
@@ -108,7 +116,7 @@ export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onCl
         csrf, { signal: request.signal });
       if (!request.signal.aborted) setDownload(prepared);
     } catch (error) {
-      if (!request.signal.aborted) setFailure(error);
+      if (!request.signal.aborted) reportFailure(error);
     } finally {
       action.current = null;
       if (!request.signal.aborted) setPreparing(false);

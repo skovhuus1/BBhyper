@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupFilePreparationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 import { RepositorySetup } from "./backup-repository-setup";
@@ -11,6 +11,7 @@ type BackupHost = {
   remoteRestoreCheckAvailable: boolean; offsiteVerificationAvailable?: boolean; copyAvailable: boolean; snapshotsAvailable: boolean;
   retentionAvailable?: boolean;
   fileRecoveryAvailable?: boolean;
+  offsiteFileRecoveryAvailable?: boolean;
   diskRestoreAvailable?: boolean;
   diskRestoreStorageAvailable?: boolean;
   diskRestoreOffsiteAvailable?: boolean;
@@ -256,10 +257,13 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   </>;
 }
 
-function BackupPointFiles({ pointPath, name, manifestSha256, systemBytes, dataDisks, dataDiskMetadataInvalid, size, available, csrf, t }: {
-  pointPath: string; name: string; manifestSha256: string; available: boolean; csrf: string; t: Translate;
+type BackupPointFileSelectionProps = {
+  pointPath: string; name: string; manifestSha256: string; csrf: string; t: Translate; offsiteStageId?: string;
   systemBytes?: number; dataDisks?: PointDataDisk[]; dataDiskMetadataInvalid?: boolean; size: (bytes?: number) => string;
-}) {
+};
+
+function BackupPointFiles({ available, ...selection }: BackupPointFileSelectionProps & { available: boolean }) {
+  const { t } = selection;
   const [open, setOpen] = useState(false);
   const [diskId, setDiskId] = useState("");
   const action = useRef<HTMLButtonElement>(null);
@@ -273,23 +277,30 @@ function BackupPointFiles({ pointPath, name, manifestSha256, systemBytes, dataDi
     <button ref={action} type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       {t("Gennemse filer", "Browse files")}
     </button>
-    {open && <>
-      {!!dataDisks?.length && <div className="filters">
-        <label>{t("Disk i backup", "Disk in backup")}
-          <select value={diskId} onChange={event => setDiskId(event.target.value)}>
-            <BackupDiskOptions systemBytes={systemBytes} dataDisks={dataDisks} size={size} t={t} />
-          </select>
-        </label>
-      </div>}
-      {dataDiskMetadataInvalid && <p className="field-note">
-        {t("Datadiskene kunne ikke bekræftes i backuppunktet.", "The data disks could not be verified in this recovery point.")}
-      </p>}
-      <RecoveryFileBrowser key={diskId} source={{pointPath, name, manifestSha256, diskId: diskId || undefined}} csrf={csrf} canDownload t={t}
-        onClose={() => {
-          setOpen(false);
-          action.current?.focus();
-        }} />
-    </>}
+    {open && <BackupPointFileSelection {...selection} diskId={diskId} onDiskChange={setDiskId} onClose={() => {
+      setOpen(false);
+      action.current?.focus();
+    }} />}
+  </>;
+}
+
+function BackupPointFileSelection({ pointPath, name, manifestSha256, systemBytes, dataDisks, dataDiskMetadataInvalid, size,
+  offsiteStageId, csrf, t, diskId, onDiskChange, onClose, onStageExpired }: BackupPointFileSelectionProps & {
+  diskId: string; onDiskChange: (id: string) => void; onClose: () => void; onStageExpired?: () => void;
+}) {
+  return <>
+    {!!dataDisks?.length && <div className="filters">
+      <label>{t("Disk i backup", "Disk in backup")}
+        <select value={diskId} onChange={event => onDiskChange(event.target.value)}>
+          <BackupDiskOptions systemBytes={systemBytes} dataDisks={dataDisks} size={size} t={t} />
+        </select>
+      </label>
+    </div>}
+    {dataDiskMetadataInvalid && <p className="field-note">
+      {t("Datadiskene kunne ikke bekræftes i backuppunktet.", "The data disks could not be verified in this recovery point.")}
+    </p>}
+    <RecoveryFileBrowser key={diskId} source={{pointPath, name, manifestSha256, diskId: diskId || undefined, offsiteStageId}}
+      csrf={csrf} canDownload t={t} onClose={onClose} onStageExpired={onStageExpired} />
   </>;
 }
 
@@ -803,6 +814,9 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
           <input value={digest} maxLength={64} onChange={event => setDigest(event.target.value)} />
         </label>
       </div>
+      {valid && canRestore && csrf && <OffsiteBackupFiles key={"files:" + pointKey} pointPath={url} manifestSha256={sha256}
+        name={protocol + " · " + pointID} available={available && host.offsiteFileRecoveryAvailable === true}
+        date={date} size={size} csrf={csrf} t={t} openJob={openJob} />}
       {valid && canRestore && csrf && <BackupDiskRestore key={"disk:" + pointKey} path={url + "/disk-restores"}
         point={{id: pointID, readable: true}} digest={sha256} verificationPath={url + "/verifications"}
         host={{...host, diskRestoreAvailable: available && host.diskRestoreOffsiteAvailable === true}} size={size}
@@ -816,6 +830,91 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
       <header className="section-heading"><h2>{checkHeading}</h2></header>
       <BackupCheck key={"check:" + pointKey} path={url + "/checks"} digest={sha256}
         available={available && host.remoteRestoreCheckAvailable} canCheck={canCheck} csrf={csrf} date={date} showReport t={t} />
+    </section>}
+  </>;
+}
+
+function OffsiteBackupFiles({ pointPath, manifestSha256, name, available, csrf, size, date, t, openJob }: {
+  pointPath: string; manifestSha256: string; name: string; available: boolean; csrf: string;
+  size: (bytes?: number) => string; date: Intl.DateTimeFormat; t: Translate; openJob?: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const [expiredStage, setExpiredStage] = useState("");
+  const [selectedDisk, setSelectedDisk] = useState<{ stage: string; id: string }>();
+  const button = useRef<HTMLButtonElement>(null);
+  const pending = useRef<string>(null);
+  const path = pointPath + "/file-preparations";
+  const { jobs, setJobs, failure } = useBackupHistory<BackupFilePreparationJob>(open && available ? path : "");
+  const matching = jobs?.filter(job => job.request.manifestSha256 === manifestSha256);
+  const running = matching?.find(job => ["queued", "running", "retrying"].includes(job.status));
+  const latest = matching?.[0];
+  const prepared = matching?.find(job => job.status === "completed")?.result;
+  const ready = prepared && prepared.id !== expiredStage && Date.parse(prepared.expiresAt) > Date.now() ? prepared : undefined;
+  const activeStage = ready?.id;
+  const markExpired = useCallback(() => {
+    if (activeStage) setExpiredStage(activeStage);
+  }, [activeStage]);
+
+  useEffect(() => {
+    if (pending.current && jobs?.some(job => job.id === pending.current)) {
+      pending.current = null;
+      setSubmitError(null);
+    }
+  }, [jobs]);
+
+  async function prepare() {
+    if (!jobs || busy || running || ready || failure !== null) return;
+    const id = pending.current ?? crypto.randomUUID();
+    pending.current = id;
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      const job = await api<BackupFilePreparationJob>(path, "POST", { id, manifestSha256 }, csrf);
+      pending.current = null;
+      setJobs(previous => [job, ...(previous ?? []).filter(item => item.id !== job.id)].slice(0, 20));
+    } catch (issue) {
+      if (issue instanceof RequestError && issue.status < 500) pending.current = null;
+      setSubmitError(issue);
+    } finally { setBusy(false); }
+  }
+
+  return <>
+    <button ref={button} className="secondary" type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      {t("Gennemse filer", "Browse files")}
+    </button>
+    {open && <section aria-label={t("Filer fra offsite-backup", "Files from off-site backup")}>
+      {!available && <p className="field-note">{errorText(new RequestError(409, "backup_file_preparation_unavailable"), t)}</p>}
+      {available && <>
+        {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
+        {submitError !== null && <p role="alert" className="error">{errorText(submitError, t)}</p>}
+        {!jobs && failure === null && <p role="status">{t("Henter status…", "Loading status…")}</p>}
+        {!ready && !running && jobs && <>
+          {latest?.status === "completed" && <p className="field-note">
+            {errorText(new RequestError(410, "backup_file_preparation_expired"), t)}
+          </p>}
+          {latest?.errorCode && <p role="alert" className="error">{errorText(new RequestError(409, latest.errorCode), t)}</p>}
+          <button type="button" className="primary" disabled={busy || failure !== null} onClick={() => void prepare()}>
+            {t("Klargør filbrowser", "Prepare file browser")}
+          </button>
+        </>}
+        {running && <div className="filters">
+          <span role="status">{stateText(running.status === "retrying" ? running.status : running.phase ?? running.status, t)}</span>
+          {running.errorCode && <span>{errorText(new RequestError(409, running.errorCode), t)}</span>}
+          {openJob && <button className="secondary" type="button" onClick={() => openJob(running.id)}>{t("Se opgave", "View job")}</button>}
+        </div>}
+        {ready && <>
+          <p className="field-note">{t("Klargjort indtil", "Prepared until")} <time dateTime={ready.expiresAt}>{date.format(new Date(ready.expiresAt))}</time></p>
+          <BackupPointFileSelection key={ready.id} pointPath={pointPath} manifestSha256={manifestSha256} name={name}
+            systemBytes={ready.disks.systemBytes} dataDisks={ready.disks.dataDisks} dataDiskMetadataInvalid={ready.disks.dataDiskMetadataInvalid}
+            diskId={selectedDisk?.stage === ready.id ? selectedDisk.id : ""} onDiskChange={id => setSelectedDisk({stage: ready.id, id})}
+            offsiteStageId={ready.id} size={size} csrf={csrf} t={t} onStageExpired={markExpired} onClose={() => {
+              setOpen(false);
+              button.current?.focus();
+            }} />
+        </>}
+      </>}
     </section>}
   </>;
 }

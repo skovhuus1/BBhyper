@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,7 +68,7 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 	stage, err := repository.Begin(pointID)
 	must(err)
 	defer stage.Close()
-	makeDisk := func(name string, size int64, contents string) (string, File) {
+	makeDisk := func(name string, size int64, contents, tree string) (string, File) {
 		t.Helper()
 		raw := filepath.Join(work, name+".raw")
 		file, err := os.OpenFile(raw, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -77,6 +78,9 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 		must(file.Close())
 		must(writeErr)
 		must(truncateErr)
+		if tree != "" {
+			run("/usr/sbin/mkfs.ext4", "-F", "-q", "-d", tree, raw)
+		}
 		image := filepath.Join(source.Path, stage.name, name)
 		run("/usr/bin/qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, image)
 		must(os.Chmod(image, 0600))
@@ -85,8 +89,12 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 		return raw, entry
 	}
 	const systemBytes = 16 << 20
-	system, systemEntry := makeDisk(DiskName, systemBytes, "original system disk")
-	data, dataEntry := makeDisk(DataDiskName(dataID), 1<<30, "original data disk")
+	system, systemEntry := makeDisk(DiskName, systemBytes, "original system disk", "")
+	proof := []byte{0, 0xff, 0x7f, 0x93}
+	tree := filepath.Join(work, "guest-files")
+	must(os.Mkdir(tree, 0700))
+	must(os.WriteFile(filepath.Join(tree, "bevis.bin"), proof, 0600))
+	data, dataEntry := makeDisk(DataDiskName(dataID), 1<<30, "", tree)
 	disk := PointDataDisk{ID: dataID, Slot: 2, SizeGiB: 1}
 	meta, err := json.Marshal(map[string]any{"name": "Offsite disk fixture", "dataDisks": []PointDataDisk{disk}})
 	must(err)
@@ -100,7 +108,7 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 	archive := filepath.Join(remotePath, offsiteObjectName(pointID))
 	ciphertext, err := os.ReadFile(archive)
 	must(err)
-	if !bytes.HasPrefix(ciphertext, []byte("age-encryption.org/v1\n")) || bytes.Contains(ciphertext, []byte("original data disk")) {
+	if !bytes.HasPrefix(ciphertext, []byte("age-encryption.org/v1\n")) || bytes.Contains(ciphertext, []byte("original system disk")) {
 		t.Fatal("the remote repository did not store only encrypted data")
 	}
 	must(os.Rename(source.Path, source.Path+"-offline"))
@@ -171,8 +179,10 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 			_ = os.RemoveAll(filepath.Join("/etc/bbhyper/vms/.backup-disk-restores", id))
 			_ = os.Remove(image)
 		})
-		restoreOffsiteDiskThroughHTTPS(t, ctx, host, id, dataJob.input)
+		request := offsiteFixtureHTTPS(t, ctx)
+		restoreOffsiteDiskThroughHTTPS(t, request, host, id, dataJob.input)
 		run("/usr/bin/qemu-img", "compare", "-f", "raw", "-F", "qcow2", data, image)
+		recoverOffsiteFileThroughHTTPS(t, ctx, request, host, newID(), dataJob.input, archive, proof)
 	}
 
 	ciphertext[len(ciphertext)-1] ^= 0xff
@@ -198,24 +208,18 @@ func TestNativeSFTPDiskRestore(t *testing.T) {
 	}
 }
 
-func restoreOffsiteDiskThroughHTTPS(t *testing.T, ctx context.Context, host, id string, input DiskRestoreRequest) {
+func offsiteFixtureHTTPS(t *testing.T, ctx context.Context) func(string, ...string) []byte {
 	t.Helper()
 	const origin = "https://127.0.0.1"
 	cookie, csrf := os.Getenv("BBHYPER_TEST_OFFSITE_MANAGEMENT_COOKIE"), os.Getenv("BBHYPER_TEST_OFFSITE_MANAGEMENT_CSRF")
 	if cookie == "" || csrf == "" {
 		t.Fatal("the HTTPS restore fixture requires the disposable administrator session")
 	}
-	payload, err := json.Marshal(struct {
-		ID             string `json:"id"`
-		ManifestSHA256 string `json:"manifestSha256"`
-		DiskID         string `json:"diskId"`
-		Offsite        bool   `json:"offsite"`
-	}{id, input.ManifestSHA256, input.DiskID, true})
-	requireOffsiteTest(t, err)
-	request := func(url string, params ...string) []byte {
+	return func(path string, params ...string) []byte {
 		t.Helper()
-		args := []string{"--silent", "--show-error", "--fail", "--max-time", "15",
-			"--cacert", "/var/lib/bbhyper/credentials/tls.crt", "-b", cookie, url}
+		args := []string{"--silent", "--show-error", "--fail-with-body", "--max-time", "245",
+			"--cacert", "/var/lib/bbhyper/credentials/tls.crt", "-b", cookie,
+			"-H", "Origin: " + origin, "-H", "X-CSRF-Token: " + csrf, "-H", "Content-Type: application/json", origin + path}
 		cmd := exec.CommandContext(ctx, "/usr/bin/curl", append(args, params...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -223,26 +227,105 @@ func restoreOffsiteDiskThroughHTTPS(t *testing.T, ctx context.Context, host, id 
 		}
 		return out
 	}
-	url := origin + "/api/v1/hosts/" + host + "/backup-repositories/" + input.RepositoryID + "/points/" + input.PointID + "/disk-restores"
-	request(url, "-H", "Origin: "+origin, "-H", "X-CSRF-Token: "+csrf, "-H", "Content-Type: application/json", "--data", string(payload))
+}
+
+func restoreOffsiteDiskThroughHTTPS(t *testing.T, request func(string, ...string) []byte, host, id string, input DiskRestoreRequest) {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"id": id, "manifestSha256": input.ManifestSHA256, "diskId": input.DiskID, "offsite": true})
+	requireOffsiteTest(t, err)
+	point := "/api/v1/hosts/" + host + "/backup-repositories/" + input.RepositoryID + "/points/" + input.PointID
+	request(point+"/disk-restores", "--data", string(payload))
+	var receipt DiskRestoreReceipt
+	requireOffsiteTest(t, json.Unmarshal(awaitOffsiteFixtureJob(t, request, id), &receipt))
+	if !(DiskRestoreStatus{State: "completed", Receipt: &receipt}).Valid(id, input) {
+		t.Fatalf("invalid restore receipt from HTTPS: %+v", receipt)
+	}
+}
+
+func awaitOffsiteFixtureJob(t *testing.T, request func(string, ...string) []byte, id string) json.RawMessage {
+	t.Helper()
 	deadline := time.Now().Add(time.Minute)
 	for {
 		var job struct {
-			ID        string              `json:"id"`
-			Status    string              `json:"status"`
-			Result    *DiskRestoreReceipt `json:"result"`
-			ErrorCode string              `json:"errorCode"`
+			ID        string          `json:"id"`
+			Status    string          `json:"status"`
+			Result    json.RawMessage `json:"result"`
+			ErrorCode string          `json:"errorCode"`
 		}
-		requireOffsiteTest(t, json.Unmarshal(request(origin+"/api/v1/jobs/"+id), &job))
-		if job.Status == "completed" {
-			if job.ID != id || !(DiskRestoreStatus{State: job.Status, Receipt: job.Result}).Valid(id, input) {
-				t.Fatalf("invalid restore receipt from HTTPS: %+v", job.Result)
-			}
-			return
+		requireOffsiteTest(t, json.Unmarshal(request("/api/v1/jobs/"+id), &job))
+		if job.ID == id && job.Status == "completed" {
+			return job.Result
 		}
 		if job.Status == "failed" || time.Now().After(deadline) {
-			t.Fatalf("HTTPS restore did not complete: %s %s", job.Status, job.ErrorCode)
+			t.Fatalf("HTTPS operation %s did not complete: %s %s", id, job.Status, job.ErrorCode)
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+func recoverOffsiteFileThroughHTTPS(t *testing.T, ctx context.Context, request func(string, ...string) []byte,
+	host, id string, input DiskRestoreRequest, archive string, proof []byte,
+) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		requireOffsiteTest(t, err)
+	}
+	point := "/api/v1/hosts/" + host + "/backup-repositories/" + input.RepositoryID + "/points/" + input.PointID
+	payload, err := json.Marshal(map[string]any{"id": id, "manifestSha256": input.ManifestSHA256})
+	must(err)
+	request(point+"/file-preparations", "--data", string(payload))
+	var receipt FilePreparationReceipt
+	must(json.Unmarshal(awaitOffsiteFixtureJob(t, request, id), &receipt))
+	if !receipt.Valid(id, input.VerificationRequest) || len(receipt.Disks.DataDisks) != 1 || receipt.Disks.DataDisks[0].ID != input.DiskID {
+		t.Fatalf("preparation returned the wrong disk layout: %+v", receipt)
+	}
+	must(os.Rename(archive, archive+".unavailable"))
+	defer func() { must(os.Rename(archive+".unavailable", archive)) }()
+	query := func(action, device, path string) string {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"action": action, "device": device, "pathBase64": base64.StdEncoding.EncodeToString([]byte(path)),
+			"diskId": input.DiskID, "manifestSha256": input.ManifestSHA256, "offsiteStageId": id})
+		must(err)
+		return string(raw)
+	}
+	var volumes struct {
+		Filesystems []struct{ Device, Type string }
+	}
+	must(json.Unmarshal(request(point+"/files", "--data", query("filesystems", "", "")), &volumes))
+	if len(volumes.Filesystems) != 1 || volumes.Filesystems[0].Type != "ext4" {
+		t.Fatalf("unexpected offsite filesystems: %+v", volumes.Filesystems)
+	}
+	device := volumes.Filesystems[0].Device
+	var directory struct{ Entries []struct{ Name string } }
+	must(json.Unmarshal(request(point+"/files", "--data", query("directory", device, "/")), &directory))
+	found := false
+	for _, entry := range directory.Entries {
+		if entry.Name == "bevis.bin" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("recovered directory does not contain the test file: %+v", directory)
+	}
+	var download struct{ ID string }
+	must(json.Unmarshal(request(point+"/file-export", "--data", query("entry", device, "/bevis.bin")), &download))
+	if !ValidID(download.ID) || !bytes.Equal(request("/api/v1/recovery-files/"+download.ID), proof) {
+		t.Fatal("downloaded file differs from the original guest file")
+	}
+	cache := filepath.Join("/var/lib/bbhyper/file-recovery-downloads", id)
+	receipt.PreparedAt = time.Now().UTC().Add(-time.Hour)
+	receipt.ExpiresAt = receipt.PreparedAt.Add(FilePreparationLifetime)
+	raw, err := json.Marshal(receipt)
+	must(err)
+	must(os.WriteFile(filepath.Join(cache, "receipt.json"), raw, 0600))
+	code := request(point+"/files", "--data", query("filesystems", "", ""), "--no-fail", "-o", "/dev/null", "-w", "%{http_code}")
+	if string(code) != "410" {
+		t.Fatalf("expired file preparation returned HTTP %s", code)
+	}
+	runOffsiteTestCommand(t, ctx, "/usr/bin/systemctl", "start", "bbhyper-backup-file-expiry.service")
+	if _, err := os.Stat(cache); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expiry left a decrypted offsite copy: %v", err)
+	}
+	t.Log("BBHYPER_INSTALLED_OFFSITE_FILE_RECOVERY_OK")
 }

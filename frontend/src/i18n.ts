@@ -466,6 +466,7 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_catalog_unsupported": return t("Opdatér værtens BBHyper-agent for at vise backupkataloget.", "Update the BBHyper host agent to view the backup catalog.");
     case "backup_catalog_missing": return t("Backupmålet eller gendannelsespunktet er ikke længere tilgængeligt.", "The repository or recovery point is no longer available.");
     case "backup_catalog_integrity": return t("Gendannelsespunktets integritet kunne ikke bekræftes.", "The recovery point integrity could not be confirmed.");
+    case "backup_data_disk_missing": return t("Den valgte datadisk mangler i gendannelsespunktet.", "The selected data disk is absent from the recovery point.");
     case "backup_file_recovery_unsupported": return t("Værten understøtter endnu ikke filgendannelse fra backup.", "This host does not yet support file recovery from backups.");
     case "invalid_backup_file_query": return t("Vælg et gendannelsespunkt igen, og kontrollér filstien.", "Select the recovery point again and check the file path.");
     case "backup_repository_unavailable": return t("Det registrerede backupmål er utilgængeligt.", "The registered backup repository is unavailable.");

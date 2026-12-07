@@ -88,7 +88,7 @@ func recoveryQueryReader(ctx context.Context, query RecoveryDiskFileQuery) guest
 		if point.SHA256 != source.ManifestSHA256 {
 			return backup.ErrIntegrity
 		}
-		return readGuestBackup(ctx, point, operations, consume)
+		return readGuestBackup(ctx, point, query.BackupDiskID, operations, consume)
 	}
 }
 

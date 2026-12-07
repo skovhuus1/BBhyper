@@ -36,7 +36,7 @@ func (l Linux) BrowseRecoveryDisk(ctx context.Context, _ string, query compute.R
 		if result.Page == nil {
 			switch result.ErrorCode {
 			case "recovery_disk_analysis_changed", "recovery_disk_files_format", "backup_catalog_integrity",
-				"backup_catalog_missing", "backup_repository_unavailable":
+				"backup_catalog_missing", "backup_repository_unavailable", "backup_data_disk_missing":
 				return compute.RecoveryDiskFilePage{}, VMError{result.ErrorCode}
 			}
 		}

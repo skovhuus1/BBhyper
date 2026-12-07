@@ -15,8 +15,10 @@ type BackupHost = {
 type OffsiteKind = "sftp" | "nfs" | "smb" | "s3" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type Repository = { id: string; name: string; available: boolean; kind?: OffsiteKind; formatVersion?: number; capacityBytes?: number; freeBytes?: number; externalDrive?: boolean };
 type PointNetworkAdapter = { slot: number; vlan: number };
+type PointDataDisk = { id: string; slot: number; sizeGiB: number };
 type Point = { id: string; vmId?: string; vmName?: string; createdAt?: string; virtualBytes?: number;
-  manifestSha256?: string; mode?: BackupMode; readable: boolean; additionalNetworkAdapters?: PointNetworkAdapter[] };
+  manifestSha256?: string; mode?: BackupMode; readable: boolean; additionalNetworkAdapters?: PointNetworkAdapter[];
+  dataDisks?: PointDataDisk[]; dataDiskMetadataInvalid?: boolean };
 type Report = {
   id: string;
   startedAt: string;
@@ -201,6 +203,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
       {canRestore && csrf && point?.manifestSha256 && host && <BackupPointFiles
         key={pointURL + "/" + point.id + "/" + point.manifestSha256}
         pointPath={pointURL + "/" + point.id} name={point.vmName || point.vmId || point.id} manifestSha256={point.manifestSha256}
+        systemBytes={point.virtualBytes} dataDisks={point.dataDisks} dataDiskMetadataInvalid={point.dataDiskMetadataInvalid} size={size}
         available={!!host.fileRecoveryAvailable} csrf={csrf} t={t} />}
     </section>}
     {host && <BackupCheckSchedules key={host.id} host={host} repositories={repositories?.data?.repositories ?? []}
@@ -244,10 +247,12 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
   </>;
 }
 
-function BackupPointFiles({ pointPath, name, manifestSha256, available, csrf, t }: {
+function BackupPointFiles({ pointPath, name, manifestSha256, systemBytes, dataDisks, dataDiskMetadataInvalid, size, available, csrf, t }: {
   pointPath: string; name: string; manifestSha256: string; available: boolean; csrf: string; t: Translate;
+  systemBytes?: number; dataDisks?: PointDataDisk[]; dataDiskMetadataInvalid?: boolean; size: (bytes?: number) => string;
 }) {
   const [open, setOpen] = useState(false);
+  const [diskId, setDiskId] = useState("");
   const action = useRef<HTMLButtonElement>(null);
   if (!available) {
     return <p className="field-note">
@@ -259,11 +264,26 @@ function BackupPointFiles({ pointPath, name, manifestSha256, available, csrf, t 
     <button ref={action} type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       {t("Gennemse filer", "Browse files")}
     </button>
-    {open && <RecoveryFileBrowser source={{pointPath, name, manifestSha256}} csrf={csrf} canDownload t={t}
-      onClose={() => {
-        setOpen(false);
-        action.current?.focus();
-      }} />}
+    {open && <>
+      {!!dataDisks?.length && <div className="filters">
+        <label>{t("Disk i backup", "Disk in backup")}
+          <select value={diskId} onChange={event => setDiskId(event.target.value)}>
+            <option value="">{t("Systemdisk", "System disk")} · {size(systemBytes)}</option>
+            {dataDisks.map(disk => <option key={disk.id} value={disk.id}>
+              {t("Datadisk", "Data disk")} {disk.slot} · {size(disk.sizeGiB * 2 ** 30)}
+            </option>)}
+          </select>
+        </label>
+      </div>}
+      {dataDiskMetadataInvalid && <p className="field-note">
+        {t("Datadiskene kunne ikke bekræftes i backuppunktet.", "The data disks could not be verified in this recovery point.")}
+      </p>}
+      <RecoveryFileBrowser key={diskId} source={{pointPath, name, manifestSha256, diskId: diskId || undefined}} csrf={csrf} canDownload t={t}
+        onClose={() => {
+          setOpen(false);
+          action.current?.focus();
+        }} />
+    </>}
   </>;
 }
 

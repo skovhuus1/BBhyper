@@ -102,6 +102,8 @@ func recoveryGuestError(query compute.RecoveryDiskFileQuery, err error) string {
 		return "recovery_download_not_regular"
 	case query.Backup != nil:
 		switch {
+		case errors.Is(err, backup.ErrDataDiskMissing):
+			return "backup_data_disk_missing"
 		case errors.Is(err, backup.ErrIntegrity):
 			return "backup_catalog_integrity"
 		case errors.Is(err, backup.ErrManagedRepository):

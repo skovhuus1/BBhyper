@@ -8,6 +8,9 @@ const { chromium } = require("playwright-core");
 let origin;
 const fileID = "9ceb8321-3980-4895-8efa-7f6a26975c05";
 const recoveredBytes = Buffer.from([0, 0xff, 0x7f]);
+const dataFileID = "b42a32e2-bc97-4d7f-9cad-e578679c746e";
+const dataDiskID = "476643da-b642-4232-975c-a544d4471d7f";
+const dataRecoveredBytes = Buffer.from([0, 0xff, 0x5a]);
 const dist = resolve(process.argv[2] ?? "frontend/dist");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const gen = character => character.repeat(64);
@@ -27,6 +30,7 @@ async function check(browser, language, width) {
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
   const pointList = repositoryPath + "/lab-repository/points";
   const pointPath = pointList + "/lab-point";
+  const exportedBackupDisks = [];
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -115,14 +119,16 @@ async function check(browser, language, width) {
       if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true }]);
       if (pathname === repositoryPath) return reply({ repositories: [{ id: "lab-repository", name: "Lab backup", available: true }] });
       if (pathname === pointList) return reply({ points: [{ id: "lab-point", vmName: "Backup VM",
-        createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true }] });
+        createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true,
+        dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] }] });
       if (pathname === pointPath + "/files" || pathname === pointPath + "/file-export") {
         assert.equal(request.method(), "POST");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         assert.ok(canReadRecoveryDisks);
-        const { manifestSha256, action, device, pathBase64, source } = request.postDataJSON();
+        const { manifestSha256, action, device, pathBase64, source, diskId } = request.postDataJSON();
         assert.equal(manifestSha256, gen("a"));
         assert.equal(source, undefined);
+        assert.ok(diskId === undefined || diskId === dataDiskID);
         if (action === "filesystems") return reply({ action, filesystems: [{ device: "/dev/sda1", type: "ext4" }] });
         assert.equal(device, "/dev/sda1");
         const location = Buffer.from(pathBase64, "base64").toString();
@@ -133,8 +139,13 @@ async function check(browser, language, width) {
         assert.equal(action, "entry");
         assert.equal(location, "/bevis.bin");
         if (pathname.endsWith("/files")) return reply({ action, kind: "file" });
-        return reply({ id: fileID, name: "bevis.bin", bytes: 3, sha256: gen("c"),
+        exportedBackupDisks.push(diskId);
+        return reply({ id: diskId === dataDiskID ? dataFileID : fileID, name: "bevis.bin", bytes: 3, sha256: gen("c"),
           expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() }, 201);
+      }
+      if (pathname === "/api/v1/recovery-files/" + dataFileID) {
+        assert.equal(request.method(), "GET");
+        return route.continue();
       }
       if (pathname === pointPath + "/test-results") return reply({ reports: [] });
       if (pathname.startsWith(repositoryPath + "/") || pathname.startsWith("/api/v1/hosts/host/backup-") ||
@@ -499,6 +510,17 @@ async function check(browser, language, width) {
     const savedBackup = page.waitForEvent("download");
     await backupFiles.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).press("Enter");
     assert.deepEqual(await readFile(await (await savedBackup).path()), recoveredBytes);
+    const diskSelect = backupPoints.getByRole("combobox", { name: t("Disk i backup", "Disk in backup") });
+    await diskSelect.selectOption(dataDiskID);
+    await backupFiles.getByRole("button", { name: "/dev/sda1 · ext4", exact: true }).waitFor();
+    assert.equal(await backupFiles.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).count(), 0);
+    await backupFiles.getByRole("button", { name: "/dev/sda1 · ext4", exact: true }).press("Enter");
+    await backupFiles.getByRole("button", { name: "bevis.bin", exact: true }).press("Enter");
+    await backupFiles.getByRole("button", { name: t("Klargør fil til download", "Prepare file for download"), exact: true }).press("Enter");
+    const savedData = page.waitForEvent("download");
+    await backupFiles.getByRole("link", { name: t("Hent fil", "Download file"), exact: true }).press("Enter");
+    assert.deepEqual(await readFile(await (await savedData).path()), dataRecoveredBytes);
+    assert.deepEqual(exportedBackupDisks, [undefined, dataDiskID]);
     await backupFiles.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
     assert.equal(await browseBackup.evaluate(button => button === document.activeElement), true);
 
@@ -528,14 +550,17 @@ async function check(browser, language, width) {
 
 (async () => {
   const server = createServer((request, response) => {
-    if (request.method !== "GET" || request.url !== "/api/v1/recovery-files/" + fileID) {
+    let contents;
+    if (request.url === "/api/v1/recovery-files/" + fileID) contents = recoveredBytes;
+    if (request.url === "/api/v1/recovery-files/" + dataFileID) contents = dataRecoveredBytes;
+    if (request.method !== "GET" || !contents) {
       response.writeHead(404).end();
       return;
     }
     response.writeHead(200, {
       "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=bevis.bin",
-      "Content-Length": recoveredBytes.length,
-    }).end(recoveredBytes);
+      "Content-Length": contents.length,
+    }).end(contents);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

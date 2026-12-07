@@ -29,12 +29,13 @@ type BackupDirectoryEntry struct {
 }
 
 type RecoveryDiskFileQuery struct {
-	Source     RecoveryDiskAnalysisRequest `json:"source,omitzero"`
-	Backup     *backup.VerificationRequest `json:"backup,omitempty"`
-	Action     string                      `json:"action"`
-	Device     string                      `json:"device,omitempty"`
-	PathBase64 string                      `json:"pathBase64,omitempty"`
-	Offset     int                         `json:"offset,omitempty"`
+	Source       RecoveryDiskAnalysisRequest `json:"source,omitzero"`
+	Backup       *backup.VerificationRequest `json:"backup,omitempty"`
+	BackupDiskID string                      `json:"backupDiskId,omitempty"`
+	Action       string                      `json:"action"`
+	Device       string                      `json:"device,omitempty"`
+	PathBase64   string                      `json:"pathBase64,omitempty"`
+	Offset       int                         `json:"offset,omitempty"`
 }
 
 func (q RecoveryDiskFileQuery) guestPath() string {
@@ -50,10 +51,11 @@ func (q RecoveryDiskFileQuery) guestPath() string {
 
 func (q RecoveryDiskFileQuery) Valid() bool {
 	if q.Backup == nil {
-		if !q.Source.Valid() {
+		if !q.Source.Valid() || q.BackupDiskID != "" {
 			return false
 		}
-	} else if q.Source != (RecoveryDiskAnalysisRequest{}) || !q.Backup.Valid() || q.Backup.Offsite {
+	} else if q.Source != (RecoveryDiskAnalysisRequest{}) || !q.Backup.Valid() || q.Backup.Offsite ||
+		(q.BackupDiskID != "" && !backup.ValidID(q.BackupDiskID)) {
 		return false
 	}
 	if q.Offset < 0 || q.Offset > 16<<20 {

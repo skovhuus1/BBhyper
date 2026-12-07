@@ -1116,6 +1116,16 @@ bbhyper-compute metadata fetch-s3 --s3 "$S3_ID" --id "$GENERATION_ID" \
   --sha256 "$SHA256" --output "$ARKIV"
 ```
 
+En [registreret BBHyper-backupnode](#aktivér-en-bbhyper-backupnode) kan modtage platformbackup over samme TLS-forbindelse og med samme eksporttoken som almindelige backups. Eksportens lagergrænse inkluderer metadata. Det krypterede arkiv og kvitteringen bliver publiceret som én generation. Gendannelsesværten kan [registrere eksporten fra CLI](#registrér-en-backupnode-uden-managementpanelet).
+
+```bash
+bbhyper-compute metadata schedule --backup-node "$NODE_EXPORT_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --backup-node "$NODE_EXPORT_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata fetch-backup-node --backup-node "$NODE_EXPORT_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
 Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash
@@ -1401,6 +1411,24 @@ Registrér samme eksport på en gendannelsesvært med den relevante gendannelses
 Deaktivering af en eksport spærrer nye forespørgsler og publicering af igangværende uploads. Deaktivering af rollen stopper modtagertjenesten. Arkiverne bevares i begge tilfælde. Hvis tokenet eller managementcertifikatet skiftes, skal du registrere den samme eksport på afsenderen igen med samme navn og gendannelsesidentitet samt de nye forbindelsesoplysninger.
 
 Aktive overførsler gennem backupmodtageren blokerer en anmodning om genstart via BBHyper. Panelet viser, hvornår en overførsel spærrer. Under en godkendt genstart afviser modtageren midlertidigt nye overførsler, så igangværende arbejde kan nå at afslutte.
+
+### Registrér en backupnode uden managementpanelet
+
+Gem eksportens adresse, UUID, token og det betroede TLS-certifikat separat fra afsenderen. Opret en root-ejet JSON-fil med rettigheder `0600`. Brug samme eksport-UUID og den komplette adresse til eksporten, inklusive `/v1/repositories/<UUID>/`. Felterne `certificateAuthority` og `recoveryIdentity` indeholder henholdsvis certifikatets PEM-tekst og age-identiteten til backupmålet. Platformbackup kan bruge en særskilt offline age-identitet.
+
+```json
+{
+  "native": true,
+  "repositoryId": "<eksportens UUID>",
+  "endpoint": "https://192.0.2.90:9452/v1/repositories/<eksportens UUID>/",
+  "token": "<eksportens token>",
+  "certificateAuthority": "<backupnodens PEM-certifikat>",
+  "name": "BBHyper-backupnode",
+  "recoveryIdentity": "<backupmålets private age-identitet>"
+}
+```
+
+Kør `bbhyper-compute backup native-register --file /sikker/sti/backupnode.json` som root. Hent derefter den ønskede platformbackup med det oprindelige generations-id og den betroede kvitterings SHA-256.
 
 ### Registrér WebDAV som backupmål
 

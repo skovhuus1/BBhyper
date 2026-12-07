@@ -261,6 +261,8 @@ De native NFS- og SMB-prøver registrerer et mål hos en rigtig NFS 4.2-server e
 
 Kør `tests/platform-metadata-s3.sh` som root på en disponibel Linux-vært med backup-testbinæren, den nye compute-binær og den checksumkontrollerede MinIO-binær fra `.github/workflows/platform-metadata.yml` som argumenter. Prøven afprøver TLS, multipart-upload, to samtidige forsøg med samme generation, afbrudt upload og gendannelse. Object Lock-prøven skjuler kvitteringen med en slettemarkør og henter den beskyttede version. Systemd-timeren publicerer og verificerer en S3-generation ved to kørsler samme dag.
 
+Kør `sudo /sti/til/metadata.test -test.v -test.run '^TestNativePlatformMetadataBackupNode$'` med testbinæren fra `go test -c ./backup-engine`. Prøven bruger backupnodens TLS-modtager, eksporttoken og lagergrænse. Den afprøver genforsøg, gendannelse fra en særskilt registrering og afvisning af overskrivning, beskadigede bytes og adgang fra en anden eksport. Med `BBHYPER_TEST_METADATA_COMPUTE` og `BBHYPER_TEST_METADATA_TIMER` afprøves også CLI-registrering og den faktiske systemd-timer. ISO-prøven gemmer et PostgreSQL-udtræk på den installerede backupmodtager, genstarter tjenesten og kontrollerer det gendannede arkiv med `pg_restore --list`.
+
 ## Prøv installation og genstart af alle værtsroller
 
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.

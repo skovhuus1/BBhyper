@@ -9,6 +9,7 @@ binary=$(realpath -- "$1")
 test -x "$binary"
 sftp_profile=
 s3_profile=
+native_profile=
 mounted_repository=
 if [[ $# == 3 ]]; then
     case "$2" in
@@ -17,6 +18,7 @@ if [[ $# == 3 ]]; then
             mounted_repository=$3
             ;;
         --s3) s3_profile=$(realpath -- "$3") ;;
+        --backup-node) native_profile=$(realpath -- "$3") ;;
         *) exit 2 ;;
     esac
 elif [[ $# == 2 ]]; then
@@ -84,7 +86,11 @@ printf '%s\n' "$fixture" > /etc/bbhyper-agent/agent-id
 printf '%s\n' '{"name":"test","disk":"preserved"}' > /etc/bbhyper/vms/fixture.json
 
 public=$("$compute" backup offsite-keygen --file "$work/offline.age-key")
-if [[ -n $s3_profile ]]; then
+if [[ -n $native_profile ]]; then
+    repository=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["repositoryId"])' "$native_profile")
+    "$compute" backup native-register --file "$native_profile"
+    "$compute" metadata schedule --backup-node "$repository" --recipient "$public"
+elif [[ -n $s3_profile ]]; then
     repository=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$s3_profile")
     "$compute" backup s3-register --file "$s3_profile"
     "$compute" metadata schedule --s3 "$repository" --recipient "$public"
@@ -154,7 +160,7 @@ RandomizedDelaySec=0
 TIMER
 systemctl daemon-reload
 journal_start=$(date '+%F %T.%6N')
-if [[ -z $sftp_profile && -z $mounted_repository && -z $s3_profile ]]; then
+if [[ -z $sftp_profile && -z $mounted_repository && -z $s3_profile && -z $native_profile ]]; then
     exec {repository_lock}<"$work/repository"
     flock --exclusive "$repository_lock"
     systemctl start "$timer"
@@ -171,7 +177,7 @@ else
     systemctl start "$timer"
 fi
 
-if [[ -n $mounted_repository || -n $s3_profile ]]; then
+if [[ -n $mounted_repository || -n $s3_profile || -n $native_profile ]]; then
     journal_receipts() {
         journalctl --no-pager -u "$service" --since "$journal_start" -o cat | python3 -c '
 import json, sys
@@ -202,7 +208,9 @@ for line in sys.stdin:
     test "${receipts[1]}" = "$first_receipt"
     read -r generation sha <<< "$first_receipt"
     archive="$work/recovered.age"
-    if [[ -n $s3_profile ]]; then
+    if [[ -n $native_profile ]]; then
+        "$compute" metadata fetch-backup-node --backup-node "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
+    elif [[ -n $s3_profile ]]; then
         "$compute" metadata fetch-s3 --s3 "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
     else
         "$compute" metadata fetch-mounted --repository "$repository" --id "$generation" --sha256 "$sha" --output "$archive"
@@ -231,7 +239,9 @@ fi
 "$compute" metadata stage --input "$archive" --sha256 "$sha" \
     --identity-file "$work/offline.age-key" --output "$work/recovered"
 cmp /etc/bbhyper/vms/fixture.json "$work/recovered/node/etc/bbhyper/vms/fixture.json"
-if [[ -n $s3_profile ]]; then
+if [[ -n $native_profile ]]; then
+    echo BBHYPER_METADATA_TIMER_NATIVE_NODE_OK
+elif [[ -n $s3_profile ]]; then
     echo BBHYPER_METADATA_TIMER_S3_OK
 elif [[ -n $mounted_repository ]]; then
     echo BBHYPER_METADATA_TIMER_MOUNTED_OK

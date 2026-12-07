@@ -28,7 +28,10 @@ func nativeExportPath(path string) (string, string, bool) {
 }
 
 func nativeArchive(name string) bool {
-	id, ok := strings.CutSuffix(name, ".bbh.age")
+	if id, ok := strings.CutSuffix(name, ".bbh.age"); ok {
+		return ValidID(id)
+	}
+	id, ok := strings.CutSuffix(name, platformMetadataBundleSuffix)
 	return ok && ValidID(id)
 }
 

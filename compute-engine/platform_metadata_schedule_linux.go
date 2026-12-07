@@ -32,9 +32,10 @@ var platformMetadataUnitNames = []string{"bbh-platform-metadata.service", "bbh-p
 type PlatformMetadataTransport string
 
 const (
-	PlatformMetadataLocal PlatformMetadataTransport = ""
-	PlatformMetadataSFTP  PlatformMetadataTransport = "sftp"
-	PlatformMetadataS3    PlatformMetadataTransport = "s3"
+	PlatformMetadataLocal      PlatformMetadataTransport = ""
+	PlatformMetadataSFTP       PlatformMetadataTransport = "sftp"
+	PlatformMetadataS3         PlatformMetadataTransport = "s3"
+	PlatformMetadataBackupNode PlatformMetadataTransport = "backup-node"
 )
 
 type platformMetadataSchedule struct {
@@ -61,6 +62,10 @@ func ConfigureScheduledPlatformMetadata(ctx context.Context, repository string, 
 		}
 	case PlatformMetadataS3:
 		if err := backup.ValidateS3PlatformMetadataTarget(ctx, repository); err != nil {
+			return err
+		}
+	case PlatformMetadataBackupNode:
+		if err := backup.ValidateNativePlatformMetadataTarget(ctx, repository); err != nil {
 			return err
 		}
 	default:
@@ -97,6 +102,8 @@ func RunScheduledPlatformMetadata(ctx context.Context) (backup.RepositoryMetadat
 		return backup.CaptureSFTPPlatformMetadata(ctx, schedule.Repository, "", recipient)
 	case PlatformMetadataS3:
 		return backup.CaptureS3PlatformMetadata(ctx, schedule.Repository, "", recipient)
+	case PlatformMetadataBackupNode:
+		return backup.CaptureNativePlatformMetadata(ctx, schedule.Repository, "", recipient)
 	default:
 		return backup.CaptureScheduledPlatformMetadata(ctx, schedule.Repository, recipient, time.Now())
 	}
@@ -173,8 +180,12 @@ func readPlatformMetadataSchedule(path string) (platformMetadataSchedule, *age.X
 	if err != nil {
 		return schedule, nil, err
 	}
-	if len(data) > 4096 || json.Unmarshal(data, &schedule) != nil || !ValidID(schedule.Repository) ||
-		(schedule.Transport != PlatformMetadataLocal && schedule.Transport != PlatformMetadataSFTP && schedule.Transport != PlatformMetadataS3) {
+	if len(data) > 4096 || json.Unmarshal(data, &schedule) != nil || !ValidID(schedule.Repository) {
+		return platformMetadataSchedule{}, nil, backup.ErrPlatformMetadataIntegrity
+	}
+	switch schedule.Transport {
+	case PlatformMetadataLocal, PlatformMetadataSFTP, PlatformMetadataS3, PlatformMetadataBackupNode:
+	default:
 		return platformMetadataSchedule{}, nil, backup.ErrPlatformMetadataIntegrity
 	}
 	recipient, err := age.ParseX25519Recipient(schedule.Recipient)

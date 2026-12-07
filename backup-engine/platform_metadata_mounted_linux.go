@@ -4,8 +4,6 @@ package backup
 
 import (
 	"context"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -15,13 +13,6 @@ import (
 
 	"filippo.io/age"
 	"golang.org/x/sys/unix"
-)
-
-const (
-	mountedPlatformMetadataSuffix = ".bbh-metadata"
-	mountedPlatformMetadataMagic  = "BBHYPER-METADATA-BUNDLE-V1"
-	mountedPlatformMetadataFooter = 4 + len(mountedPlatformMetadataMagic)
-	mountedMetadataReceiptLimit   = 4096
 )
 
 func openMountedPlatformMetadataTarget(ctx context.Context, registry *os.Root, id string, readOnly bool) (*mountedRepository, error) {
@@ -51,7 +42,7 @@ func (r *mountedRepository) capturePlatformMetadata(source, generation string, h
 	if !ValidID(generation) || !header.valid() || recipient == nil || header.Database != (dump != nil) {
 		return RepositoryMetadataReceipt{}, ErrPlatformMetadataIntegrity
 	}
-	name := generation + mountedPlatformMetadataSuffix
+	name := generation + platformMetadataBundleSuffix
 	replay := func() (RepositoryMetadataReceipt, error) {
 		return r.verifyPlatformMetadataBundle(name, generation, header.Node, recipient.String())
 	}
@@ -74,7 +65,7 @@ func (r *mountedRepository) capturePlatformMetadata(source, generation string, h
 		if err != nil {
 			return err
 		}
-		return writeMountedPlatformMetadataReceipt(output, receipt)
+		return writePlatformMetadataBundleReceipt(output, receipt)
 	}, func(staging string) error {
 		verified, err := r.verifyPlatformMetadataBundle(staging, generation, header.Node, recipient.String())
 		if err != nil {
@@ -98,27 +89,6 @@ func (r *mountedRepository) capturePlatformMetadata(source, generation string, h
 	return receipt, nil
 }
 
-// Store the receipt at the end so we can stream ciphertext directly to the
-// share and publish one verified file atomically with the repository's LINK.
-func writeMountedPlatformMetadataReceipt(output io.Writer, receipt RepositoryMetadataReceipt) error {
-	raw, err := json.Marshal(receipt)
-	if err != nil {
-		return err
-	}
-	if len(raw) > mountedMetadataReceiptLimit {
-		return ErrPlatformMetadataIntegrity
-	}
-	var footer [mountedPlatformMetadataFooter]byte
-	binary.BigEndian.PutUint32(footer[:4], uint32(len(raw)))
-	copy(footer[4:], mountedPlatformMetadataMagic)
-
-	if _, err := output.Write(raw); err != nil {
-		return err
-	}
-	_, err = output.Write(footer[:])
-	return err
-}
-
 func readMountedPlatformMetadataReceipt(file *os.File, repository, generation string) (RepositoryMetadataReceipt, int64, error) {
 	var receipt RepositoryMetadataReceipt
 	var info unix.Statx_t
@@ -128,29 +98,7 @@ func readMountedPlatformMetadataReceipt(file *os.File, repository, generation st
 	if info.Mask&unix.STATX_SIZE == 0 || info.Size > math.MaxInt64 {
 		return receipt, 0, ErrPlatformMetadataIntegrity
 	}
-	footerOffset := int64(info.Size) - int64(mountedPlatformMetadataFooter)
-	if footerOffset < 2 {
-		return receipt, 0, ErrPlatformMetadataIntegrity
-	}
-	var footer [mountedPlatformMetadataFooter]byte
-	if _, err := file.ReadAt(footer[:], footerOffset); err != nil {
-		return receipt, 0, errors.Join(ErrPlatformMetadataIntegrity, err)
-	}
-	size := int64(binary.BigEndian.Uint32(footer[:4]))
-	if string(footer[4:]) != mountedPlatformMetadataMagic || size <= 0 ||
-		size > mountedMetadataReceiptLimit || size >= footerOffset {
-		return receipt, 0, ErrPlatformMetadataIntegrity
-	}
-
-	ciphertextBytes := footerOffset - size
-	raw := make([]byte, size)
-	if _, err := file.ReadAt(raw, ciphertextBytes); err != nil {
-		return receipt, 0, errors.Join(ErrPlatformMetadataIntegrity, err)
-	}
-	if json.Unmarshal(raw, &receipt) != nil || !receipt.validFor(repository, generation) {
-		return RepositoryMetadataReceipt{}, 0, ErrPlatformMetadataIntegrity
-	}
-	return receipt, ciphertextBytes, nil
+	return readPlatformMetadataBundleReceipt(file, int64(info.Size), repository, generation)
 }
 
 func (r *mountedRepository) verifyPlatformMetadataBundle(name, generation, node, recipient string) (RepositoryMetadataReceipt, error) {
@@ -194,7 +142,7 @@ func fetchMountedPlatformMetadata(ctx context.Context, config, repository, gener
 	}
 	defer remote.close()
 
-	file, err := remote.openFileWithFlags(generation+mountedPlatformMetadataSuffix, unix.O_DIRECT)
+	file, err := remote.openFileWithFlags(generation+platformMetadataBundleSuffix, unix.O_DIRECT)
 	if err != nil {
 		return RepositoryMetadataReceipt{}, err
 	}

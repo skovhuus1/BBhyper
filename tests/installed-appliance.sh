@@ -589,8 +589,24 @@ local_backup_post "$temp/backup-node-test" 'webdav/test' | grep -q '"probeCleane
 local_backup_post "$temp/backup-node-register" webdav | grep -q '"ready":true'
 request -b "$cookiejar" "$local_backup_base" | python3 -c \
     'import json,sys; assert any(row["id"] == sys.argv[1] and row.get("kind") == "bbhyper" for row in json.load(sys.stdin)["repositories"])' "$backup_node_id"
+metadata_node_key="$temp/metadata-node.age-key"
+metadata_node_public=$(/usr/lib/bbhyper/bbhyper-compute backup offsite-keygen --file "$metadata_node_key")
+metadata_node_generation=$(< /proc/sys/kernel/random/uuid)
+/usr/lib/bbhyper/bbhyper-compute metadata capture --backup-node "$backup_node_id" --id "$metadata_node_generation" \
+    --recipient "$metadata_node_public" > "$temp/metadata-node-receipt"
+metadata_node_sha=$(python3 -c 'import json,sys; receipt=json.load(sys.stdin); assert receipt["generation"] == sys.argv[1] and receipt["database"]; print(receipt["sha256"])' \
+    "$metadata_node_generation" < "$temp/metadata-node-receipt")
 systemctl restart bbh-backup-node.service
 local_backup_post "$temp/backup-node-test" 'webdav/test' | grep -q '"ready":true'
+/usr/lib/bbhyper/bbhyper-compute metadata fetch-backup-node --backup-node "$backup_node_id" --id "$metadata_node_generation" \
+    --sha256 "$metadata_node_sha" --output "$temp/metadata-node.age" > "$temp/metadata-node-fetch"
+cmp "$temp/metadata-node-receipt" "$temp/metadata-node-fetch"
+/usr/lib/bbhyper/bbhyper-compute metadata stage --input "$temp/metadata-node.age" --sha256 "$metadata_node_sha" \
+    --identity-file "$metadata_node_key" --output "$temp/metadata-node-restored" >/dev/null
+cmp /etc/bbhyper/version "$temp/metadata-node-restored/node/etc/bbhyper/version"
+pg_restore --list "$temp/metadata-node-restored/management.pgcustom" > "$temp/metadata-node-db"
+grep -q 'public' "$temp/metadata-node-db"
+echo BBHYPER_INSTALLED_NATIVE_METADATA_OK
 backup_node_post '{"action":"disable"}' | grep -q '"serving":false'
 ! systemctl is-active --quiet bbh-backup-node.service
 test "$(stat -c '%u:%g %a' "/var/lib/bbhyper/backup-node/$backup_node_id")" = '0:0 700'

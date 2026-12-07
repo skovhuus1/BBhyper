@@ -4,12 +4,16 @@ import "errors"
 
 var ErrRecoveryAnalysisUnavailable = errors.New("recovery disk analysis is unavailable")
 
-const RecoveryAnalysisChangedExitCode = 81
-
 type RecoveryDiskAnalysisRequest struct {
 	VMID     string `json:"vmId"`
 	DiskID   string `json:"diskId,omitempty"`
 	Revision string `json:"revision"`
+}
+
+// RecoveryDiskAnalysisResult carries the outcome from the local Compute worker.
+type RecoveryDiskAnalysisResult struct {
+	Report        *RecoveryDiskAnalysis `json:"report,omitempty"`
+	SourceChanged bool                  `json:"sourceChanged,omitempty"`
 }
 
 func (r RecoveryDiskAnalysisRequest) Valid() bool {

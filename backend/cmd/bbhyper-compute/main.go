@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/cluster-engine"
@@ -37,9 +38,6 @@ func main() {
 			os.Exit(compute.GuestPolicyExitCode)
 		case errors.Is(err, compute.ErrVMNICModelUnavailable):
 			os.Exit(compute.NICModelExitCode)
-		case len(os.Args) > 1 && os.Args[1] == "recovery-inspect" &&
-			(errors.Is(err, compute.ErrImportChanged) || errors.Is(err, compute.ErrRecoverySourceMissing)):
-			os.Exit(compute.RecoveryAnalysisChangedExitCode)
 		}
 		os.Exit(1)
 	}
@@ -307,6 +305,7 @@ func run(ctx context.Context, args []string) error {
 	case "recovery-inspect":
 		flags := flag.NewFlagSet("recovery-inspect", flag.ContinueOnError)
 		var source compute.RecoveryDiskAnalysisRequest
+		agentResult := flags.Bool("agent-result", false, "Return the disk report or a changed-source result for the host agent")
 		flags.StringVar(&source.VMID, "source-vm", "", "Previous VM UUID from recovery-disks")
 		flags.StringVar(&source.DiskID, "disk", "", "Optional data disk UUID from recovery-disks")
 		flags.StringVar(&source.Revision, "revision", "", "Observed disk revision from recovery-disks")
@@ -316,9 +315,22 @@ func run(ctx context.Context, args []string) error {
 		if flags.NArg() != 0 || !source.Valid() {
 			return errors.New("provide --source-vm, --revision and optionally --disk")
 		}
+		if *agentResult {
+			// Leave time to report the header when the consistency check runs
+			// past its budget, before systemd terminates the worker.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 17*time.Second)
+			defer cancel()
+		}
 		report, err := compute.InspectRecoveryQCOW2(ctx, source)
+		if *agentResult && (errors.Is(err, compute.ErrImportChanged) || errors.Is(err, compute.ErrRecoverySourceMissing)) {
+			return json.NewEncoder(os.Stdout).Encode(compute.RecoveryDiskAnalysisResult{SourceChanged: true})
+		}
 		if err != nil {
 			return err
+		}
+		if *agentResult {
+			return json.NewEncoder(os.Stdout).Encode(compute.RecoveryDiskAnalysisResult{Report: &report})
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
 	case "recovery-disks":

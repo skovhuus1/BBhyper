@@ -35,6 +35,12 @@ func TestNativeBootControlWithoutSystemBus(t *testing.T) {
 	if err != nil || string(result) != "tracking-ready" || diagnostic != "" {
 		t.Fatalf("read-only oneshot did not return its full response without D-Bus: %q, %q, %v", result, diagnostic, err)
 	}
+	sandbox := &systemServiceSandbox{privateTmp: true, resultLimit: 32 << 10}
+	result, diagnostic, err = runLocalSystemService(ctx, dir, nil, 5*time.Second, sandbox, "/usr/bin/sh", "-ec",
+		"mktemp /tmp/bbh-inspect.XXXXXX >/dev/null; printf '%016000d' 0")
+	if err != nil || string(result) != strings.Repeat("0", 16000) || diagnostic != "" {
+		t.Fatalf("disk analysis transport did not return its full response: %d bytes, %q, %v", len(result), diagnostic, err)
+	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("oneshot transport left staging files: %v, %v", entries, err)
 	}

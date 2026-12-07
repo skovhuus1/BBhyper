@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"os/exec"
 	"time"
 
 	"virtualization-platform/compute-engine"
@@ -26,26 +25,26 @@ const recoveryDiskAnalysisDeadline = 23 * time.Second
 func (l Linux) InspectRecoveryDisk(ctx context.Context, _ string, source compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error) {
 	// Run separately from the agent's protected procfs so Bubblewrap can
 	// provide a private procfs and network namespace to the image tools.
-	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--unit=bbhyper-recovery-inspect",
-		"-p", "Type=oneshot", "-p", "TimeoutStartSec=19s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
-		"-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-		"--", "/usr/lib/bbhyper/bbhyper-compute", "recovery-inspect",
+	args := []string{"recovery-inspect", "--agent-result",
 		"--source-vm", source.VMID, "--revision", source.Revision}
 	if source.DiskID != "" {
 		args = append(args, "--disk", source.DiskID)
 	}
-	output, err := exec.CommandContext(ctx, "/usr/bin/systemd-run", args...).Output()
-	var failure *exec.ExitError
-	if errors.As(err, &failure) && failure.ExitCode() == compute.RecoveryAnalysisChangedExitCode {
-		return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_changed"}
-	}
+	sandbox := &systemServiceSandbox{privateTmp: true, resultLimit: 1 << 20}
+	output, reason, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, nil,
+		20*time.Second, sandbox, "/usr/lib/bbhyper/bbhyper-compute", args...)
 	if err != nil {
-		slog.Warn("Cannot inspect recovery disk", "error", err)
+		slog.Warn("Cannot inspect recovery disk", "error", err, "detail", reason)
 		return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_unavailable"}
 	}
-	var report compute.RecoveryDiskAnalysis
-	if json.Unmarshal(output, &report) == nil && report.ValidFor(source) {
-		return report, nil
+	var result compute.RecoveryDiskAnalysisResult
+	if json.Unmarshal(output, &result) == nil {
+		if result.SourceChanged && result.Report == nil {
+			return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_changed"}
+		}
+		if !result.SourceChanged && result.Report != nil && result.Report.ValidFor(source) {
+			return *result.Report, nil
+		}
 	}
 	return compute.RecoveryDiskAnalysis{}, VMError{"recovery_disk_analysis_unavailable"}
 }

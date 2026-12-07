@@ -1228,7 +1228,7 @@ Kontrol af backupdata og checksums.
 Gendan VM, virtuel disk eller enkelte filer.
 
 - Implementering — In development
-- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.
+- Test — Værtskonsol og webpanel kan gendanne en hel VM som ny VM på samme vært med valg af portgruppe for hvert netkort. Værtskonsollen kan også gendanne disk eller fil. Fra en bevaret selvstændig QCOW2-disk kan konsollen liste filsystemer og hente enkelte filer uden VM-konfiguration. Afprøvede gæstefilsystemer er ext4, NTFS, FAT, exFAT, XFS og Btrfs samt ext4 på LVM. Gendannelse til anden vært, overskrivningsflow og disk- og filvalg i webpanelet afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
@@ -1238,6 +1238,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 - Verifikationsbevis — GitHub Actions 46888814138 afprøvede commit 9cc4172 på Debian 13 med KVM. Prøven listede mapper og sammenlignede filbytes og SHA-256 fra NTFS, FAT, exFAT, XFS, Btrfs og ext4 på LVM. Den særskilte ext4-prøve uden LVM afprøvede et navn med Unicode og linjeskift, en optaget destination, et symbolsk link og en tom fil via den byggede restore-file-kommando. Begge prøver verificerede backupen igen.
 - Verifikationsbevis — En disponibel Debian 13-node gendannede via systemd, sammenlignede den nye disk med QEMU og læste BIOS-gæstens serielle bootmarkør. Prøven afviste forkert digest og portgrupperevision og genbrugte disken efter en fjernet kvittering. Managementprøven med PGlite og mTLS afprøvede tilladelser, omvalg af portgruppe og opdatering af inventaret.
 - Verifikationsbevis — TestNativeBackupRestoreMappedAdapters på udviklingsmaskinen gendannede en QCOW2 med samme indhold som kildedisken, bevarede to netkort med faste pladser, genererede ny MAC-adresse og afviste en ændret portgruppe. Den gendannede gæst startede med begge frakoblede netkort synlige i QEMU. Chromium med simuleret API afprøvede individuelle netværksvalg og gentagelse af samme bestilling på dansk desktop og engelsk mobil.
+- Verifikationsbevis — Gamer-PC’en læste et ext4-filsystem og hentede en fil fra en selvstændig QCOW2-disk ejet af et tidligere VM-bruger-id. Den native prøve og værtskommandoen bekræftede uændret kildedisk. Prøven afviste forældet revision, optaget destination og symbolsk link.
 
 **Acceptkriterier**
 

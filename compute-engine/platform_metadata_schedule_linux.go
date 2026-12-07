@@ -29,6 +29,7 @@ type PlatformMetadataTransport string
 const (
 	PlatformMetadataLocal PlatformMetadataTransport = ""
 	PlatformMetadataSFTP  PlatformMetadataTransport = "sftp"
+	PlatformMetadataS3    PlatformMetadataTransport = "s3"
 )
 
 type platformMetadataSchedule struct {
@@ -51,6 +52,10 @@ func ConfigureScheduledPlatformMetadata(ctx context.Context, repository string, 
 		}
 	case PlatformMetadataSFTP:
 		if err := backup.ValidateSFTPPlatformMetadataTarget(ctx, repository); err != nil {
+			return err
+		}
+	case PlatformMetadataS3:
+		if err := backup.ValidateS3PlatformMetadataTarget(ctx, repository); err != nil {
 			return err
 		}
 	default:
@@ -78,10 +83,14 @@ func RunScheduledPlatformMetadata(ctx context.Context) (backup.RepositoryMetadat
 	if err != nil {
 		return backup.RepositoryMetadataReceipt{}, err
 	}
-	if schedule.Transport == PlatformMetadataSFTP {
+	switch schedule.Transport {
+	case PlatformMetadataSFTP:
 		return backup.CaptureSFTPPlatformMetadata(ctx, schedule.Repository, "", recipient)
+	case PlatformMetadataS3:
+		return backup.CaptureS3PlatformMetadata(ctx, schedule.Repository, "", recipient)
+	default:
+		return backup.CaptureScheduledPlatformMetadata(ctx, schedule.Repository, recipient, time.Now())
 	}
-	return backup.CaptureScheduledPlatformMetadata(ctx, schedule.Repository, recipient, time.Now())
 }
 
 func installPlatformMetadataUnits(root string) error {
@@ -143,7 +152,7 @@ func readPlatformMetadataSchedule(path string) (platformMetadataSchedule, *age.X
 		return schedule, nil, err
 	}
 	if len(data) > 4096 || json.Unmarshal(data, &schedule) != nil || !ValidID(schedule.Repository) ||
-		(schedule.Transport != PlatformMetadataLocal && schedule.Transport != PlatformMetadataSFTP) {
+		(schedule.Transport != PlatformMetadataLocal && schedule.Transport != PlatformMetadataSFTP && schedule.Transport != PlatformMetadataS3) {
 		return platformMetadataSchedule{}, nil, backup.ErrPlatformMetadataIntegrity
 	}
 	recipient, err := age.ParseX25519Recipient(schedule.Recipient)

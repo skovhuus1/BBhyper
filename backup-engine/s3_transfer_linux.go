@@ -88,7 +88,7 @@ func (r *s3Repository) checkMarker(create bool) error {
 var errS3RepositoryDataExists = errors.New("the S3 namespace already contains backup objects")
 
 func (r *s3Repository) ensureEmptyRepositoryData() error {
-	for _, folder := range []string{"points/", "archives/"} {
+	for _, folder := range []string{"points/", "archives/", s3PlatformMetadataPrefix} {
 		listing, err := r.client.ListObjectsV2(r.ctx, &s3.ListObjectsV2Input{
 			Bucket: aws.String(r.profile.Bucket), Prefix: aws.String(r.base + folder), MaxKeys: aws.Int32(1),
 		})

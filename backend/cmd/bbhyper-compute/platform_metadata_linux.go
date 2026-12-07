@@ -15,7 +15,7 @@ import (
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|fetch-mounted|fetch-sftp|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|fetch-mounted|fetch-sftp|fetch-s3|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -24,7 +24,7 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return capturePlatformMetadata(ctx, args[1:])
 	case "verify", "stage":
 		return examinePlatformMetadata(ctx, args[0], args[1:])
-	case "fetch-mounted", "fetch-sftp":
+	case "fetch-mounted", "fetch-sftp", "fetch-s3":
 		return fetchPlatformMetadata(ctx, args[0], args[1:])
 	case "schedule":
 		return configureScheduledPlatformMetadata(ctx, args[1:])
@@ -47,6 +47,7 @@ func capturePlatformMetadata(ctx context.Context, args []string) error {
 	output := flags.String("output", "", "Absolute path of a new encrypted backup")
 	repository := flags.String("repository", "", "Registered local or mounted backup repository UUID")
 	sftp := flags.String("sftp", "", "Registered SFTP backup repository UUID")
+	s3 := flags.String("s3", "", "Registered S3 backup repository UUID")
 	generation := flags.String("id", "", "Generation UUID to reuse when resuming a repository backup")
 	publicKey := flags.String("recipient", "", "Offline X25519 age recipient")
 	if err := flags.Parse(args); err != nil {
@@ -57,9 +58,9 @@ func capturePlatformMetadata(ctx context.Context, args []string) error {
 		return errors.New("provide a valid age recipient")
 	}
 	if *output == "" {
-		return capturePlatformMetadataRepository(ctx, *repository, *sftp, *generation, recipient)
+		return capturePlatformMetadataRepository(ctx, *repository, *sftp, *s3, *generation, recipient)
 	}
-	if *generation != "" || *repository != "" || *sftp != "" {
+	if *generation != "" || *repository != "" || *sftp != "" || *s3 != "" {
 		return errors.New("--output requires a new file without repository options")
 	}
 	result, err := backup.CapturePlatformMetadata(ctx, *output, recipient)
@@ -69,15 +70,18 @@ func capturePlatformMetadata(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
-func capturePlatformMetadataRepository(ctx context.Context, local, sftp, generation string, recipient *age.X25519Recipient) error {
-	repository, transport, err := selectMetadataRepository(local, sftp)
+func capturePlatformMetadataRepository(ctx context.Context, local, sftp, s3, generation string, recipient *age.X25519Recipient) error {
+	repository, transport, err := selectMetadataRepository(local, sftp, s3)
 	if err != nil || !compute.ValidID(generation) {
 		return errors.New("provide one registered repository and a new generation UUID with --id")
 	}
 	var result backup.RepositoryMetadataReceipt
-	if transport == compute.PlatformMetadataSFTP {
+	switch transport {
+	case compute.PlatformMetadataSFTP:
 		result, err = backup.CaptureSFTPPlatformMetadata(ctx, repository, generation, recipient)
-	} else {
+	case compute.PlatformMetadataS3:
+		result, err = backup.CaptureS3PlatformMetadata(ctx, repository, generation, recipient)
+	default:
 		result, err = backup.CaptureRegisteredPlatformMetadata(ctx, repository, generation, recipient)
 	}
 	if err != nil {
@@ -86,12 +90,14 @@ func capturePlatformMetadataRepository(ctx context.Context, local, sftp, generat
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
-func selectMetadataRepository(local, sftp string) (string, compute.PlatformMetadataTransport, error) {
+func selectMetadataRepository(local, sftp, s3 string) (string, compute.PlatformMetadataTransport, error) {
 	switch {
-	case compute.ValidID(local) && sftp == "":
+	case compute.ValidID(local) && sftp == "" && s3 == "":
 		return local, compute.PlatformMetadataLocal, nil
-	case compute.ValidID(sftp) && local == "":
+	case compute.ValidID(sftp) && local == "" && s3 == "":
 		return sftp, compute.PlatformMetadataSFTP, nil
+	case compute.ValidID(s3) && local == "" && sftp == "":
+		return s3, compute.PlatformMetadataS3, nil
 	default:
 		return "", "", errors.New("provide exactly one registered backup repository UUID")
 	}
@@ -101,9 +107,13 @@ func fetchPlatformMetadata(ctx context.Context, action string, args []string) er
 	flags := flag.NewFlagSet("metadata "+action, flag.ContinueOnError)
 	fetch := backup.FetchMountedPlatformMetadata
 	option, description := "repository", "Registered NFS or SMB backup repository UUID"
-	if action == "fetch-sftp" {
+	switch action {
+	case "fetch-sftp":
 		fetch = backup.FetchSFTPPlatformMetadata
 		option, description = "sftp", "Registered SFTP backup repository UUID"
+	case "fetch-s3":
+		fetch = backup.FetchS3PlatformMetadata
+		option, description = "s3", "Registered S3 backup repository UUID"
 	}
 	repository := flags.String(option, "", description)
 	generation := flags.String("id", "", "Published metadata generation UUID")
@@ -126,12 +136,13 @@ func configureScheduledPlatformMetadata(ctx context.Context, args []string) erro
 	flags := flag.NewFlagSet("metadata schedule", flag.ContinueOnError)
 	local := flags.String("repository", "", "Registered local or mounted backup repository UUID")
 	sftp := flags.String("sftp", "", "Registered SFTP backup repository UUID")
+	s3 := flags.String("s3", "", "Registered S3 backup repository UUID")
 	publicKey := flags.String("recipient", "", "Offline X25519 age recipient")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	recipient, keyErr := age.ParseX25519Recipient(*publicKey)
-	repository, transport, err := selectMetadataRepository(*local, *sftp)
+	repository, transport, err := selectMetadataRepository(*local, *sftp, *s3)
 	if keyErr != nil || err != nil || flags.NArg() != 0 {
 		return errors.New("provide one registered repository UUID and a valid age recipient")
 	}

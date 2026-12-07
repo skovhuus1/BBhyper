@@ -1106,6 +1106,16 @@ bbhyper-compute metadata fetch-sftp --sftp "$SFTP_ID" --id "$GENERATION_ID" \
   --sha256 "$SHA256" --output "$ARKIV"
 ```
 
+Et registreret S3-mål kan bruges med `--s3`. BBHyper verificerer det krypterede arkiv på målet, inden kvitteringen publiceres. Hvis målet har S3 Object Lock, beskytter BBHyper de konkrete versioner af arkivet og kvitteringen med den registrerede opbevaringsperiode.
+
+```bash
+bbhyper-compute metadata schedule --s3 "$S3_ID" --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata capture --s3 "$S3_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+bbhyper-compute metadata fetch-s3 --s3 "$S3_ID" --id "$GENERATION_ID" \
+  --sha256 "$SHA256" --output "$ARKIV"
+```
+
 Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
 
 ```bash

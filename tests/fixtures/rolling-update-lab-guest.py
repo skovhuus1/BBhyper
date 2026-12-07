@@ -196,19 +196,23 @@ def create_linux_guest(api, hosts, addresses, image, groups):
 
 def wait_guest_ssh(address, ssh_config):
     ssh = acceptance["ssh_python"](address, timeout=2, config_file=ssh_config)
-    deadline = time.monotonic() + 120
+    # The first boot provisions cloud-init and SSH while the outer hosts are
+    # sharing a nested KVM runner. Keep the final connection error visible.
+    deadline = time.monotonic() + 180
+    last_error = "no reply"
     while time.monotonic() < deadline:
         try:
             status = subprocess.run([*ssh, "sudo -n true"], stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, timeout=12, check=False)
         except subprocess.TimeoutExpired:
-            continue
-        if status.returncode == 0:
-            break
-        require("Host key verification failed" not in status.stderr, "The SSH guest host key did not match")
+            last_error = "the SSH command timed out"
+        else:
+            if status.returncode == 0:
+                return
+            last_error = status.stderr.strip().splitlines()[-1] if status.stderr.strip() else f"SSH exit {status.returncode}"
+            require("Host key verification failed" not in status.stderr, "The SSH guest host key did not match")
         time.sleep(1)
-    else:
-        raise TimeoutError(f"The SSH guest did not become available at {address}")
+    raise TimeoutError(f"The SSH guest did not become available at {address}: {last_error}")
 
 
 def confirm_guest_adapters(api, host, groups):
@@ -234,9 +238,63 @@ def confirm_guest_adapters(api, host, groups):
             "The guest did not report the expected MAC and IP for each adapter")
 
 
+def report_guest_startup(api, source):
+    print("BBHYPER_ROLLING_LAB_GUEST_STARTUP_DIAGNOSTICS", source.vm, flush=True)
+    try:
+        report, _ = api.request(source.path + "/guest-agent")
+        print(json.dumps({key: report.get(key) for key in ("state", "adapterMac", "adapterAddresses", "additionalAdapters")}),
+              flush=True)
+    except (ManagementError, OSError) as exc:
+        print(f"Guest agent diagnostics unavailable: {exc}", flush=True)
+
+    program = """
+import socket
+import subprocess
+import sys
+import time
+
+vm = sys.argv[1]
+unit = f"bbhyper-vm@{vm}.service"
+for command in (
+    ["systemctl", "show", unit, "-p", "ActiveState", "-p", "Result", "-p", "MainPID"],
+    ["journalctl", "--boot", "--no-pager", "-n", "25", "-u", unit],
+    ["ip", "-brief", "link"],
+    ["bridge", "vlan", "show"],
+):
+    try:
+        subprocess.run(command, check=False, timeout=4)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"{command[0]} diagnostics unavailable: {exc}")
+try:
+    end = time.monotonic() + 4
+    with socket.socket(socket.AF_UNIX) as serial:
+        serial.settimeout(0.5)
+        serial.connect(f"/run/bbhyper-guest-{vm}/serial.sock")
+        while time.monotonic() < end:
+            try:
+                data = serial.recv(4096)
+            except TimeoutError:
+                continue
+            if not data:
+                break
+            print(data.decode(errors="replace"), end="")
+except OSError as exc:
+    print(f"Guest serial diagnostics unavailable: {exc}")
+"""
+    try:
+        subprocess.run(acceptance["remote_python"](source.ssh, program, source.vm),
+                       stdin=subprocess.DEVNULL, timeout=28, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Source host diagnostics unavailable: {exc}", flush=True)
+
+
 def confirm_guest(api, source, target, destination_pool, ssh_config, groups):
-    for address in (GUEST_IP, SECONDARY_IP):
-        wait_guest_ssh(address, ssh_config)
+    try:
+        for address in (GUEST_IP, SECONDARY_IP):
+            wait_guest_ssh(address, ssh_config)
+    except TimeoutError:
+        report_guest_startup(api, source)
+        raise
     with GuestWitness(GUEST_IP, source.vm, str(uuid4()), 12, ssh_config) as witness:
         witness.wait_next()
         require(witness.sequence >= 2, "The Linux guest did not acknowledge two durable writes")

@@ -5,6 +5,8 @@ package cluster
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -17,14 +19,18 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"virtualization-platform/storage-engine"
 )
 
 func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(string, ...string) []byte,
 	etcd, compute string, archive []string, definition, unit string, volume storage.VMVolume,
-	source OwnershipConnection, sourceMembers []*os.Process, previous Claim, destination NodeBoot, restart bool) {
+	source OwnershipConnection, sourceMembers []*os.Process, previous Claim, destination NodeBoot, mode string) {
 	t.Helper()
+	restart := mode == "quorum_restart"
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -48,11 +54,11 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 		check(member.Kill())
 	}
 
-	store, _, _, authority, fresh, observer := newOwnershipTestClusterWithObserver(t, etcd)
+	store, _, _, authority, fresh, observer, signer := newOwnershipTestClusterWithObserverSigner(t, etcd)
 	admin, err := newQuorumClient(fresh)
 	check(err)
+	defer admin.Close()
 	enableMembershipAuthorization(t, admin)
-	check(admin.Close())
 	hold, err := holdQuorumRecovery(ctx, fresh, previous.Owner.NodeID, fmt.Sprintf("%x", sha256.Sum256(raw)), evidence)
 	check(err)
 	caPEM, err := os.ReadFile(filepath.Join(authority, "ca.pem"))
@@ -70,11 +76,7 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 	check(os.Mkdir(hostQuorumAdminDir, 0700))
 	t.Cleanup(func() { _ = os.RemoveAll(hostQuorumAdminDir) })
 	for directory, profile := range profiles {
-		for _, name := range []string{"quorum.json", "ca.pem", "client.pem", "client-key.pem"} {
-			body, err := os.ReadFile(filepath.Join(profile, name))
-			check(err)
-			writeQuorumFixture(t, filepath.Join(directory, name), body)
-		}
+		installQuorumFixtureProfile(t, directory, profile)
 	}
 
 	const fencing = "/etc/bbhyper/fencing"
@@ -206,9 +208,111 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 	}
 	run(compute, "start", previous.VM.ID)
 	verifyNativeGuestBoot(t, ctx, previous.VM.ID)
-	if restart {
+	switch mode {
+	case "quorum_restart":
 		t.Log("BBHYPER_QUORUM_ARCHIVE_VM_BOOTED_AFTER_PLANNED_RESTART")
-	} else {
+	case "quorum_takeover":
+		run("systemctl", "stop", unit)
+		failedNode := RecoveryWriter{NodeID: destination.NodeID, SystemUUID: fixtureID(556)}
+		writeTakeoverRecoveryBMC(t, fencing, previous.VM.ClusterID, failedNode)
+		configData, err := os.ReadFile(inventory)
+		check(err)
+		var scope RecoveryWriterInventory
+		check(json.Unmarshal(configData, &scope))
+		scope.TakeoverVM = previous.VM.ID
+		scope.RetiredWriters = append(scope.RetiredWriters, failedNode)
+		writeQuorumFixture(t, inventory, quorumFixtureJSON(t, scope))
+		var machine map[string]any
+		check(json.Unmarshal(body, &machine))
+		newArchive := captureClusterRecoveryArchive(t, run, compute, t.TempDir(), destination.NodeID, previous.VM.ID, machine)
+		check(os.Remove(definition))
+
+		newNode := NodeBoot{NodeID: fixtureID(558), BootID: actualBoot.BootID}
+		profile := enrollRecoveryReplacement(t, ctx, freshReader, admin, caPEM, signer, newNode.NodeID)
+		installQuorumFixtureProfile(t, hostQuorumObserverDir, profile)
+		writeQuorumFixture(t, "/etc/bbhyper-agent/agent-id", []byte(newNode.NodeID+"\n"))
+		takeoverReceipt := fixtureID(559)
+		run(compute, "metadata", "attest-quorum-isolation", "--inventory", inventory, "--operation", takeoverReceipt)
+		takeover := append(newArchive, "--isolation-receipt", takeoverReceipt, "--source-stopped", "--apply")
+		newClaim := Claim{VM: previous.VM, Owner: newNode, Generation: expected.Generation + 1}
+		for _, state := range []string{"registered", "already-registered"} {
+			var got struct {
+				State     string
+				Ownership Claim
+			}
+			check(json.Unmarshal(run(compute, takeover...), &got))
+			if got.State != state || got.Ownership != newClaim {
+				t.Fatalf("expected replacement registration %s: %+v", state, got)
+			}
+		}
+		if _, err := store.authorizeRecoveredWriter(ctx, expected); !errors.Is(err, ErrOwnershipConflict) {
+			t.Fatalf("the lost writer retained its old disk claim: %v", err)
+		}
+		run(compute, "start", previous.VM.ID)
+		verifyNativeGuestBoot(t, ctx, previous.VM.ID)
+		t.Log("BBHYPER_QUORUM_ARCHIVE_VM_BOOTED_AFTER_FAILED_WRITER_TAKEOVER")
+	default:
 		t.Log("BBHYPER_QUORUM_ARCHIVE_VM_BOOTED_FROM_ORIGINAL_VOLUME")
 	}
+}
+
+func installQuorumFixtureProfile(t *testing.T, directory, profile string) {
+	t.Helper()
+	for _, name := range []string{"quorum.json", "ca.pem", "client.pem", "client-key.pem"} {
+		body, err := os.ReadFile(filepath.Join(profile, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeQuorumFixture(t, filepath.Join(directory, name), body)
+	}
+}
+
+func enrollRecoveryReplacement(t *testing.T, ctx context.Context, config OwnershipConnection, admin *clientv3.Client, caPEM, key []byte, node string) string {
+	t.Helper()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := admin.UserAddWithOptions(ctx, node, "", &clientv3.UserAddOptions{NoPassword: true})
+	check(err)
+	_, err = admin.UserGrantRole(ctx, node, "vm-observer")
+	check(err)
+	csrPEM, private, err := newQuorumCSR(node, "")
+	check(err)
+	defer clear(private)
+	csr, _ := pem.Decode(csrPEM)
+	request, err := x509.ParseCertificateRequest(csr.Bytes)
+	check(err)
+	now := time.Now().UTC()
+	certificateSigner, err := quorumSigner(caPEM, key, now)
+	check(err)
+	certificate, err := certificateSigner.issue(request, now, x509.ExtKeyUsageClientAuth)
+	check(err)
+	config.ClientCert, err = tls.X509KeyPair(certificate, private)
+	check(err)
+	return writeHostOwnershipFixture(t, config, certificateSigner.ca.Raw)
+}
+
+func writeTakeoverRecoveryBMC(t *testing.T, directory, clusterID string, writer RecoveryWriter) {
+	t.Helper()
+	const system = "/redfish/v1/Systems/stopped-recovery-writer"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, ok := r.BasicAuth()
+		if r.Method != http.MethodGet || r.URL.Path != system || !ok || user != "observer" || password != "fixture-only" {
+			t.Error("unexpected Redfish request", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(redfishSystem{Path: system, UUID: writer.SystemUUID, SystemType: "Physical",
+			PowerState: "Off", PowerRestorePolicy: "AlwaysOff"})
+	}))
+	t.Cleanup(server.Close)
+	path := filepath.Join(directory, writer.NodeID)
+	writeQuorumFixture(t, path+".json", quorumFixtureJSON(t, redfishTarget{
+		ClusterID: clusterID, Origin: server.URL, SystemPath: system, SystemUUID: writer.SystemUUID, Username: "observer",
+	}))
+	writeQuorumFixture(t, path+"-ca.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	writeQuorumFixture(t, path+"-password", []byte("fixture-only\n"))
 }

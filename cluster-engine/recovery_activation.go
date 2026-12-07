@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"slices"
 	"time"
 
 	"go.etcd.io/etcd/api/v3/mvccpb"
@@ -56,20 +58,42 @@ func validRecoveryDigest(value string) bool {
 }
 
 type RecoveryActivation struct {
-	Version            int             `json:"version"`
-	RecoveryArchive    string          `json:"recoveryArchiveSha256"`
-	EtcdClusterID      uint64          `json:"etcdClusterId,string"`
-	Previous           Claim           `json:"previous"`
-	Claim              Claim           `json:"claim"`
-	ReceiptID          string          `json:"isolationReceiptId"`
-	VMArchiveSHA256    string          `json:"vmArchiveSha256"`
-	Disk               RecoveryDisk    `json:"disk"`
-	RestartHold        RecoveryRestart `json:"restartHold,omitzero"`
-	LastRestart        RecoveryRestart `json:"lastRestart,omitzero"`
-	CancelledRestartID string          `json:"cancelledRestartId,omitempty"`
+	Version            int              `json:"version"`
+	RecoveryArchive    string           `json:"recoveryArchiveSha256"`
+	EtcdClusterID      uint64           `json:"etcdClusterId,string"`
+	Previous           Claim            `json:"previous"`
+	Claim              Claim            `json:"claim"`
+	ReceiptID          string           `json:"isolationReceiptId"`
+	VMArchiveSHA256    string           `json:"vmArchiveSha256"`
+	Disk               RecoveryDisk     `json:"disk"`
+	RestartHold        RecoveryRestart  `json:"restartHold,omitzero"`
+	LastRestart        RecoveryRestart  `json:"lastRestart,omitzero"`
+	CancelledRestartID string           `json:"cancelledRestartId,omitempty"`
+	LastTakeover       RecoveryTakeover `json:"lastTakeover,omitzero"`
+	RetiredWriters     []string         `json:"retiredWriters,omitempty"`
+}
+
+type RecoveryTakeover struct {
+	Previous        Claim    `json:"previous"`
+	Destination     NodeBoot `json:"destination"`
+	ReceiptID       string   `json:"isolationReceiptId"`
+	VMArchiveSHA256 string   `json:"vmArchiveSha256"`
+}
+
+func (writer RecoveryActivation) equal(other RecoveryActivation) bool {
+	return reflect.DeepEqual(writer, other)
 }
 
 func (writer RecoveryActivation) request() RecoveryActivationRequest {
+	if writer.LastTakeover != (RecoveryTakeover{}) {
+		move := writer.LastTakeover
+		return RecoveryActivationRequest{Previous: move.Previous, Destination: move.Destination, ReceiptID: move.ReceiptID,
+			VMArchiveSHA256: move.VMArchiveSHA256, Disk: writer.Disk}
+	}
+	return writer.initialRequest()
+}
+
+func (writer RecoveryActivation) initialRequest() RecoveryActivationRequest {
 	return RecoveryActivationRequest{
 		Previous: writer.Previous, Destination: writer.Claim.Owner,
 		ReceiptID: writer.ReceiptID, VMArchiveSHA256: writer.VMArchiveSHA256, Disk: writer.Disk,
@@ -78,19 +102,31 @@ func (writer RecoveryActivation) request() RecoveryActivationRequest {
 
 func (writer RecoveryActivation) valid(vm VM, seal QuorumRecoveryHold) bool {
 	request := writer.request()
-	return request.valid() && writer.validRestarts() &&
+	return writer.initialRequest().valid() && request.valid() && writer.validHistory(request.Claim()) &&
 		writer.Claim.VM == vm && recoveredSealValid(seal, vm.ClusterID, writer.EtcdClusterID) &&
 		writer.RecoveryArchive == seal.ArchiveSHA256
 }
 
-func (writer RecoveryActivation) validRestarts() bool {
-	initial := writer.request().Claim()
+func (writer RecoveryActivation) validHistory(initial Claim) bool {
+	switch writer.Version {
+	case 1, 2:
+		if writer.LastTakeover != (RecoveryTakeover{}) || len(writer.RetiredWriters) != 0 {
+			return false
+		}
+	case 3:
+		move := writer.LastTakeover
+		if move == (RecoveryTakeover{}) || move.Previous.VM != writer.Previous.VM ||
+			move.Previous.Generation <= writer.Previous.Generation || !validPriorWriters(writer.RetiredWriters) ||
+			!slices.Contains(writer.RetiredWriters, move.Previous.Owner.NodeID) ||
+			slices.Contains(writer.RetiredWriters, initial.Owner.NodeID) {
+			return false
+		}
+	default:
+		return false
+	}
 	if writer.Version == 1 {
 		return writer.Claim == initial && writer.RestartHold == (RecoveryRestart{}) &&
 			writer.LastRestart == (RecoveryRestart{}) && writer.CancelledRestartID == ""
-	}
-	if writer.Version != 2 {
-		return false
 	}
 	if writer.LastRestart == (RecoveryRestart{}) {
 		if writer.Claim != initial {
@@ -210,17 +246,9 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	if err != nil {
 		return RecoveryActivation{}, err
 	}
-	if request.Previous != state.archived.Claim.Ownership.Claim {
-		return RecoveryActivation{}, ErrOwnershipConflict
-	}
-	writer := RecoveryActivation{Version: 1, RecoveryArchive: state.seal.ArchiveSHA256,
-		EtcdClusterID: s.clusterID, Previous: request.Previous, Claim: request.Claim(),
-		ReceiptID: request.ReceiptID, VMArchiveSHA256: request.VMArchiveSHA256, Disk: request.Disk}
-	if state.writer != nil {
-		if *state.writer != writer {
-			return RecoveryActivation{}, ErrOwnershipConflict
-		}
-		return writer, nil
+	writer, replay, err := s.planRecoveredWriter(state, request)
+	if err != nil || replay {
+		return writer, err
 	}
 	receiptKey := recoveryIsolationPrefix + vm.ClusterID + "/" + request.ReceiptID
 	record, _, err := s.recoveryActivationKV(ctx, receiptKey, state.revision)
@@ -230,7 +258,11 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	if record == nil {
 		return RecoveryActivation{}, ErrQuorumRecoveryIsolation
 	}
-	receipt, err := activationIsolationReceipt(record.Value, request.ReceiptID, request.Destination, state.seal, time.Now())
+	scope := recoveryIsolationTarget{}
+	if state.writerKV != nil {
+		scope = recoveryIsolationTarget{Claim: request.Previous, Revision: state.writerKV.ModRevision}
+	}
+	receipt, err := activationIsolationReceipt(record.Value, request.ReceiptID, request.Destination, state.seal, scope, time.Now())
 	if err != nil {
 		return RecoveryActivation{}, err
 	}
@@ -240,7 +272,7 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	if err := verify(ctx, receipt.Inventory.RetiredWriters); err != nil {
 		return RecoveryActivation{}, err
 	}
-	if _, err := activationIsolationReceipt(record.Value, request.ReceiptID, request.Destination, state.seal, time.Now()); err != nil {
+	if _, err := activationIsolationReceipt(record.Value, request.ReceiptID, request.Destination, state.seal, scope, time.Now()); err != nil {
 		return RecoveryActivation{}, err
 	}
 	value, err := json.Marshal(writer)
@@ -248,11 +280,15 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 		return RecoveryActivation{}, err
 	}
 	key := recoveredWriterKey(vm)
+	writerGuard := clientv3.Compare(clientv3.Version(key), "=", 0)
+	if state.writerKV != nil {
+		writerGuard = clientv3.Compare(clientv3.ModRevision(key), "=", state.writerKV.ModRevision)
+	}
 	result, err := s.recoveryTxn(ctx, []clientv3.Cmp{
 		clientv3.Compare(clientv3.ModRevision(string(state.sealRecord.Key)), "=", state.sealRecord.ModRevision),
 		clientv3.Compare(clientv3.ModRevision(string(state.archiveKV.Key)), "=", state.archiveKV.ModRevision),
 		clientv3.Compare(clientv3.ModRevision(receiptKey), "=", record.ModRevision),
-		clientv3.Compare(clientv3.Version(key), "=", 0),
+		writerGuard,
 	}, []clientv3.Op{clientv3.OpPut(key, string(value))}, []clientv3.Op{clientv3.OpGet(string(state.sealRecord.Key)), clientv3.OpGet(string(state.archiveKV.Key)), clientv3.OpGet(key)})
 	if err != nil {
 		return RecoveryActivation{}, err
@@ -264,16 +300,53 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	return writer, nil
 }
 
-func activationIsolationReceipt(raw []byte, operation string, destination NodeBoot, seal QuorumRecoveryHold, now time.Time) (QuorumIsolationReceipt, error) {
+func (s *OwnershipStore) planRecoveredWriter(state recoveryActivationState, request RecoveryActivationRequest) (RecoveryActivation, bool, error) {
+	if state.writer == nil {
+		if request.Previous != state.archived.Claim.Ownership.Claim {
+			return RecoveryActivation{}, false, ErrOwnershipConflict
+		}
+		return RecoveryActivation{Version: 1, RecoveryArchive: state.seal.ArchiveSHA256, EtcdClusterID: s.clusterID,
+			Previous: request.Previous, Claim: request.Claim(), ReceiptID: request.ReceiptID,
+			VMArchiveSHA256: request.VMArchiveSHA256, Disk: request.Disk}, false, nil
+	}
+	current := *state.writer
+	if request == current.request() && current.Claim == request.Claim() && current.RestartHold == (RecoveryRestart{}) {
+		return current, true, nil
+	}
+	if current.Claim != request.Previous {
+		return RecoveryActivation{}, false, ErrOwnershipConflict
+	}
+	if current.Disk != request.Disk {
+		return RecoveryActivation{}, false, ErrRecoveryDiskUnconfirmed
+	}
+	if slices.Contains(current.RetiredWriters, request.Destination.NodeID) {
+		return RecoveryActivation{}, false, ErrQuorumRecoveryIsolation
+	}
+	current.Version = 3
+	current.Claim = request.Claim()
+	current.LastTakeover = RecoveryTakeover{Previous: request.Previous, Destination: request.Destination,
+		ReceiptID: request.ReceiptID, VMArchiveSHA256: request.VMArchiveSHA256}
+	current.RetiredWriters = append(slices.Clone(current.RetiredWriters), request.Previous.Owner.NodeID)
+	slices.Sort(current.RetiredWriters)
+	current.RestartHold = RecoveryRestart{}
+	current.LastRestart = RecoveryRestart{}
+	current.CancelledRestartID = ""
+	if !current.valid(request.Previous.VM, state.seal) {
+		return RecoveryActivation{}, false, ErrQuorumRecoveryIsolation
+	}
+	return current, false, nil
+}
+
+func activationIsolationReceipt(raw []byte, operation string, destination NodeBoot, seal QuorumRecoveryHold, scope recoveryIsolationTarget, now time.Time) (QuorumIsolationReceipt, error) {
 	var receipt QuorumIsolationReceipt
 	if json.Unmarshal(raw, &receipt) != nil || receipt.OperationID != operation ||
-		receipt.Inspector != destination || receipt.VerifiedAt.IsZero() || receipt.VerifiedAt.After(now) ||
+		receipt.Inspector != destination || receipt.Target != scope || receipt.VerifiedAt.IsZero() || receipt.VerifiedAt.After(now) ||
 		!now.Before(receipt.ExpiresAt) || !receipt.ExpiresAt.Equal(receipt.VerifiedAt.Add(recoveryIsolationValidity)) {
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}
 	inventory, err := normalizeRecoveryWriterInventory(receipt.Inventory, receipt.Inspector)
 	if err != nil || inventory.ClusterID != seal.ClusterID || inventory.ArchiveSHA256 != seal.ArchiveSHA256 ||
-		inventory.SourceEtcd != seal.SourceEtcd || inventory.TargetEtcd != seal.TargetEtcd {
+		inventory.SourceEtcd != seal.SourceEtcd || inventory.TargetEtcd != seal.TargetEtcd || inventory.TakeoverVM != scope.Claim.VM.ID {
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}
 	canonical, err := json.Marshal(inventory)

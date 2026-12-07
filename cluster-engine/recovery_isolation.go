@@ -36,6 +36,7 @@ type RecoveryWriterInventory struct {
 	TargetEtcd                uint64           `json:"targetEtcdClusterId,string"`
 	StorageIsolationReference string           `json:"storageIsolationReference"`
 	RetiredWriters            []RecoveryWriter `json:"retiredWriters"`
+	TakeoverVM                string           `json:"takeoverVm,omitempty"`
 }
 
 type QuorumIsolationReceipt struct {
@@ -45,6 +46,17 @@ type QuorumIsolationReceipt struct {
 	InventorySHA256 string                  `json:"inventorySha256"`
 	VerifiedAt      time.Time               `json:"verifiedAt"`
 	ExpiresAt       time.Time               `json:"expiresAt"`
+	Target          recoveryIsolationTarget `json:"target,omitzero"`
+}
+
+type recoveryIsolationTarget struct {
+	Claim    Claim `json:"currentWriter"`
+	Revision int64 `json:"writerRevision"`
+}
+
+type recoveryIsolationScope struct {
+	seal   []byte
+	target recoveryIsolationTarget
 }
 
 func normalizeRecoveryWriterInventory(input RecoveryWriterInventory, inspector NodeBoot) (RecoveryWriterInventory, error) {
@@ -54,7 +66,8 @@ func normalizeRecoveryWriterInventory(input RecoveryWriterInventory, inspector N
 		len(digest) != sha256.Size || err != nil || hex.EncodeToString(digest) != input.ArchiveSHA256 ||
 		input.SourceEtcd == 0 || input.TargetEtcd == 0 || input.SourceEtcd == input.TargetEtcd ||
 		ref == "" || ref != input.StorageIsolationReference || len(ref) > 256 || strings.ContainsFunc(ref, unicode.IsControl) ||
-		len(input.RetiredWriters) == 0 || len(input.RetiredWriters) > 256 {
+		len(input.RetiredWriters) == 0 || len(input.RetiredWriters) > 256 ||
+		input.TakeoverVM != "" && !uuidPattern.MatchString(input.TakeoverVM) {
 		return RecoveryWriterInventory{}, ErrQuorumRecoveryIsolation
 	}
 	input.RetiredWriters = slices.Clone(input.RetiredWriters)
@@ -88,57 +101,60 @@ func (record clusterRecoveryRecord) physicalWriters() []string {
 	return required
 }
 
-func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, inventory RecoveryWriterInventory) ([]byte, error) {
+func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, inventory RecoveryWriterInventory) (recoveryIsolationScope, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	prefix := ownershipPrefix + inventory.ClusterID + "/"
 	response, err := s.kv.Get(ctx, prefix, clientv3.WithPrefix())
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
+		return recoveryIsolationScope{}, fmt.Errorf("%w: %w", ErrConsensusUnavailable, err)
 	}
 	if response.Header == nil || response.Header.ClusterId != s.clusterID || inventory.TargetEtcd != s.clusterID {
-		return nil, ErrConsensusIdentity
+		return recoveryIsolationScope{}, ErrConsensusIdentity
 	}
 	known := make(map[string]bool, len(inventory.RetiredWriters))
 	for _, writer := range inventory.RetiredWriters {
 		known[writer.NodeID] = true
 	}
 
-	var rawSeal []byte
+	var scope recoveryIsolationScope
 	var seal QuorumRecoveryHold
 	records := 0
 	claims := make(map[string]Claim)
 	writers := make(map[string]RecoveryActivation)
 	for _, kv := range response.Kvs {
 		if kv.Lease != 0 {
-			return nil, ErrQuorumRecoveryIsolation
+			return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
 		}
 		if string(kv.Key) == clusterRecoverySeal(inventory.ClusterID) {
 			if len(kv.Value) > 1024 || json.Unmarshal(kv.Value, &seal) != nil {
-				return nil, ErrQuorumRecoveryIsolation
+				return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
 			}
-			rawSeal = kv.Value
+			scope.seal = kv.Value
 			continue
 		}
 		id := strings.TrimPrefix(string(kv.Key), prefix)
 		if vmID, recovered := strings.CutPrefix(id, recoveredWriterPath); recovered {
 			var writer RecoveryActivation
-			if !uuidPattern.MatchString(vmID) || len(kv.Value) > 8192 || json.Unmarshal(kv.Value, &writer) != nil {
-				return nil, ErrQuorumRecoveryIsolation
+			if !uuidPattern.MatchString(vmID) || kv.ModRevision <= 0 || len(kv.Value) > 16<<10 || json.Unmarshal(kv.Value, &writer) != nil {
+				return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
 			}
 			writers[vmID] = writer
+			if vmID == inventory.TakeoverVM {
+				scope.target = recoveryIsolationTarget{Claim: writer.Claim, Revision: kv.ModRevision}
+			}
 			continue
 		}
 		var record clusterRecoveryRecord
 		vm := VM{ClusterID: inventory.ClusterID, ID: id}
 		if len(kv.Value) > 16<<10 || json.Unmarshal(kv.Value, &record) != nil ||
 			record.Version != 1 || !record.Claim.valid(vm) {
-			return nil, ErrQuorumRecoveryIsolation
+			return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
 		}
 		ownership := record.Claim.Ownership
 		for _, node := range record.physicalWriters() {
 			if !known[node] {
-				return nil, fmt.Errorf("%w: node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node)
+				return recoveryIsolationScope{}, fmt.Errorf("%w: node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, node)
 			}
 		}
 		claims[id] = ownership.Claim
@@ -147,16 +163,22 @@ func (s *OwnershipStore) recoveryIsolationInventory(ctx context.Context, invento
 	if !seal.Complete || seal.Version != 1 || seal.ClusterID != inventory.ClusterID ||
 		seal.ArchiveSHA256 != inventory.ArchiveSHA256 || seal.SourceEtcd != inventory.SourceEtcd ||
 		seal.TargetEtcd != inventory.TargetEtcd || seal.Claims != records {
-		return nil, ErrOwnershipRecoveryHeld
+		return recoveryIsolationScope{}, ErrOwnershipRecoveryHeld
 	}
 	for id, writer := range writers {
-		// A VM already recovered into the new quorum is not an old
-		// storage writer. Its original owner was checked with the archive.
 		if !writer.valid(VM{ClusterID: inventory.ClusterID, ID: id}, seal) || writer.Previous != claims[id] {
-			return nil, ErrQuorumRecoveryIsolation
+			return recoveryIsolationScope{}, ErrQuorumRecoveryIsolation
+		}
+		for _, retired := range writer.RetiredWriters {
+			if !known[retired] {
+				return recoveryIsolationScope{}, fmt.Errorf("%w: previously retired node %s is missing from the independent writer inventory", ErrQuorumRecoveryIsolation, retired)
+			}
 		}
 	}
-	return rawSeal, nil
+	if inventory.TakeoverVM != "" && (scope.target.Revision <= 0 || !known[scope.target.Claim.Owner.NodeID]) {
+		return recoveryIsolationScope{}, fmt.Errorf("%w: the takeover inventory must include the VM's current writer", ErrQuorumRecoveryIsolation)
+	}
+	return scope, nil
 }
 
 func (s *OwnershipStore) attestQuorumIsolation(ctx context.Context, input RecoveryWriterInventory, inspector NodeBoot,
@@ -165,7 +187,7 @@ func (s *OwnershipStore) attestQuorumIsolation(ctx context.Context, input Recove
 	if err != nil || !uuidPattern.MatchString(operation) || verify == nil {
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}
-	seal, err := s.recoveryIsolationInventory(ctx, inventory)
+	scope, err := s.recoveryIsolationInventory(ctx, inventory)
 	if err != nil {
 		return QuorumIsolationReceipt{}, err
 	}
@@ -179,18 +201,22 @@ func (s *OwnershipStore) attestQuorumIsolation(ctx context.Context, input Recove
 	now := time.Now().UTC()
 	digest := sha256.Sum256(body)
 	receipt := QuorumIsolationReceipt{OperationID: operation, Inspector: inspector, Inventory: inventory,
-		InventorySHA256: hex.EncodeToString(digest[:]), VerifiedAt: now, ExpiresAt: now.Add(recoveryIsolationValidity)}
+		InventorySHA256: hex.EncodeToString(digest[:]), VerifiedAt: now, ExpiresAt: now.Add(recoveryIsolationValidity), Target: scope.target}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
 		return QuorumIsolationReceipt{}, err
 	}
 	key := recoveryIsolationPrefix + inventory.ClusterID + "/" + operation
 	sealKey := clusterRecoverySeal(inventory.ClusterID)
-	txn, err := s.recoveryTxn(ctx,
-		[]clientv3.Cmp{clientv3.Compare(clientv3.Value(sealKey), "=", string(seal)),
-			clientv3.Compare(clientv3.Version(key), "=", 0)},
-		[]clientv3.Op{clientv3.OpPut(key, string(raw))},
-		[]clientv3.Op{clientv3.OpGet(sealKey), clientv3.OpGet(key)})
+	checks := []clientv3.Cmp{clientv3.Compare(clientv3.Value(sealKey), "=", string(scope.seal)),
+		clientv3.Compare(clientv3.Version(key), "=", 0)}
+	failure := []clientv3.Op{clientv3.OpGet(sealKey), clientv3.OpGet(key)}
+	if scope.target.Revision > 0 {
+		writerKey := recoveredWriterKey(scope.target.Claim.VM)
+		checks = append(checks, clientv3.Compare(clientv3.ModRevision(writerKey), "=", scope.target.Revision))
+		failure = append(failure, clientv3.OpGet(writerKey))
+	}
+	txn, err := s.recoveryTxn(ctx, checks, []clientv3.Op{clientv3.OpPut(key, string(raw))}, failure)
 	if err != nil {
 		return QuorumIsolationReceipt{}, err
 	}
@@ -199,14 +225,15 @@ func (s *OwnershipStore) attestQuorumIsolation(ctx context.Context, input Recove
 	}
 	// A repeated operation cannot extend its original time window or replace
 	// the observed inventory. A new check requires a fresh operation ID.
-	if len(txn.Responses) != 2 || !recoveryTxnValueEquals(txn, 0, seal) {
+	if len(txn.Responses) != len(failure) || !recoveryTxnValueEquals(txn, 0, scope.seal) ||
+		scope.target.Revision > 0 && !recoveryTxnRevisionEquals(txn, 2, scope.target.Revision) {
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}
 	observed := txn.Responses[1].GetResponseRange()
 	var saved QuorumIsolationReceipt
 	if observed == nil || len(observed.Kvs) != 1 || observed.Kvs[0].Lease != 0 ||
 		json.Unmarshal(observed.Kvs[0].Value, &saved) != nil || saved.OperationID != operation ||
-		saved.Inspector != inspector || saved.InventorySHA256 != receipt.InventorySHA256 ||
+		saved.Inspector != inspector || saved.InventorySHA256 != receipt.InventorySHA256 || saved.Target != receipt.Target ||
 		saved.VerifiedAt.After(now) || !now.Before(saved.ExpiresAt) || !saved.ExpiresAt.Equal(saved.VerifiedAt.Add(recoveryIsolationValidity)) {
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}
@@ -215,4 +242,9 @@ func (s *OwnershipStore) attestQuorumIsolation(ctx context.Context, input Recove
 		return QuorumIsolationReceipt{}, ErrQuorumRecoveryIsolation
 	}
 	return saved, nil
+}
+
+func recoveryTxnRevisionEquals(txn *clientv3.TxnResponse, index int, revision int64) bool {
+	result := txn.Responses[index].GetResponseRange()
+	return result != nil && len(result.Kvs) == 1 && result.Kvs[0].Lease == 0 && result.Kvs[0].ModRevision == revision
 }

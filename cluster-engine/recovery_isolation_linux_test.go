@@ -34,7 +34,9 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	var secondPoweredOff atomic.Bool
 	var secondRestoreAlwaysOff atomic.Bool
 	secondRestoreAlwaysOff.Store(true)
-	for _, writer := range []RecoveryWriter{first, second} {
+	previousReplacement := RecoveryWriter{NodeID: inspector.NodeID, SystemUUID: fixtureID(555)}
+	var replacementPoweredOff atomic.Bool
+	for _, writer := range []RecoveryWriter{first, second, previousReplacement} {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			requests.Add(1)
 			if r.Method != http.MethodGet {
@@ -48,7 +50,7 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 				return
 			}
 			power, policy := "Off", "AlwaysOff"
-			if writer == second && !secondPoweredOff.Load() {
+			if writer == second && !secondPoweredOff.Load() || writer == previousReplacement && !replacementPoweredOff.Load() {
 				power = "On"
 			}
 			if writer == second && !secondRestoreAlwaysOff.Load() {
@@ -144,10 +146,10 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	}
 	secondPoweredOff.Store(true)
 	activated, err := store.recoverWriter(ctx, request, true, verify)
-	if err != nil || activated != preview {
+	if err != nil || !activated.equal(preview) {
 		t.Fatalf("activate recovered writer: %+v, %v", activated, err)
 	}
-	if current, err := store.authorizeRecoveredWriter(ctx, request.Claim()); err != nil || current != activated {
+	if current, err := store.authorizeRecoveredWriter(ctx, request.Claim()); err != nil || !current.equal(activated) {
 		t.Fatalf("recovered ownership is unavailable: %+v, %v", current, err)
 	}
 	if _, err := store.authorizeRecoveredWriter(ctx, wrongBoot.Claim()); !errors.Is(err, ErrOwnershipConflict) {
@@ -159,7 +161,7 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	rejectReplay := func(context.Context, []RecoveryWriter) error {
 		return errors.New("committed recovery must not depend on repeating Redfish")
 	}
-	if current, err := store.recoverWriter(ctx, request, true, rejectReplay); err != nil || current != activated {
+	if current, err := store.recoverWriter(ctx, request, true, rejectReplay); err != nil || !current.equal(activated) {
 		t.Fatalf("exact committed recovery is not resumable: %+v, %v", current, err)
 	}
 	swappedDisk := request
@@ -172,7 +174,12 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_PRIOR_WRITERS_ATTESTED_OK")
 	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_ACTIVATED_OK")
-	return testNativeRecoveryRestart(t, ctx, store, activated, inventory, verify)
+	resumed := testNativeRecoveryRestart(t, ctx, store, activated, inventory, verify)
+	takenOver := testNativeRecoveryTakeover(t, ctx, store, resumed, inventory, previousReplacement, &replacementPoweredOff, verify)
+	if mutations.Load() != 0 {
+		t.Fatalf("recovery attempted %d Redfish mutations", mutations.Load())
+	}
+	return takenOver
 }
 
 func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *OwnershipStore, activated RecoveryActivation,
@@ -208,7 +215,7 @@ func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *Ownersh
 	}) {
 		t.Fatal("a version 1 reader could ignore the restart hold")
 	}
-	if retry := check(RecoveryRestartPrepare, prepare, nil); retry != held {
+	if retry := check(RecoveryRestartPrepare, prepare, nil); !retry.equal(held) {
 		t.Fatal("preparing again changed the restart hold")
 	}
 	if _, err := store.authorizeRecoveredWriter(ctx, old); !errors.Is(err, ErrOwnershipRecoveryHeld) {
@@ -218,7 +225,7 @@ func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *Ownersh
 	wrongCancel.Node = resume.Node
 	check(RecoveryRestartCancel, wrongCancel, ErrRecoveryRestartUnconfirmed)
 	cancelled := check(RecoveryRestartCancel, prepare, nil)
-	if retry := check(RecoveryRestartCancel, prepare, nil); retry != cancelled {
+	if retry := check(RecoveryRestartCancel, prepare, nil); !retry.equal(cancelled) {
 		t.Fatal("replaying cancellation changed the writer")
 	}
 	check(RecoveryRestartPrepare, prepare, ErrRecoveryRestartUnconfirmed)
@@ -256,10 +263,89 @@ func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *Ownersh
 		resume.Expected = claim
 		if retried, err := store.recoverRestart(ctx, RecoveryRestartResume, resume, true, func(context.Context, []RecoveryWriter) error {
 			return errors.New("committed restart repeated physical checks")
-		}); err != nil || retried != resumed {
+		}); err != nil || !retried.equal(resumed) {
 			t.Fatalf("cannot replay committed restart with local claim %v: %+v, %v", claim, retried, err)
 		}
 	}
 	t.Log("BBHYPER_QUORUM_RECOVERY_WRITER_RESTARTED_OK")
 	return resumed
+}
+
+func testNativeRecoveryTakeover(t *testing.T, ctx context.Context, store *OwnershipStore, current RecoveryActivation,
+	inventory RecoveryWriterInventory, source RecoveryWriter, poweredOff *atomic.Bool,
+	verify func(context.Context, []RecoveryWriter) error) RecoveryActivation {
+	t.Helper()
+	destination := NodeBoot{NodeID: fixtureID(560), BootID: fixtureID(561)}
+	old := current.Claim
+	request := RecoveryActivationRequest{Previous: old, Destination: destination, ReceiptID: fixtureID(562),
+		VMArchiveSHA256: strings.Repeat("2", 64), Disk: current.Disk}
+	if _, err := store.attestQuorumIsolation(ctx, inventory, destination, request.ReceiptID, verify); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.recoverWriter(ctx, request, true, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+		t.Fatalf("an unscoped receipt authorized takeover: %v", err)
+	}
+	request.ReceiptID = fixtureID(563)
+	inventory.TakeoverVM = old.VM.ID
+	if _, err := store.attestQuorumIsolation(ctx, inventory, destination, request.ReceiptID, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) ||
+		!strings.Contains(err.Error(), "current writer") {
+		t.Fatalf("the takeover could omit its current writer: %v", err)
+	}
+	inventory.RetiredWriters = append(inventory.RetiredWriters, source)
+	if _, err := store.attestQuorumIsolation(ctx, inventory, destination, request.ReceiptID, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) ||
+		!strings.Contains(err.Error(), "is On") {
+		t.Fatalf("the takeover accepted an online current writer: %v", err)
+	}
+	poweredOff.Store(true)
+	receipt, err := store.attestQuorumIsolation(ctx, inventory, destination, request.ReceiptID, verify)
+	if err != nil || receipt.Target.Claim != old || receipt.Target.Revision <= 0 {
+		t.Fatalf("attest the current writer and original inventory: %+v, %v", receipt, err)
+	}
+	if _, err := store.recoverWriter(ctx, request, false, nil); err != nil {
+		t.Fatalf("takeover preview: %v", err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, old); err != nil {
+		t.Fatalf("takeover preview changed the writer: %v", err)
+	}
+	restart := RecoveryRestartRequest{Expected: old, Node: old.Owner, Operation: fixtureID(564),
+		DefinitionSHA256: strings.Repeat("7", 64), Disk: current.Disk}
+	if _, err := store.recoverRestart(ctx, RecoveryRestartPrepare, restart, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.recoverWriter(ctx, request, true, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+		t.Fatalf("an isolation receipt for an earlier ownership revision was reused: %v", err)
+	}
+	request.ReceiptID = fixtureID(565)
+	if _, err := store.attestQuorumIsolation(ctx, inventory, destination, request.ReceiptID, verify); err != nil {
+		t.Fatal(err)
+	}
+	wrongDisk := request
+	wrongDisk.Disk.LocalDiskIdentity = strings.Repeat("8", 64)
+	if _, err := store.recoverWriter(ctx, wrongDisk, true, verify); !errors.Is(err, ErrRecoveryDiskUnconfirmed) {
+		t.Fatalf("takeover accepted a different disk: %v", err)
+	}
+	poweredOff.Store(false)
+	if _, err := store.recoverWriter(ctx, request, true, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) ||
+		!strings.Contains(err.Error(), "is On") {
+		t.Fatalf("takeover skipped the final physical check: %v", err)
+	}
+	poweredOff.Store(true)
+	takenOver, err := store.recoverWriter(ctx, request, true, verify)
+	if err != nil || takenOver.Version != 3 || takenOver.Claim != request.Claim() ||
+		takenOver.LastTakeover.Previous != old || takenOver.RestartHold != (RecoveryRestart{}) {
+		t.Fatalf("takeover did not advance to the replacement boot: %+v, %v", takenOver, err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, old); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("the previous replacement boot could still write: %v", err)
+	}
+	if _, err := store.authorizeRecoveredWriter(ctx, takenOver.Claim); err != nil {
+		t.Fatalf("new destination could not use the committed ownership: %v", err)
+	}
+	if again, err := store.recoverWriter(ctx, request, true, func(context.Context, []RecoveryWriter) error {
+		return errors.New("already committed takeover repeated physical checks")
+	}); err != nil || !again.equal(takenOver) {
+		t.Fatalf("retry of committed takeover: %+v, %v", again, err)
+	}
+	t.Log("BBHYPER_QUORUM_RECOVERY_FAILED_WRITER_REPLACED_OK")
+	return takenOver
 }

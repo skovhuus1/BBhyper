@@ -277,7 +277,15 @@ func newOwnershipTestCluster(t *testing.T, binary string) (*OwnershipStore, []*o
 
 func newOwnershipTestClusterWithObserver(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection, tls.Certificate) {
 	t.Helper()
-	trust, certificate, tlsOptions, ca, observer := ownershipTestCertificates(t)
+	store, members, relays, authority, config, observer, signer := newOwnershipTestClusterWithObserverSigner(t, binary)
+	clear(signer)
+	return store, members, relays, authority, config, observer
+}
+
+func newOwnershipTestClusterWithObserverSigner(t *testing.T, binary string) (*OwnershipStore, []*os.Process, []*testPeerRelay, string, OwnershipConnection, tls.Certificate, []byte) {
+	t.Helper()
+	trust, certificate, tlsOptions, ca, observer, signer := ownershipTestCertificatesWithSigner(t)
+	t.Cleanup(func() { clear(signer) })
 	var names, peers, clients, advertised, membership []string
 	var relays []*testPeerRelay
 	var reservations [][2]net.Listener
@@ -361,7 +369,7 @@ func newOwnershipTestClusterWithObserver(t *testing.T, binary string) (*Ownershi
 		authority = writeHostOwnershipFixture(t, config, ca)
 	}
 	config.Endpoints = clients
-	return store, members, relays, authority, config, observer
+	return store, members, relays, authority, config, observer, signer
 }
 
 func writeHostOwnershipFixture(t *testing.T, config OwnershipConnection, ca []byte) string {

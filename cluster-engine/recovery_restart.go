@@ -121,7 +121,7 @@ func (s *OwnershipStore) recoverRestart(ctx context.Context, phase RecoveryResta
 		if record == nil {
 			return RecoveryActivation{}, ErrQuorumRecoveryIsolation
 		}
-		receipt, err := activationIsolationReceipt(record.Value, request.IsolationReceipt, request.Node, state.seal, time.Now())
+		receipt, err := activationIsolationReceipt(record.Value, request.IsolationReceipt, request.Node, state.seal, recoveryIsolationTarget{}, time.Now())
 		if err != nil {
 			return RecoveryActivation{}, err
 		}
@@ -139,12 +139,12 @@ func (s *OwnershipStore) recoverRestart(ctx context.Context, phase RecoveryResta
 		next.LastRestart = expected
 		next.RestartHold = RecoveryRestart{}
 	}
-	if next == current {
+	if next.equal(current) {
 		return next, nil
 	}
 	// Older binaries must reject the entire record. Ignoring an unknown hold
 	// field on a V1 record would let the old boot start while suspended.
-	next.Version = 2
+	next.Version = max(next.Version, 2)
 	if !apply {
 		return next, nil
 	}

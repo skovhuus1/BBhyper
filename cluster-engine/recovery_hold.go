@@ -32,11 +32,15 @@ type ArchivedQuorumClaim struct {
 }
 
 func (record ArchivedQuorumClaim) valid(vm VM) bool {
-	if record.Revision <= 0 || !record.Ownership.valid(vm) || len(record.PriorWriters) > 256 {
+	return record.Revision > 0 && record.Ownership.valid(vm) && validPriorWriters(record.PriorWriters)
+}
+
+func validPriorWriters(writers []string) bool {
+	if len(writers) > 256 {
 		return false
 	}
 	previous := ""
-	for _, id := range record.PriorWriters {
+	for _, id := range writers {
 		if !uuidPattern.MatchString(id) || id <= previous {
 			return false
 		}

@@ -77,10 +77,29 @@ func TestNativeGuestUplink(t *testing.T) {
 	must(err)
 	_, err = run(ctx, "/usr/bin/ping", "-n", "-c", "2", "-W", "2", "-I", "bbu1.204", "192.0.2.2")
 	must(err)
+	ports := []VMPort{{Slot: 0, VLAN: 204, Generation: binding.Groups[0].Generation},
+		{Slot: 2, VLAN: 204, Generation: binding.Groups[0].Generation}, {Slot: 4, VLAN: 205}}
+	check := func(want uint16, wantErr error) {
+		t.Helper()
+		if got, err := CheckVMGuestUplinks(ctx, ports); got != want || !errors.Is(err, wantErr) {
+			t.Fatalf("managed uplinks = %#x, %v, want %#x, %v", got, err, want, wantErr)
+		}
+	}
+	check(1<<0|1<<2, nil)
+	ports[0].Generation = GroupRevision("reused-vlan")
+	check(0, ErrGuestUplinkUnavailable)
+	ports[0].Generation = binding.Groups[0].Generation
+	_, err = ovs(ctx, "set", "Port", device.Interface, "trunks=[205]")
+	must(err)
+	check(0, ErrGuestUplinkUnavailable)
+	_, err = ovs(ctx, "set", "Port", device.Interface, "trunks=[204]")
+	must(err)
 	must(ip("link", "set", device.Interface, "down"))
+	check(0, ErrGuestUplinkUnavailable)
 	must(confirmUplink(ctx, device, &binding))
 	_, err = run(ctx, "/usr/bin/ping", "-n", "-c", "1", "-W", "2", "-I", "bbu1.204", "192.0.2.2")
 	must(err)
+	check(1<<0|1<<2, nil)
 	if inUse, err := managedUplinkUsesVLAN(ctx, []string{device.Interface}, 204); err != nil || !inUse {
 		t.Fatalf("managed trunk must reserve its VLAN: %t, %v", inUse, err)
 	}
@@ -92,5 +111,7 @@ func TestNativeGuestUplink(t *testing.T) {
 	must(verifyUplink(ctx, device, &binding))
 	must(changeUplink(ctx, device, &binding, nil))
 	must(verifyUplink(ctx, device, nil))
+	check(0, nil)
 	t.Log("BBHYPER_GUEST_UPLINK_OVS_TRUNK_OK")
+	t.Log("BBHYPER_GUEST_UPLINK_MIGRATION_HEALTH_OK")
 }

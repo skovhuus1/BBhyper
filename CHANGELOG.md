@@ -48,6 +48,58 @@
 - Hvis en VM mangler netværk og værten ingen portgrupper har, kan netværksadministratoren åbne den rigtige værts portgrupper direkte og vende tilbage til samme VM.
 - Netværksfanen viser, hvad der blokerer tilslutning, og lader dig følge en ændring på samme fane. Efter en bekræftet ændring opdateres netkortoversigten. **Se opgave** åbner detaljerne ved behov.
 
+- Installationsmediet medtager OpenZFS-værktøjer og en driver til den leverede Linux-kernel. Offlineprøven opretter et spejl efter installation og kontrollerer automatisk import af samme pulje efter genstart.
+- Tilføj en klyngeprøve, der følger en reel Linux-gæsts vedvarende diskskrivninger gennem liveflytning, værtsgenstarter og efterkontrol.
+- Klyngeprøven klargør management og to virtualiseringsværter fra det byggede ISO og tilmelder værterne til samme klynge gennem det almindelige registrerings-API.
+- Det isolerede klyngelab klargør tre quorumstemmer, værternes heartbeat og managements afgrænsede adgang. Prøven stopper én quorumtjeneste og kontrollerer, at de to andre kan bekræfte en ny skrivning.
+- Klyngelabbet kræver, at BBHypers diskinventar bekræfter SMART på systemdisken og begge OpenZFS-spejldiske på hver virtualiseringsvært.
+- Klyngeprøvens Linux-gæst kan klargøres som én disk med eget netværk og midlertidige SSH-nøgler. Den særskilte KVM-prøve kræver vedvarende diskskrivninger efter opstart.
+- Det isolerede klyngelab kan oprette og starte Linux-gæsten gennem de normale VM-opgaver, registrere dens ejerskab i quorum og kontrollere flyttemålet fra management.
+- Klyngelabbet kan bygge sin egen signerede opdateringspakke og afprøve distribution, forhåndsvisning og klargøring på begge ISO-værter.
+- Klyngelabbet klargør managementnettet ved opstart og journalfører forbindelsesstatus pr. vært. Linux-gæstens backup skal bestå en isoleret gendannelsesprøve, før den oprindelige gæst startes.
+- Klyngeprøven kræver en bekræftet N+1-reserve og afprøver et afvist VM-startforsøg, før den opdaterer de to installerede værter gennem BBHypers normale opdateringsjob.
+- En separat klyngeprøve kontrollerer, at en fejlet kernelkontrol efter første værts genstart stopper opdateringen, mens gæsten fortsætter på sin oprindelige vært.
+- **Gæstenetværk** viser fysiske Ethernet-porte, deres MAC-adresser og linkstatus. En netværksadministrator kan forhåndsvise og godkende de VLAN-portgrupper, der må bruge en dedikeret port.
+
+- **Gæstenetværk → Fælles portgrupper** forhåndsviser og opretter samme portgruppe på flere værter i en klynge. Opgaven viser status pr. vært og kan genoptages med samme identitet.
+
+- **Start klyngeopdatering** lader en administrator godkende opdateringsrækkefølgen og genstarterne. BBHyper gemmer forløbet, flytter egnede gæster og fortsætter først, når den aktuelle vært har bestået efterkontrollen. Panelet viser resultatet pr. vært.
+
+- **Efterkontrol** på en opstartsopgave verificerer det godkendte job og den nye Linux-opstart, kernel og tilhørende bootfiler, systemtjenester, netværk, lager og klyngemedlemskab. Visningen forklarer, hvis management stadig afventer værten, eller et tjek kræver handling.
+
+- Kontrollér quorum, diske, lagerredundans, HA-reserve, backup, signeret pakke og flyttemål under **Opdateringer → Klyngeopdatering**. Panelet viser, hvilke værter der kræver handling, og foreslår en opdateringsrækkefølge efter bestået kontrol.
+
+- **Evakuér egnede VM’er** sætter klyngeplacering på pause og flytter de godkendte VM’er én ad gangen. Opgaveforløbet viser den aktuelle VM, destinationsværten og eventuelle gæster, der stadig blokerer vedligeholdelse.
+
+- Se aktive gæster og mulige flyttemål i værtens evakueringsplan. Åbn den almindelige destinationskontrol og liveflytning for en VM direkte fra planen.
+
+- Sæt nye klyngeplaceringer på pause fra værtens handlingsmenu. Liveflytning, HA og registrering af nye klyngeejere respekterer pausen, mens udgående flytninger fortsat kan køre.
+
+- Ved en planlagt genstart af en HA-vært reserverer quorum op til tre minutter til den godkendte Linux-opstart. Udløber reservationsperioden, kan almindelig HA-overtagelse fortsætte.
+
+- **Start VM** kan overføre den stoppede VM’s ejerskab til samme værts nye Linux-opstart efter en bekræftet, planlagt genstart. Quorum bevarer en HA-plan, der matcher VM’ens godkendte konfiguration. En igangværende overdragelse blokerer opstarten.
+- Gem bevis for stoppede gæster ved planlagt værtsgenstart og offlineopdatering. Værtsagenten rapporterer den bekræftede genstart med værts-id, opgave og de to Linux-opstarter.
+- Genfind kvitteringen for en afsluttet VM-registrering, hvis værten genstarter, før opgaven får svar. **Flyttemål** viser, når VM’en stadig er knyttet til en tidligere værtsopstart.
+- Tilføj en acceptprøve for liveflytning på to værter med separate OpenZFS-puljer. Prøven følger det almindelige migrationsjob, måler afbrydelsen og kontrollerer gæstens hukommelse, systemdisk og klyngeejerskab.
+- Registrér en stoppet OpenZFS-VM i klyngen fra **VM → Flyttemål**. Registreringen kan følges og genoptages i **Opgaver**.
+- Registrér første klyngeejer for en stoppet VM på OpenZFS med `bbhyper-compute vm-ownership-register`. BBHyper bekræfter værtens aktuelle opstart i quorum og kontrollerer ejerskab ved næste VM-opstart.
+- Vælg migrationsnet pr. vært under **Netværk → Migrationsnet**. Panelet henter værtens aktive forbindelser og viser adresse, VLAN og MTU. Indstillingen bruges ved næste kontrol af et flyttemål.
+- Følg netværksændringen direkte i VM’ens netværksfane og åbn opgaven ved behov.
+- Sammenlign systemdisk og netværk for flere flyttemål. Hvert resultat vises ved den vært, der blev kontrolleret.
+- Kontrollér også VM’ens CPU-profil, maskintype og ur under **Flyttemål**. BBHyper verificerer profilen igen ved klargøring af modtageren.
+- Afprøv det dedikerede migrationsnet under **Flyttemål**, og se, hvis en værts migrationsadresse, VLAN, MTU eller forbindelse kræver ændring.
+- Start liveflytning fra **Flyt VM** efter kontrol og bekræftelse af destinationen. Følg opgaven og genoptag den fra opgaveforløbet, hvis den kræver kontrol.
+- Afbryd en liveflytning fra **Opgaver**, inden overdragelsen begynder. Samme visning viser, om afbrydelsen afventer værterne, kan genoptages eller er afsluttet.
+- Tilføj en QEMU-prøve for krypteret systemdiskoverførsel under udviklingen af liveflytning uden delt lager.
+- Forbered flytning uden delt lager med en destinationsvolumen, der tilhører den enkelte flytning. Genforsøg og afbrydelse bruger den gemte volumenidentitet.
+- Klargør den ventende QEMU-modtager på flytningens særskilte OpenZFS-volumen og kontrollér diskens identitet ved opstart.
+- Gør den reserverede disk tilgængelig via gensidig TLS på destinationens migrationsinterface. Et genforsøg kan genfinde den samme adresse og port efter et mistet svar.
+- Kopiér den kørende VM’s systemdisk fra kildeværten over migrationsnettet. Kildeagenten kan genfinde kopieringen efter et mistet svar og afbryde den, mens gæsten fortsætter på sin oprindelige disk.
+- Start hukommelsesoverførslen, når den særskilte disk er synkroniseret. Bekræft og gem afslutningen af de sidste diskskrivninger, mens kilden er pauset.
+- Lad den ventende modtager lukke diskforbindelsen og synkronisere OpenZFS-disken. Gem en signeret kvittering, og bevar diskens GUID ved overgangen til VM’ens normale lagernavn.
+- Stop kilden, når den har verificeret modtagerens diskbekræftelse. Efter quorumets ejerskifte tager destinationen det samme OpenZFS-volumen i brug og gemmer VM-konfigurationen, før den lader gæsten fortsætte.
+- Flyt en kørende VM fra **Flyt VM**, når destinationen har en kompatibel OpenZFS-pulje til en kopi af systemdisken. Panelet viser puljen før godkendelse, og opgaven viser diskens status under kopieringen.
+
 ## 0.1.0-dev.137
 
 - Vælg og tilslut det første netværk direkte på VM’ens netværksfane. Vælgeren er synlig, så snart en stoppet VM kan tilsluttes.

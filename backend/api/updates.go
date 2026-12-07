@@ -16,6 +16,9 @@ const manageUpdates = "updates.manage"
 
 func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/updates", s.getUpdates)
+	mux.HandleFunc("GET /api/v1/updates/rolling-preflight", s.rollingUpdatePreflight)
+	mux.HandleFunc("GET /api/v1/updates/rolling-jobs", s.rollingUpdateJobs)
+	mux.HandleFunc("POST /api/v1/updates/rolling-jobs", s.rollingUpdateJobs)
 	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
 	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
 	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)
@@ -29,6 +32,24 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/cancel-scheduled", s.submitBootCancel)
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/reboot", s.submitBootReboot)
 	mux.HandleFunc("POST /api/v1/updates/boot-jobs/{id}/{action}", s.changeBootJob)
+	mux.HandleFunc("GET /api/v1/updates/boot-jobs/{id}/health", s.updateBootHealth)
+}
+
+func (s *Server) updateBootHealth(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	target, err := s.jobs.BootUpdateHealthTarget(r.Context(), user.OrganizationID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The update reboot job was not found.")
+	case err != nil:
+		s.internalError(w, "read boot update health target", err)
+	default:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, s.inventory.VerifyBootUpdateHealth(r.Context(), user.OrganizationID, target))
+	}
 }
 
 func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +87,11 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read boot update jobs", err)
 		return
 	}
+	rollingJobs, err := s.jobs.RollingUpdates(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read cluster update jobs", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		updatecenter.Status
 		Downloads     []jobs.Job                     `json:"downloads"`
@@ -74,7 +100,8 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		Installations []inventory.UpdateInstallation `json:"installations"`
 		BootHosts     []inventory.HostBootUpdate     `json:"bootHosts"`
 		BootJobs      []jobs.Job                     `json:"bootJobs"`
-	}{s.updates.Status(), downloads, distributions, plans, installations, bootHosts, bootJobs})
+		RollingJobs   []jobs.Job                     `json:"rollingJobs"`
+	}{s.updates.Status(), downloads, distributions, plans, installations, bootHosts, bootJobs, rollingJobs})
 }
 
 func (s *Server) submitBootSchedule(w http.ResponseWriter, r *http.Request) {
@@ -283,6 +310,8 @@ func (s *Server) ensureUpdateSource(w http.ResponseWriter) bool {
 
 func (s *Server) writeUpdateJob(w http.ResponseWriter, job jobs.Job, err error) {
 	switch {
+	case errors.Is(err, jobs.ErrRollingUpdateActive):
+		writeError(w, http.StatusConflict, "rolling_update_conflict", "A cluster rollout is already using this host.")
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_update_request", "Check the selected update and action.")
 	case errors.Is(err, jobs.ErrNotFound):

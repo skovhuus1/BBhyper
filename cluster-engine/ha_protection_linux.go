@@ -45,7 +45,7 @@ func ReadHostHAProtection(ctx context.Context, vm VM) (HAProtection, error) {
 		return HAProtection{}, err
 	}
 	defer client.Close()
-	policy, _, err := store.readHAProtection(ctx, vm, haProtectionKey(vm))
+	policy, _, err := store.readEffectiveHAProtection(ctx, vm)
 	return policy, err
 }
 

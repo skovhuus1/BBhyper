@@ -295,12 +295,31 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); !errors.Is(err, ErrConflict) {
 		t.Fatalf("an old agent was allowed to receive a restart request: %v", err)
 	}
-	mustExec(`UPDATE host_connections SET capabilities='{"bootUpdates":true,"bootReboot":true}' WHERE id=$1`, host)
+	mustExec(`UPDATE host_connections SET capabilities='{"bootUpdates":true,"bootReboot":true,"installationRole":"compute",
+		"zfs":{"state":"available","pools":[{"name":"managed","guid":"1","health":"ONLINE"}]}}',kernel='6.12.1' WHERE id=$1`, host)
 	if _, err := service.SubmitRebootForUpdate(ctx, outside, host, rebootID, planID, current.Revision); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another organization requested a restart: %v", err)
 	}
 	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); err != nil {
 		t.Fatal(err)
+	}
+	health, err := service.BootUpdateHealthTarget(ctx, actor.OrganizationID, rebootID)
+	must(err)
+	if health.HostID != host || health.Prepared == nil || health.Prepared.PlanID != planID ||
+		health.Baseline == nil || health.Baseline.BootID != current.Update.ScheduledBoot || health.Baseline.Kernel != "6.12.1" ||
+		len(health.Baseline.Pools) != 1 || health.Baseline.Pools[0].GUID != "1" {
+		t.Fatalf("health target was not bound to the reboot baseline and original preparation: %+v", health)
+	}
+	if _, err := service.BootUpdateHealthTarget(ctx, outside.OrganizationID, rebootID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign organization could inspect an update reboot: %v", err)
+	}
+	mustExec(`UPDATE host_connections SET kernel='6.12.2' WHERE id=$1`, host)
+	_, err = service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision)
+	must(err)
+	replayedHealth, err := service.BootUpdateHealthTarget(ctx, actor.OrganizationID, rebootID)
+	must(err)
+	if replayedHealth.Baseline == nil || replayedHealth.Baseline.Kernel != health.Baseline.Kernel {
+		t.Fatalf("replaying reboot replaced its pre-boot baseline: %+v", replayedHealth)
 	}
 	control := service.controlBootUpdate
 	service.controlBootUpdate = func(_ context.Context, org, destination string, input update.BootNodeCommand) (update.BootNodeUpdate, error) {

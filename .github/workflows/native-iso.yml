@@ -35,6 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Validér specifikation og kravregister
         run: |
           python3 scripts/sync-feature-registry.py --check
@@ -51,7 +52,6 @@ jobs:
           path: .bbhyper-build/update-baseline
           persist-credentials: false
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
-        if: inputs.version != '' && inputs.channel == 'development'
         with:
           go-version: '1.27.4'
           cache: false
@@ -87,6 +87,12 @@ jobs:
           sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
+      - name: Afprøv Linux-gæstens vedvarende diskskrivninger
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- tests/build-rolling-guest.py tests/rolling-guest-smoke.sh tests/fixtures/rolling-update-guest.py; then exit 0; fi
+          sudo apt-get install -y --no-install-recommends guestfs-tools
+          sudo bash tests/rolling-guest-smoke.sh
       - name: Byg det samlede offline-image
         run: |
           mkdir -p .bbhyper-build/image
@@ -107,6 +113,18 @@ jobs:
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
       - name: Start det byggede system uden netværk
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
+      - name: Afprøv signeret klyngeopdatering med en aktiv Linux-gæst
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- backend/inventory/rolling_update_execution.go backend/jobs/rolling_update_worker.go compute-engine/live_migration_destination_linux.go compute-engine/live_migration_disk_adoption_linux.go storage-engine/zfs_vm_device_linux.go tests/rolling-update-lab.sh tests/build-rolling-lab-update.sh tests/fixtures/rolling-update-lab-*.sh tests/fixtures/rolling-update-lab-*.py tests/live-migration-acceptance.py tests/fixtures/live-migration-host.py; then exit 0; fi
+          sudo apt-get install -y --no-install-recommends etcd-client guestfs-tools
+          fixture=$(mktemp -d "$RUNNER_TEMP/rolling-package.XXXXXXXX")
+          trap 'rm -rf -- "$fixture"' EXIT
+          bash tests/build-rolling-lab-update.sh .bbhyper-build/appliance "$fixture/package" "$BBHYPER_VERSION"
+          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso --guest -- \
+            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$fixture/package" --apply
+          sudo bash tests/rolling-update-lab.sh .bbhyper-build/image/BBHyper-amd64.iso --guest -- \
+            python3 -B tests/fixtures/rolling-update-lab-prepare.py "$fixture/package" --expect-kernel-failure
       - name: Afprøv guidet optisk opstart gennem Redfish i BIOS og UEFI
         run: |
           set -euo pipefail
@@ -171,7 +189,7 @@ jobs:
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \
             https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
           printf '%s  %s\n' 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f "$minio" | sha256sum --check
-          sudo bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
+          sudo env BBHYPER_TEST_BOOT_AGENT_GO="$(command -v go)" bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
             .bbhyper-build/console-guest-debian.iso "$minio" .bbhyper-build/installed-hotplug.iso
       - name: Start RAID 1 fra hvert systemmedlem

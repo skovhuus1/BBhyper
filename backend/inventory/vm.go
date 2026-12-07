@@ -45,6 +45,11 @@ func (s *Service) PowerVM(ctx context.Context, organizationID, hostID, vmID stri
 		return agent.VMResult{}, err
 	}
 	defer client.Close()
+	if input.Action == compute.PowerStart {
+		if err := s.preparePlannedVMRestart(ctx, client, expectedID, vmID, input); err != nil {
+			return agent.VMResult{}, err
+		}
+	}
 	result, err := client.PowerVM(ctx, expectedID, vmID, input)
 	s.refreshAfterOperation(ctx, organizationID, hostID)
 	return result, err

@@ -94,6 +94,16 @@ func TestNativeHAPlacement(t *testing.T) {
 	}
 	check(store.recordHAReadiness(ctx, report(preferred), preferredLease))
 	expect(preferred)
+	controller := LiveMigrationAuthority{scope: LiveMigrationQuorumScope{ClusterID: vm.ClusterID}, store: store}
+	paused, err := controller.ChangeHostPlacement(ctx, preferred.NodeID, HostPlacementChange{ID: fixtureID(772), Paused: true})
+	check(err)
+	expect(fallback)
+	if err := store.reserveHAHandoff(ctx, Handoff{ID: fixtureID(773), Previous: claim, Destination: preferred, HAApproval: policy.OperationID}); !errors.Is(err, ErrHostPlacementPaused) {
+		t.Fatalf("manual HA could reserve a paused destination: %v", err)
+	}
+	_, err = controller.ChangeHostPlacement(ctx, preferred.NodeID, HostPlacementChange{ID: fixtureID(774), Revision: paused.Revision})
+	check(err)
+	expect(preferred)
 	current, revision, err := store.read(ctx, vm)
 	check(err)
 	move := Handoff{ID: fixtureID(239), Previous: claim, Destination: fallback,

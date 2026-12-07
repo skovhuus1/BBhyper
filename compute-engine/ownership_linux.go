@@ -6,11 +6,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -39,8 +39,6 @@ func ChangeLocalHAProtection(ctx context.Context, request cluster.HAProtectionCh
 	}
 	return cluster.ChangeHostHAProtection(ctx, node.NodeID, request)
 }
-
-var systemdInvocationID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func CheckVMOwnership(ctx context.Context, d Definition) error {
 	if !d.Clustered() {
@@ -71,6 +69,95 @@ func InstallVMOwnershipEnrollment(ctx context.Context, bundle cluster.OwnershipE
 		return err
 	}
 	return cluster.InstallOwnershipEnrollment(ctx, clusterConfigDir, node.NodeID, bundle)
+}
+
+// RegisterVMOwnership protects an existing, stopped VM before registering its
+// first owner. Replaying a lost response uses the original definition revision.
+func RegisterVMOwnership(ctx context.Context, vmID, clusterID, revision string) (cluster.Claim, error) {
+	if os.Geteuid() != 0 || !ValidID(vmID) || !ValidID(clusterID) || !ValidMediaDigest(revision) {
+		return cluster.Claim{}, ErrVMOwnership
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return cluster.Claim{}, err
+	}
+	claim := cluster.Claim{VM: cluster.VM{ClusterID: clusterID, ID: vmID}, Owner: node, Generation: 1}
+	err = applyVMOwnershipProtection(ctx, VMOwnershipRegistration{Claim: claim, Revision: revision}, func(protect func() error) error {
+		return cluster.RegisterHostVMOwnership(ctx, claim, protect)
+	})
+	if err != nil {
+		return cluster.Claim{}, err
+	}
+	return claim, nil
+}
+
+// ProtectVMOwnership prepares the local definition with the host's read-only
+// quorum identity. The authenticated management controller publishes ownership.
+func ProtectVMOwnership(ctx context.Context, request VMOwnershipRegistration) error {
+	if os.Geteuid() != 0 || !request.Valid() {
+		return ErrVMOwnership
+	}
+	node, err := localOwnershipNode()
+	if err != nil {
+		return err
+	}
+	if node != request.Claim.Owner {
+		return cluster.ErrLiveMigrationSourceBootUnconfirmed
+	}
+	return applyVMOwnershipProtection(ctx, request, func(protect func() error) error {
+		if err := cluster.ConfirmHostVMOwnershipRegistration(ctx, request.Claim); err != nil {
+			return err
+		}
+		return protect()
+	})
+}
+
+func applyVMOwnershipProtection(ctx context.Context, request VMOwnershipRegistration, authorize func(func() error) error) error {
+	claim, revision := request.Claim, request.Revision
+	vmID := claim.VM.ID
+	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		current, err := Load(DefinitionsDir, vmID)
+		if err != nil {
+			return err
+		}
+		// If power was lost after the definition was protected, the old
+		// candidate boot can be replaced only while quorum has no owner.
+		if current.Clustered() && (current.Ownership.VM != claim.VM ||
+			current.Ownership.Owner.NodeID != claim.Owner.NodeID || current.Ownership.Generation != 1) {
+			return ErrVMOwnership
+		}
+		original := current
+		original.Ownership = cluster.Claim{}
+		if original.Version == ClusterVersion {
+			original.Version = ZFSVolumeVersion
+		}
+		if original.Revision() != revision && current.Revision() != revision {
+			return ErrFailoverDefinition
+		}
+		if err := checkUnreservedMigrationDestination(ctx, DefinitionsDir, vmID); err != nil {
+			return err
+		}
+		if err := checkNoLiveMigrationDiskReservation(DefinitionsDir, vmID); err != nil {
+			return err
+		}
+		protected := current
+		protected.Ownership = claim
+		if protected.Version == ZFSVolumeVersion {
+			protected.Version = ClusterVersion
+		}
+		if err := validateFailoverConfiguration(protected); err != nil {
+			return err
+		}
+		if err := verifyFailoverDestination(ctx, protected); err != nil {
+			return err
+		}
+		return authorize(func() error {
+			if current.Ownership == claim {
+				return SyncDefinitions(DefinitionsDir)
+			}
+			return CommitEdit(DefinitionsDir, protected)
+		})
+	})
 }
 
 func ConfigureLocalQuorumNode(ctx context.Context, bundle cluster.QuorumNodeBundle) error {
@@ -120,8 +207,18 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 	if err != nil {
 		return err
 	}
-	filename := filepath.Join(directory, ownershipPermit)
-	if err := os.Remove(filename); err != nil && !os.IsNotExist(err) {
+	for _, name := range []string{ownershipPermit, incomingVMPermit} {
+		if err := os.Remove(filepath.Join(directory, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	var incoming liveMigrationPreparationRecord
+	if err := readPrivateJobRecord(DefinitionsDir, incomingMigrationIntentName(d.ID), &incoming); err == nil {
+		if incoming.StopInvocation != "" || incoming.StopGroup != "" {
+			return ErrLiveMigrationDiscard
+		}
+		return authorizeIncomingMigration(ctx, d, directory, incoming)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if err := CheckVMOwnership(ctx, d); err != nil {
@@ -130,13 +227,17 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 	if err := authorizeVMStartupCapacity(ctx, d, directory); err != nil {
 		return err
 	}
+	return writeVMRuntimePermit(directory, ownershipPermit, permit[:])
+}
+
+func writeVMRuntimePermit(directory, name string, permit []byte) error {
 	file, err := os.CreateTemp(directory, ".ownership-")
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 	defer os.Remove(file.Name())
-	if _, err := file.Write(permit[:]); err != nil {
+	if _, err := file.Write(permit); err != nil {
 		return err
 	}
 	if err := file.Chmod(0444); err != nil {
@@ -145,7 +246,7 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filename)
+	return os.Rename(file.Name(), filepath.Join(directory, name))
 }
 
 func checkVMOwnershipPermit(d Definition, directory string) error {
@@ -156,21 +257,29 @@ func checkVMOwnershipPermit(d Definition, directory string) error {
 	if err != nil {
 		return err
 	}
-	fd, err := unix.Open(filepath.Join(directory, ownershipPermit), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return cluster.ErrOwnershipConflict
-	}
-	file := os.NewFile(uintptr(fd), ownershipPermit)
-	defer file.Close()
-	var info unix.Stat_t
-	if err := unix.Fstat(fd, &info); err != nil || info.Uid != 0 || info.Mode != unix.S_IFREG|0444 || info.Size != sha256.Size {
-		return cluster.ErrOwnershipConflict
-	}
-	actual, err := io.ReadAll(io.LimitReader(file, sha256.Size+1))
+	actual, err := readVMRuntimePermit(directory, ownershipPermit, sha256.Size)
 	if err != nil || !bytes.Equal(actual, permit[:]) {
 		return cluster.ErrOwnershipConflict
 	}
 	return nil
+}
+
+func readVMRuntimePermit(directory, name string, limit int64) ([]byte, error) {
+	fd, err := unix.Open(filepath.Join(directory, name), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	defer file.Close()
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil || info.Uid != 0 || info.Mode != unix.S_IFREG|0444 || info.Size <= 0 || info.Size > limit {
+		return nil, cluster.ErrOwnershipConflict
+	}
+	actual, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(actual)) != info.Size {
+		return nil, cluster.ErrOwnershipConflict
+	}
+	return actual, nil
 }
 
 func vmOwnershipPermit(d Definition, directory string) ([sha256.Size]byte, error) {

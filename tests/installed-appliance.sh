@@ -35,6 +35,39 @@ request() {
     curl --silent --show-error --fail --max-time 15 --cacert "$credentials/tls.crt" "$@"
 }
 
+agent_request() {
+    local agent=/etc/bbhyper-agent id token
+    id=$(< "$agent/agent-id")
+    token=$(< "$agent/token")
+    curl --silent --show-error --fail-with-body --max-time 20 \
+        --cacert "$agent/tls.crt" --cert "$credentials/controller/tls.crt" --key "$credentials/controller/tls.key" \
+        -H "Authorization: Bearer $token" -H "X-BBHyper-Agent-ID: $id" "$@"
+}
+
+confirm_guest_restart() {
+    local operation=$1 previous=$2 kind=$3 boot waited
+    boot=$(< /proc/sys/kernel/random/boot_id)
+    test "$boot" != "$previous"
+    for ((waited=0; waited<20; waited++)); do
+        if agent_request "https://127.0.0.1:9450/v1/inventory" > "$temp/guest-restart-inventory" &&
+            grep -Fq '"guestRestart":' "$temp/guest-restart-inventory"; then
+            break
+        fi
+        sleep 1
+    done
+    python3 - "$temp/guest-restart-inventory" "$operation" "$previous" "$boot" "$kind" <<'PY'
+import json
+import sys
+
+path, operation, previous, boot, kind = sys.argv[1:]
+with open(path) as source:
+    snapshot = json.load(source)
+observed = snapshot.get("guestRestart")
+assert observed == {"nodeId": snapshot["agentId"], "operationId": operation, "oldBootId": previous,
+                    "newBootId": boot, "kind": kind}, observed
+PY
+}
+
 guest_boot_diagnostics() {
     local vm=$1
     python3 - "$vm" <<'PY'
@@ -138,6 +171,54 @@ if [[ -f $menu_probe/version ]]; then
     /usr/lib/bbhyper/bbhyper-release scheduled-node | python3 -c \
         'import json,sys; update=json.load(sys.stdin); assert update["state"] == "installed" and update["planId"] == sys.argv[1] and update["version"] == sys.argv[2]' \
         "$(< "$menu_probe/plan")" "$expected"
+    confirm_guest_restart "$(< "$menu_probe/operation")" "$(< "$menu_probe/previous-boot")" update
+    echo BBHYPER_OFFLINE_UPDATE_GUEST_RESTART_EVIDENCE_OK
+    install -m 0600 "$menu_probe/session" "$cookiejar"
+    rm -f -- "$menu_probe/session"
+    operation=$(< "$menu_probe/operation")
+    test "$(/usr/lib/bbhyper/bbhyper-agent --version)" = "$expected"
+    test "$(systemctl show --property=ProtectKernelModules --value bbh-agent.service)" = yes
+    for ((waited=0; waited<20; waited++)); do
+        request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health"
+        if ! grep -Fq '"state":"waiting"' "$temp/update-health"; then break; fi
+        sleep 1
+    done
+    python3 - "$temp/update-health" "$operation" "$expected" "$(< /proc/sys/kernel/random/boot_id)" "$(< /proc/sys/kernel/osrelease)" <<'PY'
+import json
+import sys
+
+path, operation, version, boot, kernel = sys.argv[1:]
+with open(path) as source:
+    report = json.load(source)
+assert report.get("operationId") == operation and report.get("bootId") == boot, report
+assert report["version"] == version and report["kernel"] == kernel, report
+checks = {check["id"]: check.get("code") for check in report["checks"]}
+for check in ("reboot", "kernel", "services"):
+    assert check in checks and checks[check] is None, report
+# This lane can intentionally boot with no NIC.
+assert report["state"] == ("needs_attention" if any(checks.values()) else "ready"), report
+PY
+    echo BBHYPER_OFFLINE_UPDATE_POST_BOOT_HEALTH_OK
+    (
+        initramfs=/boot/initrd.img-$(< /proc/sys/kernel/osrelease)
+        hidden="$initramfs.bbh-ci-hidden"
+        test -s "$initramfs"
+        test ! -e "$hidden"
+        mv -T -- "$initramfs" "$hidden"
+        trap 'mv -T -- "$hidden" "$initramfs"' EXIT
+        request -b "$cookiejar" "$origin/api/v1/updates/boot-jobs/$operation/health" > "$temp/update-health-missing-initramfs"
+        python3 - "$temp/update-health-missing-initramfs" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    report = json.load(source)
+assert report["state"] == "needs_attention", report
+checks = {check["id"]: check.get("code") for check in report["checks"]}
+assert checks.get("kernel") == "update_health_kernel_unconfirmed", report
+PY
+    )
+    echo BBHYPER_OFFLINE_UPDATE_POST_BOOT_MISSING_INITRAMFS_OK
     rm -f -- /etc/bbhyper/update-keys/bbh-ci-boot-test.pem \
         /etc/systemd/system/bbh-system-update.service.d/99-bbh-ci-verify-menu.conf
     echo BBHYPER_INSTALLED_GATEWAY_RESTORED_AFTER_UPDATE
@@ -201,6 +282,8 @@ PY
         --data-binary "@$restart_probe/request" "$origin/api/v1/hosts/$host/restart" > "$temp/restarted-replay"
     grep -Fq '"status":"completed"' "$temp/restarted-replay"
     grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
+    confirm_guest_restart "$operation" "$(< "$restart_probe/previous-boot")" restart
+    echo BBHYPER_HOST_GUEST_RESTART_EVIDENCE_OK
     test ! -e /run/bbh-update-reboot
     if [[ -f $restart_probe/ordered-vms ]]; then
         mapfile -t ordered < "$restart_probe/ordered-vms"
@@ -325,11 +408,11 @@ PY
         rm -f -- "$restart_probe/autostart-vm"
         echo BBHYPER_VM_AUTOSTART_REBOOT_OK
     fi
-    /usr/lib/bbhyper/bbh-ci-boot-update "$origin" "$restart_probe/session" "$csrf" "$host" apply
+    install -m 0600 "$restart_probe/session" "$cookiejar"
     rm -f -- "$restart_probe/session" "$restart_probe/request" "$restart_probe/operation" "$restart_probe/previous-boot" "$restart_probe/host"
     rmdir -- "$restart_probe"
     printf '\nBBHYPER_HOST_RESTART_RECONCILED\n'
-    systemctl reboot
+    /usr/lib/bbhyper/bbh-ci-boot-update "$origin" "$cookiejar" "$csrf" "$host" apply
     exit 0
 fi
 theme=/usr/share/bbhyper/boot/host-menu.txt
@@ -953,16 +1036,7 @@ ip link add bbh-ci-underlay type dummy
 ip addr add 192.0.2.1/30 scope link dev bbh-ci-underlay
 ip link set dev bbh-ci-underlay mtu 1600 up
 test "$(/usr/lib/bbhyper/bbhyper-init --address)" != 192.0.2.1
-local_agent=/etc/bbhyper-agent
-agent_id=$(<"$local_agent/agent-id")
-agent_token=$(<"$local_agent/token")
 vxlan_id=72304d91-f0b6-46ce-a277-ab0841a944ba
-agent_request() {
-    curl --silent --show-error --fail-with-body --max-time 20 \
-        --cacert "$local_agent/tls.crt" --cert "$credentials/controller/tls.crt" --key "$credentials/controller/tls.key" \
-        -H "Authorization: Bearer $agent_token" -H "X-BBHyper-Agent-ID: $agent_id" \
-        "$@"
-}
 agent_request https://127.0.0.1:9450/v1/inventory > "$temp/vxlan-inventory"
 grep -q '"vxlanManagement":true' "$temp/vxlan-inventory"
 grep -q '"vxlanMonitoring":true' "$temp/vxlan-inventory"
@@ -981,7 +1055,6 @@ test -z "$(ovs-vsctl --timeout=3 --if-exists get Port bbx203 name)"
 agent_request -X PUT -H 'Content-Type: application/json' --data-binary '{"vlan":203}' "$vxlan_agent_url/status" > "$temp/vxlan-status"
 grep -q '"state":"absent"' "$temp/vxlan-status"
 ip link del bbh-ci-underlay
-unset agent_token
 echo BBHYPER_VXLAN_AGENT_API_OK
 
 console_probe=/usr/lib/bbhyper/bbh-ci-console

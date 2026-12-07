@@ -35,7 +35,7 @@ func NewHostRestartControl(logger *slog.Logger) HostRestartControl {
 		if response.Receipt == nil {
 			switch response.Code {
 			case "host_restart_changed", "host_restart_pending", "host_restart_update_pending", "host_restart_workloads_active", "host_restart_backup_active",
-				"host_restart_failed", "host_busy", "host_restart_unconfirmed":
+				"host_restart_failed", "host_restart_ha_guard", "host_busy", "host_restart_unconfirmed":
 				logger.Warn("node declined host restart control", "code", response.Code, "reason", reason)
 				return update.HostRestartReceipt{}, VMError{response.Code}
 			}

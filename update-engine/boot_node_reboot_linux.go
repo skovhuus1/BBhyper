@@ -158,8 +158,14 @@ func RunApprovedBootNodeReboot(ctx context.Context, operation string) error {
 	}
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := checkRebootWorkloads(check); err != nil {
+	if err := checkSealedGuestWorkloads(check, system); err != nil {
 		return errors.Join(err, markRebootFailed(system, *request, err.Error()))
+	}
+	if err := recordGuestRestart(system, request.OperationID, request.ScheduledBoot, guestRestartUpdate); err != nil {
+		return errors.Join(err, markRebootFailed(system, *request, err.Error()))
+	}
+	if err := protectGuestRestart(ctx, system, request.OperationID); err != nil {
+		return errors.Join(err, markRebootFailed(system, *request, "quorum did not confirm the planned host restart"))
 	}
 	if err := requestSystemReboot(check); err != nil {
 		return errors.Join(err, markRebootFailed(system, *request, "systemd did not accept the requested host restart"))
@@ -241,12 +247,22 @@ func releaseGuestStarts(system *os.Root, operation string) error {
 	if err != nil || string(data) != operation+"\n" {
 		return errors.Join(err, errors.New("the guest startup guard changed"))
 	}
+	if err := revokeGuestRestart(system, operation); err != nil {
+		return err
+	}
 	return system.Remove(bootRebootGuard)
 }
 
 func markRebootFailed(system *os.Root, request BootNodeUpdate, reason string) error {
 	request.State, request.Error = "reboot_failed", reason
 	return errors.Join(saveBootUpdate(system, request), releaseGuestStarts(system, request.OperationID))
+}
+
+func checkSealedGuestWorkloads(ctx context.Context, system *os.Root) error {
+	if err := checkBootGuestGuards(system); err != nil {
+		return err
+	}
+	return checkRebootWorkloads(ctx)
 }
 
 func checkRebootWorkloads(ctx context.Context) error {

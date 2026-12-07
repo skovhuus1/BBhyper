@@ -157,7 +157,8 @@ func Run(ctx context.Context, d Definition) error {
 	if state != "/var/lib/bbhyper-guest-"+d.ID || runtime != "/run/bbhyper-guest-"+d.ID {
 		return errors.New("run the VM through its BBHyper systemd service")
 	}
-	if err := checkVMOwnershipPermit(d, runtime); err != nil {
+	incoming, err := incomingMigrationLaunch(d, runtime)
+	if err != nil {
 		return err
 	}
 	if err := d.checkNestedVirtualization(); err != nil {
@@ -186,14 +187,21 @@ func Run(ctx context.Context, d Definition) error {
 		device.Close()
 		acceleration = "kvm"
 	}
-	return launch(ctx, d, state, runtime, MediaDir, acceleration)
+	return launchVM(ctx, d, state, runtime, MediaDir, acceleration, incoming)
 }
 
 func launch(ctx context.Context, d Definition, state, runtime, media, acceleration string) error {
+	return launchVM(ctx, d, state, runtime, media, acceleration, nil)
+}
+
+func launchVM(ctx context.Context, d Definition, state, runtime, media, acceleration string, incoming *LiveMigrationVMRequest) error {
+	if incoming != nil && acceleration != "kvm" {
+		return errors.New("incoming live migration requires KVM")
+	}
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	native, err := openZFSSystemDisk(ctx, d)
+	native, err := openZFSSystemDisk(ctx, d, incoming)
 	if err != nil {
 		return err
 	}
@@ -230,7 +238,15 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 		}
 	}
 	socket := filepath.Join(runtime, "qmp.sock")
-	args, err := qemuArguments(d, disk, socket, iso, acceleration)
+	launchDefinition := d
+	var cpu LiveMigrationCPU
+	if incoming != nil {
+		cpu = incoming.CPU
+		if incoming.usesReservedDisk() {
+			launchDefinition.ZFSVolume = incoming.DestinationDisk
+		}
+	}
+	args, err := qemuArgumentsForCPU(launchDefinition, disk, socket, iso, acceleration, cpu)
 	if err != nil {
 		return err
 	}
@@ -243,6 +259,9 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	}
 	defer closeVMDataDiskFiles(dataFiles)
 	files = append(files, dataFiles...)
+	if incoming != nil {
+		return runIncomingQEMU(ctx, args, files...)
+	}
 	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
@@ -266,6 +285,13 @@ func runQEMU(ctx context.Context, args []string, files ...*os.File) error {
 	return command.Wait()
 }
 
+// Incoming guests wait for migration and the explicit destination activation.
+func runIncomingQEMU(ctx context.Context, args []string, files ...*os.File) error {
+	return runQEMU(ctx, incomingQEMUArguments(args), files...)
+}
+
+func incomingQEMUArguments(args []string) []string { return append(args, "-incoming", "defer", "-S") }
+
 func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 	command := exec.CommandContext(ctx, QEMU, args...)
 	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
@@ -275,6 +301,10 @@ func qemuCommand(ctx context.Context, args []string) *exec.Cmd {
 }
 
 func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]string, error) {
+	return qemuArgumentsForCPU(d, disk, socket, iso, acceleration, LiveMigrationCPU{})
+}
+
+func qemuArgumentsForCPU(d Definition, disk, socket, iso, acceleration string, cpu LiveMigrationCPU) ([]string, error) {
 	if d.NestedVirtualization && acceleration != "kvm" {
 		return nil, NestedVirtualizationError{Status: NestedNoKVM}
 	}
@@ -302,6 +332,12 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	reserveBootSlots := d.NetworkHotplug && order != ""
 	bootIndexes := order.indexes(iso != "" || reserveBootSlots, d.HasConnectedNetworkAdapters() || reserveBootSlots)
 	machine := "q35"
+	if cpu != (LiveMigrationCPU{}) {
+		if !cpu.Valid() || d.NestedVirtualization || acceleration != "kvm" {
+			return nil, ErrLiveMigrationCPUUnsupported
+		}
+		machine = cpu.Machine
+	}
 	if d.GuestFirmware.SecureBoot {
 		machine += ",smm=on"
 	}
@@ -327,11 +363,13 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + bootIndexes[BootDisk],
 	}
 	args = d.MemoryHotplug.launchDIMMs(args)
-	if d.NestedVirtualization {
+	if cpu.Valid() {
+		args = append(args, "-cpu", cpu.qemuOptions())
+	} else if d.NestedVirtualization {
 		args = append(args, "-cpu", "host")
 	} else if acceleration == "kvm" {
 		// Keep Q35's default CPU model and mask the extensions that KVM can expose.
-		args = append(args, "-cpu", "qemu64,vmx=off,svm=off")
+		args = append(args, "-cpu", kvmGuestCPUModel)
 	}
 	if d.MemoryBalloon.MinimumMiB != 0 {
 		args = append(args, "-device", "virtio-balloon-pci,id=bbh-memory")

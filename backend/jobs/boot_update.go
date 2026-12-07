@@ -17,7 +17,8 @@ const BootUpdate = "update.boot"
 
 type BootUpdateRequest struct {
 	update.BootNodeCommand
-	SourceJobID string `json:"sourceJobId,omitempty"`
+	SourceJobID     string `json:"sourceJobId,omitempty"`
+	RollingUpdateID string `json:"rollingUpdateId,omitempty"`
 }
 
 func (s *Service) BootUpdates(ctx context.Context, organizationID string) ([]Job, error) {
@@ -78,18 +79,22 @@ func (s *Service) changeHostBootUpdate(ctx context.Context, actor auth.User, hos
 }
 
 func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id string, request BootUpdateRequest) (Job, error) {
-	if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
+	if _, err := lockEvacuationHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
 		return Job{}, err
 	}
 	job, added, err := enqueue(ctx, tx, actor, hostID, id, BootUpdate, request)
 	if err != nil || !added {
 		return job, err
 	}
+	if err := guardRollingUpdate(ctx, tx, actor.OrganizationID, hostID, request.RollingUpdateID); err != nil {
+		return Job{}, err
+	}
 	var current update.BootNodeObservation
-	var canReboot bool
-	err = tx.QueryRow(ctx, `SELECT boot_update,capabilities @> '{"bootReboot":true}'::jsonb FROM host_connections WHERE id=$1 AND organization_id=$2
+	var capabilities agent.Capabilities
+	var kernel string
+	err = tx.QueryRow(ctx, `SELECT boot_update,capabilities,kernel FROM host_connections WHERE id=$1 AND organization_id=$2
 		AND status='reachable' AND capabilities @> '{"bootUpdates":true}'::jsonb AND boot_update IS NOT NULL
-		AND boot_update_seen_at>now()-interval '2 minutes'`, hostID, actor.OrganizationID).Scan(&current, &canReboot)
+		AND boot_update_seen_at>now()-interval '2 minutes'`, hostID, actor.OrganizationID).Scan(&current, &capabilities, &kernel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrConflict
 	}
@@ -100,11 +105,17 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 		return Job{}, ErrConflict
 	}
 	if request.Action == "cancel" || request.Action == "reboot" {
-		if current.Update == nil || !current.Update.CanRestart() || current.Update.PlanID != request.PlanID || (request.Action == "reboot" && !canReboot) {
+		if current.Update == nil || !current.Update.CanRestart() || current.Update.PlanID != request.PlanID || (request.Action == "reboot" && !capabilities.BootReboot) {
 			return Job{}, ErrConflict
 		}
 	} else if current.Update != nil && (current.Update.CanRestart() || current.Update.State == "rebooting") {
 		return Job{}, ErrConflict
+	}
+	if request.Action == "reboot" {
+		baseline := bootHealthBaseline(current.Update.ScheduledBoot, kernel, capabilities)
+		if _, err := tx.Exec(ctx, "UPDATE jobs SET boot_health_baseline=$2 WHERE id=$1", id, baseline); err != nil {
+			return Job{}, err
+		}
 	}
 	return job, nil
 }
@@ -120,6 +131,9 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 	var request BootUpdateRequest
 	if json.Unmarshal(job.Request, &request) != nil || !request.Valid() || request.OperationID != job.ID {
 		return nil, ErrInvalid
+	}
+	if err := verifyRollingChild(ctx, s.db, job, request.RollingUpdateID); err != nil {
+		return nil, err
 	}
 	if job.Attempts > 1 {
 		if receipt, ok := s.observedBootResult(ctx, job, request.BootNodeCommand); ok {

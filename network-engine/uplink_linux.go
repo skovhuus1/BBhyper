@@ -336,19 +336,24 @@ func readUplink(ctx context.Context, device UplinkDevice) (*UplinkBinding, error
 		strings.Trim(values[6], "[]") != iface {
 		return nil, ErrUplinkProtected
 	}
-	binding := UplinkBinding{Operation: values[0]}
-	for entry := range strings.SplitSeq(values[2], ";") {
-		number, generation, ok := strings.Cut(entry, ":")
-		vlan, err := strconv.ParseUint(number, 10, 16)
-		if !ok || err != nil {
-			return nil, ErrUplinkProtected
-		}
-		binding.Groups = append(binding.Groups, UplinkVLAN{VLAN: uint16(vlan), Generation: generation})
-	}
+	binding := UplinkBinding{Operation: values[0], Groups: parseUplinkGroups(values[2])}
 	if !binding.Valid() || strings.ReplaceAll(strings.Trim(values[5], "[]"), " ", "") != uplinkVLANList(binding.Groups) {
 		return nil, ErrUplinkProtected
 	}
 	return &binding, nil
+}
+
+func parseUplinkGroups(record string) []UplinkVLAN {
+	var groups []UplinkVLAN
+	for entry := range strings.SplitSeq(record, ";") {
+		number, generation, ok := strings.Cut(entry, ":")
+		vlan, err := strconv.ParseUint(number, 10, 16)
+		if !ok || err != nil {
+			return nil
+		}
+		groups = append(groups, UplinkVLAN{VLAN: uint16(vlan), Generation: generation})
+	}
+	return groups
 }
 
 func uplinkVLANList(groups []UplinkVLAN) string {

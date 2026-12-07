@@ -37,13 +37,13 @@ type reply struct {
 	Data   json.RawMessage `json:"data"`
 	Result json.RawMessage `json:"return"`
 	Error  *struct {
-		Class string `json:"class"`
+		Class       string `json:"class"`
+		Description string `json:"desc"`
 	} `json:"error"`
 }
 
 type qmpRejection struct {
-	command string
-	class   string
+	command, class, description string
 }
 
 func (e qmpRejection) Error() string { return fmt.Sprintf("QMP rejected %s (%s)", e.command, e.class) }
@@ -273,7 +273,7 @@ func (m *qmp) awaitResult(command string, result any) error {
 			return errors.New("QMP returned an unexpected response ID")
 		}
 		if response.Error != nil {
-			return qmpRejection{command: command, class: response.Error.Class}
+			return qmpRejection{command: command, class: response.Error.Class, description: response.Error.Description}
 		}
 		if len(response.Result) == 0 {
 			return errors.New("QMP response did not contain a result")

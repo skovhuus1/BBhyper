@@ -141,6 +141,7 @@ LEGACY
         exit 1
     fi
     install -d -m 0700 "$menu_probe"
+    install -m 0600 "$cookiejar" "$menu_probe/session"
     printf '%s\n' "$version" > "$menu_probe/version"
     printf '%s\n' "$plan" > "$menu_probe/plan"
     dropin=/etc/systemd/system/bbh-system-update.service.d
@@ -159,6 +160,13 @@ UNIT
     done
     echo BBHYPER_INSTALLED_GATEWAY_LEGACY_LAYOUT
     keep_trust=true
+    revision=$(observe)
+    operation=$(< /proc/sys/kernel/random/uuid)
+    printf '%s\n' "$operation" > "$menu_probe/operation"
+    cat /proc/sys/kernel/random/boot_id > "$menu_probe/previous-boot"
+    request --data-binary "$(printf '{"jobId":"%s","planId":"%s","revision":"%s","approved":true}' "$operation" "$plan" "$revision")" \
+        "$origin/api/v1/updates/hosts/$host/reboot" > "$work/reboot"
+    grep -Fq "\"id\":\"$operation\"" "$work/reboot"
     exit 0
 fi
 revision=$(observe)

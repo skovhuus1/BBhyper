@@ -56,6 +56,9 @@ func TestNativeHostPresence(t *testing.T) {
 	check(err)
 	_, err = admin.RoleGrantPermission(ctx, role, key, "", clientv3.PermissionType(clientv3.PermReadWrite))
 	check(err)
+	restartPrefix := key + "/restart/"
+	_, err = admin.RoleGrantPermission(ctx, role, restartPrefix, clientv3.GetPrefixRangeEnd(restartPrefix), clientv3.PermissionType(clientv3.PermReadWrite))
+	check(err)
 	_, err = admin.UserGrantRole(ctx, node.NodeID, role)
 	check(err)
 
@@ -80,6 +83,17 @@ func TestNativeHostPresence(t *testing.T) {
 	finished := make(chan error, 1)
 	go func() { finished <- publishHostPresence(work, readOnly, clusterID, node, 6, time.Second) }()
 	awaitHostPresence(t, readOnly, clusterID, node.NodeID, node.BootID, 8*time.Second)
+	restartID := fixtureID(759)
+	check(reserveHostRestartGuard(ctx, presenceClient, config.ClusterID, clusterID, node, restartID, 10))
+	other := node
+	other.NodeID = fixtureID(88)
+	if _, err := presenceClient.Put(ctx, hostRestartGuardKey(clusterID, other), restartID); !errors.Is(err, rpctypes.ErrPermissionDenied) {
+		t.Fatalf("the heartbeat identity could delay recovery for another node: %v", err)
+	}
+	check(cancelHostRestartGuard(ctx, presenceClient.KV, config.ClusterID, clusterID, node, restartID))
+	if recorded, err := presenceClient.Get(ctx, hostRestartGuardKey(clusterID, node)); err != nil || len(recorded.Kvs) != 0 {
+		t.Fatalf("canceling the reservation left a guard: %+v, %v", recorded, err)
+	}
 	duplicate := node
 	duplicate.BootID = fixtureID(89)
 	if err := publishHostPresence(ctx, readOnly, clusterID, duplicate, 6, time.Second); !errors.Is(err, ErrHostPresenceConflict) {

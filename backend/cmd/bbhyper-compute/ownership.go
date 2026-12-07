@@ -33,6 +33,24 @@ func runVMOwnershipEnrollment(ctx context.Context) error {
 	return compute.InstallVMOwnershipEnrollment(ctx, bundle)
 }
 
+func runVMOwnershipRegistration(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("vm-ownership-register", flag.ContinueOnError)
+	vm := flags.String("vm", "", "UUID of the stopped VM")
+	clusterID := flags.String("cluster", "", "Registered cluster UUID")
+	revision := flags.String("revision", "", "Reviewed VM definition revision")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || !compute.ValidID(*vm) || !compute.ValidID(*clusterID) || !compute.ValidMediaDigest(*revision) {
+		return errors.New("provide a stopped VM, its cluster and its reviewed definition revision")
+	}
+	claim, err := compute.RegisterVMOwnership(ctx, *vm, *clusterID, *revision)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(claim)
+}
+
 func runVMOwnershipHandoff(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("vm-ownership-handoff", flag.ContinueOnError)
 	var previous cluster.Claim

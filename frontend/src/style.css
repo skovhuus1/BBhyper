@@ -196,6 +196,27 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .update-controls button { max-width: 100%; white-space: normal; }
 .update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 .update-panel p { margin: 0; }
+.rolling-update-hosts { list-style: none; margin: 0; padding: 0; }
+.rolling-update-hosts > li { border-top: 1px solid var(--line); }
+.rolling-update-hosts summary { cursor: pointer; padding: .65rem 0; line-height: 1.8; }
+.rolling-update-hosts summary > * { margin-inline-end: .7rem; overflow-wrap: anywhere; }
+.rolling-update-hosts .properties { display: grid; gap: .45rem; margin-block: 0 .8rem; }
+.rolling-update-check { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: .5rem; }
+.rolling-update-check dd { margin: 0; overflow-wrap: anywhere; }
+.rolling-update-check small { display: block; opacity: .8; }
+.rolling-update-progress { display: grid; gap: .55rem; padding: .8rem 0; min-width: 0; }
+.rolling-update-progress-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; overflow-wrap: anywhere; }
+.rolling-update-progress-header p { margin: .25rem 0 0; }
+.rolling-update-host-progress { padding-block: .65rem; }
+.rolling-update-problems { margin: .4rem 0 0; padding-inline-start: 1.2rem; }
+.rolling-update-problems small { display: block; }
+.rolling-update-approval { display: grid; justify-items: start; gap: .6rem; padding-block-start: .65rem; }
+.detail > .rolling-update-progress { padding-inline: var(--section-padding, 1rem); }
+.boot-update-health { width: min(41rem, calc(100vw - 1.5rem)); }
+.boot-update-health .rolling-update-check { padding: .3rem 0; overflow-wrap: anywhere; }
+@media (max-width: 550px) {
+  .rolling-update-check { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+}
 .update-job-error { display: block; margin-top: .18rem; white-space: normal; }
 .update-table .update-job-error, .update-cell-value { overflow-wrap: break-word; }
 .update-cell-label { display: none; }
@@ -376,6 +397,16 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .console-zoom output { min-width: 3.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 .metrics-dialog { width: min(69rem, calc(100vw - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); }
 .metrics-dialog::backdrop { background: rgb(7 13 22 / 65%); }
+.host-placement-dialog { width: min(27rem, calc(100vw - 1.5rem)); }
+.host-placement-body { padding: .9rem 1rem 1rem; display: grid; gap: .75rem; }
+.host-placement-body p { margin: 0; }
+.host-placement-dialog:has(.host-evacuation) { width: min(52rem, calc(100vw - 1.5rem)); }
+.host-evacuation { display: grid; gap: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.host-evacuation h3, .host-evacuation h4, .host-evacuation-list { margin: 0; }
+.host-evacuation-list { padding: 0; list-style: none; }
+.host-evacuation-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.host-evacuation-list > li { padding: .6rem 0; border-top: 1px solid var(--line); }
+.host-evacuation-row small { display: block; margin-top: .2rem; }
 .metrics-history-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; padding: 1rem; border-bottom: 1px solid var(--line); }
 .metrics-history-heading h2 { font-size: 1.04rem; }
 .metrics-history-heading p { margin-top: .25rem; color: var(--muted); font-size: .79rem; }
@@ -523,6 +554,8 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-heading-actions, .vm-form-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .vm-heading-actions { justify-content: flex-end; align-items: center; }
 .vm-form-actions { padding: .8rem; }
+.migration-cancel-note { width: 100%; margin: 0; color: var(--muted); font-size: .82rem; }
+.migration-cancel-status { margin: 0; padding: .65rem .8rem 0; color: var(--muted); font-size: .82rem; }
 .vm-fields { border: 0; margin: 0; min-width: 0; }
 .vm-fields > label { align-content: start; }
 .vm-fields select { width: 100%; }

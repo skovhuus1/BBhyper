@@ -104,6 +104,8 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret vært svarer over mTLS med sin installationskvittering og den nye version. Historikken viser værten, versionsskiftet, kanalen og den kørende kernel. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 
+På en godkendt genstartsopgave verificerer **Efterkontrol** den kørende kernel og de tilhørende bootfiler på værten. En afvigende kernel, manglende kernelimage eller manglende initramfs vises under **Kernel** og blokerer godkendelsen af værtens tilstand.
+
 Hvis forbindelsen afbrydes under en godkendt opstartshandling, kan et senere inventarsvar fra den samme vært afslutte opgaven. Svaret skal matche det registrerede job og opdateringsplanen.
 
 Når opdatereren understøtter det, genereres værtens GRUB-menu fra den installerede version efter den signerede opdatering og før genstarten tilbage til normal drift. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
@@ -113,6 +115,8 @@ Med `bbhyper-release schedule-node` kan en administrator godkende en klargjort p
 Med **Planlæg til næste genstart** kan en administrator reservere en allerede klargjort plan fra webpanelet. Planlægning og annullering køres som jobs over mTLS. Panelet viser den seneste reservation rapporteret af værten og det efterfølgende installationsresultat. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
 
 Med **Genstart og installér** kan en administrator godkende genstart af den valgte vært i panelet. Værten kontrollerer sine gæsteprocesser og systemd-opgaver og blokerer nye BBHyper-gæstestarter, mens genstarten behandles. [Godkend genstart fra webpanelet](INSTALLATION.md#godkend-genstart-fra-webpanelet)
+
+**Klyngeopdatering** gennemgår en signeret pakke og værternes parathed. Efter godkendelse gemmer BBHyper opgaven, flytter egnede gæster og opdaterer én vært ad gangen. Adgang til nye klyngeplaceringer åbnes igen, efter at værtens helbred er bekræftet, og managements inventar viser den nye opstart. Hele klyngeforløbet afventer en samlet prøve på fysiske værter. [Start en klyngeopdatering](INSTALLATION.md#start-en-klyngeopdatering)
 
 Opdateringscentret viser værtens seneste observation og dens tidspunkt ved hver opstartopgave. Administratoren kan følge opgaven og den aktive reservation på mobil, hvor hver tabelrække vises med sine feltoverskrifter. [Planlæg opdatering fra webpanelet](INSTALLATION.md#planlæg-opdatering-fra-webpanelet)
 
@@ -240,6 +244,12 @@ Under **Gæstenetværk → Fælles portgrupper** kan netværksadministratoren op
 
 Under **Gæstenetværk → Fysiske porte (uplinks)** kan netværksadministratoren forbinde udvalgte VLAN-portgrupper til en dedikeret fysisk Ethernet-port. Forhåndsvisningen viser den konkrete port og ændringen i portgrupper. [Forbind gæstenetværk til en fysisk port](INSTALLATION.md#forbind-gæstenetværk-til-en-fysisk-port)
 
+Netværksfanen viser, om en ændring er i kø, gemt eller kræver handling. Når opgaven er færdig, henter panelet VM’ens aktuelle netkort fra inventaret. Brug **Se opgave** for at åbne detaljerne og **Tilbage** for at vende tilbage til fanen. Brugere uden opgavelæseadgang får bekræftet, at anmodningen er sendt. Hvis en VM skal stoppes, eller en rolle mangler adgang, viser fanen årsagen ved netværksvalget.
+
+Under **Gæstenetværk → Fælles portgrupper** kan netværksadministratoren oprette én portgruppe på op til otte kompatible værter i samme klynge. Alle værter får samme portgruppegeneration på det valgte eksisterende VLAN. Opgaven viser bekræftelsen pr. vært og kan genoptages med samme identitet ved delvis gennemførelse. [Opret en fælles portgruppe](INSTALLATION.md#opret-en-fælles-portgruppe)
+
+Under **Gæstenetværk → Fysiske porte (uplinks)** kan netværksadministratoren forbinde udvalgte VLAN-portgrupper til en dedikeret fysisk Ethernet-port. Forhåndsvisningen viser den konkrete port og ændringen i portgrupper. [Forbind gæstenetværk til en fysisk port](INSTALLATION.md#forbind-gæstenetværk-til-en-fysisk-port)
+
 Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. Oversigten viser gæsteagentens status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** under det ønskede netkort i de avancerede netværksindstillinger og sætte en udgående grænse i kB/s. Open vSwitch installerer grænsen på det valgte netkorts port ved næste start. Værdien 0 fjerner grænsen ved næste start.
@@ -305,6 +315,34 @@ Vælg **Quorumvært** i BBHyper-installationsguiden for at dedikere en separat v
 Et reserveret medlem kan klargøres fra den afsluttede medlemsopgave. Destinationsværten danner sine egne nøgler, og certifikatadministratoren underskriver de offentlige anmodninger på sin signeringsmaskine. BBHyper afslutter opgaven, når den kørende tjeneste bekræfter det reserverede medlems-id. [Klargør et reserveret medlem](INSTALLATION.md#klargør-et-reserveret-medlem-fra-panelet)
 
 Efter bekræftet fencing kan destinationsværten starte en overtaget BIOS-VM fra dens oprindelige OpenZFS-volumen. Aktiveringen kontrollerer definitionens revision, lageridentitet og quorumets ejerskab og bekræfter resultatet gennem QEMU. [Start den overtagne VM](INSTALLATION.md#start-den-overtagne-vm)
+
+Ved liveflytning klargør destinationsværten en QEMU-proces i venteposition. Kilden bekræfter, at overførslen er klar til de sidste data, før quorum lukker for annullering. Kilden gennemfører derefter overførslen, og destinationen får først ejerskab efter bekræftet stop af kildeprocessen. Ved annullering frigiver quorum reservationen, når kilden har stoppet overførslen og destinationen har ryddet modtageren op. Prøverne kører med isolerede KVM-processer. Validering mellem fysiske værter afventer. [KVM-prøve for liveflytning](TESTING.md)
+
+Værtsagentens interne API kan udføre migrationstrinnene med controllerens klientcertifikat og værtens adgangstoken. Kilden læser selv den reserverede VM-revision og registrerer den aktive systemd-opstart og QEMU-proces, før den svarer. Et genforsøg kan hente samme konfiguration, mens overførslen er i gang. Hvert trin kontrollerer vært og migrations-id, og klienten kontrollerer kvitteringens tilhørsforhold. Det samlede migrationsjob og forbindelsen til dataoverførslen er under udvikling. [Prøver for værtsagent og KVM](TESTING.md)
+
+Værtsagenten opretter migrationsnøglen for den reserverede QEMU-proces, gemmer den i et root-beskyttet område under `/run` og sender den offentlige certifikatanmodning over mTLS. Den samme proces får samme anmodning ved genforsøg. BBHyper udsteder to kortlivede certifikater fra en CA til den ene flytning. Prøverne bruger certifikaterne direkte i QEMU. Det samlede migrationsjob og forbindelsen mellem fysiske værter afventer. [TLS-prøve for liveflytning](TESTING.md#qemu-overdragelse-af-en-skrivende-gæst)
+
+Compute-motoren kan overdrage en tilsluttet TCP-forbindelse til den reserverede QEMU-proces gennem den lokale QMP-socket. Begge certifikater kontrolleres mod deres VM-opstart. De lokale certifikatfiler kan læses af bruger-id’et for den verificerede QEMU-proces og fjernes, når overdragelsen svarer. [Prøver for overdragelse af forbindelsen](TESTING.md#qemu-overdragelse-af-en-skrivende-gæst)
+
+Ved direkte overførsel lytter destinationen på den valgte IPv4- eller IPv6-adresse og godkender én forbindelse fra den reserverede kildeadresse. Kilden og destinationen beviser, at de begge har den kortlivede adgangshemmelighed for samme flytning, før QEMU tager over med gensidig TLS. Aktivering fra administrationspanelet afventer. [Prøve af direkte TCP-forbindelse](TESTING.md#qemu-overdragelse-af-en-skrivende-gæst)
+
+Controlleren kan over mTLS klargøre destinationens modtager, bede kilden forbinde og se forbindelsens status på hver vært. Værtsagenten fortsætter samme forsøg, hvis et HTTP-svar går tabt, og genbruger den aktive modtager og kildeforbindelse. Efter en agentgenstart kan controlleren mangle agentens seneste forbindelsesstatus og skal afstemme med QEMU og quorum. [Prøver for værtsagent og KVM](TESTING.md)
+
+Controlleren kan genoptage samme liveflytning fra de gemte trin i PostgreSQL. Den gemmer certifikatparret før netværksstart og bekræfter quorums nye skriveejer, før destinationen fortsætter. Kun jobarbejderen med en aktiv lease kan gemme næste trin. En uafklaret overførsel kan genoptages med samme migrations-id. [Controllerens genoptagelsesprøver](TESTING.md)
+
+Åbn **Flyt VM** i VM’ens handlingsmenu, kontrollér en destinationsvært, og vælg **Flyt hertil**. Panelet beder om en bekræftelse og opretter derefter opgaven. Serveren kontrollerer CPU-profilen, systemdisken, portgrupperne og forbindelsen igen og kræver, at planen stadig matcher det, du har bekræftet. Quorum reserverer flytningen, når begge værtsopstarter fortsat er bekræftet, og kildeværten ejer VM’en. **Opgaver** viser kilde, destination og bekræftede trin. Vælg **Afbryd flytning**, så længe overdragelsen kan afbrydes. Opgaven viser, når afbrydelsen er bekræftet. Ved manglende svar kan du genoptage afbrydelsen fra samme opgave. En samlet prøve mellem fysiske værter afventer. [Klargør controllerens quorumadgang](INSTALLATION.md#klargør-quorumadgang-til-liveflytning-i-testmiljøet)
+
+Registrér den stoppede VM under **Flyttemål**, og følg registreringen i **Opgaver**. Quorum gemmer den bekræftede værtsopstart og opgavens kvittering i samme registrering. Ved et mistet svar kan opgaven genfinde kvitteringen efter en værtsgenstart. Hvis VM’en stadig tilhører en tidligere opstart, viser **Flyttemål**, at klyngen skal bekræfte en sikker overtagelse. Vælg **Flyt VM** for at kontrollere en destination og følge flytningen i **Opgaver**. Hvis systemdisken ikke kan tilgås fra begge værter, kan BBHyper vælge en OpenZFS-pulje, som opfylder lagerkravene. Panelet viser puljen før godkendelsen, og arbejderen gemmer reservationen, før den klargør VM’en på destinationen. [Registrér en VM’s første klyngeejer](INSTALLATION.md#registrér-en-vms-første-klyngeejer)
+
+Ved en planlagt genstart bevarer værten bevis for, at gæsterne var stoppet, mens gæsteopstart var spærret. Agenten knytter beviset til genstartsopgaven og den efterfølgende Linux-opstart. For en offlineopdatering afventer agenten den afsluttede installation og den normale opstart. **Start VM** kan derefter registrere den nye værtsopstart i quorum og starte den stoppede VM på samme vært. En aktiv HA-plan følger ejerskiftet, når værtsagenten kan bekræfte den godkendte VM-konfiguration. Destinationerne skal bekræfte den nye konfigurationsrevision, inden de kan overtage gennem HA. Hvis klyngen allerede har reserveret VM’en til en anden vært, afventer **Start VM** overdragelsen. [Prøver for planlagt værtsgenstart](TESTING.md)
+
+BBHyper kopierer systemdisken over gensidig TLS og begynder hukommelsesoverførslen, når diskene er synkroniseret. Destinationen gemmer en signeret diskbekræftelse for den ventende QEMU-proces. Kilden bekræfter den før stop, og destinationen tager det samme disk-GUID i brug efter quorumets ejerskifte. Acceptprøven bruger panelets API til at måle, hvor længe en test-VM med aktiv disk-I/O afventer næste skrivning. Den samlede kørsel mellem to fysiske værter afventer. [Acceptprøven for liveflytning](TESTING.md#acceptprøve-for-liveflytning-på-to-værter)
+
+Ved liveflytning af standardmodellen `qemu64` læser BBHyper CPU-identitet, CPUID-funktioner, versioneret Q35-maskintype og TSC-frekvens fra den kørende KVM-VM. Destinationen prøvestarter samme profil i en pauset QEMU uden gæstekode, diske eller netkort. Den egentlige modtager bruger den samme maskintype og frekvens og kontrolleres igen, før den melder klar. VM’er med nested virtualisering eller softwareemulering får et særskilt afslag. [QEMU’s CPU-modeldokumentation](https://www.qemu.org/docs/master/system/qemu-cpu-models.html)
+
+Vælg de to værters forbindelser under **Netværk → Migrationsnet**. Panelet henter hver værts eksisterende adresser, VLAN og MTU. Under **Flyttemål** kontrollerer værterne valget med en kort autentificeret TCP-forbindelse. Flyttejobbet gemmer de kontrollerede interfaceoplysninger og bekræfter dem igen før overførslen. [Konfigurér det dedikerede migrationsnet](INSTALLATION.md#konfigurér-det-dedikerede-migrationsnet)
+
+Hvis VM’en bruger en BBHyper-styret fysisk gæsteport, kontrollerer **Flyttemål** også gæsteforbindelsen på begge værter. Det relevante VLAN, portgruppens generation, porten i den virtuelle switch og fysisk link skal være bekræftet. Panelet viser, hvilken vært der skal kontrolleres under **Netværk**. Flyttejobbet gentager kontrollen ved klargøring.
 
 HA kan registrere værters Linux-boot-id med leases i quorum. Hver vært holder sin egen lease aktiv, så en udløbet lease kan skelnes fra en mislykket quorumaflæsning. [Registrér værtens heartbeat](INSTALLATION.md#registrér-værters-heartbeat-i-quorum)
 

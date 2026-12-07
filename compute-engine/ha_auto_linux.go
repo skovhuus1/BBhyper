@@ -17,9 +17,10 @@ import (
 const haFailoverLock = "/run/bbhyper-ha-failover"
 
 type haFailoverWork struct {
-	vm          cluster.VM
-	approvalID  string
-	reservation cluster.Handoff
+	vm                 cluster.VM
+	approvalID         string
+	definitionRevision string
+	reservation        cluster.Handoff
 }
 
 func EnableLocalHAFailover(ctx context.Context) error {
@@ -109,7 +110,11 @@ func automaticHAWork(snapshot cluster.HAOutageSnapshot, node cluster.NodeBoot) [
 		if policy.Plan == nil || !policy.Plan.Automatic || !slices.Contains(outage.PresentDestinations, node) {
 			continue
 		}
-		work = append(work, haFailoverWork{vm: policy.VM, approvalID: policy.OperationID})
+		item := haFailoverWork{vm: policy.VM, approvalID: policy.OperationID}
+		if policy.Plan.Staging != nil {
+			item.definitionRevision = policy.Plan.DefinitionRevision
+		}
+		work = append(work, item)
 	}
 	return work
 }
@@ -119,7 +124,8 @@ func applyAutomaticHA(ctx context.Context, node cluster.NodeBoot, work haFailove
 	if err != nil {
 		return nil, err
 	}
-	if report.Destination != node || report.ApprovalID != work.approvalID {
+	if report.Destination != node || report.ApprovalID != work.approvalID ||
+		(work.definitionRevision != "" && report.DefinitionRevision != work.definitionRevision) {
 		return nil, cluster.ErrHAProtectionConflict
 	}
 	if work.reservation.Destination.NodeID != node.NodeID {
@@ -133,10 +139,11 @@ func applyAutomaticHA(ctx context.Context, node cluster.NodeBoot, work haFailove
 	}
 	id := work.reservation.ID
 	if id == "" {
-		id = automaticHAHandoffID(work.vm, work.approvalID)
+		id = automaticHAHandoffID(work.vm, work.approvalID, work.definitionRevision)
 	}
 	result, err := RecoverApprovedVM(ctx, HAFailoverRecovery{
 		VM: work.vm, ApprovalID: work.approvalID, HandoffID: id, RequirePlacement: true, automatic: true,
+		expectedRevision: report.DefinitionRevision,
 	})
 	if err != nil {
 		return nil, err
@@ -144,8 +151,12 @@ func applyAutomaticHA(ctx context.Context, node cluster.NodeBoot, work haFailove
 	return &result, nil
 }
 
-func automaticHAHandoffID(vm cluster.VM, approvalID string) string {
-	digest := sha256.Sum256([]byte("bbhyper-ha-failover/v1/" + vm.ClusterID + "/" + vm.ID + "/" + approvalID))
+func automaticHAHandoffID(vm cluster.VM, approvalID, revision string) string {
+	key := "bbhyper-ha-failover/v1/" + vm.ClusterID + "/" + vm.ID + "/" + approvalID
+	if revision != "" {
+		key += "/" + revision
+	}
+	digest := sha256.Sum256([]byte(key))
 	digest[6] = 0x80 | digest[6]&0x0f
 	digest[8] = 0x80 | digest[8]&0x3f
 	return fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])

@@ -9,7 +9,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +20,9 @@ import (
 func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *OwnershipStore, hold QuorumRecoveryHold, former Claim) {
 	t.Helper()
 	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
 	first := RecoveryWriter{NodeID: former.Owner.NodeID, SystemUUID: fixtureID(540)}
 	second := RecoveryWriter{NodeID: fixtureID(541), SystemUUID: fixtureID(542)}
 	inspector := NodeBoot{NodeID: fixtureID(543), BootID: fixtureID(544)}
@@ -71,7 +76,7 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	if _, err := store.attestQuorumIsolation(ctx, missing, inspector, operation, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) || requests.Load() != 0 {
 		t.Fatalf("omitting the archived writer reached hardware verification: %v, requests=%d", err, requests.Load())
 	}
-	if _, err := store.attestQuorumIsolation(ctx, inventory, inspector, operation, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+	if _, err := store.attestQuorumIsolation(ctx, inventory, inspector, operation, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) || !strings.Contains(err.Error(), "is On") {
 		t.Fatalf("accepted an independently listed but powered-on writer: %v", err)
 	}
 	secondPoweredOff.Store(true)
@@ -82,7 +87,7 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	secondRestoreAlwaysOff.Store(true)
 	mismatch := inventory
 	mismatch.RetiredWriters = []RecoveryWriter{first, {NodeID: second.NodeID, SystemUUID: fixtureID(546)}}
-	if _, err := store.attestQuorumIsolation(ctx, mismatch, inspector, operation, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) {
+	if _, err := store.attestQuorumIsolation(ctx, mismatch, inspector, operation, verify); !errors.Is(err, ErrQuorumRecoveryIsolation) || !strings.Contains(err.Error(), "physical system UUID changed") {
 		t.Fatalf("accepted a different physical writer: %v", err)
 	}
 

@@ -7,6 +7,7 @@ const VMExportDirectory = "/var/lib/bbhyper/vm-exports"
 var (
 	ErrExportChanged     = errors.New("the VM definition or disk changed")
 	ErrExportTPM         = errors.New("portable OVA export of a VM with TPM state is unavailable")
+	ErrExportDataDisks   = errors.New("portable OVA export of a VM with data disks is unavailable")
 	ErrExportSource      = errors.New("the VM has no provisioned system disk")
 	ErrExportConflict    = errors.New("export identifier is already registered for another request")
 	ErrExportUnavailable = errors.New("VM export is unavailable on this host")
@@ -57,7 +58,7 @@ func (status VMExportStatus) Valid() bool {
 
 func ValidVMExportError(code string) bool {
 	switch code {
-	case "vm_export_unavailable", "vm_export_conflict", "vm_export_failed", "vm_export_tpm", "vm_export_no_disk",
+	case "vm_export_unavailable", "vm_export_conflict", "vm_export_failed", "vm_export_tpm", "vm_export_no_disk", "vm_export_data_disks",
 		"vm_export_active", "vm_revision_changed", "vm_disk_capacity", "vm_not_found":
 		return true
 	default:

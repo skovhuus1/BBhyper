@@ -24,8 +24,10 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.NetworkRateOnly || input.NetworkEgressKBps != nil || input.NetworkPolicyOnly || input.GuestPolicy != nil ||
-		input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0 {
-		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use network management to change the VM network policy or outbound rate.")
+		input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0 || input.NetworkHotplug != nil || input.LiveNetworkAdapter != nil ||
+		input.CPUHotplugCapacity != nil || input.LiveVCPUs != nil || input.MemoryHotplugCapacityMiB != nil || input.LiveMemoryMiB != nil ||
+		input.DataDiskController != nil || input.DataDiskGiB != nil {
+		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use the dedicated network or hardware expansion request.")
 		return
 	}
 	if input.MemoryTargetMiB != nil && input.NetworkVLAN != nil {
@@ -68,6 +70,81 @@ func (s *Server) editVMAdditionalNetworkAdapters(w http.ResponseWriter, r *http.
 	s.writeVMEditResult(w, job, err)
 }
 
+func (s *Server) editVMNetworkHotplug(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.edit")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID       string          `json:"id"`
+		Revision string          `json:"revision"`
+		Enabled  *bool           `json:"enabled"`
+		Adapter  *network.VMPort `json:"adapter"`
+	}
+	if !decodeBody(w, r, &input, 2048) {
+		return
+	}
+	if (input.Enabled == nil) == (input.Adapter == nil) {
+		s.writeVMEditResult(w, jobs.Job{}, jobs.ErrInvalid)
+		return
+	}
+	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
+			Revision: input.Revision, NetworkHotplug: input.Enabled, LiveNetworkAdapter: input.Adapter,
+		}})
+	s.writeVMEditResult(w, job, err)
+}
+
+func (s *Server) editVMCPUHotplug(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.edit")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID       string `json:"id"`
+		Revision string `json:"revision"`
+		Capacity *uint  `json:"capacity"`
+		VCPUs    *uint  `json:"vcpus"`
+	}
+	if !decodeBody(w, r, &input, 1024) {
+		return
+	}
+	if (input.Capacity == nil) == (input.VCPUs == nil) {
+		s.writeVMEditResult(w, jobs.Job{}, jobs.ErrInvalid)
+		return
+	}
+	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
+			Revision: input.Revision, CPUHotplugCapacity: input.Capacity, LiveVCPUs: input.VCPUs,
+		}})
+	s.writeVMEditResult(w, job, err)
+}
+
+func (s *Server) editVMMemoryHotplug(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.edit")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID          string  `json:"id"`
+		Revision    string  `json:"revision"`
+		CapacityMiB *uint64 `json:"capacityMiB"`
+		MemoryMiB   *uint64 `json:"memoryMiB"`
+	}
+	if !decodeBody(w, r, &input, 1024) {
+		return
+	}
+	if (input.CapacityMiB == nil) == (input.MemoryMiB == nil) {
+		s.writeVMEditResult(w, jobs.Job{}, jobs.ErrInvalid)
+		return
+	}
+	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
+			Revision: input.Revision, MemoryHotplugCapacityMiB: input.CapacityMiB, LiveMemoryMiB: input.MemoryMiB,
+		}})
+	s.writeVMEditResult(w, job, err)
+}
+
 func (s *Server) editVMNetworkRate(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, jobs.NetworkRatePermission)
 	if !ok {
@@ -85,6 +162,31 @@ func (s *Server) editVMNetworkRate(w http.ResponseWriter, r *http.Request) {
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
 			Revision: input.Revision, NetworkAdapterSlot: input.Slot, NetworkRateOnly: true, NetworkEgressKBps: input.Rate,
+		}})
+	s.writeVMEditResult(w, job, err)
+}
+
+func (s *Server) editVMDataDisks(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.edit")
+	if !ok {
+		return
+	}
+	var input struct {
+		ID         string  `json:"id"`
+		Revision   string  `json:"revision"`
+		Controller *bool   `json:"controller"`
+		DiskGiB    *uint64 `json:"diskGiB"`
+	}
+	if !decodeBody(w, r, &input, 1024) {
+		return
+	}
+	if (input.Controller == nil) == (input.DiskGiB == nil) {
+		s.writeVMEditResult(w, jobs.Job{}, jobs.ErrInvalid)
+		return
+	}
+	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
+			Revision: input.Revision, DataDiskController: input.Controller, DataDiskGiB: input.DiskGiB,
 		}})
 	s.writeVMEditResult(w, job, err)
 }
@@ -121,6 +223,8 @@ func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err erro
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Check the requested VM configuration and revision.")
 	case errors.Is(err, jobs.ErrNetworkRatePermission):
 		writeError(w, http.StatusForbidden, "forbidden", "Permission to manage VM networks is required.")
+	case errors.Is(err, jobs.ErrDataDiskPermission):
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to allocate VM disk capacity is required.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_not_found", "The VM was not found.")
 	case errors.Is(err, jobs.ErrConflict):

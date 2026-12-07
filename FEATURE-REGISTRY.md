@@ -244,12 +244,17 @@ CPU- og RAM-reservationer, prioritering og grænser.
 
 Tilføj CPU, RAM, NIC og diske under drift, hvor understøttet.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — KVM har bekræftet vCPU, RAM, netkort og to datadiske i samme Linux-opstart. Der afventes en samlet prøve gennem panelet på en installeret vært.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Gæste-OS, virtuel maskintype og enheder med den enkelte hotplugfunktion
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/13)
+- Verifikationsbevis — Debian 13 på Gamer-PC’ens KVM registrerede et VirtIO-netkort på en reserveret PCIe-port uden at ændre gæstens opstarts-id. QEMU afviste samme handling på Q35-rodbussen.
+- Verifikationsbevis — Dansk desktop og engelsk mobil sendte klargøring og live-tilslutning for første og ekstra netkort til test-API’et. Browseren viste de tilknyttede VLAN efter opgaven.
+- Verifikationsbevis — Installeret QEMU-vært bekræftede live-tilslutning til to VLAN med samme proces. Samme job blev bekræftet igen efter genforsøg og genstart.
+- Verifikationsbevis — Gamer-PC’ens KVM-prøve tilføjede to CPU’er til en Debian-baseret Linux-gæst med samme opstarts-id. En ny VM-opstart havde samme gemte kapacitet.
+- Verifikationsbevis — På gamer-pc’en registrerede samme kørende Linux-gæst to ekstra vCPU’er, 128 MiB ekstra RAM, et VirtIO-netkort og to SCSI-datadiske med uændret opstarts-id. Værten rapporterede begge diske som tilsluttet. Gæsten læste begge diskskrivninger efter en kold opstart. QEMU afviste netkortet på Q35-rodbussen. [Samlet hotplug-prøve](https://github.com/skovhuus1/BBhyper/pull/341)
 
 **Acceptkriterier**
 
@@ -1352,12 +1357,16 @@ Krypteret backup til anden lokation.
 
 Backup af hele platformens konfiguration.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Daglig krypteret backup til et registreret lokalt mål og offline-klargøring er afprøvet. Eksterne metadata-mål og genaktivering på en geninstalleret vært afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Tilgængelige metadata, krypteret backup og uafhængig gendannelsesvej
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/69)
+- Verifikationsbevis — På gamer-pc’en gendannede den native prøve et verificeret, krypteret PostgreSQL-udtræk på en separat PostgreSQL 17-instans og bekræftede den samme VM-lagerkobling og adgangspolitik.
+- Verifikationsbevis — Prøverne afviste en forkert checksum og et beskadiget arkiv, holdt gendannelsesfiler private og bevarede en tidligere backup ved en afbrydelse.
+- Verifikationsbevis — Gamer-pc’en verificerede en atomisk publiceret generation med arkiv og kvittering på et lokalt backupmål. Genforsøg med samme id genbrugte generationen, og et forsøg over målets grænse efterlod den tidligere backup intakt.
+- Verifikationsbevis — På gamer-pc’en startede en rigtig systemd-timer backupen på et registreret mål. Da målet var optaget, prøvede systemd igen. En gentagelse samme UTC-dag genbrugte den verificerede generation, og VM-definitionen blev gendannet fra den krypterede kopi.
 
 **Acceptkriterier**
 

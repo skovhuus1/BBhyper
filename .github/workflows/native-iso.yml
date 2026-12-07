@@ -69,9 +69,20 @@ jobs:
       - name: Afprøv QEMU og QMP
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils bubblewrap busybox-static cpio dosfstools e2fsprogs grub-pc-bin mtools ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools tesseract-ocr tesseract-ocr-eng xorriso zstd
+          sudo apt-get install -y --no-install-recommends binutils bubblewrap busybox-static cpio dosfstools e2fsprogs grub-pc-bin mtools ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools swtpm tesseract-ocr tesseract-ocr-eng xorriso zstd
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
           sudo env BBHYPER_TEST_RESTORE_MAPPED_ADAPTERS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeBackupRestoreMappedAdapters$'
+          if [[ -f /etc/apparmor.d/usr.bin.swtpm && -r /sys/module/apparmor/parameters/enabled ]] &&
+            [[ $(< /sys/module/apparmor/parameters/enabled) == Y ]]; then
+            sudo install -d /etc/apparmor.d/local
+            sudo tee -a /etc/apparmor.d/local/usr.bin.swtpm >/dev/null <<'RULES'
+          owner /run/bbhyper-guest-*/tpm.sock rw,
+          owner /tmp/TestNativeVMBackup[0-9]*/**/tpm/ rw,
+          owner /tmp/TestNativeVMBackup[0-9]*/**/tpm/** rwk,
+          RULES
+            sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
+          fi
+          sudo env BBHYPER_TEST_VM_BACKUP_DISPOSABLE=1 BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(VMBackup|VMDataDiskSystemdOwner)$'
           sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
@@ -158,15 +169,28 @@ jobs:
         run: |
           sudo env BBHYPER_TEST_MEMORY_BALLOON=1 bash tests/build-console-guest.sh .bbhyper-build/balloon-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_MEMORY_BALLOON_ISO="$PWD/.bbhyper-build/balloon-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeMemoryBalloon$'
+      - name: Tilføj vCPU og RAM under drift, og genstart med den gemte konfiguration
+        run: |
+          sudo env BBHYPER_TEST_CPU_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/cpu-hotplug .bbhyper-build/image/BBHyper-amd64.iso
+          sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinuz" \
+            BBHYPER_TEST_CPU_HOTPLUG_INITRD="$PWD/.bbhyper-build/cpu-hotplug/guest.img" \
+            .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVM(CPU|Memory)Hotplug$'
+      - name: Tilføj vCPU, RAM, netkort og datadiske til én kørende Linux-gæst
+        run: |
+          sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/data-disk .bbhyper-build/image/BBHyper-amd64.iso
+          sudo env BBHYPER_TEST_DATA_DISK_KERNEL="$PWD/.bbhyper-build/data-disk/vmlinuz" \
+            BBHYPER_TEST_DATA_DISK_INITRD="$PWD/.bbhyper-build/data-disk/guest.img" \
+            .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMDataDiskHotplug$'
       - name: Installér offline og genstart alle værtsroller
         run: |
+          sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/installed-hotplug.iso .bbhyper-build/image/BBHyper-amd64.iso
           minio="$PWD/.bbhyper-build/minio-s3-fixture"
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \
             https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
           printf '%s  %s\n' 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f "$minio" | sha256sum --check
           sudo env BBHYPER_TEST_BOOT_AGENT_GO="$(command -v go)" bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
-            .bbhyper-build/console-guest-debian.iso "$minio"
+            .bbhyper-build/console-guest-debian.iso "$minio" .bbhyper-build/installed-hotplug.iso
       - name: Start RAID 1 fra hvert systemmedlem
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
       - id: image

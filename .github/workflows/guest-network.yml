@@ -57,6 +57,8 @@ jobs:
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-secondary.iso" 10.77.0.3
           BBHYPER_TEST_SECONDARY_ADDRESS=10.77.0.2 BBHYPER_TEST_SECONDARY_PEER=10.77.0.3 \
             bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-dual.iso" 10.76.0.9 10.76.0.3
+          BBHYPER_TEST_HOTPLUG=1 BBHYPER_TEST_SECONDARY_ADDRESS=10.77.0.8 BBHYPER_TEST_SECONDARY_PEER=10.77.0.3 \
+            bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-hotplug.iso" 10.76.0.8 10.76.0.3
           sudo install -m 0644 "$RUNNER_TEMP"/probe-*.iso /var/lib/bbhyper/content/iso/
       - name: Afprøv tilladte IP-adresser og trafikregler på Open vSwitch
         run: |
@@ -68,7 +70,7 @@ jobs:
             -test.v -test.run '^TestNativeGuestUplink$' -test.timeout 60s
       - name: Kontrollér VLAN-trafik, isolation og genstart
         run: |
-          sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 BBHYPER_TEST_NIC_MODELS=1 BBHYPER_TEST_MULTIPLE_NICS=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
+          sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 BBHYPER_TEST_NIC_MODELS=1 BBHYPER_TEST_MULTIPLE_NICS=1 BBHYPER_TEST_HOTPLUG=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
             -test.v -test.run '^TestNativeGuestNetwork$' -test.timeout 8m
       - name: Kontrollér VXLAN mellem to isolerede KVM-miljøer
         run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute

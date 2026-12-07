@@ -190,6 +190,7 @@ export interface Host {
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
+    vmNetworkHotplug?: boolean;
     vmMultipleNetworkAdapters?: boolean;
     vmGuestPolicy?: boolean;
     vmCpuTopology?: boolean;
@@ -199,6 +200,9 @@ export interface Host {
     vmNicModels?: VMNICModel[];
     vmNestedVirtualization?: VMNestedVirtualizationStatus;
     vmMemoryBalloon?: boolean;
+    vmMemoryHotplug?: boolean;
+    vmDataDisks?: boolean;
+    vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string }[];
     portGroupManagement?: boolean;
@@ -243,6 +247,9 @@ export interface Resource {
   diskBytes?: number;
   totalDisk?: number;
   diskAllocatedBytes?: number;
+  dataDisks?: { id: string; slot: number; sizeGiB: number; attached?: boolean }[];
+  dataDiskController?: boolean;
+  clustered?: boolean;
   systemDiskDiscard?: boolean;
   storagePolicy?: VMStorageAssignment;
   systemDiskZfsPoolGuid?: string;
@@ -254,6 +261,7 @@ export interface Resource {
   ubuntuInstallPhase?: string;
   networkVlan?: number;
   additionalNetworkAdapters?: VMAdditionalNetworkAdapter[];
+  networkHotplug?: boolean;
   networkMac?: string;
   networkSwitch?: string;
   networkMtu?: number;
@@ -266,6 +274,10 @@ export interface Resource {
   configurationRevision?: string;
   memoryBalloon?: { minimumMiB: number; targetMiB?: number };
   memoryActualBytes?: number;
+  memoryHotplug?: { baseMiB: number; capacityMiB: number; dimmsMiB?: number[] };
+  installedMemoryMiB?: number;
+  cpuHotplugCapacity?: number;
+  actualVcpus?: number;
   nestedVirtualization?: boolean;
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
@@ -508,6 +520,7 @@ export interface VMEditSettings {
     memoryBalloonMinimumMiB?: number;
     bootOrder?: VMBootOrder;
     cpuTopology?: VMCPUTopology;
+  expectedCpuHotplugCapacity?: number;
     cpuPolicy?: VMCPUPolicy;
     startPolicy?: VMStartPolicy;
     nicModel?: VMNICModel;
@@ -522,7 +535,7 @@ export interface VMEditSettings {
 
 export interface VMEditJob extends JobBase {
   kind: "vm.edit";
-  request: Partial<VMEditSettings> & { vmId: string; revision: string; memoryTargetMiB?: number };
+  request: Partial<VMEditSettings> & { vmId: string; revision: string; memoryTargetMiB?: number; dataDiskGiB?: number; dataDiskController?: boolean };
   result?: { id: string; revision: string };
 }
 export interface VMDiskResizeJob extends JobBase {
@@ -580,7 +593,7 @@ export interface VMDiskLimitsJob extends JobBase {
 export interface VMDeleteJob extends JobBase {
   kind: "vm.delete";
   request: { vmId: string; revision: string; name: string; diskPolicy: "keep" | "delete" };
-  result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string; diskDataset?: string;
+  result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string; diskDataset?: string; dataDiskCount?: number;
     diskVolume?: { poolGuid: string; volumeGuid: string } };
 }
 

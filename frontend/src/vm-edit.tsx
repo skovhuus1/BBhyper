@@ -175,6 +175,10 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       return;
     }
     const vcpus = Number(data.get("vcpus"));
+    if (vm.cpuHotplugCapacity && vcpus > vm.cpuHotplugCapacity) {
+      setFailure(new RequestError(400, "vm_cpu_hotplug_capacity"));
+      return;
+    }
     const memoryMiB = Number(data.get("memoryMiB"));
     const minimum = Number(data.get("memoryBalloonMinimumMiB"));
     if (minimum > memoryMiB) {
@@ -187,7 +191,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       const topology = manualTopology ? {
         sockets: Number(data.get("sockets")), cores: Number(data.get("cores")), threads: Number(data.get("threads")),
       } : automaticTopology;
-      if (manualTopology && topology.sockets * topology.cores * topology.threads !== vcpus) {
+      if (manualTopology && topology.sockets * topology.cores * topology.threads !== (vm.cpuHotplugCapacity || vcpus)) {
         setFailure(new RequestError(400, "invalid_vm_cpu_topology"));
         return;
       }
@@ -234,6 +238,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     }
     void send({ id: crypto.randomUUID(), revision: base.revision, name: String(data.get("name")),
       vcpus, cpuTopology, cpuPolicy, memoryMiB, networkVlan,
+      expectedCpuHotplugCapacity: cpuTopology ? vm.cpuHotplugCapacity : undefined,
       memoryBalloonMinimumMiB: host.capabilities.vmMemoryBalloon && minimum !== (base.memoryBalloonMinimumMiB ?? 0)
         ? minimum : undefined,
       networkGeneration: networkVlan === base.networkVlan ? base.networkGeneration ?? generation : generation,
@@ -259,7 +264,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat) || !stopped || (networkOnly && !!networkBlocked)}>
         {!networkOnly && <>
           <label>{t("Navn", "Name")}<input name="name" defaultValue={base.name} required maxLength={160} /></label>
-          <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} required /></label>
+          <label>vCPU<input name="vcpus" type="number" defaultValue={base.vcpus} min={1} max={vm.cpuHotplugCapacity} required /></label>
           <label>RAM (MiB)<input name="memoryMiB" type="number" defaultValue={base.memoryMiB} min={1} required /></label>
           {host.capabilities.vmMemoryBalloon && <label>
             <span id={memoryLabelID}>{t("Minimum for dynamisk RAM (MiB)", "Dynamic RAM minimum (MiB)")}</span>
@@ -272,7 +277,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
               onChange={event => setManualTopology(event.target.checked)} />{t("Angiv CPU-topologi", "Set CPU topology")}</label>
             {manualTopology && <div className="vm-edit-topology-values">
               <label>{t("Sokler", "Sockets")}<input type="number" name="sockets" min={1} max={65535} defaultValue={base.cpuTopology?.sockets ?? 1} required /></label>
-              <label>{t("Kerner pr. sokkel", "Cores per socket")}<input type="number" name="cores" min={1} max={65535} defaultValue={base.cpuTopology?.cores ?? base.vcpus} required /></label>
+              <label>{t("Kerner pr. sokkel", "Cores per socket")}<input type="number" name="cores" min={1} max={65535} defaultValue={base.cpuTopology?.cores ?? vm.cpuHotplugCapacity ?? base.vcpus} required /></label>
               <label>{t("Tråde pr. kerne", "Threads per core")}<input type="number" name="threads" min={1} max={65535} defaultValue={base.cpuTopology?.threads ?? 1} required /></label>
             </div>}
           </div>}

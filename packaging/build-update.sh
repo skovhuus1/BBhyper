@@ -54,6 +54,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbh-management-gateway.timer" \
     "$stage/etc/systemd/system/bbh-management-gateway.socket" \
     "$stage/etc/systemd/system/bbh-management-gateway@.service" \
+    "$stage/etc/systemd/system/bbh-platform-metadata.service" \
+    "$stage/etc/systemd/system/bbh-platform-metadata.timer" \
     "$stage/usr/lib/bbhyper/bbhyper-management-gateway" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-import.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"

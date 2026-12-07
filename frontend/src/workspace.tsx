@@ -12,9 +12,12 @@ import { VMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkDetails } from "./vm-network-details";
 import { VMSettingsDetails } from "./vm-settings-details";
 import { VMMemoryTarget } from "./vm-memory-target";
+import { VMMemoryHotplug } from "./vm-memory-hotplug";
+import { VMCPUHotplug } from "./vm-cpu-hotplug";
 import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
+import { VMDataDisks } from "./vm-data-disks";
 import { VMStorageMove } from "./vm-storage-move";
 import { VMMigrationDestinations } from "./vm-migration-destinations";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
@@ -532,14 +535,24 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               editAction={canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} hostVMs={hostVMs} csrf={csrf} t={t} onQueued={showJob} initiallyOpen={mode === "configuration"} /> : null}
               memoryAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
-                selected.status === "running" && !selected.paused && selectedHost?.status === "reachable" && selectedHost.capabilities.vmMemoryBalloon ?
-                <VMMemoryTarget key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+                selectedHost?.status === "reachable" ? <>
+                  {selectedHost.capabilities.vmMemoryHotplug &&
+                    <VMMemoryHotplug key={selected.configurationRevision + "/hotplug"} vm={selected} csrf={csrf} t={t} onQueued={showJob} />}
+                  {selectedHost.capabilities.vmMemoryBalloon && selected.status === "running" && !selected.paused &&
+                    <VMMemoryTarget key={selected.configurationRevision + "/balloon"} vm={selected} csrf={csrf} t={t} onQueued={showJob} />}
+                </> : null}
+              cpuAction={mode === "configuration" && canEditVM && csrf && selected?.kind === "vm" && !selected.stale &&
+                selectedHost?.status === "reachable" && selectedHost.capabilities.vmCpuHotplug ?
+                <VMCPUHotplug key={selected.configurationRevision} vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               networkEditAction={mode === "network" && canEditVM && selected?.kind === "vm" && selectedHost?.capabilities.vmEdit ?
                 <VMEdit vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={onNetworkQueued} networkOnly
                   openPortGroups={canManagePortGroups && selectedHost.capabilities.portGroupManagement ?
                     () => openPortGroups(selected) : undefined} /> : undefined}
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+              dataDiskAction={mode === "storage" && selected?.kind === "vm" ?
+                <VMDataDisks vm={selected} host={selectedHost} csrf={canEditVM ? csrf : undefined}
+                  canAllocate={canResizeVMDisk} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
                 <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               storageMoveAction={diskMove && selected && selectedHost ?
@@ -1059,15 +1072,17 @@ function VMWorkspacePanel({ title, children, actions }: { title: string; childre
   </section>;
 }
 
-function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, networkEditAction, exportAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, dataDiskAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
   containerActions?: ReactNode;
   editAction?: ReactNode;
   memoryAction?: ReactNode;
+  cpuAction?: ReactNode;
   networkEditAction?: ReactNode;
   exportAction?: ReactNode;
+  dataDiskAction?: ReactNode;
   resizeDiskAction?: ReactNode;
   storageMoveAction?: ReactNode;
   diskLimitsAction?: ReactNode;
@@ -1130,7 +1145,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
       actions={(exportAction || deleteAction) && <>{exportAction}{deleteAction}</>}>
       <VMSettingsDetails key={resource.hostId + "/" + resource.externalId + "/" + resource.configurationRevision}
         vm={resource} host={host} hostVMs={hostVMs} memory={resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}
-        memoryAction={memoryAction} network={networkLabel} t={t} />
+        memoryAction={memoryAction} cpuAction={cpuAction} network={networkLabel} t={t} />
       {editAction && <div className="vm-workspace-editor">{editAction}</div>}
     </VMWorkspacePanel>;
   }
@@ -1153,6 +1168,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
         <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
         {resource.diskLimits && <DiskLimitValues limits={resource.diskLimits} t={t} />}
       </dl>
+      {dataDiskAction}
       {(resizeDiskAction || storageMoveAction || diskLimitsAction || installationAction) &&
         <div className="vm-workspace-tools">{resizeDiskAction}{storageMoveAction}{diskLimitsAction}{installationAction}</div>}
     </VMWorkspacePanel>;

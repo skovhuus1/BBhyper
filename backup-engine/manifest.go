@@ -16,6 +16,7 @@ const (
 	DiskIndexName    = "disk.index"
 	EFIName          = "efi-vars.fd"
 	TPMDirectory     = "tpm"
+	MaxDataDisks     = 8
 	DiskChunkBytes   = 4 << 20
 	diskChunkRefSize = 32
 )
@@ -69,8 +70,16 @@ func ValidStateName(name string) bool {
 	return stateName.MatchString(name) && name != "." && name != ".."
 }
 
+func DataDiskName(id string) string { return "data-" + id + ".qcow2" }
+
+func ValidDataDiskName(name string) bool {
+	id, prefixed := strings.CutPrefix(name, "data-")
+	id, suffixed := strings.CutSuffix(id, ".qcow2")
+	return prefixed && suffixed && ValidID(id)
+}
+
 func validFileName(name string) bool {
-	if name == DiskName || name == DiskIndexName || name == EFIName {
+	if name == DiskName || name == DiskIndexName || name == EFIName || ValidDataDiskName(name) {
 		return true
 	}
 	leaf, tpm := strings.CutPrefix(name, TPMDirectory+"/")
@@ -80,7 +89,7 @@ func validFileName(name string) bool {
 func (m Manifest) Valid() bool {
 	if (m.Version != Version && m.Version != ChunkedVersion) || !ValidID(m.ID) || !ValidID(m.VMID) || m.CreatedAt.IsZero() ||
 		m.VirtualBytes == 0 || m.VirtualBytes%512 != 0 || len(m.Definition) > 16<<10 || !json.Valid(m.Definition) ||
-		len(m.Files) == 0 || len(m.Files) > 34 {
+		len(m.Files) == 0 || len(m.Files) > 34+MaxDataDisks {
 		return false
 	}
 	if disk := m.ChunkedDisk; disk != nil {
@@ -102,10 +111,17 @@ func (m Manifest) Valid() bool {
 		}
 	}
 	seen := make(map[string]bool, len(m.Files))
+	var dataDisks int
+	var total uint64
+	if m.ChunkedDisk != nil {
+		total = m.ChunkedDisk.StoredBytes
+	}
 	for _, file := range m.Files {
-		if !validFileName(file.Name) || seen[file.Name] || file.Bytes < 0 || !digestPattern.MatchString(file.SHA256) {
+		if !validFileName(file.Name) || seen[file.Name] || file.Bytes < 0 || !digestPattern.MatchString(file.SHA256) ||
+			uint64(file.Bytes) > math.MaxUint64-total {
 			return false
 		}
+		total += uint64(file.Bytes)
 		switch file.Name {
 		case DiskName:
 			if m.Version != Version || file.Bytes == 0 {
@@ -116,7 +132,12 @@ func (m Manifest) Valid() bool {
 				return false
 			}
 		default:
-			if file.Bytes > 16<<20 {
+			if ValidDataDiskName(file.Name) {
+				dataDisks++
+				if file.Bytes == 0 || dataDisks > MaxDataDisks {
+					return false
+				}
+			} else if file.Bytes > 16<<20 {
 				return false
 			}
 		}

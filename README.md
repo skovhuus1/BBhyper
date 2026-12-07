@@ -180,6 +180,8 @@ VM-guiden kan importere en XVA-fil fra XCP-ng med én HVM-gæst, én systemdisk 
 
 Du kan eksportere en stoppet VM til OVA fra webpanelet eller værtskonsollen. Webpanelet følger opgaven og giver adgang til det færdige arkiv og dets SHA-256. Brug **Importér som ny VM** på det færdige job for at oprette en ny VM på eksportværten eller overføre arkivet til en anden kompatibel BBHyper-vært. [Eksportér en VM som OVA](INSTALLATION.md#eksportér-en-vm-som-ova)
 
+På værten kan `bbhyper-compute metadata capture` gemme konfiguration og nøgler i et krypteret arkiv. På en managementvært omfatter arkivet også PostgreSQL-data. På et registreret lokalt eller monteret backupmål publiceres arkiv og kvittering samlet under et generations-id. Aktivér den daglige backup med `bbhyper-compute metadata schedule`. Gendannelsesværten kan verificere arkivet med den oprindelige kvittering og klargøre indholdet i en privat mappe til gennemgang. [Krypteret backup af platformmetadata](INSTALLATION.md#krypteret-backup-af-platformmetadata)
+
 Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stoppede VM’er. En ny VM kan gendannes fra systemdisk, definition og gemt EFI- og vTPM-tilstand, også når management er utilgængeligt. Konsollen kan også gendanne systemdisken som en selvstændig QCOW2-fil eller hente en valgt fil fra et gæstefilsystem i backupen. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
 Backupjob for stoppede QCOW2-gæster læser QEMUs ændringskort med værtens eksisterende QEMU-installation. Motoren genbruger uændrede diskblokke og falder automatisk tilbage til fuld backup, når kortet er ugyldigt. Panelet viser backuptypen i opgavehistorikken og ændringssporingen under VM’ens **Lager**. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
@@ -268,6 +270,8 @@ Under **VM → Indstillinger** kan en stoppet VM vælges til automatisk opstart 
 
 Angiv et positivt **Minimum for dynamisk RAM** ved oprettelse eller på en stoppet VM. Den sædvanlige RAM-værdi er maksimum, og 0 som minimum vælger fast RAM. Efter opstart kan du ændre RAM-målet inden for intervallet under **VM → Indstillinger → VM-grænser**. VirtIO-balloon-driveren i gæsten skal kunne bekræfte ændringen. Panelet viser det gemte mål og den målte tildeling hver for sig. Det gemte mål bruges igen efter en genstart.
 
+På en kompatibel KVM-vært kan du også tilføje virtuelle RAM-moduler til en kørende VM. Gem et **RAM-loft efter næste opstart** på den stoppede VM, og vælg derefter **Udvid RAM** under **VM-grænser**. Værten kontrollerer ledig RAM og klyngens eventuelle HA-budget. Gæste-OS’et skal kunne tage de ekstra RAM-moduler i brug. Den bekræftede tildeling bevares efter næste opstart. [Udvid RAM på en kørende VM](INSTALLATION.md#udvid-ram-på-en-kørende-vm)
+
 Slå **Virtualisering inde i VM’en** til under VM-oprettelsens avancerede indstillinger eller under **VM → Indstillinger** på en stoppet VM. VM’en får værtens CPU-profil ved næste opstart. Værten skal have adgang til KVM, eksponere Intel VT-x eller AMD-V og have nested-funktionen aktiveret i KVM-modulet. Når en VM har funktionen slået til, kræver opstart fortsat en kompatibel vært.
 
 Under **Opstart og nedlukning → Start efter** vælger du de VM’er på samme vært, der skal køre først. Slå automatisk opstart til på dem, hvis værten skal starte hele kæden. Værten tager højde for de valgte VM’ers startforsinkelse. Hvis en nødvendig VM stadig er stoppet efter yderligere 60 sekunder, springes den afhængige start over, og årsagen registreres på værten. Indbyrdes afhængigheder, der danner en cyklus, afvises.
@@ -289,6 +293,8 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 **VM-styring** i inventaret kan starte, lukke ned, sætte på pause og fortsætte en VM. Hård genstart og tvunget stop kræver bekræftelse. En stoppet VM kan få ændret navn, vCPU, RAM og portgruppe. Handlingerne journalføres i **Opgaver** og udføres af BBHypers værtsagent. [Styr virtuelle maskiner](INSTALLATION.md#styr-virtuelle-maskiner)
 
 **Slet VM** fjerner en stoppet VM fra værten og inventaret. Infrastrukturoperatøren kan bevare systemdisken og se dens sti i opgaven. En superadministrator kan vælge at slette disken og den lokale VM-tilstand. Værtsagenten beder systemd om at fjerne VM’ens tilstand og kontrollerer, at den er fjernet. Ved en afbrydelse kan sletteopgaven genoptages med det oprindelige diskvalg. [Slet en virtuel maskine](INSTALLATION.md#slet-en-virtuel-maskine)
+
+**Datadiske** under VM’ens lagerfane tilføjer lokal kapacitet under drift efter klargøring af diskkontrolleren. En kold backup inkluderer VM’ens lokale datadiske. [Tilføj en lokal datadisk](INSTALLATION.md#tilføj-en-lokal-datadisk)
 
 **Udvid systemdisk** giver lager- og superadministratorer adgang til at øge en kørende VM’s lokale QCOW2-disk. Værtsagenten verificerer kapaciteten hos QEMU, før opgaven afsluttes. [Udvid en systemdisk](INSTALLATION.md#udvid-en-systemdisk)
 

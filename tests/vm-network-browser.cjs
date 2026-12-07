@@ -16,9 +16,12 @@ async function check(browser, language, width) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, portGroups: [primary, secondary] } };
+    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
+      kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
+  let firstMemoryAttempt = true;
+  let firstDataDiskAttempt = true;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
@@ -27,21 +30,52 @@ async function check(browser, language, width) {
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "tasks.read"] } });
+        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read"] } });
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
-      if (pathname === endpoint + "/configuration" || pathname === endpoint + "/network-adapters") {
+      if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug", "/data-disks"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const change = request.postDataJSON();
         requests.push(change);
-        if (change.adapters) {
+        if (pathname === endpoint + "/data-disks") {
+          if ("controller" in change) {
+            vm.dataDiskController = change.controller;
+          } else if (vm.status === "running" && firstDataDiskAttempt) {
+            firstDataDiskAttempt = false;
+            return reply({ error: { code: "host_unavailable" } }, 503);
+          } else {
+            const disks = vm.dataDisks ?? (vm.dataDisks = []);
+            disks.push({ id: change.id, slot: disks.length + 1, sizeGiB: change.diskGiB, attached: vm.status === "running" });
+          }
+        } else if (pathname === endpoint + "/memory-hotplug") {
+          if ("capacityMiB" in change) {
+            vm.memoryHotplug = { baseMiB: vm.totalMemory / 2 ** 20, capacityMiB: change.capacityMiB };
+          } else if (firstMemoryAttempt) {
+            firstMemoryAttempt = false;
+            return reply({ error: { code: "host_unavailable" } }, 503);
+          } else {
+            vm.totalMemory = change.memoryMiB * 2 ** 20;
+            vm.installedMemoryMiB = change.memoryMiB;
+          }
+        } else if (pathname === endpoint + "/cpu-hotplug") {
+          if ("capacity" in change) vm.cpuHotplugCapacity = change.capacity;
+          else Object.assign(vm, { cpuCapacity: change.vcpus, actualVcpus: change.vcpus });
+        } else if ("enabled" in change) {
+          vm.networkHotplug = change.enabled;
+        } else if (change.adapter) {
+          if (change.adapter.slot === 0) {
+            Object.assign(vm, { networkVlan: change.adapter.vlan, networkGeneration: change.adapter.generation });
+          } else {
+            vm.additionalNetworkAdapters.push({ ...change.adapter, macAddress: "52:54:00:d6:03:93" });
+          }
+        } else if (change.adapters) {
           vm.additionalNetworkAdapters = change.adapters.map(adapter => ({ ...adapter, macAddress: "52:54:00:d6:03:93" }));
         } else {
           Object.assign(vm, { networkVlan: change.networkVlan, networkGeneration: change.networkGeneration });
         }
-        vm.configurationRevision = gen(String(requests.length));
+        vm.configurationRevision = gen((requests.length % 16).toString(16));
         return reply({ id: change.id }, 202);
       }
       if (pathname.startsWith("/api/v1/jobs/")) return reply({ id: pathname.split("/").at(-1), status: "completed" });
@@ -99,8 +133,153 @@ async function check(browser, language, width) {
     assert.deepEqual(requests[1].adapters.map(({ slot, vlan, generation }) => ({ slot, vlan, generation })),
       [{ slot: 1, vlan: 42, generation: gen("e") }]);
     assert.equal(requests[1].revision, gen("1"));
+
+    await panel.getByRole("button", { name: t("Klargør netkort under drift", "Enable live network attachment") }).click();
+    await panel.getByRole("button", { name: t("Slå netkort under drift fra", "Disable live network attachment") }).waitFor();
+    assert.equal(requests[2].enabled, true);
+    assert.equal(requests[2].revision, gen("2"));
+
+    Object.assign(vm, { status: "running", networkVlan: 0, networkGeneration: undefined, additionalNetworkAdapters: [] });
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+    const attachLive = panel.getByRole("button", { name: t("Tilslut netkort under drift", "Attach adapter live"), exact: true });
+    for (const [slot, vlan, name, generation] of [
+      [0, 20, "Production", gen("c")], [1, 42, "Services replacement", gen("e")],
+    ]) {
+      await attachLive.press("Enter");
+      const liveEditor = panel.getByRole("form", { name: t("Tilslut netkort under drift", "Attach adapter live") + " · VIF #" + slot });
+      assert.equal(await liveEditor.getByRole("combobox").count(), 1);
+      await liveEditor.getByRole("combobox").selectOption({ label: name + " · VLAN " + vlan });
+      await liveEditor.getByRole("button", { name: t("Tilslut netkort", "Attach adapter"), exact: true }).click();
+      await row(slot).getByText(name, { exact: true }).waitFor();
+      assert.deepEqual(requests[3 + slot].adapter, { slot, vlan, generation });
+      assert.equal(requests[3 + slot].revision, gen(String(3 + slot)));
+    }
     const table = panel.getByRole("group", { name: t("Virtuelle netkort", "Virtual network adapters") });
     assert.equal(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    vm.status = "stopped";
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).click();
+    const maximum = t("Maksimalt antal vCPU ved næste start", "Maximum vCPUs at next start");
+    await panel.getByRole("spinbutton", { name: maximum, exact: true }).fill("4");
+    const saveCapacity = page.waitForResponse(response => response.url() === origin + endpoint + "/cpu-hotplug");
+    await panel.getByRole("button", { name: t("Gem vCPU-reservation", "Save vCPU reservation"), exact: true }).click();
+    assert.equal((await saveCapacity).request().postDataJSON().capacity, 4);
+    assert.equal(requests[5].revision, gen("5"));
+
+    vm.status = "running";
+    vm.actualVcpus = 2;
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).click();
+    const target = panel.getByRole("spinbutton", { name: t("Nyt antal vCPU’er", "New vCPU count"), exact: true });
+    assert.equal(await target.getAttribute("min"), "3");
+    assert.equal(await target.getAttribute("max"), "4");
+    await target.fill("4");
+    const addCPUs = page.waitForResponse(response => response.url() === origin + endpoint + "/cpu-hotplug");
+    await panel.getByRole("button", { name: t("Tilføj vCPU’er", "Add vCPUs"), exact: true }).click();
+    assert.equal((await addCPUs).request().postDataJSON().vcpus, 4);
+    assert.equal(requests[6].revision, gen("6"));
+
+    async function openSettings() {
+      await page.reload();
+      await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+      await dialog.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).press("Enter");
+    }
+
+    vm.status = "stopped";
+    await openSettings();
+    const ramLimit = panel.getByRole("spinbutton", { name: t("RAM-loft efter næste opstart (MiB)", "RAM limit after next boot (MiB)"), exact: true });
+    await ramLimit.fill("2560");
+    const ramEndpoint = origin + endpoint + "/memory-hotplug";
+    const saveRAM = page.waitForResponse(response => response.url() === ramEndpoint);
+    await panel.getByRole("button", { name: t("Gem RAM-loft", "Save RAM limit"), exact: true }).click();
+    assert.equal((await saveRAM).status(), 202);
+    assert.equal(requests[7].capacityMiB, 2560);
+    assert.equal(requests[7].revision, gen("7"));
+
+    vm.status = "running";
+    await openSettings();
+    const expand = panel.getByRole("button", { name: t("Udvid RAM", "Expand RAM"), exact: true });
+    await panel.getByText(t("Værten har endnu ikke bekræftet den indstillede RAM. Se status under Opgaver.",
+      "The host has yet to confirm the configured RAM. Check Tasks for the status."), { exact: true }).waitFor();
+    assert.equal(await expand.count(), 0);
+
+    vm.installedMemoryMiB = 2048;
+    await openSettings();
+    const ramTarget = panel.getByRole("spinbutton", { name: t("Ny samlet RAM (MiB)", "New total RAM (MiB)"), exact: true });
+    assert.equal(await ramTarget.getAttribute("step"), "128");
+    assert.equal(await ramTarget.getAttribute("max"), "2560");
+    assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    await ramTarget.fill("2304");
+    await expand.press("Enter");
+    const retry = panel.getByRole("button", { name: t("Prøv igen", "Retry"), exact: true });
+    await retry.waitFor();
+    const retryResult = page.waitForResponse(response => response.url() === ramEndpoint);
+    await retry.click();
+    assert.equal((await retryResult).status(), 202);
+    assert.equal(requests[8].memoryMiB, 2304);
+    assert.equal(requests[8].revision, gen("8"));
+    assert.deepEqual(requests[9], requests[8]);
+    await openSettings();
+    assert.equal(await ramTarget.inputValue(), "2432");
+    async function openStorage() {
+      await page.reload();
+      await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+      await dialog.getByRole("tab", { name: t("Lager", "Storage"), exact: true }).press("Enter");
+    }
+    const diskEndpoint = origin + endpoint + "/data-disks";
+    const diskSection = panel.getByRole("region", { name: t("Datadiske", "Data disks") });
+    const newDiskSize = diskSection.getByRole("spinbutton", { name: t("Datadiskens kapacitet (GiB)", "Data disk capacity (GiB)"), exact: true });
+    const prepareDisks = diskSection.getByRole("button", { name: t("Klargør live-tilslutning", "Prepare live attachment"), exact: true });
+    const addDisk = diskSection.getByRole("button", { name: t("Tilføj datadisk", "Add data disk"), exact: true });
+    await openStorage();
+    await diskSection.getByText(t("Stop VM’en for at klargøre live-tilslutning eller tilføje en datadisk.",
+      "Stop the VM to prepare live attachment or add a data disk."), { exact: true }).waitFor();
+    assert.equal(await addDisk.count(), 0);
+
+    vm.status = "stopped";
+    vm.ubuntuInstallPhase = "verified";
+    await openStorage();
+    const prepareResult = page.waitForResponse(response => response.url() === diskEndpoint);
+    await prepareDisks.press("Enter");
+    assert.equal((await prepareResult).status(), 202);
+    assert.deepEqual(requests[10], { id: requests[10].id, revision: gen("a"), controller: true });
+
+    await openStorage();
+    await newDiskSize.fill("12");
+    const addAtBoot = page.waitForResponse(response => response.url() === diskEndpoint);
+    await addDisk.press("Enter");
+    assert.equal((await addAtBoot).status(), 202);
+    assert.deepEqual(requests[11], { id: requests[11].id, revision: gen("b"), diskGiB: 12 });
+    await openStorage();
+    await diskSection.getByText(t("Tilsluttes ved opstart", "Attaches at boot"), { exact: true }).waitFor();
+
+    vm.status = "running";
+    vm.dataDisks[0].attached = true;
+    await openStorage();
+    await newDiskSize.fill("20");
+    await addDisk.press("Enter");
+    const retryDisk = diskSection.getByRole("button", { name: t("Prøv samme anmodning igen", "Retry the same request"), exact: true });
+    await retryDisk.waitFor();
+    const diskResult = page.waitForResponse(response => response.url() === diskEndpoint);
+    await retryDisk.press("Enter");
+    assert.equal((await diskResult).status(), 202);
+    assert.deepEqual(requests[12], { id: requests[12].id, revision: gen("c"), diskGiB: 20 });
+    assert.deepEqual(requests[13], requests[12]);
+    await openStorage();
+    const secondDisk = diskSection.getByRole("listitem").filter({ hasText: t("Datadisk", "Data disk") + " 2" });
+    await secondDisk.getByText(t("Tilsluttet", "Attached"), { exact: true }).waitFor();
+    assert.equal(await secondDisk.getByText("20 GiB", { exact: true }).count(), 1);
+    assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+
+    vm.clustered = true;
+    await openStorage();
+    await diskSection.getByText(t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.",
+      "Local data disks can be added to VMs with local ownership."), { exact: true }).waitFor();
+    assert.equal(await addDisk.count(), 0);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

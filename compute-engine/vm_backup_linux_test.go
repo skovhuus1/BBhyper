@@ -57,6 +57,16 @@ func TestNativeVMBackup(t *testing.T) {
 		t.Fatalf("a running VM was accepted for cold backup: %v", err)
 	}
 	stop()
+	data := VMDataDisk{ID: NewID(), Slot: 2, SizeGiB: 1}
+	original.DataDiskController = true
+	original, err = attachLocalVMDataDisk(ctx, definitions, storage, "", original, data, "stopped")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataPath := filepath.Join(state(original.ID), data.fileName())
+	if output, err := exec.CommandContext(ctx, "/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 90 0 512", dataPath).CombinedOutput(); err != nil {
+		t.Fatalf("seed the managed data disk: %v: %s", err, output)
+	}
 	if list, err := repository.List(); err != nil || len(list) != 0 {
 		t.Fatalf("a rejected backup was published: %d points, %v", len(list), err)
 	}
@@ -89,6 +99,9 @@ func TestNativeVMBackup(t *testing.T) {
 		t.Fatalf("an interrupted backup affected an existing point: %d points, %v", len(list), err)
 	}
 	expected := backupRestorePoint(t, repository, pointID)
+	if !backupDataDisksMatch(original.DataDisks, expected.Manifest.Files) {
+		t.Fatal("the recovery point did not include the new data disk")
+	}
 	if err := expected.Verify(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +151,15 @@ func TestNativeVMBackup(t *testing.T) {
 	if actual, err := restoreLocalVMBackup(ctx, expected, restore, definitions, storage, ""); err != nil || actual != guest {
 		t.Fatalf("restore retry: %+v, %v", actual, err)
 	}
+	restoredData := guest.DataDisks[data.Slot-1]
+	if !guest.DataDiskController || restoredData.ID == data.ID || restoredData.Slot != data.Slot || restoredData.SizeGiB != data.SizeGiB {
+		t.Fatalf("the restored VM lost its data disk configuration: %+v", restoredData)
+	}
+	output, err := exec.CommandContext(ctx, imageTool, "compare", "-f", "qcow2", "-F", "qcow2",
+		dataPath, filepath.Join(state(guest.ID), restoredData.fileName())).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the restored data disk differed from the original: %v: %s", err, output)
+	}
 	for _, id := range []string{original.ID, guest.ID} {
 		if output, err := exec.CommandContext(ctx, imageTool, "compare", "-f", "raw", "-F", "qcow2",
 			raw, filepath.Join(state(id), backup.DiskName)).CombinedOutput(); err != nil {
@@ -146,11 +168,19 @@ func TestNativeVMBackup(t *testing.T) {
 	}
 	socket, stopRestored := startBackupTestVM(t, ctx, guest, state(guest.ID), media)
 	awaitGuestSerial(t, ctx, serialSocketForMonitor(socket))
+	if observed, err := observeLiveDataDisk(ctx, socket, restoredData); err != nil || !observed.attached {
+		t.Fatalf("VM startup did not reattach the restored data disk: %+v, %v", observed, err)
+	}
 	stopRestored()
 
-	for _, name := range []string{backup.DiskName, "manifest.json"} {
+	for _, name := range []string{data.fileName(), backup.DiskName, "manifest.json"} {
 		file, err := os.OpenFile(filepath.Join(archive, pointID, name), os.O_RDWR, 0)
 		if err != nil {
+			t.Fatal(err)
+		}
+		var originalByte [1]byte
+		if _, err := file.ReadAt(originalByte[:], 0); err != nil {
+			file.Close()
 			t.Fatal(err)
 		}
 		if _, err := file.WriteAt([]byte{0}, 0); err != nil {
@@ -158,7 +188,23 @@ func TestNativeVMBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 		file.Close()
-		if name == backup.DiskName {
+		if name == data.fileName() {
+			badVM := NewID()
+			if _, err := restoreLocalVMBackup(ctx, expected, BackupRestoreOptions{VMID: badVM}, definitions, storage, ""); !errors.Is(err, backup.ErrIntegrity) {
+				t.Fatalf("restore accepted a damaged data disk: %v", err)
+			}
+			if _, err := Load(definitions, badVM); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a damaged data disk left a published VM: %v", err)
+			}
+			file, err := os.OpenFile(filepath.Join(archive, pointID, name), os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = file.WriteAt(originalByte[:], 0)
+			if closeErr := file.Close(); err != nil || closeErr != nil {
+				t.Fatal(errors.Join(err, closeErr))
+			}
+		} else if name == backup.DiskName {
 			if err := expected.Verify(ctx); !errors.Is(err, backup.ErrIntegrity) {
 				t.Fatalf("a damaged backup disk passed verification: %v", err)
 			}

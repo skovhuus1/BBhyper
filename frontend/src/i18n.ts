@@ -352,15 +352,57 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_vm_edit": return t("Kontrollér VM’ens navn, vCPU, RAM og portgruppe.", "Check the VM name, vCPUs, memory and port group.");
     case "vm_edit_unavailable": return t("Værten kan ikke ændre VM-konfigurationen.", "The host cannot change the VM configuration.");
     case "vm_edit_active": return t("VM’en skal være stoppet, før dens konfiguration kan ændres.", "The VM must be stopped before its configuration can be changed.");
+    case "vm_network_hotplug_unsupported": return t("Stop VM’en, klargør netkort under drift, og start VM’en igen.",
+      "Stop the VM, enable live network attachment, and start the VM again.");
+    case "vm_network_hotplug_conflict": return t("Netkortpladsen bruges allerede. Hent VM-konfigurationen igen.",
+      "The adapter slot is already in use. Refresh the VM configuration.");
+    case "vm_network_hotplug_inactive": return t("VM’en skal køre for at tilslutte et netkort under drift.",
+      "The VM must be running to attach a network adapter live.");
+    case "vm_network_hotplug_boot_order": return t("Vælg en ledig netkortplads efter VM’ens aktuelle netværksopstart.",
+      "Choose an unused adapter slot after the current network boot device.");
+    case "vm_network_hotplug_pending": return t("Netkortet er gemt. Værten har endnu ikke bekræftet tilslutningen under drift.",
+      "The adapter was saved. The host has yet to confirm live attachment.");
     case "invalid_vm_cpu_policy": return t("CPU-loftet må højst være 100 % pr. vCPU. Brug 0 for ubegrænset.", "The CPU cap must be at most 100% per vCPU. Use 0 for unlimited.");
     case "vm_cpu_policy_unavailable": return t("Værten kunne ikke anvende den gemte CPU-politik.", "The host could not enforce the saved CPU policy.");
     case "vm_start_policy_unavailable": return t("Værtens automatiske VM-opstart er ikke tilgængelig.", "Automatic VM startup is unavailable on the host.");
     case "vm_start_dependency_cycle": return t("De valgte VM’er venter på hinanden. Fjern en afhængighed.", "The selected VMs would wait for each other. Remove a dependency.");
     case "vm_start_dependency_unavailable": return t("En valgt VM findes ikke længere på denne vært.", "A selected VM is no longer available on this host.");
-    case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af vCPU’er.", "Sockets × cores × threads must match the vCPU count.");
+    case "invalid_vm_cpu_topology": return t("Sokler × kerner × tråde skal matche antallet af konfigurerede vCPU-pladser.", "Sockets × cores × threads must match the configured number of vCPU slots.");
     case "vm_edit_conflict": return t("Opgavens id er allerede knyttet til en anden VM-redigering.", "The operation ID is already bound to another VM edit.");
+    case "vm_memory_hotplug_unsupported": return t("Klargør et RAM-loft på en understøttet, stoppet VM, og start VM’en igen.",
+      "Set a RAM limit on a supported, stopped VM, then start the VM again.");
+    case "vm_memory_hotplug_capacity": return t("Vælg en højere RAM-værdi i trin på 128 MiB inden for det aktive loft og værtens kapacitet.",
+      "Choose a higher RAM value in steps of 128 MiB within the active limit and host capacity.");
+    case "vm_memory_hotplug_inactive": return t("Start VM’en for at udvide RAM under drift.",
+      "Start the VM to expand its RAM while running.");
+    case "vm_memory_hotplug_conflict": return t("Værtens RAM-pladser svarer ikke til den gemte VM. Opdatér status.",
+      "The host’s RAM slots do not match the saved VM. Refresh the status.");
+    case "vm_memory_hotplug_host_memory": return t("Værten har ikke nok ledig RAM til at udvide VM’en lige nu.",
+      "The host has insufficient available RAM to expand this VM now.");
+    case "vm_memory_hotplug_ha_capacity": return t("Værten kunne ikke godkende udvidelsen inden for klyngens RAM-budget. Tjek HA-status.",
+      "The host could not approve the expansion within the cluster’s RAM budget. Check HA status.");
+    case "vm_memory_hotplug_pending": return t("Den nye RAM-værdi er gemt. Værten har endnu ikke bekræftet udvidelsen.",
+      "The new RAM value is saved. The host has yet to confirm the expansion.");
+    case "vm_cpu_hotplug_unsupported": return t("Stop VM’en, reservér vCPU-pladser, og start VM’en igen.",
+      "Stop the VM, reserve vCPU slots, and start the VM again.");
+    case "vm_cpu_hotplug_conflict": return t("Værtens vCPU-tildeling svarer ikke til VM-konfigurationen. Opdatér status.",
+      "The host vCPU allocation differs from the VM configuration. Refresh its status.");
+    case "vm_cpu_hotplug_inactive": return t("VM’en skal køre for at tilføje vCPU’er under drift.",
+      "The VM must be running to add vCPUs live.");
+    case "vm_cpu_hotplug_capacity": return t("Antallet af vCPU’er skal passe til VM’ens reservation og værtens kapacitet.",
+      "The vCPU count must fit the VM reservation and the host capacity.");
+    case "vm_cpu_hotplug_pending": return t("Det nye antal vCPU’er er gemt. Værten har endnu ikke bekræftet dem alle.",
+      "The new vCPU count was saved. The host has yet to confirm all the CPUs.");
     case "vm_revision_changed": return t("VM-konfigurationen er ændret. Åbn redigeringen igen.", "The VM configuration changed. Open the editor again.");
     case "vm_edit_unknown": return t("Ændringen kunne ikke bekræftes. Kontrollér konfigurationen på værten.", "The change could not be confirmed. Check the configuration on the host.");
+    case "vm_data_disk_unsupported": return t("Klargør VM’ens diskkontroller efter installationen, før du tilslutter en datadisk under drift.", "Prepare the VM’s disk controller after installation before attaching a data disk while it runs.");
+    case "vm_data_disk_inactive": return t("Vent, til VM’en er stoppet eller kører, før du tilføjer en datadisk.", "Wait until the VM is stopped or running before adding a data disk.");
+    case "vm_data_disk_controller_in_use": return t("Diskkontrolleren bruges af VM’ens datadiske.", "The VM’s data disks use the disk controller.");
+    case "vm_data_disk_conflict": return t("Værten fandt en anden disk med samme disk-id eller diskplads.", "The host found a different disk using the same disk ID or slot.");
+    case "vm_data_disk_slots_full": return t("Alle otte diskpladser er i brug.", "All eight disk slots are in use.");
+    case "vm_data_disk_local_only": return t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.", "Local data disks can be added to VMs with local ownership.");
+    case "vm_data_disk_pending": return t("Disken er klargjort. Værten prøver igen at bekræfte tilslutningen.", "The disk is prepared. The host is retrying attachment confirmation.");
+    case "vm_export_data_disks": return t("Brug en kold VM-backup til at gemme systemdisken og datadiskene.", "Use a cold VM backup to preserve the system disk and data disks.");
     case "invalid_vm_disk_resize": return t("Kontrollér VM-revisionen og den ønskede størrelse i GiB.", "Check the VM revision and the requested capacity in GiB.");
     case "vm_disk_resize_size": return t("Den nye størrelse skal udvide systemdisken.", "The new capacity must extend the system disk.");
     case "vm_disk_resize_running": return t("Start VM’en, før du udvider systemdisken.", "Start the VM before extending its system disk.");

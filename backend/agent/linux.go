@@ -129,6 +129,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMGuestAgent = true
 		result.Capabilities.VMMemoryBalloon = true
+		result.Capabilities.VMMemoryHotplug = result.Capabilities.KVMDevice
+		result.Capabilities.VMDataDisks = result.Capabilities.KVMDevice
+		result.Capabilities.VMCPUHotplug = result.Capabilities.KVMDevice
 		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMProtection = true
 		result.Capabilities.VMCPUTopology = true
@@ -192,6 +195,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.GuestUplinkManagement = result.Capabilities.PortGroupLifecycle && ifquery == nil
 			result.Capabilities.VMNetworkRate = result.Capabilities.VMEdit && result.Capabilities.PortGroupManagement
 			result.Capabilities.VMMultipleNetworkAdapters = result.Capabilities.VMEdit && len(result.Capabilities.PortGroups) > 0
+			result.Capabilities.VMNetworkHotplug = result.Capabilities.VMEdit && result.Capabilities.KVMDevice
 			result.Capabilities.VMGuestPolicy = result.Capabilities.VMNetworkRate && network.GuestPolicyAvailable(ctx)
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
@@ -323,11 +327,19 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			}
 			additional = append(additional, resource)
 		}
+		var dataDisks []VMDataDiskResource
+		for slot, disk := range machine.DataDisks {
+			if disk != (compute.VMDataDisk{}) {
+				dataDisks = append(dataDisks, VMDataDiskResource{VMDataDisk: disk, Attached: state.AttachedDataDisks[slot]})
+			}
+		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
 			MemoryBalloon: machine.MemoryBalloon, MemoryActualBytes: state.MemoryActualBytes,
+			MemoryHotplug: machine.MemoryHotplug, InstalledMemoryMiB: state.InstalledMemoryMiB,
 			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
+			DataDisks: dataDisks, DataDiskController: machine.DataDiskController, Clustered: machine.Clustered(),
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
 			StoragePolicy:         machine.StoragePolicy,
 			ISO:                   machine.ISO, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
@@ -336,6 +348,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			UbuntuInstallPhase:        ubuntuPhase,
 			NetworkVLAN:               machine.NetworkVLAN,
 			AdditionalNetworkAdapters: additional,
+			NetworkHotplug:            machine.NetworkHotplug,
 			NICModel:                  machine.NICModel,
 			NetworkGeneration:         machine.NetworkGeneration,
 			NetworkEgressKBps:         machine.NetworkEgressKBps,
@@ -351,6 +364,8 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			BootOrder:                 machine.BootOrder,
 			Protection:                machine.Protection,
 			CPUTopology:               machine.CPUTopology,
+			CPUHotplugCapacity:        machine.CPUHotplugCapacity,
+			ActualVCPUs:               state.ActualVCPUs,
 			CPUPolicy:                 machine.CPUPolicy,
 			StartPolicy:               machine.StartPolicy,
 			DiskLimits:                machine.DiskLimits,

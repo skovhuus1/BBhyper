@@ -21,7 +21,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   const connected = vm.networkVlan != null && vm.networkVlan > 0;
   const additional = vm.additionalNetworkAdapters ?? [];
   const hasAdapters = connected || additional.length > 0;
-  const [adapterSlot, setAdapterSlot] = useState<number>();
+  const [adapterForm, setAdapterForm] = useState<{ slot: number; live: boolean }>();
+  const adapterSlot = adapterForm?.slot;
   const adapterFormID = useId();
   const adapterOpener = useRef<HTMLButtonElement>(null);
   const selectedAdapter = additional.find(adapter => adapter.slot === adapterSlot);
@@ -69,6 +70,14 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
       t("VM’en skal være stoppet", "The VM must be stopped");
   const canEditAdditional = Boolean(editCSRF && host?.capabilities.vmMultipleNetworkAdapters);
   const canChooseGroup = host?.capabilities.portGroups?.some(group => group.generation);
+  const canManageHotplug = Boolean(editCSRF && host?.capabilities.vmNetworkHotplug);
+  const runningHotplug = canManageHotplug && vm.networkHotplug && reachable && !!vm.configurationRevision &&
+    vm.status === "running" && !vm.paused;
+  const firstConnectedSlot = connected ? 0 : additional.find(adapter => adapter.vlan)?.slot;
+  const addSlot = runningHotplug
+    ? firstConnectedSlot === undefined ? 0 : Array.from({ length: maxAdditionalSlot }, (_, index) => index + 1)
+      .find(slot => (!vm.bootOrder || slot > firstConnectedSlot) && !additional.some(adapter => adapter.slot === slot))
+    : canEditAdditional && rateMutable && hasAdapters ? nextSlot : undefined;
   const [jobStatus, setJobStatus] = useState<{ id: string; status: string; errorCode?: string }>();
   const status = jobStatus?.id === jobID ? jobStatus : undefined;
   const canTrackJob = Boolean(openJob);
@@ -122,7 +131,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
   }
 
   function closeAdapterForm() {
-    setAdapterSlot(undefined);
+    setAdapterForm(undefined);
     requestAnimationFrame(() => adapterOpener.current?.focus());
   }
 
@@ -161,26 +170,35 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           {hasAdapters && <p className="field-note">{agentLabel} · {agentStatus}</p>}
         </div>
         <div className="vm-network-header-actions">
-          {editConnection ?? <p className="field-note">
+          {runningHotplug && !connected && addSlot !== undefined && canChooseGroup ? null : editConnection ?? <p className="field-note">
             {!host || !reachable ? t("Værten er utilgængelig.", "The host is unreachable.") :
               !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
                 t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}
           </p>}
-          {canEditAdditional && hasAdapters && nextSlot && canChooseGroup && rateMutable && <button
-            className={connected ? "primary" : "secondary"} type="button" aria-expanded={adapterSlot === nextSlot}
-            aria-controls={adapterSlot === nextSlot ? adapterFormID : undefined} aria-disabled={adapterSlot !== undefined}
+          {addSlot !== undefined && canChooseGroup && <button
+            className={runningHotplug || connected ? "primary" : "secondary"} type="button" aria-expanded={adapterSlot === addSlot}
+            aria-controls={adapterSlot === addSlot ? adapterFormID : undefined} aria-disabled={adapterSlot !== undefined}
             onClick={event => {
               if (adapterSlot !== undefined) return;
               adapterOpener.current = event.currentTarget;
-              setAdapterSlot(nextSlot);
-            }}>{t("Tilføj netkort", "Add adapter")}</button>}
+              setAdapterForm({ slot: addSlot, live: Boolean(runningHotplug) });
+            }}>{runningHotplug ? t("Tilslut netkort under drift", "Attach adapter live") : t("Tilføj netkort", "Add adapter")}</button>}
+          {canManageHotplug && reachable && vm.status === "running" && !vm.networkHotplug && <p className="field-note">
+            {t("Stop VM’en for at klargøre netkort under drift.", "Stop the VM to enable live network attachment.")}
+          </p>}
+          {runningHotplug && !canChooseGroup && <p className="field-note">
+            {t("Værten har ingen portgrupper til nye netkort.", "There are no port groups on this host for new adapters.")}
+          </p>}
+          {editCSRF && canManageHotplug && !adapterForm && rateMutable && <VMNetworkHotplugControl
+            vm={vm} csrf={editCSRF} t={t} onQueued={onQueued} />}
           {canEditAdditional && connected && rateMutable && !canChooseGroup && <p className="field-note">
             {t("Værten har ingen portgrupper til nye netkort.", "There are no port groups on this host for new adapters.")}
           </p>}
         </div>
       </div>
-      {adapterSlot !== undefined && host && editCSRF && <VMAdditionalNetworkForm key={adapterSlot} id={adapterFormID} vm={vm} host={host}
-        adapter={selectedAdapter} slot={adapterSlot} csrf={editCSRF} t={t} onQueued={onQueued} onClose={closeAdapterForm} />}
+      {adapterForm && host && editCSRF && <VMAdditionalNetworkForm key={adapterForm.slot} id={adapterFormID} vm={vm} host={host}
+        adapter={selectedAdapter} slot={adapterForm.slot} live={adapterForm.live}
+        csrf={editCSRF} t={t} onQueued={onQueued} onClose={closeAdapterForm} />}
       {hasAdapters && <table role="table" aria-labelledby={editorID + "-adapters"}>
         <thead role="rowgroup"><tr role="row">{Object.values(labels).map(label =>
           <th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
@@ -224,7 +242,7 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
                 title={!rateMutable ? editBlocked : undefined} onClick={event => {
                   if (adapterSlot !== undefined) return;
                   adapterOpener.current = event.currentTarget;
-                  setAdapterSlot(adapter.slot);
+                  setAdapterForm({ slot: adapter.slot, live: false });
                 }}>{t("Redigér netkort", "Edit adapter")}</button>}
             </NetworkCell>
           </tr>;
@@ -360,4 +378,38 @@ function VMOutboundRate({ id, vm, slot, rate, csrf, t, mutable, onQueued, onClos
       </button>
     </div>
   </form>;
+}
+
+function VMNetworkHotplugControl({ vm, csrf, t, onQueued }: {
+  vm: Resource; csrf: string; t: Translate; onQueued: (jobID: string) => void;
+}) {
+  type LayoutRequest = { id: string; revision: string; enabled: boolean };
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [retry, setRetry] = useState<LayoutRequest>();
+
+  async function save() {
+    if (busy || !vm.configurationRevision) return;
+    const input = retry ?? { id: crypto.randomUUID(), revision: vm.configurationRevision, enabled: !vm.networkHotplug };
+    setBusy(true);
+    setFailure(null);
+    try {
+      const job = await api<VMEditJob>("/hosts/" + vm.hostId + "/vms/" + vm.externalId + "/network-hotplug", "PATCH", input, csrf);
+      setRetry(undefined);
+      onQueued(job.id);
+    } catch (error) {
+      setFailure(error);
+      setRetry(!(error instanceof RequestError) || error.status >= 500 ? input : undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <button className="secondary" type="button" disabled={busy} onClick={() => void save()}>
+      {retry ? t("Prøv igen", "Retry") : vm.networkHotplug ? t("Slå netkort under drift fra", "Disable live network attachment") :
+        t("Klargør netkort under drift", "Enable live network attachment")}
+    </button>
+    {failure != null && <small className="error" role="alert">{errorText(failure, t)}</small>}
+  </>;
 }

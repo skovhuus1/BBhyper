@@ -573,6 +573,16 @@ Vælg en VM i inventaret som superadministrator eller infrastrukturoperatør. Pa
 
 Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pause`, `/resume`, `/reboot` og `/force-stop`. Brug samme VM-UUID for hver sti. Send et nyt UUID i JSON-feltet `id`, og send `"confirmed": true` ved hård genstart eller tvunget stop. Ved flere mulige værter kan du angive værten via `POST /api/v1/hosts/{host}/vms/{vm}/power` med `id` og `action`. Mutationer kræver login, samme origin og sessionens CSRF-token. Ved HTTP 202 peger `Location` på opgaven.
 
+### Udvid RAM på en kørende VM
+
+1. Stop VM’en og åbn **Indstillinger → VM-grænser**. Vælg et RAM-loft i trin på 128 MiB over den konfigurerede RAM og klik **Gem RAM-loft**.
+2. Start VM’en. Angiv den nye samlede RAM-værdi i samme afsnit og klik **Udvid RAM**. Følg opgaven og sammenlign konfigureret RAM med den mængde, værten har bekræftet.
+3. Kontrollér den tilføjede hukommelse i gæsten. Gæste-OS’et og dets hukommelsespolitik bestemmer, hvornår det tager de ekstra moduler i brug.
+
+Værten kontrollerer ledig RAM og eventuel HA-reserve, inden den gemmer ændringen. De tilføjede moduler bevares efter genstart. Hvis alle pladser er brugt, kan du på en stoppet VM gemme et RAM-loft igen for at klargøre flere pladser. **Slå RAM-udvidelse fra** beholder den gemte RAM-mængde og fjerner reservationen ved næste start.
+
+API’et tager imod `PATCH /api/v1/hosts/{vært}/vms/{vm}/memory-hotplug` med et opgave-UUID i `id`, den aktuelle konfigurations-`revision` og enten `capacityMiB` til klargøring på en stoppet VM eller `memoryMiB` til udvidelse under drift. En kapacitet på 0 fjerner reservationen. Kaldet kræver `vms.edit` og CSRF-token. Genbrug samme opgave-id, hvis forbindelsen blev afbrudt, mens anmodningen blev sendt.
+
 ### Tag et aktivt disksnapshot
 
 Brug VM’ens UUID på dens værts lokale konsol. Gæsten skal køre med QEMU Guest Agent og en selvstændig lokal QCOW2-systemdisk. Ved oprettelse fra konsollen tilføjer `bbhyper-compute define --guest-agent` agentkanalen. Gem opgave-id’et, så du kan gentage den samme anmodning efter en afbrudt konsolforbindelse.
@@ -737,6 +747,14 @@ BBHyper understøtter eksport af én selvstændig QCOW2-systemdisk fra en stoppe
 Åbn en kørende VM i **Inventar** som lager- eller superadministrator. Vælg **Udvid systemdisk**, og angiv den nye samlede størrelse i GiB. Handlingen gælder en lokal, skrivbar QCOW2-systemdisk med et selvstændigt diskimage. I **Opgaver** vises den bekræftede størrelse. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.
 
 Med tilladelsen `vms.disk.resize` kan API-klienter kalde `POST /api/v1/hosts/{host}/vms/{vm}/disk-resize` med et nyt UUID i `id`, inventarets `configurationRevision` i `revision` og den nye kapacitet i `diskGiB`. Hvis opgaven kræver genoptagelse, bruges **Genoptag diskudvidelse** eller `POST /api/v1/jobs/{id}/resume-disk-resize`. Et gentaget kald bruger det oprindelige opgave-id og den oprindelige størrelse.
+
+### Tilføj en lokal datadisk
+
+Åbn **VM → Lager → Datadiske** med tilladelserne `vms.edit` og `vms.disk.resize`. En lokalt ejet VM kan have op til otte ekstra QCOW2-diske. Angiv kapaciteten i GiB og vælg **Tilføj datadisk**. En stoppet VM tilslutter disken ved næste start. Vælg **Klargør live-tilslutning**, mens VM’en er stoppet, hvis den skal kunne tage imod sin første datadisk under drift. Start derefter VM’en. Under drift viser panelet **Tilsluttet**, når værten har bekræftet disken i QEMU. Klargør partitioner og filsystem inde i gæsten, når det er nødvendigt.
+
+En kold VM-backup med en lokal QCOW2-systemdisk inkluderer datadiskene. En kold gendannelse som ny VM genskaber dem med egne disk-id’er. VM’er med lokale datadiske skal blive på den lokale vært. Brug kold backup og gendannelse til at kopiere diskene.
+
+Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, inventarets konfigurationsrevision i `revision` og én af felterne `diskGiB` eller `controller`. Gentag samme opgave-id og værdier, hvis svaret udebliver.
 
 ### Indstil I/O-grænser for en systemdisk
 
@@ -1161,6 +1179,41 @@ etcdctl role grant-permission "$DESTINATION_ROLE" --prefix=true read "/bbhyper/v
 Tilføj `guestLimit` med `vcpus` og `memoryMiB` til værternes budgetter for at håndhæve reserven ved VM-opstart. Angiv den samlede kapacitet til BBHyper-gæster efter værtens systemreserve. `available` er den del af dette budget, som er afsat til HA. Hvis `guestLimit` er 8 vCPU og 8192 MiB, mens `available` er 2 vCPU og 2048 MiB, har almindelige gæster tilsammen 6 vCPU og 6144 MiB. Ældre budgetter uden `guestLimit` beholder kapacitetskontrollen ved HA-godkendelse og overtagelse.
 
 Brug de samme læserettigheder til HA-politikker og ejerskab på alle værter, hvor `guestLimit` håndhæves. Værten tæller aktive, pauserede og allerede godkendte samtidige opstarter. Et afslag vises i **Opgaver**. En ny opstart kan gennemføres, når der er plads efter nedlukning af en gæst. Ved afbrudt quorumforbindelse afventer nye opstarter, at budgettet igen kan verificeres.
+
+## Krypteret backup af platformmetadata
+
+Opret en separat age-nøgle med `bbhyper-compute backup offsite-keygen --file /beskyttet/offline.age-key` på gendannelsesværten, og overfør den offentlige `age1…`-værdi til den vært, der skal sikkerhedskopieres. Kør følgende som root med en destinationsmappe på et beskyttet backupmedie. Gem JSON-kvitteringen og den private nøgle, så de kan nås efter tab af systemdisken. Brug kvitteringens SHA-256 fra en betroet kopi ved gendannelse.
+
+```bash
+bbhyper-compute metadata capture --output "$ARKIV" --recipient "$OFFENTLIG_MODTAGER" > "$KVITTERING"
+```
+
+Arkivet omfatter VM-konfigurationer, netværk, backup- og klyngekonfiguration, nodens certifikater og relevante nøgler. På en managementvært indeholder det også et logisk PostgreSQL-udtræk. Værtens VM-diske og ISO-filer bliver på deres eksisterende lager.
+
+For et registreret lokalt eller monteret backupmål kan du angive målets UUID. Opret et nyt generations-id med `uuidgen`, og brug samme id ved et afbrudt forsøg. Arkivet og kvitteringen bliver publiceret samlet i `platform-metadata/<generations-id>/` på backupmålet. De tæller med i målets konfigurerede kapacitet.
+
+```bash
+bbhyper-compute metadata capture --repository "$BACKUPMÅL_ID" --id "$GENERATION_ID" \
+  --recipient "$OFFENTLIG_MODTAGER"
+```
+
+For daglig backup skal du vælge et registreret backupmål og aktivere timeren som root på den relevante vært. Timeren kører kl. 02.15 UTC med en spredning på op til fire minutter. Hvis en kørsel afbrydes eller målet er optaget, prøver tjenesten igen. En gentagelse samme UTC-dag genbruger den verificerede generation på samme mål med samme nøgle.
+
+```bash
+bbhyper-compute metadata schedule --repository "$BACKUPMÅL_ID" --recipient "$OFFENTLIG_MODTAGER"
+systemctl list-timers bbh-platform-metadata.timer
+journalctl -u bbh-platform-metadata.service
+```
+
+Sæt kommende kørsler på pause med `systemctl disable --now bbh-platform-metadata.timer`. Når et eksternt backupmål tilsluttes igen, bruger BBHyper den registrerede lageridentitet ved næste kørsel.
+
+Brug offline-nøglen og kvitteringens SHA-256 til at gennemlæse arkivet eller klargøre det i en ny, privat mappe. Staging gemmer nodefilerne under `node`, deres oprindelige ejere og rettigheder i `node-permissions.json` og et eventuelt PostgreSQL-udtræk i `management.pgcustom`. Det gør det muligt at gennemgå lageridentiteter og konfiguration før ændringer på den nye vært. Test PostgreSQL-udtrækket i en tom database med `pg_restore --exit-on-error --single-transaction`. Brug destinationens særskilte databasenavn og forbindelsesindstillinger.
+
+```bash
+bbhyper-compute metadata verify --input "$ARKIV" --sha256 "$SHA256" --identity-file "$PRIVAT_NØGLE"
+bbhyper-compute metadata stage --input "$ARKIV" --sha256 "$SHA256" \
+  --identity-file "$PRIVAT_NØGLE" --output "$NY_GENDANNELSESMAPPE"
+```
 
 ## Lokal VM-backup og gendannelse
 

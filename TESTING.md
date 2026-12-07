@@ -215,7 +215,8 @@
 | Netværksvalg ved VM-oprettelse | Chrome mod produktionsbuild med simuleret API på dansk og engelsk ved 320, 390 og 1440 px | Feltet er synligt før avancerede indstillinger og giver en forklaring på værter uden portgrupper. Tastaturvalg sender VLAN og generation til den valgte vært. Skift til en vært uden portgrupper bevarer VM-navn og vCPU og sender ingen portgruppe. |
 | VM-opstart og nedlukning | `TestOrderedVMStartupAndShutdown`, `TestEditVMStartDependenciesRejectsCyclesAndMissingGuests`, `tests/installed-appliance.sh` | Go-prøverne dækker parallelle startforsøg, timeout, afvisning af cykler og omvendt nedlukning. ISO-prøven opretter tre afhængige gæster gennem management, kontrollerer rækkefølgen efter værtsgenstart og verificerer kontrolleret ACPI-nedlukning af alle tre via værtskommandoen. |
 | Nested virtualisering | `TestNestedVirtualizationHostAndQEMUArguments` og `TestNativeNestedVirtualization` | Værtsprøven dækker AMD, Intel, manglende CPU-funktion og deaktiveret KVM-modul. Den native prøve starter en Linux-VM med standardprofilen, hvor VMX og SVM er slået fra, og med værtens CPU-profil. Kun med den aktiverede profil skal gæsten kunne starte en ekstra VM via KVM og læse dens forventede portoutput. |
-| Dynamisk RAM | `TestEditLiveMemoryLimitsAndReplay` og `TestNativeMemoryBalloon` | Redigeringsprøven kontrollerer minimum, maksimum, genforsøg og afbrudt bekræftelse. KVM-prøven sænker og hæver RAM under samme gæsteopstart og kontrollerer både QMP og gæstens `MemTotal`. En ny opstart skal anvende det gemte mål. |
+| Dynamisk RAM | `TestEditLiveMemoryLimitsAndReplay` og `TestNativeMemoryBalloon` | Redigeringsprøven kontrollerer minimum, maksimum, genforsøg og afbrudt bekræftelse. KVM-prøven sænker og hæver RAM under samme gæsteopstart og kontrollerer både QMP og gæstens `MemTotal`. En ny opstart skal anvende det gemte mål. Efter rettelsen af QMP-forbindelsen bestod KVM-prøven 15 gange i træk på Gamer-pc’en. |
+| QMP-forbindelse | `TestMonitorReconnectsBeforeNegotiation` | En asynkron besked før QMP-hilsenen udløser en ny forbindelse. Der sendes først en VM-kommando, når hilsenen og forhandlingen er bekræftet. |
 | Felter og faner i VM-vinduet | Chrome mod produktionsbuild med simuleret API ved 1544, 390 og 768 px | Bekræfter flugtende, lige brede felter, fuldt arbejdsområde, synlige mobilfaner og danske og engelske tekster. Navigering mellem indstillinger, netværk og lager, indholdet af én gemmeanmodning og den uændrede slettebekræftelse blev afprøvet. |
 | Værtsmenu, opgavetæller og konsolzoom | Chrome mod produktionsbuild med isolerede API- og RFB-svar | Afprøver højreklik og trepunktsknap, afgrænsning til den valgte vært, opgavetæller fra nul til to og tilbage, åbning af grafisk konsol fra trepunktsmenu, zoom af selve framebufferen og lukning af VM-vinduet ved klik på baggrunden. |
 | Forbrugshistorik | `BBHYPER_TEST_METRICS_DB=<disponibel DSN> go test ./backend/inventory -run TestMetricHistoryDatabase` | Kontrollerer kendte CPU-, I/O wait-, RAM-, disk- og netværksværdier, manglende og faldende I/O-tællere, tællernulstilling, journalisering én gang pr. interval, afgrænsning mellem organisationer og sletning efter retention. |
@@ -280,6 +281,58 @@ sudo bash tests/live-migration-kvm.sh /tmp/bbh-console-guest.iso /tmp/bbh-live-m
 ```
 
 To QEMU-processer i adskilte netværksnavnerum bruger en disponibel rå disk og TLS med midlertidige certifikater. Modtageren bruger BBHypers QEMU-start i venteposition. `TestNativeIncomingLaunchPermit` afprøver det root-ejede startbevis, bindingen til VM-revision og systemd-invocation samt en almindelig klyngeopstart. Den native Go-kode afleverer allerede tilsluttede TCP-sockets via lokal QMP. QEMU-processerne har ingen fælles netværksrute. Prøven afviser forkert destinationsnavn og et certifikat fra en anden CA og gennemfører genforsøg fra samme kørende kilde. En separat annullering bekræfter, at kilden genoptager skrivninger. Ved vellykket flytning skal lukningen matche migrations-id og systemd-invocation. Koden gemmer en privat kvittering, afslutter den observerede QEMU-proces og kontrollerer dens cgroup, før destinationen fortsætter. Prøven genafspiller kvitteringen efter afslutningen og afviser lukning før fuldført QMP-overdragelse. Destinationsprøven afviser tidlig aktivering og forkert migrations-id eller systemd-invocation. Den gemte aktiveringskvittering kan genlæses, mens destinationen er pauset eller afsluttet. Gæsten skriver sekvensnumre, synkroniserer og kontrollerer læste data. Efter overdragelsen kontrolleres 64 hele blokke på disken, og forsinkelsen måles fra observeret pause til første skrivning fra destinationen. Validering gennem klyngens jobmotor og overdragelse mellem fysiske værter afventer.
+
+## PCIe-plads til VirtIO-netkort under drift
+
+NetworkHotplug i VM-definitionen reserverer stabile PCIe-porte og en eventuel PXE-position. Startargumenterne med feltet udeladt bevarer PCI-placering og opstartsindeks. Prøven på Gamer-PC’en startede en Linux-gæst med KVM og Debian 13-kernen, afviste tilslutning på Q35-rodbussen og tilføjede derefter et VirtIO-netkort på den sidste reserverede port. Linux rapporterede netkortets MAC-adresse på samme opstarts-id.
+
+Byg prøvekerne og initramfs på en disponibel Linux-runner med KVM. Brug et appliance-image som det andet argument for at kontrollere dets konkrete kerne.
+
+~~~bash
+sudo env BBHYPER_TEST_NIC_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/nic-hotplug
+sudo env BBHYPER_TEST_NIC_HOTPLUG_KERNEL="$PWD/.bbhyper-build/nic-hotplug/vmlinuz" \
+  BBHYPER_TEST_NIC_HOTPLUG_INITRD="$PWD/.bbhyper-build/nic-hotplug/guest.img" \
+  go test -v ./compute-engine -run '^TestNativeQEMUNetworkHotplugTopology$'
+~~~
+
+Prøven dækker PCIe-placering og gæstens registrering. Browserprøven i tests/vm-network-browser.cjs sender klargøring fra netværksfanen og tilslutning af det første og et ekstra netkort til test-API’et. Den kontrollerer den gemte VM-revision og portgruppens generation.
+
+Workflowet Lokalt KVM-gæstenetværk kører en ekstra prøve med to VLAN og en rigtig gæst. Prøven kræver afslag for det oprindelige PCI-layout, en bekræftet live-tilslutning med samme QEMU-proces, trafik på begge VLAN, samme svar for en gentaget opgave og de samme netkort efter genstart. Liveflytning med den nye hardwarekonfiguration verificeres sammen med det relevante klyngeforløb.
+
+## Tilføj vCPU’er under drift
+
+I **VM → Indstillinger** kan en stoppet VM reservere flere vCPU-pladser til næste start. Efter opstart kan operatøren vælge et højere antal op til den gemte grænse. Indstillinger viser både det gemte antal og QEMU’s aktuelle antal. Linux-gæsten i prøven sætter nye CPU’er online via sin normale CPU-grænseflade.
+
+Gamer-PC’ens KVM-prøve tilføjede to vCPU’er til en gæst med én vCPU og bevarede gæstens opstarts-id. Gentagelse bekræftede de samme tre vCPU’er. Næste opstart brugte fortsat tre. Agentprøven simulerer et afbrudt svar efter lagring og bekræfter, at samme opgave genoptages med den gemte vCPU-tildeling.
+
+~~~bash
+sudo env BBHYPER_TEST_CPU_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/cpu-hotplug
+sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinuz" \
+  BBHYPER_TEST_CPU_HOTPLUG_INITRD="$PWD/.bbhyper-build/cpu-hotplug/guest.img" \
+  go test -v ./compute-engine -run '^TestNativeVMCPUHotplug$'
+~~~
+
+## Afprøv hotplug på en installeret vært
+
+Byg gæstens prøve-ISO fra BBHyper-mediets Linux-kerne på en disponibel Linux-vært med nested KVM. Installationsprøven bruger værtsagent, opgavekø og det samme HTTPS-API som panelet. Den bekræfter et afslag på en kørende VM uden diskkontroller og prøver derefter vCPU, RAM, netkort og datadiske på samme Linux-gæst. Gæsten rapporterer ændringerne med uændret opstarts-id. Efter genstart kontrolleres begge diskskrivninger igen. En gentaget diskopgave skal give samme resultat. Kold gæsteopstart i det indlejrede miljø har en frist på 240 sekunder. Ved fejl gemmes de seneste serielle linjer og QEMU-status med skærmbillede.
+
+~~~bash
+sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh installed-hotplug.iso BBHyper-amd64.iso
+sudo env BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST="$PWD/installed-hotplug.iso" bash tests/iso_install_smoke.sh BBHyper-amd64.iso
+sudo env BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 go test -v ./compute-engine -run '^TestNativeVMDataDiskSystemdOwner$'
+~~~
+
+Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken. Prøven kontrollerer også, at den første disk til en stoppet VM oprettes i den private tilstandsmappe.
+
+## Prøv backup og gendannelse af platformmetadata
+
+Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.
+
+Kør `sudo /sti/til/metadata.test -test.v -test.run '^TestPlatformMetadataRepositoryPublishesVerifiedGeneration$'` med testbinæren fra `go test -c -o /sti/til/metadata.test ./backup-engine`. Prøven verificerer den publicerede generation, gentager en operation med samme id og bekræfter, at tidligere backup kan læses efter en afbrydelse eller et forsøg, der overskrider kapaciteten.
+
+Kør derefter `bash tests/platform-metadata-postgres.sh /sti/til/metadata.test` på en testvært med Docker. Prøven opretter to isolerede PostgreSQL 17-instanser. Den gemmer en VM-lagerkobling og dens adgangspolitik, krypterer databaseudtrækket sammen med nodekonfigurationen, og gendanner data på den anden instans. Begge containere fjernes efter prøven.
+
+På en disponibel Linux-vært med systemd kan `tests/platform-metadata-systemd.sh` starte hele forløbet med en nybygget `bbhyper-compute` som argument. Prøven registrerer et lokalt mål, sætter timerintervallet midlertidigt ned, holder målet optaget under første forsøg og kontrollerer, at systemd prøver igen. Den verificerer det krypterede arkiv og bekræfter én publiceret generation efter to vellykkede kørsler samme dag.
 
 ## Prøv installation og genstart af alle værtsroller
 

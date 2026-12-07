@@ -38,12 +38,16 @@ type Definition struct {
 	ID                        string                      `json:"id"`
 	Name                      string                      `json:"name"`
 	VCPUs                     uint                        `json:"vcpus"`
+	CPUHotplugCapacity        uint                        `json:"cpuHotplugCapacity,omitempty"`
 	CPUTopology               CPUTopology                 `json:"cpuTopology,omitzero"`
 	CPUPolicy                 CPUPolicy                   `json:"cpuPolicy,omitzero"`
 	StartPolicy               VMStartPolicy               `json:"startPolicy,omitzero"`
 	MemoryMiB                 uint64                      `json:"memoryMiB"`
 	MemoryBalloon             MemoryBalloon               `json:"memoryBalloon,omitzero"`
+	MemoryHotplug             MemoryHotplug               `json:"memoryHotplug,omitzero"`
 	DiskGiB                   uint64                      `json:"diskGiB"`
+	DataDisks                 VMDataDisks                 `json:"dataDisks,omitzero"`
+	DataDiskController        bool                        `json:"dataDiskController,omitempty"`
 	ISO                       string                      `json:"iso,omitempty"`
 	ExternalISO               ExternalISO                 `json:"externalISO,omitzero"`
 	ISOSHA256                 string                      `json:"isoSha256,omitempty"`
@@ -55,6 +59,7 @@ type Definition struct {
 	NetworkVLAN               uint16                      `json:"networkVlan,omitempty"`
 	AdditionalNetworkAdapters VMAdditionalNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
 	NetworkGeneration         string                      `json:"networkGeneration,omitempty"`
+	NetworkHotplug            bool                        `json:"networkHotplug,omitempty"`
 	NICModel                  VMNICModel                  `json:"nicModel,omitempty"`
 	GuestPolicy               network.GuestPolicy         `json:"guestPolicy,omitzero"`
 	NetworkEgressKBps         uint32                      `json:"networkEgressKBps,omitempty"`
@@ -171,11 +176,21 @@ func (d Definition) Validate() error {
 		!ValidDiskGiB(d.DiskGiB) {
 		return errors.New("invalid VM CPU, RAM or disk configuration")
 	}
-	if !d.CPUTopology.Valid(d.VCPUs) {
-		return errors.New("the VM CPU topology must match its configured VCPUs")
+	if !d.ValidCPUTopology() {
+		return errors.New("the VM CPU topology must match its configured vCPU capacity")
 	}
 	if !d.MemoryBalloon.Valid(d.MemoryMiB) {
 		return errors.New("invalid VM dynamic memory range")
+	}
+	if !d.MemoryHotplug.Valid(d.MemoryMiB) {
+		return errors.New("invalid VM memory hotplug layout")
+	}
+	if !d.DataDisks.Valid(d.ID) || d.DataDisks != (VMDataDisks{}) && !d.DataDiskController ||
+		d.DataDiskController && d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
+		return ErrVMDataDiskConflict
+	}
+	if clustered && d.DataDisks != (VMDataDisks{}) {
+		return ErrVMDataDiskLocalOnly
 	}
 	if !d.CPUPolicy.Valid(d.VCPUs) {
 		return errors.New("invalid VM CPU resource policy")

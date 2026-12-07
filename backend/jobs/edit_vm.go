@@ -17,6 +17,7 @@ const EditVM = "vm.edit"
 const NetworkRatePermission = "network.portgroups.manage"
 
 var ErrNetworkRatePermission = errors.New("the actor cannot manage VM networks")
+var ErrDataDiskPermission = errors.New("the actor cannot allocate VM disk capacity")
 
 type VMEditRequest struct {
 	VMID string `json:"vmId"`
@@ -27,6 +28,9 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	if (input.NetworkEgressKBps != nil || input.GuestPolicy != nil) && !actor.Can(NetworkRatePermission) {
 		return Job{}, ErrNetworkRatePermission
 	}
+	if input.DataDiskGiB != nil && !actor.Can(ResizeVMDiskPermission) {
+		return Job{}, ErrDataDiskPermission
+	}
 	input.Name = strings.TrimSpace(input.Name)
 	if !agent.ValidID(id) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid(input.VMID) ||
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
@@ -36,7 +40,12 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
 	memoryChange := input.MemoryTargetMiB != nil || input.MemoryBalloonMinimumMiB != nil
 	additionalAdapters := input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0
-	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange && !additionalAdapters {
+	newNetworkHotplug := input.LiveNetworkAdapter != nil || input.NetworkHotplug != nil && *input.NetworkHotplug
+	newCPUHotplug := input.LiveVCPUs != nil || input.CPUHotplugCapacity != nil && *input.CPUHotplugCapacity != 0
+	newMemoryHotplug := input.LiveMemoryMiB != nil || input.MemoryHotplugCapacityMiB != nil && *input.MemoryHotplugCapacityMiB != 0
+	newDataDisk := input.DataDiskGiB != nil || input.DataDiskController != nil
+	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange &&
+		!additionalAdapters && !newNetworkHotplug && !newCPUHotplug && !newMemoryHotplug && !newDataDisk {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
 	}
 	if input.StoragePolicy != nil {
@@ -45,6 +54,27 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	}
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
+			if prior == nil && (newCPUHotplug || newMemoryHotplug || newDataDisk) {
+				var cpuSupported, memorySupported, dataDiskSupported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmCpuHotplug":true}'::jsonb,
+					capabilities @> '{"vmMemoryHotplug":true}'::jsonb, capabilities @> '{"vmDataDisks":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&cpuSupported, &memorySupported, &dataDiskSupported); err != nil {
+					return err
+				}
+				if newCPUHotplug && !cpuSupported || newMemoryHotplug && !memorySupported || newDataDisk && !dataDiskSupported {
+					return ErrPowerUnavailable
+				}
+			}
+			if prior == nil && newNetworkHotplug {
+				var supported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmNetworkHotplug":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&supported); err != nil {
+					return err
+				}
+				if !supported {
+					return ErrPowerUnavailable
+				}
+			}
 			if prior == nil && additionalAdapters {
 				var supported bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmMultipleNetworkAdapters":true}'::jsonb

@@ -71,6 +71,7 @@ type Capabilities struct {
 	VMBootOrder               bool                               `json:"vmBootOrder,omitempty"`
 	VMProtection              bool                               `json:"vmProtection,omitempty"`
 	VMNetworkRate             bool                               `json:"vmNetworkRate,omitempty"`
+	VMNetworkHotplug          bool                               `json:"vmNetworkHotplug,omitempty"`
 	VMMultipleNetworkAdapters bool                               `json:"vmMultipleNetworkAdapters,omitempty"`
 	VMGuestPolicy             bool                               `json:"vmGuestPolicy,omitempty"`
 	VMCPUTopology             bool                               `json:"vmCpuTopology,omitempty"`
@@ -80,6 +81,9 @@ type Capabilities struct {
 	VMNICModels               []compute.VMNICModel               `json:"vmNicModels,omitempty"`
 	VMNestedVirtualization    compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
 	VMMemoryBalloon           bool                               `json:"vmMemoryBalloon,omitempty"`
+	VMMemoryHotplug           bool                               `json:"vmMemoryHotplug,omitempty"`
+	VMDataDisks               bool                               `json:"vmDataDisks,omitempty"`
+	VMCPUHotplug              bool                               `json:"vmCpuHotplug,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
 	VMPackageImport           bool                               `json:"vmPackageImport,omitempty"`
@@ -113,10 +117,17 @@ type Resource struct {
 	TotalMemory               *int64                     `json:"totalMemory,omitempty"`
 	MemoryBalloon             compute.MemoryBalloon      `json:"memoryBalloon,omitzero"`
 	MemoryActualBytes         uint64                     `json:"memoryActualBytes,omitempty"`
+	MemoryHotplug             compute.MemoryHotplug      `json:"memoryHotplug,omitzero"`
+	InstalledMemoryMiB        uint64                     `json:"installedMemoryMiB,omitempty"`
+	CPUHotplugCapacity        uint                       `json:"cpuHotplugCapacity,omitempty"`
+	ActualVCPUs               uint                       `json:"actualVcpus,omitempty"`
 	MemoryPressure            *float64                   `json:"memoryPressure,omitempty"`
 	DiskBytes                 *int64                     `json:"diskBytes,omitempty"`
 	TotalDisk                 *int64                     `json:"totalDisk,omitempty"`
 	DiskAllocatedBytes        *int64                     `json:"diskAllocatedBytes,omitempty"`
+	DataDisks                 []VMDataDiskResource       `json:"dataDisks,omitempty"`
+	DataDiskController        bool                       `json:"dataDiskController,omitempty"`
+	Clustered                 bool                       `json:"clustered,omitempty"`
 	SystemDiskDiscard         *bool                      `json:"systemDiskDiscard,omitempty"`
 	ISO                       string                     `json:"iso,omitempty"`
 	ExternalISO               compute.ExternalISO        `json:"externalISO,omitzero"`
@@ -127,6 +138,7 @@ type Resource struct {
 	UbuntuInstallPhase        string                     `json:"ubuntuInstallPhase,omitempty"`
 	NetworkVLAN               uint16                     `json:"networkVlan,omitempty"`
 	AdditionalNetworkAdapters []VMNetworkAdapterResource `json:"additionalNetworkAdapters,omitempty"`
+	NetworkHotplug            bool                       `json:"networkHotplug,omitempty"`
 	NetworkGeneration         string                     `json:"networkGeneration,omitempty"`
 	NetworkEgressKBps         uint32                     `json:"networkEgressKBps,omitempty"`
 	NetworkMTU                int                        `json:"networkMtu,omitempty"`
@@ -159,6 +171,30 @@ type VMNetworkAdapterResource struct {
 	MTU          int    `json:"mtu,omitempty"`
 	LinkUp       *bool  `json:"linkUp,omitempty"`
 	PolicyActive *bool  `json:"policyActive,omitempty"`
+}
+
+type VMDataDiskResource struct {
+	compute.VMDataDisk
+	Attached bool `json:"attached,omitempty"`
+}
+
+func validDataDiskResources(resource Resource) bool {
+	if len(resource.DataDisks) == 0 {
+		return true
+	}
+	if !resource.DataDiskController || resource.Clustered {
+		return false
+	}
+	var disks compute.VMDataDisks
+	var last uint8
+	for _, disk := range resource.DataDisks {
+		if !disk.Valid() || disk.Slot <= last || disk.Attached && resource.Status != "running" && !resource.Paused {
+			return false
+		}
+		disks[disk.Slot-1] = disk.VMDataDisk
+		last = disk.Slot
+	}
+	return disks.Valid(resource.ExternalID)
 }
 
 type Snapshot struct {
@@ -340,7 +376,10 @@ func (s Snapshot) Validate() error {
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMMemoryBalloon && (!s.Capabilities.VMEdit || !s.Capabilities.VMCreate) {
+	requiresKVM := s.Capabilities.VMNetworkHotplug || s.Capabilities.VMCPUHotplug || s.Capabilities.VMMemoryHotplug || s.Capabilities.VMDataDisks
+	if ((s.Capabilities.VMMemoryBalloon || requiresKVM) &&
+		(!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
+		(requiresKVM && !s.Capabilities.KVMDevice) {
 		return ErrProtocol
 	}
 	seenNICs := make(map[compute.VMNICModel]bool, len(s.Capabilities.VMNICModels))
@@ -402,16 +441,40 @@ func (s Snapshot) Validate() error {
 				return ErrProtocol
 			}
 		}
+		if r.MemoryHotplug != (compute.MemoryHotplug{}) || r.InstalledMemoryMiB != 0 {
+			if r.Kind != "vm" || r.TotalMemory == nil || *r.TotalMemory <= 0 ||
+				!r.MemoryHotplug.Valid(uint64(*r.TotalMemory)>>20) ||
+				(r.InstalledMemoryMiB != 0 && (r.MemoryHotplug.CapacityMiB == 0 || (r.Status != "running" && !r.Paused) ||
+					r.InstalledMemoryMiB < r.MemoryHotplug.BaseMiB || r.InstalledMemoryMiB > uint64(*r.TotalMemory)>>20)) {
+				return ErrProtocol
+			}
+		}
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
 			return ErrProtocol
+		}
+		if r.DataDiskController || r.Clustered || len(r.DataDisks) != 0 {
+			if r.Kind != "vm" || !validDataDiskResources(r) {
+				return ErrProtocol
+			}
 		}
 		if (r.GuestPolicy != (network.GuestPolicy{}) && (r.Kind != "vm" || !r.GuestPolicy.Valid())) ||
 			(r.GuestPolicyActive != nil && (r.GuestPolicy == (network.GuestPolicy{}) || r.NetworkVLAN == 0)) {
 			return ErrProtocol
 		}
-		if r.CPUTopology != (compute.CPUTopology{}) &&
-			(r.Kind != "vm" || r.CPUCapacity == nil || r.CPUTopology.Count() == 0 || float64(r.CPUTopology.Count()) != *r.CPUCapacity) {
-			return ErrProtocol
+		if r.CPUHotplugCapacity != 0 || r.CPUTopology != (compute.CPUTopology{}) || r.ActualVCPUs != 0 {
+			if r.Kind != "vm" || r.CPUCapacity == nil || *r.CPUCapacity <= 0 ||
+				math.Trunc(*r.CPUCapacity) != *r.CPUCapacity {
+				return ErrProtocol
+			}
+			topologySize := *r.CPUCapacity
+			if r.CPUHotplugCapacity != 0 {
+				topologySize = float64(r.CPUHotplugCapacity)
+			}
+			if topologySize < *r.CPUCapacity ||
+				(r.CPUTopology != (compute.CPUTopology{}) && float64(r.CPUTopology.Count()) != topologySize) ||
+				(r.ActualVCPUs != 0 && (r.CPUHotplugCapacity == 0 || (r.Status != "running" && !r.Paused) || r.ActualVCPUs > r.CPUHotplugCapacity)) {
+				return ErrProtocol
+			}
 		}
 		if r.CPUPolicy != (compute.CPUPolicy{}) && (r.Kind != "vm" || r.CPUCapacity == nil ||
 			math.Trunc(*r.CPUCapacity) != *r.CPUCapacity || r.CPUPolicy.Weight == 0 || r.CPUPolicy.Weight > compute.MaxCPUWeight ||
@@ -453,7 +516,7 @@ func (s Snapshot) Validate() error {
 				r.ISOTemporary || r.ISOCanPin || !r.ExternalISO.Valid()) {
 			return ErrProtocol
 		}
-		if r.NetworkVLAN > network.MaxVLAN || (r.NetworkVLAN != 0 && r.Kind != "vm") {
+		if r.NetworkVLAN > network.MaxVLAN || ((r.NetworkVLAN != 0 || r.NetworkHotplug) && r.Kind != "vm") {
 			return ErrProtocol
 		}
 		var lastSlot uint8

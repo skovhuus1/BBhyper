@@ -253,6 +253,12 @@ func launchVM(ctx context.Context, d Definition, state, runtime, media, accelera
 	if native != nil {
 		files = append(files, native)
 	}
+	args, dataFiles, err := prepareVMDataDiskLaunch(args, state, d, len(files))
+	if err != nil {
+		return err
+	}
+	defer closeVMDataDiskFiles(dataFiles)
+	files = append(files, dataFiles...)
 	if incoming != nil {
 		return runIncomingQEMU(ctx, args, files...)
 	}
@@ -321,7 +327,10 @@ func qemuArgumentsForCPU(d Definition, disk, socket, iso, acceleration string, c
 		order = ""
 	}
 	adapters := d.NetworkAdapters()
-	bootIndexes := order.indexes(iso != "", d.HasConnectedNetworkAdapters())
+	// A hotplug-capable VM keeps explicit boot indexes across CD ejection
+	// and live network attachment.
+	reserveBootSlots := d.NetworkHotplug && order != ""
+	bootIndexes := order.indexes(iso != "" || reserveBootSlots, d.HasConnectedNetworkAdapters() || reserveBootSlots)
 	machine := "q35"
 	if cpu != (LiveMigrationCPU{}) {
 		if !cpu.Valid() || d.NestedVirtualization || acceleration != "kvm" {
@@ -342,7 +351,7 @@ func qemuArgumentsForCPU(d Definition, disk, socket, iso, acceleration string, c
 	args := []string{
 		"-name", "guest=" + d.ID, "-uuid", d.ID, "-no-user-config",
 		"-machine", machine, "-accel", acceleration,
-		"-smp", d.CPUTopology.qemuSMP(d.VCPUs), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
+		"-smp", d.qemuSMP(), "-m", d.qemuMemory(),
 		"-nodefaults", "-display", "none", "-monitor", "none",
 		"-qmp", "unix:" + socket + ",server=on,wait=off",
 		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off",
@@ -353,6 +362,7 @@ func qemuArgumentsForCPU(d Definition, disk, socket, iso, acceleration string, c
 		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + bootIndexes[BootDisk],
 	}
+	args = d.MemoryHotplug.launchDIMMs(args)
 	if cpu.Valid() {
 		args = append(args, "-cpu", cpu.qemuOptions())
 	} else if d.NestedVirtualization {
@@ -393,18 +403,25 @@ func qemuArgumentsForCPU(d Definition, disk, socket, iso, acceleration string, c
 	if len(adapters) == 0 {
 		args = append(args, "-nic", "none")
 	}
+	if d.NetworkHotplug {
+		args = addNetworkRootPorts(args)
+	}
 	networkBoot := bootIndexes[BootPXE]
 	for _, adapter := range adapters {
 		portID := network.VMPortID(d.ID, adapter.Slot)
-		netdev := "guestnet"
-		if adapter.Slot != 0 {
-			netdev += strconv.Itoa(int(adapter.Slot))
+		netdev := qemuAdapterNetdev(adapter.Slot)
+		nic := string(adapter.Model.Effective())
+		if adapter.Connected() {
+			nic += ",netdev=" + netdev
+		}
+		nic += ",mac=" + network.MAC(portID)
+		if d.NetworkHotplug && adapter.Model.Effective() == NICVirtIO {
+			nic += ",id=" + qemuHotplugNIC(adapter.Slot) + ",bus=" + qemuNetworkRootPort(adapter.Slot) + ",addr=0x0"
 		}
 		if !adapter.Connected() {
-			args = append(args, "-device", string(adapter.Model.Effective())+",mac="+network.MAC(portID))
+			args = append(args, "-device", nic)
 			continue
 		}
-		nic := string(adapter.Model.Effective()) + ",netdev=" + netdev + ",mac=" + network.MAC(portID)
 		if networkBoot != "" {
 			nic += ",bootindex=" + networkBoot
 			networkBoot = ""

@@ -15,12 +15,13 @@ function SettingsGroup({ title, facts, children }: { title: string; facts: [stri
   </section>;
 }
 
-export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, network, t }: {
+export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpuAction, network, t }: {
   vm: Resource;
   host?: Host;
   hostVMs: Resource[];
   memory: string;
   memoryAction?: ReactNode;
+  cpuAction?: ReactNode;
   network: string;
   t: Translate;
 }) {
@@ -67,7 +68,11 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, net
       [t("Netkorttype", "NIC model"), vm.networkVlan ? nicModelLabel(vm.nicModel) : t("Ingen", "None")],
     ]} />
     <SettingsGroup title={t("VM-grænser", "VM limits")} facts={[
-      [t("Virtuelle CPU’er", "Virtual CPUs"), vm.cpuCapacity ?? unknown],
+      [t("Konfigurerede vCPU’er", "Configured vCPUs"), vm.cpuCapacity ?? unknown],
+      ...(vm.cpuHotplugCapacity ? [
+        [t("Reserverede vCPU-pladser", "Reserved vCPU slots"), vm.cpuHotplugCapacity],
+        [t("Aktuelle vCPU’er", "Current vCPUs"), !vm.stale && vm.actualVcpus ? vm.actualVcpus : unknown],
+      ] as [string, ReactNode][] : []),
       [t("Sokler × kerner × tråde", "Sockets × cores × threads"), vm.cpuTopology ?
         `${vm.cpuTopology.sockets} × ${vm.cpuTopology.cores} × ${vm.cpuTopology.threads}` : t("Automatisk", "Automatic")],
       ...((host?.capabilities.vmCpuPolicy || vm.cpuPolicy) ? [
@@ -76,12 +81,17 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, net
           String(vm.cpuPolicy.quotaPercent) + "%" : t("Ubegrænset", "Unlimited") : t("Værtens standard", "Host default")],
       ] as [string, ReactNode][] : []),
       balloon ? [t("RAM-interval", "RAM range"), ram(balloon.minimumMiB) + " – " + ram((vm.totalMemory ?? 0) / 2 ** 20)] :
-        [t("Fast hukommelse", "Fixed memory"), memory],
+        [t("Konfigureret RAM", "Configured RAM"), memory],
+      ...(vm.memoryHotplug ? [
+        [t("Loft for RAM-udvidelse", "RAM expansion limit"), ram(vm.memoryHotplug.capacityMiB)],
+        [t("RAM bekræftet af værten", "Host-confirmed RAM"),
+          !vm.stale && vm.installedMemoryMiB ? ram(vm.installedMemoryMiB) : unknown],
+      ] as [string, ReactNode][] : []),
       ...(balloon ? [
         [t("Gemt RAM-mål", "Saved RAM target"), ram(memoryTarget)],
         [t("Aktuel RAM-tildeling", "Current RAM allocation"), memoryActual ? ram(memoryActual / 2 ** 20) : unknown],
       ] as [string, ReactNode][] : []),
-    ]}>{memoryAction}</SettingsGroup>
+    ]}>{cpuAction}{memoryAction}</SettingsGroup>
     {host?.capabilities.vmProtection && <SettingsGroup title={t("Driftsbeskyttelse", "Operation protection")} facts={[
       [t("Sletning", "Deletion"), vm.protection?.delete ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],
       [t("Nedlukning og hård genstart", "Shutdown and reset"), vm.protection?.shutdown ? t("Blokeret", "Blocked") : t("Tilladt", "Allowed")],

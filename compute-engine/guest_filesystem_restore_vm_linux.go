@@ -58,7 +58,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		if source.Revision() != request.SourceRevision {
 			return errFilesystemRestoreSourceChanged
 		}
-		if source.ZFSVolume.Valid() {
+		if source.ZFSVolume.Valid() || source.DataDisks != (VMDataDisks{}) {
 			return errFilesystemRestoreUnsupported
 		}
 		receipt, err := readFilesystemCaptureReceipt(directory, request.GenerationID)
@@ -79,13 +79,14 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 			return errFilesystemRestoreUnsupported
 		}
 		vm = Definition{Version: Version, ID: request.VMID, Name: request.Name,
-			VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
+			VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
 			DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
 			MemoryBalloon: original.MemoryBalloon,
+			MemoryHotplug: original.MemoryHotplug,
 			StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
 			GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
-			NestedVirtualization: original.NestedVirtualization,
-			Protection:           original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
+			NestedVirtualization: original.NestedVirtualization, NetworkHotplug: original.NetworkHotplug,
+			Protection: original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
 		vm.SetGuestPolicy(original.GuestPolicy)
 		adapters, err := restoreAdapterNetworks(original.AdditionalNetworkAdapters, "")
 		if err != nil {

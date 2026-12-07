@@ -39,7 +39,18 @@ mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys} "$boot/grub"
 mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
 install -m 0755 /usr/bin/busybox "$root/bin/busybox"
-cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
+    input_modules=(virtio_pci virtio_net)
+    touch "$root/etc/measure-network"
+elif [[ ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
+    input_modules=()
+    touch "$root/etc/measure-hardware-hotplug"
+elif [[ ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
+    input_modules=(virtio_pci virtio_net virtio_scsi sd_mod)
+    touch "$root/etc/measure-data-disk-hotplug"
+else
+    cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
+fi
 if [[ ${BBHYPER_TEST_DISK_LIMITS:-0} == 1 ]]; then
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/disk-io" "$tests/fixtures/guest-disk-io.c"
 fi
@@ -99,6 +110,68 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
+probe_hardware() {
+    for path in /sys/devices/system/cpu/cpu[0-9]*/online; do
+        if [ -f "$path" ]; then
+            read -r online < "$path"
+            if [ "$online" = 0 ]; then printf '1\n' > "$path"; fi
+        fi
+    done
+    read -r online < /sys/devices/system/cpu/online
+    printf 'BBHYPER_HOTPLUG_CPUS %s %s\n' "$boot" "$online"
+    total=$(/bin/busybox awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+    printf 'BBHYPER_MEMORY %s %s\n' "$boot" "$total"
+}
+probe_network() {
+    printf 'BBH_HOTPLUG_PROBE %s' "$boot"
+    for interface in /sys/class/net/*/address; do
+        read -r mac < "$interface"
+        printf ' %s' "$mac"
+    done
+    printf '\n'
+}
+if [ -f /etc/measure-data-disk-hotplug ]; then
+    read -r boot < /proc/sys/kernel/random/boot_id
+    probe_disk() {
+        device=$1
+        marker=$2
+        prefix=$3
+        [ -b "$device" ] || return 0
+        data=$(/bin/busybox dd if="$device" bs=20 count=1 2>/dev/null | /bin/busybox tr -d '\000')
+        if [ "$data" = "$marker" ]; then
+            printf '%s_PRESENT %s\n' "$prefix" "$boot"
+        elif [ -z "$data" ]; then
+            if printf '%s' "$marker" | /bin/busybox dd of="$device" bs=512 count=1 conv=sync 2>/dev/null; then
+                /bin/busybox sync
+                printf '%s_WRITTEN %s\n' "$prefix" "$boot"
+            fi
+        fi
+    }
+    while true; do
+        if [ ! -b /dev/sda ]; then
+            printf 'BBH_DISK_WAITING %s\n' "$boot"
+        fi
+        probe_disk /dev/sda 'BBHyper data disk OK' BBH_DISK_DATA
+        probe_disk /dev/sdb 'BBHyper next disk OK' BBH_DISK_SECOND
+        probe_hardware
+        probe_network
+        /bin/busybox sleep 0.3
+    done
+fi
+if [ -f /etc/measure-hardware-hotplug ]; then
+    read -r boot < /proc/sys/kernel/random/boot_id
+    while true; do
+        probe_hardware
+        /bin/busybox sleep 0.3
+    done
+fi
+if [ -f /etc/measure-network ]; then
+    read -r boot < /proc/sys/kernel/random/boot_id
+    while true; do
+        probe_network
+        /bin/busybox sleep 0.3
+    done
+fi
 if [ -f /etc/measure-memory ]; then
     boot=$(/bin/busybox cat /proc/sys/kernel/random/boot_id)
     while true; do
@@ -137,6 +210,11 @@ EOF
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
+if [[ $output != *.iso && ( ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 || ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ) ]]; then
+    mkdir -p "$output"
+    install -m 0644 "$boot/vmlinuz" "$boot/guest.img" "$output"
+    exit 0
+fi
 cat > "$boot/grub/grub.cfg" <<'EOF'
 set timeout=0
 set default=0
@@ -150,4 +228,7 @@ menuentry "BBHyper guest console probe" {
     echo 'BBHYPER_GRAPHICAL_GRUB_STARTING_KERNEL'
 }
 EOF
+if [[ ${BBHYPER_TEST_DATA_DISK_HOTPLUG:-0} == 1 ]]; then
+    sed -i '/^[[:space:]]*linux /s/$/ memhp_default_state=online/' "$boot/grub/grub.cfg"
+fi
 grub-mkrescue --directory=/usr/lib/grub/i386-pc --output="$output" "$temp/iso"

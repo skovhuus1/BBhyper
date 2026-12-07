@@ -43,6 +43,8 @@ type PointSummary struct {
 	Mode                      string                `json:"mode,omitempty"`
 	Readable                  bool                  `json:"readable"`
 	AdditionalNetworkAdapters []PointNetworkAdapter `json:"additionalNetworkAdapters,omitempty"`
+	DataDisks                 []PointDataDisk       `json:"dataDisks,omitempty"`
+	DataDiskMetadataInvalid   bool                  `json:"dataDiskMetadataInvalid,omitempty"`
 }
 
 type PointNetworkAdapter struct {
@@ -125,12 +127,14 @@ func (c Catalog) Valid(q CatalogQuery) bool {
 				}
 				if !item.Readable {
 					return item.ID, item.VMID == "" && item.VMName == "" && item.CreatedAt == nil &&
-						item.ManifestSHA256 == "" && item.VirtualBytes == 0 && item.Mode == "" && len(item.AdditionalNetworkAdapters) == 0
+						item.ManifestSHA256 == "" && item.VirtualBytes == 0 && item.Mode == "" && len(item.AdditionalNetworkAdapters) == 0 &&
+						len(item.DataDisks) == 0 && !item.DataDiskMetadataInvalid
 				}
 				return item.ID, ValidID(item.VMID) && item.CreatedAt != nil && !item.CreatedAt.IsZero() &&
 					digestPattern.MatchString(item.ManifestSHA256) && item.VirtualBytes != 0 && len(item.VMName) <= 1024 &&
 					(item.Mode == "" || item.Mode == FullDiskBackup || item.Mode == IncrementalDiskBackup) &&
-					validPointNetworkAdapters(item.AdditionalNetworkAdapters)
+					validPointNetworkAdapters(item.AdditionalNetworkAdapters) &&
+					(!item.DataDiskMetadataInvalid || len(item.DataDisks) == 0) && validPointDataDisks(item.VMID, item.DataDisks)
 			})
 	default:
 		return c.Reports != nil && len(c.Reports) <= q.Limit && len(c.Repositories) == 0 && len(c.Points) == 0 &&

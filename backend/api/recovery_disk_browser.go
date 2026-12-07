@@ -25,6 +25,7 @@ func readRecoveryFileQuery(w http.ResponseWriter, r *http.Request) (compute.Reco
 	}
 	var selected struct {
 		ManifestSHA256 string `json:"manifestSha256"`
+		DiskID         string `json:"diskId,omitempty"`
 		Action         string `json:"action"`
 		Device         string `json:"device,omitempty"`
 		PathBase64     string `json:"pathBase64,omitempty"`
@@ -34,8 +35,9 @@ func readRecoveryFileQuery(w http.ResponseWriter, r *http.Request) (compute.Reco
 		return query, false
 	}
 	query = compute.RecoveryDiskFileQuery{
-		Backup: &backup.VerificationRequest{RepositoryID: repository, PointID: r.PathValue("point"), ManifestSHA256: selected.ManifestSHA256},
-		Action: selected.Action, Device: selected.Device, PathBase64: selected.PathBase64, Offset: selected.Offset,
+		Backup:       &backup.VerificationRequest{RepositoryID: repository, PointID: r.PathValue("point"), ManifestSHA256: selected.ManifestSHA256},
+		BackupDiskID: selected.DiskID,
+		Action:       selected.Action, Device: selected.Device, PathBase64: selected.PathBase64, Offset: selected.Offset,
 	}
 	if !query.Valid() {
 		writeError(w, http.StatusBadRequest, "invalid_backup_file_query", "Select a recovery point with its manifest digest and a valid guest location.")
@@ -103,6 +105,8 @@ func writeBackupFileError(w http.ResponseWriter, code string) bool {
 		writeError(w, http.StatusConflict, code, "The recovery metadata or disk could not be verified.")
 	case "backup_catalog_missing":
 		writeError(w, http.StatusNotFound, code, "The recovery point is no longer available.")
+	case "backup_data_disk_missing":
+		writeError(w, http.StatusNotFound, code, "The selected data disk is absent from the recovery point.")
 	case "backup_repository_unavailable":
 		writeError(w, http.StatusServiceUnavailable, code, "The registered backup repository is unavailable.")
 	default:

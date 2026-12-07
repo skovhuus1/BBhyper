@@ -395,6 +395,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
             grep -F 'BBHYPER_INSTALLED_RECOVERY_FILE_BROWSER_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_RECOVERY_FILE_DOWNLOAD_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_BACKUP_POINT_FILE_DOWNLOAD_OK' "$work/installed.log"
+            grep -F 'BBHYPER_INSTALLED_BACKUP_DATA_DISK_FILE_DOWNLOAD_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_RECOVERY_DISK_IMPORT_OK' "$work/installed.log"
             if [[ -n $graphical_guest ]]; then
                 grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"

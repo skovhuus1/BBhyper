@@ -31,7 +31,7 @@ type guestRecoveryReader func([]string, func(io.Reader) error) error
 
 func backupGuestReader(ctx context.Context, point *backup.Point) guestRecoveryReader {
 	return func(operations []string, consume func(io.Reader) error) error {
-		return readGuestBackup(ctx, point, operations, consume)
+		return readGuestBackup(ctx, point, "", operations, consume)
 	}
 }
 
@@ -170,66 +170,63 @@ func readGuestListing(raw *[]byte) func(io.Reader) error {
 	}
 }
 
-func readGuestBackup(ctx context.Context, point *backup.Point, operations []string, consume func(io.Reader) error) error {
+func readGuestBackup(ctx context.Context, point *backup.Point, diskID string, operations []string, consume func(io.Reader) error) error {
+	entry, capacity, err := point.Manifest.DiskFile(diskID)
+	if err != nil {
+		return err
+	}
 	if _, err := os.Stat(guestfish); err != nil {
 		return fmt.Errorf("guest filesystem recovery requires guestfish: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	for _, entry := range point.Manifest.Files {
-		if entry.Name != backup.DiskName && entry.Name != backup.DiskIndexName {
-			continue
-		}
-		var file *os.File
-		var err error
-		format := "qcow2"
-		if entry.Name == backup.DiskIndexName {
-			format = "raw"
-			file, err = point.MaterializeChunkedDisk(ctx, os.TempDir())
-		} else {
-			file, err = point.OpenVerified(ctx, entry)
-		}
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		var before unix.Stat_t
-		if err := unix.Fstat(int(file.Fd()), &before); err != nil {
-			return err
-		}
-		image, err := inspectImportDisk(ctx, []*os.File{file}, format, importSource, importSource)
-		if err != nil {
-			return err
-		}
-		if image.VirtualSize != point.Manifest.VirtualBytes {
-			return backup.ErrIntegrity
-		}
-		// Chunk reconstruction returns an unnamed file. Expose both formats
-		// through a read-only socket using the inherited disk descriptor.
-		view, err := openReadOnlyDiskView(ctx, openDiskImport{file: file, info: before}, format, "")
-		if err != nil {
-			return err
-		}
-		err = runGuestRecovery(ctx, view.work, operations, consume)
-		view.Close()
-		if err != nil {
-			return err
-		}
-		if entry.Name == backup.DiskName {
-			if err := backup.CheckFile(ctx, file, entry); err != nil {
-				return err
-			}
-		}
-		var after unix.Stat_t
-		if err := unix.Fstat(int(file.Fd()), &after); err != nil {
-			return err
-		}
-		if importDiskRevision(after) != importDiskRevision(before) {
-			return backup.ErrIntegrity
-		}
-		return nil
+	format := "qcow2"
+	var file *os.File
+	if entry.Name == backup.DiskIndexName {
+		format = "raw"
+		file, err = point.MaterializeChunkedDisk(ctx, os.TempDir())
+	} else {
+		file, err = point.OpenVerified(ctx, entry)
 	}
-	return backup.ErrIntegrity
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	var before unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &before); err != nil {
+		return err
+	}
+	image, err := inspectImportDisk(ctx, []*os.File{file}, format, importSource, importSource)
+	if err != nil {
+		return err
+	}
+	if image.VirtualSize != capacity {
+		return backup.ErrIntegrity
+	}
+	// Chunk reconstruction returns an unnamed file. Expose both formats
+	// through a read-only socket using the inherited disk descriptor.
+	view, err := openReadOnlyDiskView(ctx, openDiskImport{file: file, info: before}, format, "")
+	if err != nil {
+		return err
+	}
+	err = runGuestRecovery(ctx, view.work, operations, consume)
+	view.Close()
+	if err != nil {
+		return err
+	}
+	if entry.Name != backup.DiskIndexName {
+		if err := backup.CheckFile(ctx, file, entry); err != nil {
+			return err
+		}
+	}
+	var after unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &after); err != nil {
+		return err
+	}
+	if importDiskRevision(after) != importDiskRevision(before) {
+		return backup.ErrIntegrity
+	}
+	return nil
 }
 
 func runGuestRecovery(ctx context.Context, socketDirectory string, operations []string, consume func(io.Reader) error) error {

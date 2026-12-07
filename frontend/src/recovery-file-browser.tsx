@@ -6,7 +6,7 @@ type Folder = { device: string; parts: RecoveryDiskFileEntry[]; offset: number; 
 type Query = { action: RecoveryDiskFilePage["action"]; device?: string; pathBase64?: string; offset?: number };
 
 type FileSource = { hostId: string; disk: RecoveryDisk & { revision: string } } |
-  { pointPath: string; manifestSha256: string; name: string };
+  { pointPath: string; manifestSha256: string; name: string; diskId?: string };
 
 export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onClose }: {
   source: FileSource; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void;
@@ -24,8 +24,9 @@ export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onCl
   const [refresh, setRefresh] = useState(0);
   const disk = "disk" in source ? source.disk : undefined;
   const manifestSha256 = "pointPath" in source ? source.manifestSha256 : undefined;
+  const diskId = "pointPath" in source ? source.diskId : undefined;
   const body = useMemo(() => disk ? {source: {vmId: disk.vmId, diskId: disk.diskId, revision: disk.revision}} :
-    {manifestSha256}, [disk, manifestSha256]);
+    {manifestSha256, diskId}, [disk, manifestSha256, diskId]);
   const storagePath = "hostId" in source ? "/hosts/" + encodeURIComponent(source.hostId) + "/storage" : "";
   const endpoint = "pointPath" in source ? source.pointPath + "/files" : storagePath + "/recovery-disk-files";
   const prepareEndpoint = "pointPath" in source ? source.pointPath + "/file-export" : storagePath + "/recovery-disk-file-export";

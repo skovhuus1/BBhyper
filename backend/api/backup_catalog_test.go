@@ -109,6 +109,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	pointID := compute.NewID()
 	manifestDigest := strings.Repeat("a", 64)
 	pointSource := backup.VerificationRequest{RepositoryID: repositoryID, PointID: pointID, ManifestSHA256: manifestDigest}
+	dataDiskID := compute.NewID()
 	var backupFileRequests atomic.Int32
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
 	retentionJobID, protectionJobID, collectionJobID := compute.NewID(), compute.NewID(), compute.NewID()
@@ -192,6 +193,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				if id != agentID || *query.Backup != pointSource {
 					return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "backup_catalog_integrity"}
 				}
+				if query.BackupDiskID != "" && query.BackupDiskID != dataDiskID {
+					return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "backup_data_disk_missing"}
+				}
 			} else if id != agentID || query.Source != recoveryAnalysis {
 				return compute.RecoveryDiskFilePage{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
 			}
@@ -203,6 +207,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				backupFileRequests.Add(1)
 				if id != agentID || *source != pointSource {
 					return compute.RecoveryDownload{}, agent.VMError{Code: "backup_catalog_integrity"}
+				}
+				if input.Query.BackupDiskID != dataDiskID {
+					return compute.RecoveryDownload{}, agent.VMError{Code: "backup_data_disk_missing"}
 				}
 			} else if id != agentID || input.Query.Source != recoveryAnalysis {
 				return compute.RecoveryDownload{}, agent.VMError{Code: "recovery_disk_analysis_changed"}
@@ -571,18 +578,23 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	backupFilePath := catalogURL + "/" + repositoryID + "/points/" + pointID
 	backupBrowseURL := backupFilePath + "/files"
 	backupExportURL := backupFilePath + "/file-export"
-	browsePoint := map[string]string{"manifestSha256": manifestDigest, "action": "filesystems"}
+	browsePoint := map[string]string{"manifestSha256": manifestDigest, "action": "filesystems", "diskId": dataDiskID}
 	postPath(backupBrowseURL, backupSession, browsePoint, false, http.StatusForbidden)
 	postPath(backupBrowseURL, readOnlySession, browsePoint, true, http.StatusForbidden)
 	postPath(backupBrowseURL, otherSession, browsePoint, true, http.StatusNotFound)
 	postPath(backupBrowseURL, backupSession, map[string]string{"action": "filesystems"}, true, http.StatusBadRequest)
+	postPath(backupBrowseURL, backupSession, map[string]string{"manifestSha256": manifestDigest, "action": "filesystems", "diskId": "../data.qcow2"},
+		true, http.StatusBadRequest)
 	postPath(browseURL, backupSession, compute.RecoveryDiskFileQuery{Backup: &pointSource, Action: "filesystems"}, true, http.StatusBadRequest)
 	if backupFileRequests.Load() != 0 {
 		t.Fatal("an invalid or unauthorized backup file request reached the host")
 	}
 	postPath(backupBrowseURL, backupSession, map[string]string{"manifestSha256": stale.Revision, "action": "filesystems"}, true, http.StatusConflict)
+	postPath(backupBrowseURL, backupSession, map[string]string{"manifestSha256": manifestDigest, "action": "filesystems", "diskId": compute.NewID()},
+		true, http.StatusNotFound)
 	must(json.Unmarshal(mutate(http.MethodPost, backupBrowseURL, backupSession, browsePoint, true, http.StatusOK), &filePage))
-	if !filePage.ValidFor(compute.RecoveryDiskFileQuery{Backup: &pointSource, Action: "filesystems"}) || backupFileRequests.Load() != 2 {
+	if !filePage.ValidFor(compute.RecoveryDiskFileQuery{Backup: &pointSource, BackupDiskID: dataDiskID, Action: "filesystems"}) ||
+		backupFileRequests.Load() != 3 {
 		t.Fatalf("the selected backup file browser was not delivered by mTLS: %+v", filePage)
 	}
 	if s.redis != nil {
@@ -619,7 +631,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		must(s.redis.Del(ctx, recoveryGrantKey(owner, backupSession, prepared.ID)).Err())
 		read(downloadURL, backupSession, http.StatusNotFound)
 
-		exportPoint := map[string]string{"manifestSha256": manifestDigest, "action": query.Action,
+		exportPoint := map[string]string{"manifestSha256": manifestDigest, "action": query.Action, "diskId": dataDiskID,
 			"device": query.Device, "pathBase64": query.PathBase64}
 		postPath(backupExportURL, backupSession, exportPoint, false, http.StatusForbidden)
 		postPath(backupExportURL, readOnlySession, exportPoint, true, http.StatusForbidden)
@@ -628,7 +640,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		downloadURL = "/api/v1/recovery-files/" + prepared.ID
 		read(downloadURL, secondBackupSession, http.StatusNotFound)
 		read(downloadURL, otherSession, http.StatusNotFound)
-		if file := read(downloadURL, backupSession, http.StatusOK); !bytes.Equal(file, downloadContent) || backupFileRequests.Load() != 3 {
+		if file := read(downloadURL, backupSession, http.StatusOK); !bytes.Equal(file, downloadContent) || backupFileRequests.Load() != 4 {
 			t.Fatal("backup file delivery changed the file or accepted an unauthorized preparation")
 		}
 	}

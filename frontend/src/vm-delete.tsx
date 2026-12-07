@@ -19,6 +19,7 @@ export function VMDelete({ vm, csrf, t, canDeleteDisk, onQueued }: {
   const [repeat,setRepeat] = useState<Submission>();
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState<unknown>(null);
+  const hasDataDisks = Boolean(vm.dataDisks?.length);
   const stopped = !vm.stale && vm.status === "stopped";
   const obsolete = confirmation !== undefined && vm.configurationRevision !== confirmation.revision;
 
@@ -60,12 +61,14 @@ export function VMDelete({ vm, csrf, t, canDeleteDisk, onQueued }: {
     {vm.protection?.delete ? <p className="field-note">{errorText(new RequestError(409,"vm_delete_protected"),t)}</p> :
     confirmation ? <form className="installation-confirmation" onSubmit={submit}>
       <fieldset className="vm-delete-choices" disabled={busy || Boolean(repeat)}>
-        <legend>{t("Systemdisk", "System disk")}</legend>
+        <legend>{hasDataDisks ? t("VM-diske", "VM disks") : t("Systemdisk", "System disk")}</legend>
         <label><input type="radio" name="diskPolicy" value="keep" checked={policy === "keep"} onChange={() => setPolicy("keep")} />
-          {t("Behold systemdisken", "Keep the system disk")}
+          {hasDataDisks ? t("Behold systemdisken og datadiskene", "Keep the system disk and data disks") :
+            t("Behold systemdisken", "Keep the system disk")}
         </label>
         {canDeleteDisk && <label><input type="radio" name="diskPolicy" value="delete" checked={policy === "delete"} onChange={() => setPolicy("delete")} />
-          {t("Slet systemdisken og lokal VM-tilstand", "Delete the system disk and local VM state")}
+          {hasDataDisks ? t("Slet systemdisk, datadiske og lokal VM-tilstand", "Delete the system disk, data disks and local VM state") :
+            t("Slet systemdisken og lokal VM-tilstand", "Delete the system disk and local VM state")}
         </label>}
       </fieldset>
       {policy === "delete" && <p className="error">{t("Diskdata slettes permanent.", "Disk data will be permanently deleted.")}</p>}

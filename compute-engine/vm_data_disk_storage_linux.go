@@ -60,6 +60,31 @@ func provisionVMDataDisk(ctx context.Context, state string, disk VMDataDisk) err
 	return file.Close()
 }
 
+// VerifyRetainedVMDataDisks verifies the disk identities in the VM’s managed
+// state directory before retiring its definition and after the operation.
+func VerifyRetainedVMDataDisks(vm Definition) error {
+	state, err := InspectVMState("/var/lib", vm.ID)
+	if err != nil {
+		return err
+	}
+	if !state.Directory {
+		return ErrVMStateLayout
+	}
+	for _, disk := range vm.DataDisks {
+		if disk == (VMDataDisk{}) {
+			continue
+		}
+		file, err := openVMDataDisk(state.directoryPath, disk)
+		if err != nil {
+			return err
+		}
+		if err := file.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
 	if !disk.Valid() {
 		return nil, ErrVMDataDiskConflict

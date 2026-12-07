@@ -41,6 +41,8 @@ type VMEdit struct {
 	MemoryTargetMiB            *uint64                              `json:"memoryTargetMiB,omitempty"`
 	MemoryHotplugCapacityMiB   *uint64                              `json:"memoryHotplugCapacityMiB,omitempty"`
 	LiveMemoryMiB              *uint64                              `json:"liveMemoryMiB,omitempty"`
+	DataDiskController         *bool                                `json:"dataDiskController,omitempty"`
+	DataDiskGiB                *uint64                              `json:"dataDiskGiB,omitempty"`
 	CPUHotplugCapacity         *uint                                `json:"cpuHotplugCapacity,omitempty"`
 	ExpectedCPUHotplugCapacity *uint                                `json:"expectedCpuHotplugCapacity,omitempty"`
 	LiveVCPUs                  *uint                                `json:"liveVcpus,omitempty"`
@@ -75,6 +77,9 @@ func (input VMEdit) networkOnly() bool {
 }
 
 func (input VMEdit) Valid(id string) bool {
+	if input.DataDiskController != nil || input.DataDiskGiB != nil {
+		return input.validDataDiskEdit(id)
+	}
 	if input.MemoryHotplugCapacityMiB != nil || input.LiveMemoryMiB != nil {
 		return input.validMemoryHotplug(id)
 	}
@@ -347,6 +352,12 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	}
 	if input.LiveNetworkAdapter != nil {
 		return editLiveNetworkAdapter(ctx, dir, existing, input, compute.CheckLiveNetworkAdapter, compute.ApplyLiveNetworkAdapter)
+	}
+	if input.DataDiskController != nil {
+		return editDataDiskController(ctx, dir, existing, input, stateOf)
+	}
+	if input.DataDiskGiB != nil {
+		return editVMDataDisk(ctx, existing, input, stateOf, compute.AttachLocalVMDataDisk)
 	}
 	if input.LiveVCPUs != nil {
 		return editLiveCPUs(ctx, dir, existing, input, compute.CheckLiveCPUHotplug, compute.ApplyLiveCPUHotplug)

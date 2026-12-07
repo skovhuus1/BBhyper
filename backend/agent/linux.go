@@ -127,6 +127,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMGuestAgent = true
 		result.Capabilities.VMMemoryBalloon = true
 		result.Capabilities.VMMemoryHotplug = result.Capabilities.KVMDevice
+		result.Capabilities.VMDataDisks = result.Capabilities.KVMDevice
 		result.Capabilities.VMCPUHotplug = result.Capabilities.KVMDevice
 		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMProtection = true
@@ -323,12 +324,19 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			}
 			additional = append(additional, resource)
 		}
+		var dataDisks []VMDataDiskResource
+		for slot, disk := range machine.DataDisks {
+			if disk != (compute.VMDataDisk{}) {
+				dataDisks = append(dataDisks, VMDataDiskResource{VMDataDisk: disk, Attached: state.AttachedDataDisks[slot]})
+			}
+		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
 			MemoryBalloon: machine.MemoryBalloon, MemoryActualBytes: state.MemoryActualBytes,
 			MemoryHotplug: machine.MemoryHotplug, InstalledMemoryMiB: state.InstalledMemoryMiB,
 			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
+			DataDisks: dataDisks, DataDiskController: machine.DataDiskController, Clustered: machine.Clustered(),
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
 			StoragePolicy:         machine.StoragePolicy,
 			ISO:                   machine.ISO, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,

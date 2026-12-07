@@ -2,7 +2,18 @@
 
 package compute
 
-import "os"
+import (
+	"context"
+	"os"
+)
+
+func AttachLocalVMDataDisk(context.Context, Definition, VMDataDisk, string) (Definition, error) {
+	return Definition{}, ErrVMDataDiskUnsupported
+}
+
+func VerifyRetainedVMDataDisks(Definition) error {
+	return ErrVMDataDiskUnsupported
+}
 
 func prepareVMDataDiskLaunch(args []string, _ string, vm Definition, _ int) ([]string, []*os.File, error) {
 	if vm.DataDiskController || vm.DataDisks != (VMDataDisks{}) {

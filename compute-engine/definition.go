@@ -189,6 +189,9 @@ func (d Definition) Validate() error {
 		d.DataDiskController && d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		return ErrVMDataDiskConflict
 	}
+	if clustered && d.DataDisks != (VMDataDisks{}) {
+		return ErrVMDataDiskLocalOnly
+	}
 	if !d.CPUPolicy.Valid(d.VCPUs) {
 		return errors.New("invalid VM CPU resource policy")
 	}

@@ -23,6 +23,7 @@ var (
 	ErrVMDataDiskInactive    = errors.New("the VM is not running")
 	ErrVMDataDiskConflict    = errors.New("the running data disk does not match the saved attachment")
 	ErrVMDataDiskPending     = errors.New("the running VM has not confirmed the saved disk")
+	ErrVMDataDiskLocalOnly   = errors.New("local data disks are not transferable between cluster hosts")
 )
 
 // VMDataDisk identifies a managed QCOW2 disk independently of its guest target.

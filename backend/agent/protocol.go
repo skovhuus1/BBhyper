@@ -82,6 +82,7 @@ type Capabilities struct {
 	VMNestedVirtualization    compute.NestedVirtualizationStatus `json:"vmNestedVirtualization,omitempty"`
 	VMMemoryBalloon           bool                               `json:"vmMemoryBalloon,omitempty"`
 	VMMemoryHotplug           bool                               `json:"vmMemoryHotplug,omitempty"`
+	VMDataDisks               bool                               `json:"vmDataDisks,omitempty"`
 	VMCPUHotplug              bool                               `json:"vmCpuHotplug,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
@@ -124,6 +125,9 @@ type Resource struct {
 	DiskBytes                 *int64                     `json:"diskBytes,omitempty"`
 	TotalDisk                 *int64                     `json:"totalDisk,omitempty"`
 	DiskAllocatedBytes        *int64                     `json:"diskAllocatedBytes,omitempty"`
+	DataDisks                 []VMDataDiskResource       `json:"dataDisks,omitempty"`
+	DataDiskController        bool                       `json:"dataDiskController,omitempty"`
+	Clustered                 bool                       `json:"clustered,omitempty"`
 	SystemDiskDiscard         *bool                      `json:"systemDiskDiscard,omitempty"`
 	ISO                       string                     `json:"iso,omitempty"`
 	ExternalISO               compute.ExternalISO        `json:"externalISO,omitzero"`
@@ -167,6 +171,30 @@ type VMNetworkAdapterResource struct {
 	MTU          int    `json:"mtu,omitempty"`
 	LinkUp       *bool  `json:"linkUp,omitempty"`
 	PolicyActive *bool  `json:"policyActive,omitempty"`
+}
+
+type VMDataDiskResource struct {
+	compute.VMDataDisk
+	Attached bool `json:"attached,omitempty"`
+}
+
+func validDataDiskResources(resource Resource) bool {
+	if len(resource.DataDisks) == 0 {
+		return true
+	}
+	if !resource.DataDiskController || resource.Clustered {
+		return false
+	}
+	var disks compute.VMDataDisks
+	var last uint8
+	for _, disk := range resource.DataDisks {
+		if !disk.Valid() || disk.Slot <= last || disk.Attached && resource.Status != "running" && !resource.Paused {
+			return false
+		}
+		disks[disk.Slot-1] = disk.VMDataDisk
+		last = disk.Slot
+	}
+	return disks.Valid(resource.ExternalID)
 }
 
 type Snapshot struct {
@@ -343,7 +371,7 @@ func (s Snapshot) Validate() error {
 	if !nested.Valid() || nested != "" && !s.Capabilities.VMEdit || nested == compute.NestedReady && !s.Capabilities.KVMDevice {
 		return ErrProtocol
 	}
-	requiresKVM := s.Capabilities.VMNetworkHotplug || s.Capabilities.VMCPUHotplug || s.Capabilities.VMMemoryHotplug
+	requiresKVM := s.Capabilities.VMNetworkHotplug || s.Capabilities.VMCPUHotplug || s.Capabilities.VMMemoryHotplug || s.Capabilities.VMDataDisks
 	if ((s.Capabilities.VMMemoryBalloon || requiresKVM) &&
 		(!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
 		(requiresKVM && !s.Capabilities.KVMDevice) {
@@ -418,6 +446,11 @@ func (s Snapshot) Validate() error {
 		}
 		if r.Protection != (compute.VMProtection{}) && r.Kind != "vm" {
 			return ErrProtocol
+		}
+		if r.DataDiskController || r.Clustered || len(r.DataDisks) != 0 {
+			if r.Kind != "vm" || !validDataDiskResources(r) {
+				return ErrProtocol
+			}
 		}
 		if (r.GuestPolicy != (network.GuestPolicy{}) && (r.Kind != "vm" || !r.GuestPolicy.Valid())) ||
 			(r.GuestPolicyActive != nil && (r.GuestPolicy == (network.GuestPolicy{}) || r.NetworkVLAN == 0)) {

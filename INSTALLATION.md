@@ -734,6 +734,14 @@ BBHyper understøtter eksport af én selvstændig QCOW2-systemdisk fra en stoppe
 
 Med tilladelsen `vms.disk.resize` kan API-klienter kalde `POST /api/v1/hosts/{host}/vms/{vm}/disk-resize` med et nyt UUID i `id`, inventarets `configurationRevision` i `revision` og den nye kapacitet i `diskGiB`. Hvis opgaven kræver genoptagelse, bruges **Genoptag diskudvidelse** eller `POST /api/v1/jobs/{id}/resume-disk-resize`. Et gentaget kald bruger det oprindelige opgave-id og den oprindelige størrelse.
 
+### Tilføj en lokal datadisk
+
+Åbn **VM → Lager → Datadiske** med tilladelserne `vms.edit` og `vms.disk.resize`. En lokalt ejet VM kan have op til otte ekstra QCOW2-diske. Angiv kapaciteten i GiB og vælg **Tilføj datadisk**. En stoppet VM tilslutter disken ved næste start. Vælg **Klargør live-tilslutning**, mens VM’en er stoppet, hvis den skal kunne tage imod sin første datadisk under drift. Start derefter VM’en. Under drift viser panelet **Tilsluttet**, når værten har bekræftet disken i QEMU. Klargør partitioner og filsystem inde i gæsten, når det er nødvendigt.
+
+En kold VM-backup med en lokal QCOW2-systemdisk inkluderer datadiskene. En kold gendannelse som ny VM genskaber dem med egne disk-id’er. VM’er med lokale datadiske skal blive på den lokale vært. Brug kold backup og gendannelse til at kopiere diskene.
+
+Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, inventarets konfigurationsrevision i `revision` og én af felterne `diskGiB` eller `controller`. Gentag samme opgave-id og værdier, hvis svaret udebliver.
+
 ### Indstil I/O-grænser for en systemdisk
 
 Vælg en VM i **Inventar** som lager- eller superadministrator, og åbn **I/O-grænser for systemdisk**. Angiv, hvor mange byte og I/O-operationer gæsten må læse og skrive pr. sekund på sin lokale QCOW2-systemdisk. Brug værdien `0` for ubegrænset i det enkelte felt. QEMU håndhæver de valgte grænser på diskens blok-I/O. Ændringer på en kørende eller pauset VM verificeres direkte hos QEMU, og gemte grænser bliver anvendt, før gæsten kører ved næste opstart. Færdiggør en igangværende Ubuntu Autoinstall, før du indstiller grænserne.

@@ -13,12 +13,13 @@ import (
 )
 
 type Status struct {
-	State              string `json:"status"`
-	Running            bool   `json:"running"`
-	SystemDiskDiscard  *bool  `json:"systemDiskDiscard,omitempty"`
-	MemoryActualBytes  uint64 `json:"memoryActualBytes,omitempty"`
-	ActualVCPUs        uint   `json:"actualVcpus,omitempty"`
-	InstalledMemoryMiB uint64 `json:"installedMemoryMiB,omitempty"`
+	State              string                   `json:"status"`
+	Running            bool                     `json:"running"`
+	SystemDiskDiscard  *bool                    `json:"systemDiskDiscard,omitempty"`
+	MemoryActualBytes  uint64                   `json:"memoryActualBytes,omitempty"`
+	ActualVCPUs        uint                     `json:"actualVcpus,omitempty"`
+	InstalledMemoryMiB uint64                   `json:"installedMemoryMiB,omitempty"`
+	AttachedDataDisks  [MaxVMDataDiskSlots]bool `json:"attachedDataDisks,omitzero"`
 }
 
 type runtimeObservation struct {
@@ -26,6 +27,7 @@ type runtimeObservation struct {
 	memoryBalloon bool
 	vcpus         bool
 	memoryHotplug MemoryHotplug
+	dataDisks     VMDataDisks
 }
 
 type reply struct {
@@ -92,7 +94,7 @@ func StateWithSystemDisk(ctx context.Context, socket string) (Status, error) {
 func ObserveVMRuntime(ctx context.Context, vm Definition) (Status, error) {
 	return readState(ctx, SocketPath(vm.ID), runtimeObservation{
 		systemDisk: true, memoryBalloon: vm.MemoryBalloon.MinimumMiB != 0,
-		vcpus: vm.CPUHotplugCapacity != 0, memoryHotplug: vm.MemoryHotplug,
+		vcpus: vm.CPUHotplugCapacity != 0, memoryHotplug: vm.MemoryHotplug, dataDisks: vm.DataDisks,
 	})
 }
 
@@ -132,6 +134,14 @@ func readState(ctx context.Context, socket string, observe runtimeObservation) (
 			}, &discard)
 			if err == nil {
 				state.SystemDiskDiscard = discard
+			}
+		}
+		for slot, disk := range observe.dataDisks {
+			if disk == (VMDataDisk{}) {
+				continue
+			}
+			if actual, err := monitor.dataDiskLayout(disk); err == nil {
+				state.AttachedDataDisks[slot] = actual.attached
 			}
 		}
 		return nil

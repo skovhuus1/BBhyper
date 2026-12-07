@@ -16,11 +16,12 @@ async function check(browser, language, width) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true,
+    capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
       kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   let firstMemoryAttempt = true;
+  let firstDataDiskAttempt = true;
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
@@ -29,16 +30,26 @@ async function check(browser, language, width) {
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "tasks.read"] } });
+        user: { username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read"] } });
       if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm] });
       if (pathname === "/api/v1/jobs") return reply([]);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: 0 });
-      if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug"].some(path => pathname === endpoint + path)) {
+      if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug", "/data-disks"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const change = request.postDataJSON();
         requests.push(change);
-        if (pathname === endpoint + "/memory-hotplug") {
+        if (pathname === endpoint + "/data-disks") {
+          if ("controller" in change) {
+            vm.dataDiskController = change.controller;
+          } else if (vm.status === "running" && firstDataDiskAttempt) {
+            firstDataDiskAttempt = false;
+            return reply({ error: { code: "host_unavailable" } }, 503);
+          } else {
+            const disks = vm.dataDisks ?? (vm.dataDisks = []);
+            disks.push({ id: change.id, slot: disks.length + 1, sizeGiB: change.diskGiB, attached: vm.status === "running" });
+          }
+        } else if (pathname === endpoint + "/memory-hotplug") {
           if ("capacityMiB" in change) {
             vm.memoryHotplug = { baseMiB: vm.totalMemory / 2 ** 20, capacityMiB: change.capacityMiB };
           } else if (firstMemoryAttempt) {
@@ -64,7 +75,7 @@ async function check(browser, language, width) {
         } else {
           Object.assign(vm, { networkVlan: change.networkVlan, networkGeneration: change.networkGeneration });
         }
-        vm.configurationRevision = gen(String(requests.length));
+        vm.configurationRevision = gen((requests.length % 16).toString(16));
         return reply({ id: change.id }, 202);
       }
       if (pathname.startsWith("/api/v1/jobs/")) return reply({ id: pathname.split("/").at(-1), status: "completed" });
@@ -214,6 +225,61 @@ async function check(browser, language, width) {
     assert.deepEqual(requests[9], requests[8]);
     await openSettings();
     assert.equal(await ramTarget.inputValue(), "2432");
+    async function openStorage() {
+      await page.reload();
+      await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+      await dialog.getByRole("tab", { name: t("Lager", "Storage"), exact: true }).press("Enter");
+    }
+    const diskEndpoint = origin + endpoint + "/data-disks";
+    const diskSection = panel.getByRole("region", { name: t("Datadiske", "Data disks") });
+    const newDiskSize = diskSection.getByRole("spinbutton", { name: t("Datadiskens kapacitet (GiB)", "Data disk capacity (GiB)"), exact: true });
+    const prepareDisks = diskSection.getByRole("button", { name: t("Klargør live-tilslutning", "Prepare live attachment"), exact: true });
+    const addDisk = diskSection.getByRole("button", { name: t("Tilføj datadisk", "Add data disk"), exact: true });
+    await openStorage();
+    await diskSection.getByText(t("Stop VM’en for at klargøre live-tilslutning eller tilføje en datadisk.",
+      "Stop the VM to prepare live attachment or add a data disk."), { exact: true }).waitFor();
+    assert.equal(await addDisk.count(), 0);
+
+    vm.status = "stopped";
+    vm.ubuntuInstallPhase = "verified";
+    await openStorage();
+    const prepareResult = page.waitForResponse(response => response.url() === diskEndpoint);
+    await prepareDisks.press("Enter");
+    assert.equal((await prepareResult).status(), 202);
+    assert.deepEqual(requests[10], { id: requests[10].id, revision: gen("a"), controller: true });
+
+    await openStorage();
+    await newDiskSize.fill("12");
+    const addAtBoot = page.waitForResponse(response => response.url() === diskEndpoint);
+    await addDisk.press("Enter");
+    assert.equal((await addAtBoot).status(), 202);
+    assert.deepEqual(requests[11], { id: requests[11].id, revision: gen("b"), diskGiB: 12 });
+    await openStorage();
+    await diskSection.getByText(t("Tilsluttes ved opstart", "Attaches at boot"), { exact: true }).waitFor();
+
+    vm.status = "running";
+    vm.dataDisks[0].attached = true;
+    await openStorage();
+    await newDiskSize.fill("20");
+    await addDisk.press("Enter");
+    const retryDisk = diskSection.getByRole("button", { name: t("Prøv samme anmodning igen", "Retry the same request"), exact: true });
+    await retryDisk.waitFor();
+    const diskResult = page.waitForResponse(response => response.url() === diskEndpoint);
+    await retryDisk.press("Enter");
+    assert.equal((await diskResult).status(), 202);
+    assert.deepEqual(requests[12], { id: requests[12].id, revision: gen("c"), diskGiB: 20 });
+    assert.deepEqual(requests[13], requests[12]);
+    await openStorage();
+    const secondDisk = diskSection.getByRole("listitem").filter({ hasText: t("Datadisk", "Data disk") + " 2" });
+    await secondDisk.getByText(t("Tilsluttet", "Attached"), { exact: true }).waitFor();
+    assert.equal(await secondDisk.getByText("20 GiB", { exact: true }).count(), 1);
+    assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+
+    vm.clustered = true;
+    await openStorage();
+    await diskSection.getByText(t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.",
+      "Local data disks can be added to VMs with local ownership."), { exact: true }).waitFor();
+    assert.equal(await addDisk.count(), 0);
     assert.deepEqual(errors, []);
     console.log(`BBHYPER_VM_NETWORK_BROWSER_OK ${language} ${width}px`);
   } finally {

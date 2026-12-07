@@ -447,6 +447,16 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-memory-target label { display: grid; flex: 1 1 9rem; gap: .35rem; min-width: 0; font-size: .78rem; }
 .vm-memory-target input { min-width: 0; width: 100%; margin: 0; }
 .vm-memory-target .error { width: 100%; }
+.vm-data-disks-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.vm-data-disks-list li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1.5fr); align-items: baseline; gap: .45rem .8rem; padding: .65rem .8rem; border-top: 1px solid var(--line); font-size: .82rem; }
+.vm-data-disks-list li span:last-child { overflow-wrap: anywhere; }
+.vm-data-disk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; padding: .65rem .8rem; border-top: 1px solid var(--line); }
+.vm-data-disks .vm-memory-target small { flex: 1 0 100%; }
+.vm-data-disks > p { margin: .65rem .8rem; }
+@media (max-width: 520px) {
+  .vm-data-disks-list li { grid-template-columns: minmax(0, 1fr) max-content; }
+  .vm-data-disks-list li span:last-child { grid-column: 1 / -1; }
+}
 .vm-edit-fields.vm-start-settings { border-top: 1px solid var(--line); padding-block-start: .65rem; }
 .vm-start-settings legend { padding-inline-end: .55rem; font-weight: 600; }
 .vm-start-dependencies { display: grid; gap: .55rem; }

@@ -235,6 +235,8 @@ func VMExportErrorCode(err error) string {
 		return "vm_export_active"
 	case errors.Is(err, ErrExportTPM):
 		return "vm_export_tpm"
+	case errors.Is(err, ErrExportDataDisks):
+		return "vm_export_data_disks"
 	case errors.Is(err, ErrExportSource), errors.Is(err, ErrVMStateLayout):
 		return "vm_export_no_disk"
 	case errors.Is(err, ErrExportConflict), errors.Is(err, ErrImportConflict):

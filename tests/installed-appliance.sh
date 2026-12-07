@@ -1800,6 +1800,54 @@ assert report["header"] == "standalone" and report["check"] == "consistent", rep
 PY
     sha256sum --status -c "$temp/kept-disk.sha256"
     echo BBHYPER_INSTALLED_RECOVERY_DISK_ANALYSIS_OK
+
+    partition_vm=$(< /proc/sys/kernel/random/uuid)
+    partition_state="/var/lib/bbhyper-guest-$partition_vm"
+    install -d -m 0700 "$partition_state"
+    python3 - "$temp/recovery-partition.raw" <<'PY'
+import struct
+import sys
+mbr = bytearray(512)
+mbr[450] = 0x83
+struct.pack_into("<II", mbr, 454, 2048, 4096)
+mbr[510:512] = bytes.fromhex("55aa")
+with open(sys.argv[1], "wb") as disk:
+    disk.write(mbr)
+    disk.truncate(8 * 1024 * 1024)
+PY
+    partition_disk="$partition_state/disk.qcow2"
+    qemu-img convert -f raw -O qcow2 "$temp/recovery-partition.raw" "$partition_disk"
+    chmod 0600 "$partition_disk"
+    chown 65534:65534 "$partition_disk"
+    sha256sum "$partition_disk" > "$temp/partition-disk.sha256"
+    request -b "$cookiejar" "$origin/api/v1/hosts/$host/storage/recovery-disks" > "$temp/partition-recovery-disks"
+    partition_body=$(python3 - "$temp/partition-recovery-disks" "$partition_vm" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    disk, = (row for row in json.load(handle)["disks"] if row["vmId"] == sys.argv[2])
+print(json.dumps({"vmId": disk["vmId"], "revision": disk["revision"]}))
+PY
+    )
+    network_request --data-binary "$partition_body" \
+        "$origin/api/v1/hosts/$host/storage/recovery-disk-analysis" > "$temp/recovery-partitions"
+    python3 - "$temp/recovery-partitions" "$partition_body" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as handle:
+    report = json.load(handle)
+assert report["source"] == json.loads(sys.argv[2]), report
+assert report["check"] == "consistent", report
+assert report["partitions"] == {
+    "scheme": "mbr", "state": "readable", "sectorBytes": 512,
+    "partitions": [{"number": 1, "startSector": "2048", "sectors": "4096", "type": "0x83"}],
+}, report
+PY
+    sha256sum --status -c "$temp/partition-disk.sha256"
+    rm -- "$partition_disk"
+    rmdir -- "$partition_state"
+    echo BBHYPER_INSTALLED_RECOVERY_PARTITION_ANALYSIS_OK
+
     recovery_import_url="$origin/api/v1/hosts/$host/disk-imports"
     recovery_import_body() {
         python3 - "$temp/recovery-disks" "$vm" "$1" "$2" <<'PY'

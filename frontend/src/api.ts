@@ -1220,6 +1220,14 @@ export interface RecoveryDiskAnalysis {
   corrupt?: boolean;
   corruptions?: number;
   leaks?: number;
+  partitions?: RecoveryPartitionTable;
+}
+
+export interface RecoveryPartitionTable {
+  scheme: "gpt" | "mbr" | "unknown";
+  state: "readable" | "primary-only" | "backup-only" | "damaged" | "conflict" | "not-found" | "unavailable";
+  sectorBytes?: number;
+  partitions?: { number: number; startSector: string; sectors: string; type: string; name?: string }[];
 }
 
 export interface RecoveryDiskInventory {

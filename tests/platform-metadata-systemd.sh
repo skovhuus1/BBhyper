@@ -153,6 +153,7 @@ Persistent=no
 RandomizedDelaySec=0
 TIMER
 systemctl daemon-reload
+journal_start=$(date '+%F %T.%6N')
 if [[ -z $sftp_profile && -z $mounted_repository && -z $s3_profile ]]; then
     exec {repository_lock}<"$work/repository"
     flock --exclusive "$repository_lock"
@@ -172,16 +173,16 @@ fi
 
 if [[ -n $mounted_repository || -n $s3_profile ]]; then
     journal_receipts() {
-        journalctl --no-pager -u "$service" -o cat | python3 -c '
+        journalctl --no-pager -u "$service" --since "$journal_start" -o cat | python3 -c '
 import json, sys
 
 for line in sys.stdin:
     if not line.startswith("{"):
         continue
     receipt = json.loads(line)
-    if receipt.get("repository") == sys.argv[1]:
+    if receipt.get("repository") == sys.argv[1] and receipt.get("node") == sys.argv[2]:
         print(receipt["generation"], receipt["sha256"])
-' "$repository"
+' "$repository" "$fixture"
     }
     for ((attempt=0; attempt<60; attempt++)); do
         mapfile -t receipts < <(journal_receipts)

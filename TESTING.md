@@ -254,7 +254,7 @@ sudo env BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST="$PWD/installed-hotplug.iso" bash 
 sudo env BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 go test -v ./compute-engine -run '^TestNativeVMDataDiskSystemdOwner$'
 ~~~
 
-Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken.
+Den særskilte systemd-prøve på gamer-pc’en viste, at filer oprettet som root i VM’ens private tilstandsmappe blev afvist af næste VM-tjeneste. Med samme ejerskab som tilstandsmappen kunne en ny tjeneste læse og skrive datadisken. Prøven kontrollerer også, at den første disk til en stoppet VM oprettes i den private tilstandsmappe.
 
 ## Find VM-diske til gendannelse
 

@@ -17,7 +17,7 @@ finish() {
             systemctl show -p Id -p Result -p ExecStartPre -p ExecMainStatus "$unit" || true
             journalctl --boot --unit "$unit" --no-pager --lines 16 || true
         done < <(systemctl --no-pager --plain --no-legend list-units --state=failed 'bbhyper-vm@*.service')
-        journalctl --boot --unit bbh-agent.service --grep 'VM deletion failed' --no-pager --lines 12 || true
+        journalctl --boot --unit bbh-agent.service --grep 'VM (deletion|configuration edit) failed' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-agent.service --grep 'OpenSSH state could not be confirmed' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-agent.service --grep 'host console' --no-pager --lines 12 || true
         journalctl --boot --unit bbh-backup-node.service --no-pager --lines 12 || true
@@ -826,7 +826,7 @@ grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"
 echo BBHYPER_PORT_GROUP_API_OK
 if [[ -f /usr/lib/bbhyper/bbh-ci-hotplug ]]; then
     test "$start" = true
-    ( . /usr/lib/bbhyper/bbh-ci-hotplug )
+    ( set -E; . /usr/lib/bbhyper/bbh-ci-hotplug )
 fi
 
 uplink_mac=52:54:00:bb:06:62

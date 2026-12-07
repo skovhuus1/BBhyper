@@ -19,10 +19,13 @@ func TestNativeVMDataDiskSystemdOwner(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_VM_DATA_DISK_SYSTEMD") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires root on a disposable Linux node with systemd and QEMU")
 	}
-	stateName := "bbh-ci-data-disks-" + NewID()
-	state := filepath.Join("/var/lib/private", stateName)
+	stateRoot := "/var/lib"
+	vm := Definition{ID: NewID(), Version: Version, Name: "Disposable private disk probe",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	stateName := "bbhyper-guest-" + vm.ID
+	state := filepath.Join(stateRoot, "private", stateName)
 	t.Cleanup(func() {
-		if err := os.Remove(filepath.Join("/var/lib", stateName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(filepath.Join(stateRoot, stateName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Error(err)
 		}
 		if err := os.RemoveAll(state); err != nil {
@@ -39,13 +42,25 @@ func TestNativeVMDataDiskSystemdOwner(t *testing.T) {
 			t.Fatalf("guest state service: %v: %s", err, output)
 		}
 	}
-	runGuestService("/usr/bin/true")
-	disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1}
-	if err := provisionVMDataDisk(ctx, state, disk); err != nil {
+	definitions := t.TempDir()
+	if err := Save(definitions, vm); err != nil {
 		t.Fatal(err)
 	}
-	runGuestService("/bin/sh", "-ec", `test -r "$STATE_DIRECTORY/$1" && test -w "$STATE_DIRECTORY/$1"`, "disk-probe", disk.fileName())
-	t.Log("BBHYPER_VM_DATA_DISK_DYNAMIC_USER_OK A new guest service reopened the host-created disk")
+	first := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1}
+	if _, err := attachLocalVMDataDisk(ctx, definitions, stateRoot, "", vm, first, "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(stateRoot, stateName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the agent created state outside the private directory: %v", err)
+	}
+	runGuestService("/bin/sh", "-ec", `test -w "$STATE_DIRECTORY/$1"`, "disk-probe", first.fileName())
+	second := VMDataDisk{ID: NewID(), Slot: 2, SizeGiB: 1}
+	if err := provisionVMDataDisk(ctx, state, second); err != nil {
+		t.Fatal(err)
+	}
+	runGuestService("/bin/sh", "-ec", `test -w "$STATE_DIRECTORY/$1" && test -w "$STATE_DIRECTORY/$2"`,
+		"disk-probe", first.fileName(), second.fileName())
+	t.Log("BBHYPER_VM_DATA_DISK_DYNAMIC_USER_OK A stopped VM received private state and a new guest service reopened both disks")
 }
 
 func TestNativeVMDataDiskHotplug(t *testing.T) {

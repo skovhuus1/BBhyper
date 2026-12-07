@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"runtime"
 	"slices"
@@ -306,6 +307,10 @@ func (l Linux) EditVM(ctx context.Context, id string, input VMEditInput) (VMEdit
 		err = network.WithGroupLock(ctx, network.GroupsDir, save)
 	} else {
 		err = save()
+	}
+	var rejection VMError
+	if err != nil && !errors.As(err, &rejection) {
+		slog.Error("VM configuration edit failed", "vm", id, "error", err)
 	}
 	return result, err
 }

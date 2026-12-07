@@ -322,7 +322,7 @@ func recoverOffsiteFileThroughHTTPS(t *testing.T, ctx context.Context, request f
 	raw, err := json.Marshal(receipt)
 	must(err)
 	must(os.WriteFile(filepath.Join(cache, "receipt.json"), raw, 0600))
-	code := request(point+"/files", "--data", query("filesystems", "", ""), "--no-fail", "-o", "/dev/null", "-w", "%{http_code}")
+	code := request(point+"/files", "--data", query("filesystems", "", ""), "--no-fail-with-body", "-o", "/dev/null", "-w", "%{http_code}")
 	if string(code) != "410" {
 		t.Fatalf("expired file preparation returned HTTP %s", code)
 	}

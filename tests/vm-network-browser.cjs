@@ -17,7 +17,7 @@ async function check(browser, language, width) {
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
-      recoveryDiskInventory: true, recoveryDiskImport: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
+      recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const requests = [];
   let firstMemoryAttempt = true;
@@ -41,8 +41,16 @@ async function check(browser, language, width) {
         if (++recoveryReads === 1) return reply({ error: { code: "recovery_disks_unavailable" } }, 503);
         return reply({ zfsState: "unavailable", disks: [
           { vmId: "d1799ea2-7622-4c12-8795-5f5a92855fa7", name: "disk.qcow2", format: "qcow2", sizeBytes: 2 ** 32, revision: gen("e"), retired: true },
-          { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", name: "disk.qcow2", format: "qcow2", review: true },
+          { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", name: "disk.qcow2", format: "qcow2", revision: gen("f"), review: true },
         ] });
+      }
+      if (pathname === "/api/v1/hosts/host/storage/recovery-disk-analysis") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.ok(canReadRecoveryDisks);
+        const source = request.postDataJSON();
+        assert.deepEqual(source, { vmId: "b83ae630-9909-40d1-a2a8-919933f86457", revision: gen("f") });
+        return reply({ source, header: "requires-backing", check: "not-run", backingName: "base.qcow2", version: 3, virtualBytes: 2 ** 32 });
       }
       if (pathname === "/api/v1/hosts/host/disk-imports") {
         assert.equal(request.method(), "POST");
@@ -329,6 +337,14 @@ async function check(browser, language, width) {
     assert.equal(await recovery.getByText(t("Kræver analyse", "Needs inspection"), { exact: true }).count(), 1);
     assert.equal(await recovery.getByRole("row").count(), 3);
     assert.equal(recoveryReads, 2);
+    const inspect = recovery.getByRole("row").filter({ hasText: "b83ae630-9909-40d1-a2a8-919933f86457" })
+      .getByRole("button", { name: t("Analysér disk", "Inspect disk"), exact: true });
+    await inspect.press("Enter");
+    const diagnostic = recovery.getByRole("region", { name: t("Diskdiagnostik", "Disk diagnostics") + " · disk.qcow2" });
+    await diagnostic.getByText("base.qcow2", { exact: true }).waitFor();
+    await diagnostic.getByText(t("Kræver en referencedisk", "Requires a backing image"), { exact: true }).waitFor();
+    await diagnostic.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
+    assert.equal(await inspect.evaluate(button => button === document.activeElement), true);
     const recover = retired.getByRole("button", { name: t("Gendan som ny VM", "Recover as a new VM"), exact: true });
     assert.equal(await recovery.getByRole("button", { name: t("Gendan som ny VM", "Recover as a new VM"), exact: true }).count(), 1);
     await recover.press("Enter");
@@ -356,6 +372,7 @@ async function check(browser, language, width) {
     await scan.click();
     await recovery.getByText("4 GiB", { exact: true }).waitFor();
     assert.equal(await recover.count(), 0);
+    assert.equal(await inspect.count(), 1);
     canReadRecoveryDisks = false;
     await page.reload();
     await storagePage.click();

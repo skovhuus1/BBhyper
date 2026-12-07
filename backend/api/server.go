@@ -86,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/support-bundle", s.downloadHostSupportBundle)
 	mux.HandleFunc("GET /api/v1/hardware/disks", s.getPhysicalDisks)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/storage/recovery-disks", s.getRecoveryDisks)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/storage/recovery-disk-analysis", s.inspectRecoveryDisk)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/storage/zfs/{pool}/datasets", s.getZFSDatasets)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/storage/zfs/{pool}/dataset-changes", s.submitZFSChange)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-zfs-change", s.resumeZFSChange)

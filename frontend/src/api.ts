@@ -223,6 +223,7 @@ export interface Host {
     vmMemoryHotplug?: boolean;
     vmDataDisks?: boolean;
     recoveryDiskInventory?: boolean;
+    recoveryDiskAnalysis?: boolean;
     recoveryDiskImport?: boolean;
     vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
@@ -1207,6 +1208,18 @@ export interface RecoveryDisk {
   retired?: boolean;
   zfsVolume?: { poolGuid: string; volumeGuid: string };
   zfsReadOnly?: boolean;
+}
+
+export interface RecoveryDiskAnalysis {
+  header: "standalone" | "invalid" | "requires-backing" | "encrypted" | "external-data" | "unsupported-features";
+  check: "not-run" | "consistent" | "corrupted" | "leaked-clusters" | "unavailable";
+  version?: number;
+  virtualBytes?: number;
+  backingName?: string;
+  dirty?: boolean;
+  corrupt?: boolean;
+  corruptions?: number;
+  leaks?: number;
 }
 
 export interface RecoveryDiskInventory {

@@ -98,6 +98,7 @@ type NativeOperations struct {
 	VXLAN                    VXLANOperations
 	Uplinks                  UplinkOperations
 	ReadRecoveryDisks        func(context.Context, string, struct{}) (compute.RecoveryDiskInventory, error)
+	InspectRecoveryDisk      func(context.Context, string, compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error)
 	QuorumRecovery           func(context.Context, string, struct{}) (cluster.RecoveryObservation, error)
 	VerifyQuorumRecovery     func(context.Context, string, RecoveryVerificationRequest) (RecoveryVerificationReceipt, error)
 	ReadZFSDatasets          func(context.Context, string, ZFSPoolQuery) (storage.ZFSDatasetInventory, error)
@@ -422,6 +423,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}/status",
 			operationHandler(agentID, statusSlots, "invalid_vxlan", operations.VXLAN.Inspect,
 				func(_ string, input VXLANStatusRequest) bool { return input.Valid() }))
+	}
+	if operations.InspectRecoveryDisk != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disk-analysis", recoveryDiskAnalysisHandler(agentID, operations.InspectRecoveryDisk))
 	}
 	if operations.ReadRecoveryDisks != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/recovery-disks",

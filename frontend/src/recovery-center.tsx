@@ -42,6 +42,7 @@ export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDi
     {host && canReadDisks && host.capabilities.recoveryDiskInventory && <section className="surface">
       <RecoveryDisks key={host.id} hostId={host.id} current={host.status === "reachable"}
         capacity={bytes => bytes === undefined ? "—" : format.format(bytes / 2 ** 30) + " GiB"} t={t}
+        analysisCSRF={host.capabilities.recoveryDiskAnalysis ? csrf : undefined}
         csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
         uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />
     </section>}

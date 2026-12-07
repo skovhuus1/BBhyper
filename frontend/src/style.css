@@ -322,6 +322,11 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .status:is([data-state="offline"],[data-state="unreachable"],[data-state="unavailable"]) { color: var(--negative); background: var(--negative-bg); }
 .status:is([data-state="paused"],[data-state="suspended"]) { color: var(--warning); background: var(--warning-bg); }
 .detail { position: sticky; top: 4.65rem; }
+.recovery-disk-diagnostic { margin: .65rem; border: 1px solid var(--line); border-radius: .4rem; }
+.recovery-disk-diagnostic h4 { margin: 0; overflow-wrap: anywhere; }
+.recovery-disk-result { display: grid; gap: .45rem; padding: .7rem; }
+.recovery-disk-result .properties { padding: .25rem 0; }
+.recovery-disk-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
 .recovery-heading { flex-wrap: wrap; }
 .recovery-host-picker { display: grid; gap: .3rem; max-width: 100%; }
 .recovery-host-picker select { min-width: 0; max-width: 100%; }

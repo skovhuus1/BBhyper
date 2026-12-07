@@ -309,7 +309,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	args := []string{
 		"-name", "guest=" + d.ID, "-uuid", d.ID, "-no-user-config",
 		"-machine", machine, "-accel", acceleration,
-		"-smp", d.qemuSMP(), "-m", strconv.FormatUint(d.MemoryMiB, 10) + "M",
+		"-smp", d.qemuSMP(), "-m", d.qemuMemory(),
 		"-nodefaults", "-display", "none", "-monitor", "none",
 		"-qmp", "unix:" + socket + ",server=on,wait=off",
 		"-serial", "unix:" + serialSocketForMonitor(socket) + ",server=on,wait=off",
@@ -320,6 +320,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + bootIndexes[BootDisk],
 	}
+	args = d.MemoryHotplug.launchDIMMs(args)
 	if d.NestedVirtualization {
 		args = append(args, "-cpu", "host")
 	} else if acceleration == "kvm" {

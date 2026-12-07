@@ -44,6 +44,7 @@ type Definition struct {
 	StartPolicy               VMStartPolicy               `json:"startPolicy,omitzero"`
 	MemoryMiB                 uint64                      `json:"memoryMiB"`
 	MemoryBalloon             MemoryBalloon               `json:"memoryBalloon,omitzero"`
+	MemoryHotplug             MemoryHotplug               `json:"memoryHotplug,omitzero"`
 	DiskGiB                   uint64                      `json:"diskGiB"`
 	ISO                       string                      `json:"iso,omitempty"`
 	ExternalISO               ExternalISO                 `json:"externalISO,omitzero"`
@@ -178,6 +179,9 @@ func (d Definition) Validate() error {
 	}
 	if !d.MemoryBalloon.Valid(d.MemoryMiB) {
 		return errors.New("invalid VM dynamic memory range")
+	}
+	if !d.MemoryHotplug.Valid(d.MemoryMiB) {
+		return errors.New("invalid VM memory hotplug layout")
 	}
 	if !d.CPUPolicy.Valid(d.VCPUs) {
 		return errors.New("invalid VM CPU resource policy")

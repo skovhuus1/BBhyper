@@ -21,7 +21,7 @@ func TestNativeVMCPUHotplug(t *testing.T) {
 	defer cancel()
 	vm := Definition{Version: Version, ID: NewID(), Name: "CPU hotplug probe",
 		VCPUs: 1, CPUHotplugCapacity: 3, MemoryMiB: 384, DiskGiB: 1}
-	current := runCPUHotplugProbe(t, ctx, vm, kernel, initrd, func(socket string, serial *bufio.Scanner) string {
+	current := runHardwareHotplugProbe(t, ctx, vm, kernel, initrd, "", func(socket string, serial *bufio.Scanner) string {
 		before := waitHotplugGuestCPU(t, serial, "0")
 		expanded := vm
 		expanded.VCPUs = 3
@@ -42,7 +42,7 @@ func TestNativeVMCPUHotplug(t *testing.T) {
 		return before
 	})
 	vm.VCPUs = 3
-	runCPUHotplugProbe(t, ctx, vm, kernel, initrd, func(_ string, serial *bufio.Scanner) string {
+	runHardwareHotplugProbe(t, ctx, vm, kernel, initrd, "", func(_ string, serial *bufio.Scanner) string {
 		if boot := waitHotplugGuestCPU(t, serial, "0-2"); boot == current {
 			t.Fatal("expected a fresh boot with the saved CPU count")
 		}
@@ -51,7 +51,7 @@ func TestNativeVMCPUHotplug(t *testing.T) {
 	t.Log("BBHYPER_VM_LIVE_CPU_OK Linux onlined two added vCPUs without restarting and booted with all three")
 }
 
-func runCPUHotplugProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd string, check func(string, *bufio.Scanner) string) string {
+func runHardwareHotplugProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd, options string, check func(string, *bufio.Scanner) string) string {
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -65,7 +65,7 @@ func runCPUHotplugProbe(t *testing.T, ctx context.Context, vm Definition, kernel
 		t.Fatal(err)
 	}
 	args = append(args, "-kernel", kernel, "-initrd", initrd,
-		"-append", "rdinit=/init console=ttyS0 loglevel=4 panic=-1")
+		"-append", "rdinit=/init console=ttyS0 loglevel=4 panic=-1 "+options)
 	process, err := startQEMU(ctx, args)
 	if err != nil {
 		t.Fatal(err)

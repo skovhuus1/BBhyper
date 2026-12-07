@@ -441,7 +441,8 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		return Definition{}, backup.ErrIntegrity
 	}
 	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity,
-		MemoryMiB: original.MemoryMiB, MemoryBalloon: original.MemoryBalloon, DiskGiB: 1, DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
+		MemoryMiB: original.MemoryMiB, MemoryBalloon: original.MemoryBalloon, MemoryHotplug: original.MemoryHotplug,
+		DiskGiB: 1, DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
 		StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
 		GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
 		NestedVirtualization: original.NestedVirtualization, NetworkHotplug: original.NetworkHotplug,

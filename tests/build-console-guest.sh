@@ -44,7 +44,7 @@ if [[ ${BBHYPER_TEST_NIC_HOTPLUG:-0} == 1 ]]; then
     touch "$root/etc/measure-network"
 elif [[ ${BBHYPER_TEST_CPU_HOTPLUG:-0} == 1 ]]; then
     input_modules=()
-    touch "$root/etc/measure-cpus"
+    touch "$root/etc/measure-hardware-hotplug"
 else
     cc -O2 -Wall -Wextra -Werror -static -o "$root/bin/check-input" "$tests/fixtures/guest-console.c"
 fi
@@ -107,7 +107,7 @@ if [ -x /bin/nested-kvm ]; then
     done
 fi
 . /etc/load-input
-if [ -f /etc/measure-cpus ]; then
+if [ -f /etc/measure-hardware-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
     while true; do
         for path in /sys/devices/system/cpu/cpu[0-9]*/online; do
@@ -118,6 +118,8 @@ if [ -f /etc/measure-cpus ]; then
         done
         read -r online < /sys/devices/system/cpu/online
         printf 'BBHYPER_HOTPLUG_CPUS %s %s\n' "$boot" "$online"
+        total=$(/bin/busybox awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+        printf 'BBHYPER_MEMORY %s %s\n' "$boot" "$total"
         /bin/busybox sleep 0.3
     done
 fi

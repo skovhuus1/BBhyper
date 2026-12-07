@@ -85,7 +85,15 @@ func openRecoveryAnalysisSource(ctx context.Context, source RecoveryDiskAnalysis
 		if source.DiskID != "" {
 			name = backup.DataDiskName(source.DiskID)
 		}
-		file, err = root.OpenFile(filepath.Join(directory, name), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		relative := filepath.Join(directory, name)
+		entry, err := root.Lstat(relative)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !entry.Mode().IsRegular() {
+			return ErrRecoverySourceMissing
+		}
+		if err != nil {
+			return err
+		}
+		file, err = root.OpenFile(relative, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ELOOP) {
 			return ErrRecoverySourceMissing
 		}

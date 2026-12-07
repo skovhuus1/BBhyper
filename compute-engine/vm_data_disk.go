@@ -7,10 +7,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"virtualization-platform/backup-engine"
 )
 
 const (
-	MaxVMDataDiskSlots      = 8
+	MaxVMDataDiskSlots      = backup.MaxDataDisks
 	vmDataSCSIController    = "bbh-data-scsi"
 	vmDataSCSIControllerQOM = "child<virtio-scsi-pci>"
 	firstVMDataDiskFDSet    = 32
@@ -52,7 +54,7 @@ func (d VMDataDisk) Valid() bool {
 	return ValidID(d.ID) && d.Slot >= 1 && d.Slot <= MaxVMDataDiskSlots && ValidDiskGiB(d.SizeGiB)
 }
 
-func (d VMDataDisk) fileName() string { return "data-" + d.ID + ".qcow2" }
+func (d VMDataDisk) fileName() string { return backup.DataDiskName(d.ID) }
 
 func (d VMDataDisk) deviceID() string { return fmt.Sprintf("bbh-data-disk-%d", d.Slot) }
 func (d VMDataDisk) nodeName() string { return fmt.Sprintf("bbh-data-node-%d", d.Slot) }
@@ -90,7 +92,12 @@ func appendQEMUDataDisk(args []string, disk VMDataDisk, fd int) ([]string, error
 	if !disk.Valid() || fd < 3 {
 		return nil, ErrVMDataDiskConflict
 	}
-	block, err := disk.blockOptions()
+	descriptor := fmt.Sprintf("fd=%d,set=%d,opaque=%s", fd, disk.fdSet(), disk.opaque())
+	return appendQEMUDataDiskPath(append(args, "-add-fd", descriptor), disk, disk.fdPath())
+}
+
+func appendQEMUDataDiskPath(args []string, disk VMDataDisk, path string) ([]string, error) {
+	block, err := fileBlock(disk.nodeName(), "qcow2", path, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +105,5 @@ func appendQEMUDataDisk(args []string, disk VMDataDisk, fd int) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	descriptor := fmt.Sprintf("fd=%d,set=%d,opaque=%s", fd, disk.fdSet(), disk.opaque())
-	return append(args, "-add-fd", descriptor, "-blockdev", block, "-device", string(device)), nil
+	return append(args, "-blockdev", block, "-device", string(device)), nil
 }

@@ -80,6 +80,21 @@ func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
 	return file, nil
 }
 
+func verifyRestoredVMDataDisk(root *os.Root, disk VMDataDisk) error {
+	file, err := root.OpenFile(disk.fileName(), os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := unix.Fsetxattr(int(file.Fd()), dataDiskIdentityAttribute, []byte(disk.ID), unix.XATTR_CREATE); err != nil {
+		return err
+	}
+	if err := checkVMDataDisk(file, disk); err != nil {
+		return err
+	}
+	return file.Sync()
+}
+
 func checkVMDataDisk(file *os.File, disk VMDataDisk) error {
 	info, err := file.Stat()
 	if err != nil {

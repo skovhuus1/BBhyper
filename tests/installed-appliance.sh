@@ -1943,8 +1943,9 @@ PY
     printf 'Recovered from the selected data disk\n' > "$temp/backup-data-tree/proof.txt"
     truncate -s 1G "$temp/backup-data-files.raw"
     mkfs.ext4 -F -q -d "$temp/backup-data-tree" "$temp/backup-data-files.raw"
-    qemu-img convert -n -f raw -O qcow2 "$temp/backup-data-files.raw" \
-        "/var/lib/bbhyper-guest-$backup_file_vm/data-$backup_file_data_disk.qcow2"
+    backup_file_data_path="/var/lib/private/bbhyper-guest-$backup_file_vm/data-$backup_file_data_disk.qcow2"
+    test -f "$backup_file_data_path"
+    qemu-img convert -n -f raw -O qcow2 "$temp/backup-data-files.raw" "$backup_file_data_path"
     /usr/lib/bbhyper/bbhyper-compute backup create --repository "$backup_file_repository" --vm-id "$backup_file_vm" \
         --id "$backup_file_point" > "$temp/backup-file-point"
     request -b "$cookiejar" "$origin/api/v1/backup-hosts" | python3 -c \

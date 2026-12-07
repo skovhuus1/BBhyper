@@ -34,6 +34,15 @@ func TestNativeReconstructVMFromLocalRecoveryDisk(t *testing.T) {
 	if output, err := exec.CommandContext(t.Context(), imageTool, "convert", "-f", "raw", "-O", "qcow2", raw, disk).CombinedOutput(); err != nil {
 		t.Fatalf("create recovery source: %v: %s", err, output)
 	}
+	if err := os.Chmod(disk, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		// systemd's DynamicUser state survives removal of the guest definition.
+		if err := os.Chown(disk, 61715, 61715); err != nil {
+			t.Fatal(err)
+		}
+	}
 	original, err := os.ReadFile(disk)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +100,7 @@ func TestNativeReconstructVMFromLocalRecoveryDisk(t *testing.T) {
 		t.Fatalf("compare recovery copy: %v: %s", err, output)
 	}
 	after, err := os.ReadFile(disk)
-	if err != nil || !bytes.Equal(original, after) {
+	if err != nil || !bytes.Equal(original, after) || findSource().Revision != source.ExpectedRevision {
 		t.Fatalf("the recovery source changed: %v", err)
 	}
 	if err := os.Rename(sourceDirectory, sourceDirectory+".unavailable"); err != nil {

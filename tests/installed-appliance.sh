@@ -1777,7 +1777,8 @@ print(json.dumps({
 PY
     }
     rejected_recovery=$(< /proc/sys/kernel/random/uuid)
-    network_request --data-binary "$(recovery_import_body "$rejected_recovery" stale)" "$recovery_import_url" > /dev/null
+    rejected_recovery_body=$(recovery_import_body "$rejected_recovery" stale)
+    network_request --data-binary "$rejected_recovery_body" "$recovery_import_url" > /dev/null
     if wait_job "$rejected_recovery" "$temp/rejected-recovery" 2>/dev/null; then
         echo 'A stale disk revision created a recovered VM.' >&2
         exit 1

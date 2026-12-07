@@ -55,8 +55,36 @@ func reconstructVM(ctx context.Context, vm Definition, source RecoverySystemDisk
 		if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
 			return DiskConversion{}, err
 		}
-		return convertOpenDisk(ctx, disk, size, filepath.Join(stage, "disk.qcow2"))
+		return convertRecoveredDisk(ctx, disk, size, filepath.Join(stage, "disk.qcow2"))
 	})
+}
+
+// A stopped DynamicUser guest can leave a private image owned by its old UID.
+// Use a read-only NBD view opened by that owner. The conversion sandbox can
+// then write its root-owned output without changing permissions on the source.
+func convertRecoveredDisk(ctx context.Context, disk openDiskImport, size uint64, target string) (DiskConversion, error) {
+	if disk.driver != "qcow2" || disk.info.Uid == 0 {
+		return convertOpenDisk(ctx, disk, size, target)
+	}
+	image, err := inspectBackupQCOW2(ctx, disk)
+	if err != nil {
+		return DiskConversion{}, fmt.Errorf("%w: %w", ErrImportFormat, err)
+	}
+	if image.VirtualSize != size {
+		return DiskConversion{}, ErrImportChanged
+	}
+	view, err := openBackupDiskView(ctx, disk, "")
+	if err != nil {
+		return DiskConversion{}, err
+	}
+	defer view.Close()
+	disk.driver = "raw"
+	disk.argument = "nbd+unix:///?socket=" + diskToolSocketDirectory + "/" + backupViewSocket
+	disk.extent = disk.argument
+	disk.size = int64(size)
+	disk.managedSnapshots = false
+	disk.sandbox = diskToolSandbox{socketDirectory: view.work}
+	return convertOpenDisk(ctx, disk, size, target)
 }
 
 func openRecoverableSystemDisk(ctx context.Context, input RecoverySystemDisk, definitions, state, runtime string) (openDiskImport, uint64, error) {

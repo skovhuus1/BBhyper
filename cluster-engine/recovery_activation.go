@@ -146,7 +146,8 @@ func (writer RecoveryActivation) validHistory(initial Claim) bool {
 }
 
 func recoveredSealValid(seal QuorumRecoveryHold, clusterID string, etcdID uint64) bool {
-	return seal.Version == 1 && seal.Complete && seal.ClusterID == clusterID &&
+	validVersion := seal.Version == 1 && seal.Finalizing == "" || seal.Version == 2 && uuidPattern.MatchString(seal.Finalizing)
+	return validVersion && seal.Complete && seal.ClusterID == clusterID &&
 		seal.TargetEtcd != 0 && seal.TargetEtcd == etcdID && seal.SourceEtcd != 0 &&
 		seal.SourceEtcd != etcdID && validRecoveryDigest(seal.ArchiveSHA256)
 }
@@ -176,13 +177,27 @@ func (s *OwnershipStore) recoveryActivationState(ctx context.Context, vm VM) (re
 	if seal == nil || json.Unmarshal(seal.Value, &state.seal) != nil || !recoveredSealValid(state.seal, vm.ClusterID, s.clusterID) {
 		return recoveryActivationState{}, ErrOwnershipRecoveryHeld
 	}
-	state.archiveKV, _, err = s.recoveryActivationKV(ctx, vm.key(), revision)
-	if err != nil {
-		return recoveryActivationState{}, err
+	if state.seal.Finalizing != "" {
+		state.archiveKV, _, err = s.recoveryActivationKV(ctx, recoveryOriginalKey(vm), revision)
+		if err != nil {
+			return recoveryActivationState{}, err
+		}
 	}
-	if state.archiveKV == nil || json.Unmarshal(state.archiveKV.Value, &state.archived) != nil ||
-		state.archived.Version != 1 || !state.archived.Claim.valid(vm) {
-		return recoveryActivationState{}, ErrQuorumRecoverySnapshot
+	if state.archiveKV != nil {
+		original, err := decodeRecoveryOriginal(state.archiveKV, vm)
+		if err != nil {
+			return recoveryActivationState{}, err
+		}
+		state.archived = original.Record
+	} else {
+		state.archiveKV, _, err = s.recoveryActivationKV(ctx, vm.key(), revision)
+		if err != nil {
+			return recoveryActivationState{}, err
+		}
+		if state.archiveKV == nil || json.Unmarshal(state.archiveKV.Value, &state.archived) != nil ||
+			state.archived.Version != 1 || !state.archived.Claim.valid(vm) {
+			return recoveryActivationState{}, ErrQuorumRecoverySnapshot
+		}
 	}
 	kv, _, err := s.recoveryActivationKV(ctx, recoveredWriterKey(vm), revision)
 	if err != nil {
@@ -245,6 +260,9 @@ func (s *OwnershipStore) recoverWriter(ctx context.Context, request RecoveryActi
 	state, err := s.recoveryActivationState(ctx, vm)
 	if err != nil {
 		return RecoveryActivation{}, err
+	}
+	if state.seal.Finalizing != "" {
+		return RecoveryActivation{}, ErrQuorumRecoveryFinalizing
 	}
 	writer, replay, err := s.planRecoveredWriter(state, request)
 	if err != nil || replay {

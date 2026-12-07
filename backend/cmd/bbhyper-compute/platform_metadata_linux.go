@@ -19,7 +19,7 @@ import (
 )
 
 func platformMetadata(ctx context.Context, args []string) error {
-	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|restart-recovered-vm|verify-recovered-vm|recovery-readiness|recover-management|recover-quorum|attest-quorum-isolation|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
+	usage := errors.New("usage: bbhyper-compute metadata <capture|verify|stage|recover-vm|restart-recovered-vm|verify-recovered-vm|recovery-readiness|finalize-quorum-recovery|recover-management|recover-quorum|attest-quorum-isolation|fetch-mounted|fetch-sftp|fetch-s3|fetch-backup-node|schedule> [options]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -36,6 +36,8 @@ func platformMetadata(ctx context.Context, args []string) error {
 		return verifyRecoveredPlatformVM(ctx, args[1:])
 	case "recovery-readiness":
 		return readPlatformRecoveryReadiness(ctx, args[1:])
+	case "finalize-quorum-recovery":
+		return finalizePlatformQuorumRecovery(ctx, args[1:])
 	case "recover-management":
 		return recoverPlatformManagement(ctx, args[1:])
 	case "recover-quorum":
@@ -58,6 +60,25 @@ func platformMetadata(ctx context.Context, args []string) error {
 	default:
 		return usage
 	}
+}
+
+func finalizePlatformQuorumRecovery(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("metadata finalize-quorum-recovery", flag.ContinueOnError)
+	clusterID := flags.String("cluster", "", "Logical cluster UUID undergoing recovery")
+	operation := flags.String("operation", "", "Operation UUID retained across retries")
+	receipt := flags.String("isolation-receipt", "", "Recent cluster-wide isolation receipt UUID")
+	apply := flags.Bool("apply", false, "Return the verified quorum to normal ownership")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || !compute.ValidID(*clusterID) || !compute.ValidID(*operation) || !compute.ValidID(*receipt) {
+		return errors.New("provide --cluster, --operation and --isolation-receipt with their UUIDs")
+	}
+	result, err := compute.FinalizeLocalRecovery(ctx, *clusterID, *operation, *receipt, *apply)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
 func verifyRecoveredPlatformVM(ctx context.Context, args []string) error {

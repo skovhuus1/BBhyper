@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *OwnershipStore, hold QuorumRecoveryHold, former Claim) RecoveryActivation {
+func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *OwnershipStore, hold QuorumRecoveryHold, former Claim) (RecoveryActivation, RecoveryWriterInventory, func(context.Context, []RecoveryWriter) error) {
 	t.Helper()
 	directory := t.TempDir()
 	if err := os.Chmod(directory, 0700); err != nil {
@@ -179,7 +179,8 @@ func testNativeQuorumIsolation(t *testing.T, ctx context.Context, store *Ownersh
 	if mutations.Load() != 0 {
 		t.Fatalf("recovery attempted %d Redfish mutations", mutations.Load())
 	}
-	return takenOver
+	inventory.RetiredWriters = append(inventory.RetiredWriters, previousReplacement)
+	return takenOver, inventory, verify
 }
 
 func testNativeRecoveryRestart(t *testing.T, ctx context.Context, store *OwnershipStore, activated RecoveryActivation,

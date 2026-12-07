@@ -73,6 +73,9 @@ func (s *OwnershipStore) recoverRestart(ctx context.Context, phase RecoveryResta
 	if err != nil {
 		return RecoveryActivation{}, err
 	}
+	if state.seal.Finalizing != "" {
+		return RecoveryActivation{}, ErrQuorumRecoveryFinalizing
+	}
 	if state.writer == nil {
 		return RecoveryActivation{}, ErrOwnershipRecoveryHeld
 	}

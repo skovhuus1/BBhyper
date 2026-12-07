@@ -45,6 +45,8 @@ type RecoveryReadiness struct {
 	ArchiveSHA256 string                `json:"archiveSha256"`
 	TargetEtcd    uint64                `json:"targetEtcdClusterId,string"`
 	Revision      int64                 `json:"revision"`
+	Finalizing    string                `json:"finalizing,omitempty"`
+	Staged        int                   `json:"staged"`
 	Verified      int                   `json:"verified"`
 	VMs           []RecoveryVMReadiness `json:"vms"`
 }
@@ -81,6 +83,9 @@ func (s *OwnershipStore) verifyRecoveryVM(ctx context.Context, request RecoveryV
 	scope, err := s.recoveryActivationState(ctx, vm)
 	if err != nil {
 		return RecoveryVMEvidence{}, err
+	}
+	if scope.seal.Finalizing != "" {
+		return RecoveryVMEvidence{}, ErrQuorumRecoveryFinalizing
 	}
 	if scope.writer == nil || scope.writer.Claim != request.Writer || scope.writer.RestartHold != (RecoveryRestart{}) {
 		return RecoveryVMEvidence{}, ErrQuorumRecoveryVerification
@@ -152,22 +157,13 @@ func (s *OwnershipStore) recoveryReadiness(ctx context.Context, clusterID string
 	if err != nil {
 		return RecoveryReadiness{}, err
 	}
-	prefix := recoveryVerificationPath(clusterID)
-	verified := make(map[string]RecoveryVMEvidence)
-	_, err = s.recoveryRange(ctx, prefix, scope.revision, func(kv *mvccpb.KeyValue) error {
-		vm := VM{ClusterID: clusterID, ID: strings.TrimPrefix(string(kv.Key), prefix)}
-		proof, err := decodeRecoveryVerification(kv, vm)
-		if err != nil {
-			return err
-		}
-		verified[vm.ID] = proof
-		return nil
-	})
+	verified, err := s.recoveryVerifications(ctx, scope)
 	if err != nil {
 		return RecoveryReadiness{}, err
 	}
 	report := RecoveryReadiness{ClusterID: clusterID, ArchiveSHA256: scope.seal.ArchiveSHA256,
-		TargetEtcd: s.clusterID, Revision: scope.revision, VMs: make([]RecoveryVMReadiness, 0, len(scope.archived))}
+		TargetEtcd: s.clusterID, Revision: scope.revision, Finalizing: scope.seal.Finalizing, Staged: len(scope.staged),
+		VMs: make([]RecoveryVMReadiness, 0, len(scope.archived))}
 	for _, archived := range scope.archived {
 		row := RecoveryVMReadiness{VMID: archived.Ownership.Claim.VM.ID, ArchivedWriter: archived.Ownership.Claim, State: "awaiting-recovery"}
 		if current, ok := scope.activated[row.VMID]; ok {
@@ -175,13 +171,34 @@ func (s *OwnershipStore) recoveryReadiness(ctx context.Context, clusterID string
 			row.State = "awaiting-verification"
 			if current.activation.RestartHold != (RecoveryRestart{}) {
 				row.State = "restart-held"
-			} else if receipt, ok := verified[row.VMID]; ok && receipt.matches(scope.seal, current.activation, current.revision) {
+			} else if entry, ok := verified[row.VMID]; ok && entry.proof.matches(scope.seal, current.activation, current.revision) {
 				row.State = "verified"
-				row.Verification = &receipt
+				row.Verification = &entry.proof
 				report.Verified++
 			}
 		}
 		report.VMs = append(report.VMs, row)
 	}
 	return report, nil
+}
+
+type recoveryVerificationEntry struct {
+	proof    RecoveryVMEvidence
+	revision int64
+}
+
+func (s *OwnershipStore) recoveryVerifications(ctx context.Context, scope recoveryCatalog) (map[string]recoveryVerificationEntry, error) {
+	clusterID := scope.seal.ClusterID
+	prefix := recoveryVerificationPath(clusterID)
+	verified := make(map[string]recoveryVerificationEntry)
+	_, err := s.recoveryRange(ctx, prefix, scope.revision, func(kv *mvccpb.KeyValue) error {
+		vm := VM{ClusterID: clusterID, ID: strings.TrimPrefix(string(kv.Key), prefix)}
+		proof, err := decodeRecoveryVerification(kv, vm)
+		if err != nil {
+			return err
+		}
+		verified[vm.ID] = recoveryVerificationEntry{proof: proof, revision: kv.ModRevision}
+		return nil
+	})
+	return verified, err
 }

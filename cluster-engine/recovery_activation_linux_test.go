@@ -206,7 +206,7 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 			}
 		}
 	}
-	if mode == "quorum_readiness" {
+	if mode == "quorum_readiness" || mode == "quorum_finalize" {
 		run("zfs", "set", "readonly=on", volume.Dataset)
 		args := []string{"metadata", "verify-recovered-vm", "--vm", previous.VM.ID}
 		if result, err := exec.CommandContext(ctx, compute, args...).CombinedOutput(); err == nil || !strings.Contains(string(result), "read-only") {
@@ -217,7 +217,7 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 	run(compute, "start", previous.VM.ID)
 	verifyNativeGuestBoot(t, ctx, previous.VM.ID)
 	switch mode {
-	case "quorum_readiness":
+	case "quorum_readiness", "quorum_finalize":
 		pid := run("systemctl", "show", "-p", "MainPID", "--value", unit)
 		var evidence RecoveryVMEvidence
 		check(json.Unmarshal(run(compute, "metadata", "verify-recovered-vm", "--vm", previous.VM.ID), &evidence))
@@ -237,6 +237,27 @@ func testNativeVMQuorumArchive(t *testing.T, ctx context.Context, run func(strin
 			t.Fatalf("VM verification prematurely released the cluster hold: %v", err)
 		}
 		t.Log("BBHYPER_QUORUM_RECOVERY_LIVE_VM_VERIFIED_OK")
+		if mode == "quorum_finalize" {
+			releaseID, scopeReceipt := fixtureID(571), fixtureID(572)
+			run(compute, "metadata", "attest-quorum-isolation", "--inventory", inventory, "--operation", scopeReceipt)
+			args := []string{"metadata", "finalize-quorum-recovery", "--cluster", previous.VM.ClusterID, "--operation", releaseID,
+				"--isolation-receipt", scopeReceipt}
+			var preview RecoveryFinalization
+			check(json.Unmarshal(run(compute, args...), &preview))
+			if preview.State != "ready" || !errors.Is(store.Authorize(ctx, expected), ErrOwnershipRecoveryHeld) {
+				t.Fatalf("preview changed the quarantine: %+v", preview)
+			}
+			var released RecoveryFinalization
+			check(json.Unmarshal(run(compute, append(args, "--apply")...), &released))
+			if released.State != "finalized" || released.VMs != 1 || string(pid) != string(run("systemctl", "show", "-p", "MainPID", "--value", unit)) {
+				t.Fatalf("cutover did not preserve the running guest: %+v", released)
+			}
+			check(store.Authorize(ctx, expected))
+			run("systemctl", "stop", unit)
+			run(compute, "start", previous.VM.ID)
+			verifyNativeGuestBoot(t, ctx, previous.VM.ID)
+			t.Log("BBHYPER_QUORUM_RECOVERY_VM_BOOTED_AFTER_NORMAL_CUTOVER_OK")
+		}
 	case "quorum_restart":
 		t.Log("BBHYPER_QUORUM_ARCHIVE_VM_BOOTED_AFTER_PLANNED_RESTART")
 	case "quorum_takeover":

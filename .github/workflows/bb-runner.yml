@@ -33,7 +33,7 @@ jobs:
           mkdir "$work/gotmp"
           export GOTMPDIR="$work/gotmp"
           cd "$work"
-          revision=950c0efa2c342c59391f0a5e103ca42e9a8895f6
+          revision=28038234f01c2ad27bfc2fdea3ed27c8545dc0a8
           git init -q source
           cd source
           git fetch -q --depth 1 https://github.com/skovhuus1/BBhyper.git "$revision"
@@ -52,6 +52,7 @@ jobs:
           grep -Fq -- '--- PASS: TestNativeBackupFileRecovery/registered_repository/chunked_point' "$work/file-recovery.log"
           grep -Fq -- '--- PASS: TestNativeBackupDataDiskFileRecovery/data_disk_5' "$work/file-recovery.log"
           grep -Fq -- '--- PASS: TestNativeBackupDataDiskFileRecovery/restore_whole_data_disk_via_CLI' "$work/file-recovery.log"
+          grep -Fq -- '--- PASS: TestNativeBackupDataDiskFileRecovery/restore_into_managed_import' "$work/file-recovery.log"
           bash -n tests/installed-appliance.sh
           bash -n tests/iso_install_smoke.sh
           echo BBHYPER_GAMER_DISK_RECOVERY_COMPLETED

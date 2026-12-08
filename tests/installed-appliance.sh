@@ -858,6 +858,27 @@ for ((waited=0; waited<20; waited++)); do
 done
 grep -q '"vlan":203,"name":"Testnet"' "$temp/with-networks"
 echo BBHYPER_PORT_GROUP_API_OK
+for ((waited=0; waited<30; waited++)); do
+    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-sharing"
+    if grep -Fq '"internetSharing":true' "$temp/with-sharing"; then break; fi
+    sleep 1
+done
+sharing_vlan=$(python3 - "$temp/with-sharing" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    host, = json.load(source)["hosts"]
+group, = [item for item in host["capabilities"]["portGroups"] if item.get("internetSharing")]
+assert group["name"] == "Internet sharing (NAT)"
+assert 1 < group["vlan"] <= 4094
+print(group["vlan"])
+PY
+)
+test -s /run/bbhyper-guest-internet/ready
+sharing_port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name +    find Port external_ids:bbhyper-vm=guest-internet)
+test "$(ovs-vsctl --timeout=3 get Port "$sharing_port" tag)" = "$sharing_vlan"
+echo BBHYPER_INSTALLED_GUEST_INTERNET_READY
 if [[ -f /usr/lib/bbhyper/bbh-ci-hotplug ]]; then
     test "$start" = true
     ( set -E; . /usr/lib/bbhyper/bbh-ci-hotplug )
@@ -951,8 +972,7 @@ grep -q '"networkVlan": 203' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -Eq '"networkGeneration": "[0-9a-f]{64}"' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
 if [[ $start == true ]]; then
-    test "$(ovs-vsctl --timeout=3 list-ports bbhyper-sw0 | wc -l)" -eq 1
-    port=$(ovs-vsctl --timeout=3 list-ports bbhyper-sw0)
+    port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name +        find Port "external_ids:bbhyper-vm=$catalog_vm")
     test "$(ovs-vsctl --timeout=3 get Port "$port" tag)" = 203
 fi
 

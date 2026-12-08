@@ -397,15 +397,36 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .metrics-history-actions label { display: grid; gap: .25rem; color: var(--muted); font-size: .75rem; }
 .metrics-stale { margin: .75rem 1rem 0; padding: .5rem .65rem; background: var(--warning-bg); color: var(--warning); border-radius: .3rem; }
 .metrics-history-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .75rem; padding: 1rem; }
-.metric-chart { min-width: 0; margin: 0; padding: .67rem .75rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--soft); }
+.metric-chart {
+  --metric-cpuPercent: #0675ac;
+  --metric-memoryBytes: #7650b5;
+  --metric-diskReadBytesPerSecond: #007ca6;
+  --metric-diskWriteBytesPerSecond: #22834f;
+  --metric-receiveBytesPerSecond: #007f88;
+  --metric-sendBytesPerSecond: #7650b5;
+  min-width: 0; margin: 0; padding: .67rem .75rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--soft);
+}
+[data-theme="dark"] .metric-chart {
+  --metric-cpuPercent: #46c0fa;
+  --metric-memoryBytes: #b6a0fe;
+  --metric-diskReadBytesPerSecond: #55bfff;
+  --metric-diskWriteBytesPerSecond: #7ed99b;
+  --metric-receiveBytesPerSecond: #5dd4d8;
+  --metric-sendBytesPerSecond: #c2a8ff;
+}
 .metric-chart figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .metric-chart figcaption small, .metric-chart p { color: var(--muted); font-size: .75rem; }
 .metric-chart canvas { display: block; width: 100%; height: 7rem; margin: .4rem 0; }
 .metric-chart p { display: grid; place-content: center; min-height: 8.95rem; }
 .metrics-values { display: flex; flex-wrap: wrap; gap: .5rem .95rem; margin: 0; font-size: .78rem; }
 .metrics-values > div { display: flex; align-items: baseline; gap: .35rem; }
-.metrics-values dt::before { display: inline-block; width: .56rem; height: .16rem; margin: 0 .35rem .15rem 0; background: var(--selection-ink); content: ""; }
-.metrics-values > div[data-series="1"] dt::before { background: var(--accent); }
+.metrics-values dt::before { display: inline-block; width: .56rem; height: .16rem; margin: 0 .35rem .15rem 0; background: var(--series-color, var(--selection-ink)); content: ""; }
+.metrics-values [data-channel="cpuPercent"] { --series-color: var(--metric-cpuPercent); }
+.metrics-values [data-channel="memoryBytes"] { --series-color: var(--metric-memoryBytes); }
+.metrics-values [data-channel="diskReadBytesPerSecond"] { --series-color: var(--metric-diskReadBytesPerSecond); }
+.metrics-values [data-channel="diskWriteBytesPerSecond"] { --series-color: var(--metric-diskWriteBytesPerSecond); }
+.metrics-values [data-channel="receiveBytesPerSecond"] { --series-color: var(--metric-receiveBytesPerSecond); }
+.metrics-values [data-channel="sendBytesPerSecond"] { --series-color: var(--metric-sendBytesPerSecond); }
 .metrics-values dd, .metrics-time-control time { margin: 0; font-variant-numeric: tabular-nums; }
 .metrics-time-control { display: grid; gap: .24rem; padding: 0 1rem .85rem; color: var(--muted); font-size: .78rem; }
 .metrics-time-control input[type=range] { width: 100%; padding: 0; min-height: 1.4rem; accent-color: var(--selection-ink); }

@@ -1768,6 +1768,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 - Verifikationsbevis — En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.
 - Verifikationsbevis — TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.
 - Verifikationsbevis — PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data.
+- Verifikationsbevis — Chromium på BB afprøvede fire grafer, tastaturbetjent tidsmarkør, valg af vært, VM og periode, forældelsesmarkering og CSV med de viste målinger. Prøven kørte på dansk desktop og engelsk mobil med simuleret management-API.
 
 **Acceptkriterier**
 

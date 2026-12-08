@@ -1135,33 +1135,44 @@ function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
   hosts: Host[]; resources: Resource[]; language: Language; t: Translate;
   openAlerts?: () => void; openExport?: () => void;
 }) {
-  const [selectedID, setSelectedID] = useState("");
-  const names = new Map(hosts.map(host => [host.id, host.name]));
+  const [selectedHost, setSelectedHost] = useState("");
+  const [selectedVM, setSelectedVM] = useState("");
   const options = resources.filter(resource => resource.kind === "host" || resource.kind === "vm");
-  const resource = options.find(item => item.id === selectedID) ?? options[0];
+  const hostID = options.some(item => item.hostId === selectedHost) ? selectedHost : options[0]?.hostId;
+  const guests = options.filter(item => item.hostId === hostID && item.kind === "vm");
+  const hostResource = options.find(item => item.hostId === hostID && item.kind === "host");
+  const resource = guests.find(item => item.id === selectedVM) ?? hostResource ?? guests[0];
   return <>
-    <header className="page-heading">
-      <div><h1>{t("Overvågning", "Monitoring")}</h1>
-        <p>{t("Se CPU, hukommelse, diskaktivitet og trafik over tid.", "View CPU, memory, disk activity and network traffic over time.")}</p></div>
+    <header className="page-heading monitoring-heading">
+      <div className="page-heading-identity">
+        <span className="page-heading-icon">{glyph("pulse")}</span>
+        <div><h1>{t("Overvågning", "Monitoring")}</h1>
+          <p>{t("CPU, hukommelse, disk og netværk for værter og VM’er.", "CPU, memory, disk, and network metrics for hosts and VMs.")}</p></div>
+      </div>
       {(openAlerts || openExport) && <div className="vm-heading-actions">
         {openAlerts && <button className="secondary" type="button" onClick={openAlerts}>{t("Se alarmer", "View alerts")}</button>}
         {openExport && <button className="secondary" type="button" onClick={openExport}>{t("Målingseksport", "Metrics export")}</button>}
       </div>}
     </header>
-    {resource ? <>
-      <div className="filters monitoring-picker">
-        <label>{t("Vært eller virtuel maskine", "Host or virtual machine")}
-          <select value={resource.id} onChange={event => setSelectedID(event.currentTarget.value)}>
-            {options.map(item => <option key={item.id} value={item.id}>
-              {item.kind === "host" ? names.get(item.hostId) ?? item.name : item.name + " · " + (names.get(item.hostId) ?? item.node ?? item.hostId)}
+    {resource ? <Suspense fallback={<p role="status" className="empty">{t("Henter målinger…", "Loading measurements…")}</p>}>
+      <MetricHistory resource={resource} language={language} t={t} overviewFilters={<div className="monitoring-picker">
+        <label>{t("Vært", "Host")}
+          <select aria-label={t("Vært", "Host")} value={hostID}
+            onChange={event => { setSelectedHost(event.currentTarget.value); setSelectedVM(""); }}>
+            {[...new Set(options.map(item => item.hostId))].map(id => <option key={id} value={id}>
+              {hosts.find(host => host.id === id)?.name ?? options.find(item => item.hostId === id)?.node ?? id}
             </option>)}
           </select>
         </label>
-      </div>
-      <Suspense fallback={<p role="status" className="empty">{t("Henter målinger…", "Loading measurements…")}</p>}>
-        <MetricHistory key={resource.id} resource={resource} language={language} t={t} embedded />
-      </Suspense>
-    </> : <p className="empty">{t("Tilslut en vært for at se målinger.", "Connect a host to see measurements.")}</p>}
+        <label>{t("Virtuel maskine", "Virtual machine")}
+          <select aria-label={t("Virtuel maskine", "Virtual machine")} value={resource.kind === "vm" ? resource.id : ""}
+            onChange={event => setSelectedVM(event.currentTarget.value)} disabled={!guests.length}>
+            {hostResource && <option value="">{t("Værtens målinger", "Host metrics")}</option>}
+            {guests.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+      </div>} />
+    </Suspense> : <p className="empty">{t("Tilslut en vært for at se målinger.", "Connect a host to see measurements.")}</p>}
   </>;
 }
 

@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.
+- Overvågning har særskilte CPU-, RAM-, disk- og netværksgrafer med akser, synkroniseret tidsmarkør, værts- og VM-filtre, periodevalg og CSV-eksport.
 
 ## 0.1.0-dev.150
 

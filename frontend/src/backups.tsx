@@ -1860,7 +1860,7 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type ReplacementVM = { id: string; name: string; revision: string; zfsPoolGuid?: string };
+type ReplacementVM = { id: string; name: string; revision: string; zfsPoolGuid?: string; mountedDataDisks?: boolean };
 type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; canReplace?: boolean; replacementVms?: ReplacementVM[]; portGroups: { vlan: number; name: string; generation: string }[];
   zfsPools?: { guid: string; name: string }[]; dataStores?: { id: string; name: string; freeBytes: number }[] };
 type RestoreSelection = { vlan: number; generation: string };
@@ -2076,6 +2076,10 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
         </p>}
         {replacement?.zfsPoolGuid && <p className="field-note">
           {t("Systemdisken gendannes på den nuværende OpenZFS-pulje.", "The system disk is restored to its current OpenZFS pool.")}
+        </p>}
+        {replacement?.mountedDataDisks && <p className="field-note">
+          {t("Datadiske beholder lagerplaceringen for deres SCSI-plads. Nye pladser bruger værtens lokale lager.",
+            "Data disks keep the storage assigned to their SCSI slot. New slots use local host storage.")}
         </p>}
         {staleVM && <p className="error" role="alert">{t("Vælg destinations-VM’en igen.", "Select the destination VM again.")}</p>}
         {replacement && <label>{t("Bekræft VM-navn", "Confirm VM name")}

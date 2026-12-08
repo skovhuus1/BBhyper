@@ -10,6 +10,8 @@ import (
 
 func VMRestoreDataStores(context.Context) ([]backup.LocalBackupStorage, error) { return nil, nil }
 
+func VMRestoreMountedReplaceReady() bool { return false }
+
 func VMRestoreReady() bool        { return false }
 func VMRestoreOffsiteReady() bool { return false }
 func VMRestoreZFSReady() bool     { return false }

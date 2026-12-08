@@ -68,12 +68,12 @@ func openMountedVMDataDisk(ctx context.Context, vmID string, disk VMDataDisk, ac
 		return nil, err
 	}
 	defer store.Close()
-	directory, err := openMountedDataDirectory(store, vmID)
+	directory, err := openMountedDataDirectory(store, disk.mountedLocation().directory(vmID))
 	if err != nil {
 		return nil, err
 	}
 	defer directory.Close()
-	if _, err := mountedDataRequest(directory); err != nil {
+	if err := checkMountedDataRequest(directory, disk.StorageGeneration); err != nil {
 		return nil, err
 	}
 	return openMountedDataFile(directory, disk, access)
@@ -95,22 +95,98 @@ func verifyMountedVMDataDisks(ctx context.Context, vm Definition) error {
 	return nil
 }
 
-type mountedDataRestore struct {
-	id, staging, request string
-	store, directory     *os.File
-	existing             bool
+// A replacement publishes a new generation before changing the VM definition.
+// The existing generation remains readable until that definition is durable.
+type mountedDataLocation struct {
+	Store      string
+	Generation string `json:",omitempty"`
 }
 
-func prepareMountedDataRestore(ctx context.Context, vm Definition, storeID, request string) (_ *mountedDataRestore, err error) {
-	if !ValidID(vm.ID) || !ValidMediaDigest(request) || vm.DataDisks.mountedCount() == 0 {
+func (d VMDataDisk) mountedLocation() mountedDataLocation {
+	return mountedDataLocation{Store: d.StorageID, Generation: d.StorageGeneration}
+}
+
+func (location mountedDataLocation) directory(vmID string) string {
+	if location.Generation == "" {
+		return vmID
+	}
+	return vmID + "-" + location.Generation
+}
+
+type mountedDataGroup struct {
+	Location mountedDataLocation
+	Disks    VMDataDisks
+}
+
+func groupMountedVMData(disks VMDataDisks) []mountedDataGroup {
+	var groups []mountedDataGroup
+	index := make(map[mountedDataLocation]int)
+	for i, disk := range disks {
+		if disk.StorageID == "" {
+			continue
+		}
+		location := disk.mountedLocation()
+		position, found := index[location]
+		if !found {
+			position = len(groups)
+			index[location] = position
+			groups = append(groups, mountedDataGroup{Location: location})
+		}
+		groups[position].Disks[i] = disk
+	}
+	return groups
+}
+
+type mountedDataTargets map[mountedDataLocation]*mountedDataRestore
+
+func prepareMountedDataTargets(ctx context.Context, vm Definition, request string) (mountedDataTargets, error) {
+	groups := groupMountedVMData(vm.DataDisks)
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	if !ValidID(vm.ID) || !vm.DataDisks.Valid(vm.ID) || !ValidMediaDigest(request) {
 		return nil, ErrVMDataDiskConflict
 	}
-	for _, disk := range vm.DataDisks {
-		if disk != (VMDataDisk{}) && disk.StorageID != storeID {
-			return nil, ErrVMDataDiskConflict
+	targets := make(mountedDataTargets, len(groups))
+	for _, group := range groups {
+		if group.Location.Generation != "" && group.Location.Generation != request {
+			return nil, errors.Join(ErrVMDataDiskConflict, targets.close())
+		}
+		restore, err := prepareMountedDataRestore(ctx, vm.ID, group, request)
+		if err != nil {
+			return nil, errors.Join(err, targets.close())
+		}
+		targets[group.Location] = restore
+	}
+	return targets, nil
+}
+
+func (targets mountedDataTargets) publish(ctx context.Context, vm Definition) error {
+	for _, group := range groupMountedVMData(vm.DataDisks) {
+		if err := targets[group.Location].publish(ctx, group.Location.Store); err != nil {
+			return err
 		}
 	}
-	store, err := backup.OpenVMDataStore(ctx, storeID, true)
+	return nil
+}
+
+func (targets mountedDataTargets) close() error {
+	var combined error
+	for _, target := range targets {
+		combined = errors.Join(combined, target.close())
+	}
+	return combined
+}
+
+type mountedDataRestore struct {
+	destination, staging, request string
+	disks                         VMDataDisks
+	store, directory              *os.File
+	existing                      bool
+}
+
+func prepareMountedDataRestore(ctx context.Context, vmID string, group mountedDataGroup, request string) (_ *mountedDataRestore, err error) {
+	store, err := backup.OpenVMDataStore(ctx, group.Location.Store, true)
 	if err != nil {
 		return nil, err
 	}
@@ -119,13 +195,13 @@ func prepareMountedDataRestore(ctx context.Context, vm Definition, storeID, requ
 			store.Close()
 		}
 	}()
-	restore := &mountedDataRestore{id: vm.ID, staging: ".restore-" + vm.ID + "-" + request, request: request, store: store}
-	directory, err := openMountedDataDirectory(store, vm.ID)
+	restore := &mountedDataRestore{destination: group.Location.directory(vmID), staging: ".restore-" + vmID + "-" + request,
+		request: request, disks: group.Disks, store: store}
+	directory, err := openMountedDataDirectory(store, restore.destination)
 	if err == nil {
-		recorded, err := mountedDataRequest(directory)
-		if err != nil || recorded != request {
+		if err := checkMountedDataRequest(directory, request); err != nil {
 			directory.Close()
-			return nil, errors.Join(ErrVMDataDiskConflict, err)
+			return nil, err
 		}
 		restore.directory, restore.existing = directory, true
 		return restore, nil
@@ -133,7 +209,7 @@ func prepareMountedDataRestore(ctx context.Context, vm Definition, storeID, requ
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if err := removeMountedDataDirectory(store, restore.staging, vm.DataDisks, false, ""); err != nil {
+	if err := removeMountedDataDirectory(store, restore.staging, group.Disks, false, ""); err != nil {
 		return nil, err
 	}
 	if err := unix.Mkdirat(int(store.Fd()), restore.staging, 0700); err != nil {
@@ -155,6 +231,14 @@ func mountedDataRequest(directory *os.File) (string, error) {
 		return "", errors.Join(ErrVMDataDiskConflict, err)
 	}
 	return value, nil
+}
+
+func checkMountedDataRequest(directory *os.File, expected string) error {
+	recorded, err := mountedDataRequest(directory)
+	if err != nil || expected != "" && recorded != expected {
+		return errors.Join(ErrVMDataDiskConflict, err)
+	}
+	return nil
 }
 
 func (restore *mountedDataRestore) stageDisk(ctx context.Context, source *os.File, entry backup.File, disk VMDataDisk) error {
@@ -209,20 +293,20 @@ func (restore *mountedDataRestore) publish(ctx context.Context, storeID string) 
 		return err
 	}
 	dir := int(restore.store.Fd())
-	if err := unix.Renameat2(dir, restore.staging, dir, restore.id, unix.RENAME_NOREPLACE); err != nil {
+	if err := unix.Renameat2(dir, restore.staging, dir, restore.destination, unix.RENAME_NOREPLACE); err != nil {
 		return err
 	}
 	restore.existing = true
 	return restore.store.Sync()
 }
 
-func (restore *mountedDataRestore) close(disks VMDataDisks) error {
+func (restore *mountedDataRestore) close() error {
 	restore.directory.Close()
 	defer restore.store.Close()
 	if restore.existing {
 		return nil
 	}
-	return removeMountedDataDirectory(restore.store, restore.staging, disks, false, "")
+	return removeMountedDataDirectory(restore.store, restore.staging, restore.disks, false, "")
 }
 
 func removeMountedDataDirectory(store *os.File, name string, disks VMDataDisks, verify bool, request string) error {
@@ -235,9 +319,8 @@ func removeMountedDataDirectory(store *os.File, name string, disks VMDataDisks, 
 	}
 	defer directory.Close()
 	if verify {
-		recorded, err := mountedDataRequest(directory)
-		if err != nil || request != "" && recorded != request {
-			return errors.Join(ErrVMDataDiskConflict, err)
+		if err := checkMountedDataRequest(directory, request); err != nil {
+			return err
 		}
 	}
 	fd := int(directory.Fd())
@@ -285,25 +368,22 @@ func removeMountedVMDataDisks(ctx context.Context, vm Definition, request string
 	if !ValidID(vm.ID) || !vm.DataDisks.Valid(vm.ID) {
 		return ErrVMDataDiskConflict
 	}
-	stores := make(map[string]VMDataDisks)
-	for i, disk := range vm.DataDisks {
-		if disk.StorageID == "" {
-			continue
+	var combined error
+	for _, group := range groupMountedVMData(vm.DataDisks) {
+		expected := request
+		if expected == "" {
+			expected = group.Location.Generation
 		}
-		disks := stores[disk.StorageID]
-		disks[i] = disk
-		stores[disk.StorageID] = disks
+		combined = errors.Join(combined, retireMountedDataGroup(ctx, vm.ID, group, expected))
 	}
-	for id, disks := range stores {
-		store, err := backup.OpenVMDataStore(ctx, id, false)
-		if err != nil {
-			return err
-		}
-		err = removeMountedDataDirectory(store, vm.ID, disks, true, request)
-		store.Close()
-		if err != nil {
-			return err
-		}
+	return combined
+}
+
+func retireMountedDataGroup(ctx context.Context, vmID string, group mountedDataGroup, request string) error {
+	store, err := backup.OpenVMDataStore(ctx, group.Location.Store, false)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer store.Close()
+	return removeMountedDataDirectory(store, group.Location.directory(vmID), group.Disks, true, request)
 }

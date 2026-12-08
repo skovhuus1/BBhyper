@@ -1400,7 +1400,9 @@ Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindels
 
 Overskrivning kræver både adgang til at gendanne backups og ret til at slette VM-diske. Destinationsværten skal understøtte overskrivning. VM’en kan bruge lokale QCOW2-diske eller en OpenZFS-systemdisk. Dens diske skal være uden snapshots. Ved OpenZFS reserverer værten plads til det nye systemvolumen på den samme pulje, så det oprindelige volumen er tilgængeligt indtil konfigurationsskiftet. Værten kontrollerer konfiguration, opstartstilstand og slettebeskyttelse igen før udskiftningen. Ved en ændret revision opdaterer du destinationen, vælger VM’en igen og bekræfter navnet.
 
-Hvis opgaven viser **Kræver kontrol**, vælger du **Genoptag gendannelse** ved den samme opgave. Den bevarer den allerede godkendte VM og det konkrete gendannelsespunkt.
+En datadisk gendannes på samme monterede lager, hvis destinations-VM’en bruger det på den pågældende SCSI-plads. Datadiske på nye pladser gemmes som lokale QCOW2-filer. Værten holder den gamle disktilstand tilgængelig, indtil den gendannede konfiguration er gemt. Datadiske på pladser, som mangler i backupen, fjernes derefter.
+
+Hvis opgaven viser **Kræver kontrol**, genmontér eventuelt det oprindelige lager og vælg **Genoptag gendannelse** ved den samme opgave. Den bevarer den allerede godkendte VM og det konkrete gendannelsespunkt. VM’en kan startes, når skiftet er færdigt.
 
 ### Overskriv en eksisterende VM fra værtskonsollen
 
@@ -1419,7 +1421,7 @@ sudo "$compute" backup restore --repository "$repo" --id "$point_id" \
   --replace-revision "$target_revision"
 ```
 
-Værten beholder den oprindelige tilstand, mens de gendannede diske klargøres og verificeres. Efter en afbrydelse kan du gentage den samme kommando. Hvis diskene blev klargjort færdigt, kan du også færdiggøre skiftet uden adgang til backupmålet med den oprindelige godkendelse.
+Værten beholder den oprindelige tilstand, mens de gendannede diske klargøres og verificeres. For datadiske på monteret lager bestemmer den eksisterende SCSI-plads, hvilket lager der bruges. Efter en afbrydelse kan du genmontere berørte lagre og gentage den samme kommando. Hvis diskene blev klargjort færdigt, kan du også færdiggøre skiftet uden adgang til backupmålet med den oprindelige godkendelse.
 
 ```bash
 sudo "$compute" backup resume-replacement --vm-id "$target_vm_id" \
@@ -1522,7 +1524,7 @@ sudo bbhyper-compute backup restore --repository /var/lib/bbhyper/backups/recove
   --vm-id NY_VM_UUID --data-storage-id LAGER_UUID
 ```
 
-Montér det valgte lager på samme sti før VM-opstart. Et andet filsystem monteret på den sti får et nyt lager-ID. Hvis lageret forsvinder, viser panelet, at du skal vælge det igen. Godkendt overskrivning af en eksisterende VM med datadiske på monteret lager afventer.
+Montér det valgte lager på samme sti før VM-opstart. Et andet filsystem monteret på den sti får et nyt lager-ID. Hvis lageret forsvinder, viser panelet, at du skal vælge det igen. [Overskriv en VM med datadiske på monteret lager](#overskriv-en-eksisterende-vm-fra-webpanelet)
 
 Et genforsøg bruger den valgte puljes GUID. Hvis puljen forsvinder, afvises gendannelsen til den pulje. BBHyper binder det klargjorte volumen til gendannelsesjobbet og verificerer diskens indhold før registrering af den nye VM. Fra værtskonsollen kan du tilføje `--zfs-pool-guid <puljens GUID>` til `bbhyper-compute backup restore` for en lokal backup.
 

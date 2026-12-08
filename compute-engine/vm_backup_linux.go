@@ -491,11 +491,11 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 			return Definition{}, err
 		}
 		return replaceVMFromBackup(ctx, vm, request, options.ReplaceRevision, options.ConfirmName,
-			definitions, state, groups, PowerState, func(stage string) (DiskConversion, error) {
+			definitions, state, groups, PowerState, func(stage string, target Definition, mounted mountedDataTargets) (DiskConversion, error) {
 				if err := checkNetwork(); err != nil {
 					return DiskConversion{}, err
 				}
-				return restoreBackupFiles(ctx, point, vm, stage, true, nil)
+				return restoreBackupFiles(ctx, point, target, stage, true, mounted)
 			})
 	}
 	request, err := json.Marshal(struct {
@@ -521,20 +521,17 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 			if err := checkNetwork(); err != nil {
 				return Definition{}, err
 			}
-			return stageBackupRestore(ctx, point, vm, identity, stage, pool, options.DataStorageID, direct)
+			return stageBackupRestore(ctx, point, vm, identity, stage, pool, direct)
 		})
 	})
 }
 
-func stageBackupRestore(ctx context.Context, point *backup.Point, vm Definition, identity, stage, pool, storeID string, direct bool) (_ Definition, err error) {
-	var mounted *mountedDataRestore
-	if storeID != "" {
-		mounted, err = prepareMountedDataRestore(ctx, vm, storeID, identity)
-		if err != nil {
-			return Definition{}, err
-		}
-		defer func() { err = errors.Join(err, mounted.close(vm.DataDisks)) }()
+func stageBackupRestore(ctx context.Context, point *backup.Point, vm Definition, identity, stage, pool string, direct bool) (_ Definition, err error) {
+	mounted, err := prepareMountedDataTargets(ctx, vm, identity)
+	if err != nil {
+		return Definition{}, err
 	}
+	defer func() { err = errors.Join(err, mounted.close()) }()
 	system, err := restoreBackupFiles(ctx, point, vm, stage, !direct, mounted)
 	if err != nil {
 		return Definition{}, err
@@ -548,7 +545,7 @@ func stageBackupRestore(ctx context.Context, point *backup.Point, vm Definition,
 	if err != nil || mounted == nil {
 		return candidate, err
 	}
-	if err := mounted.publish(ctx, storeID); err != nil {
+	if err := mounted.publish(ctx, vm); err != nil {
 		err = errors.Join(err, discardUnpublishedMountedData(ctx, vm, identity))
 		if candidate.ZFSVolume.Valid() {
 			err = errors.Join(err, discardRestoreVolume(ctx, candidate))
@@ -602,6 +599,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		}
 		disk.ID = restoredDataDiskID(options.VMID, disk.ID)
 		disk.StorageID = options.DataStorageID
+		disk.StorageGeneration = ""
 		vm.DataDisks[slot] = disk
 	}
 	if options.DataStorageID != "" && vm.DataDisks.mountedCount() == 0 {
@@ -658,7 +656,7 @@ func restoredDataDiskID(vmID, sourceID string) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
 }
 
-func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string, restoreSystem bool, mounted *mountedDataRestore) (DiskConversion, error) {
+func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string, restoreSystem bool, mounted mountedDataTargets) (DiskConversion, error) {
 	var original Definition
 	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil ||
 		!backupDataDisksMatch(original.DataDisks, point.Manifest.Files) {
@@ -704,11 +702,12 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 		target := entry.Name
 		disk, isData := dataDisks[entry.Name]
 		if isData && disk.StorageID != "" {
-			if mounted == nil {
+			target := mounted[disk.mountedLocation()]
+			if target == nil {
 				file.Close()
 				return DiskConversion{}, ErrVMDataDiskConflict
 			}
-			err := mounted.stageDisk(ctx, file, entry, disk)
+			err := target.stageDisk(ctx, file, entry, disk)
 			file.Close()
 			if err != nil {
 				return DiskConversion{}, err

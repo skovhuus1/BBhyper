@@ -23,8 +23,12 @@ func VMRestoreReady() bool {
 		runtimeFile(imageTool) == nil && runtimeFile(diskConverter) == nil
 }
 
+func VMRestoreMountedReplaceReady() bool {
+	return VMRestoreReady() && mountedVMDataReady()
+}
+
 func VMRestoreDataStores(ctx context.Context) ([]backup.LocalBackupStorage, error) {
-	if !VMRestoreReady() || !mountedVMDataReady() {
+	if !VMRestoreMountedReplaceReady() {
 		return nil, nil
 	}
 	return backup.VMDataStoreChoices(ctx)

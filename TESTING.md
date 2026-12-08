@@ -335,6 +335,14 @@ Chromium valgte det monterede ext4-lager i webpanelet på en disponibel dev.148-
 
 På en disponibel KVM-vært installeret fra dev.148 åbnede Chromium det faktiske webpanel på gamer-PC’en. Prøven valgte den eksisterende VM, bekræftede navnet og fulgte gendannelsesopgaven gennem management, den installerede agent og systemd. QEMU sammenlignede den erstattede systemdisk og datadisk med kilden. Efter fjernelse af jobbets værtskvittering og frakobling af backupmålet genskabte samme job kvitteringen med den oprindelige VM og samme diskinode. Den gendannede VM startede og svarede via serieporten.
 
+### Overskriv VM-datadiske på monteret lager
+
+På gamer-PC’ens disponible værtsinstallation fra dev.148 godkendte Chromium overskrivning gennem det faktiske webpanel. Værten brugte et OpenZFS-spejl til systemdisken og et monteret ext4-lager til datadisken. QEMU bekræftede de gendannede diskbytes, og den eksisterende VM startede fra systemdisken. Da backupmålet var frakoblet og værtens jobresultat var fjernet, genskabte samme opgave kvitteringen med den samme datadisk og samme volumen-GUID.
+
+Kør `BBHYPER_TEST_MOUNTED_DATA_DISKS=1 go test -v ./compute-engine -run '^TestNativeMountedReplacementRecoversAfterDefinition$'` som root på en disponibel Linux-vært med loop, ext4 og QEMU. Prøven afbryder gendannelsen lige efter, at den nye konfiguration er gemt, og afmonterer lageret. Den kontrollerer opstartsspærringen, bevarer den gamle datadisk indtil genmontering og genoptager med backupmålet fjernet. Den verificerer både data på en bevaret lagerplacering og data på en ny lokal SCSI-plads.
+
+Managementprøven med PostgreSQL, Redis og to mTLS-testagenter bekræfter, at det monterede mål først tilbydes, når værten rapporterer understøttelse. Chromium med simuleret API afprøver bekræftelsen og teksten om datadiskplacering på dansk desktop og engelsk mobil.
+
 ### Overskriv en OpenZFS-systemdisk
 
 På gamer-PC’ens disponible dev.148-installation valgte Chromium en eksisterende VM med en OpenZFS-systemdisk på et to-disksspejl. Management og værtsagenten gennemførte overskrivningen med den nye kode. QEMU sammenlignede den erstattede systemdisk og lokale datadisk med kilden. Systemdisken fik et nyt volumen-GUID på samme pulje, og VM’en startede fra volumenet med sit oprindelige id. Efter fjernelse af værtens jobresultat og frakobling af backupmålet genskabte samme job kvitteringen med samme volumen-GUID. De midlertidige volumener var fjernet.

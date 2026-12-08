@@ -13,7 +13,8 @@ import (
 
 type BackupReplacementVM struct {
 	BackupVM
-	ZFSPoolGUID string `json:"zfsPoolGuid,omitempty"`
+	ZFSPoolGUID      string `json:"zfsPoolGuid,omitempty"`
+	MountedDataDisks bool   `json:"mountedDataDisks,omitempty"`
 }
 
 type BackupRestoreTarget struct {
@@ -74,11 +75,13 @@ func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string, inc
 	}
 	if result.CanReplace {
 		rows, err := s.db.Query(ctx, `SELECT external_id,trim(observed_state->>'name'),observed_state->>'configurationRevision',
-			COALESCE(observed_state->>'systemDiskZfsPoolGuid','')
+			COALESCE(observed_state->>'systemDiskZfsPoolGuid',''),
+			jsonb_path_exists(observed_state, '$.dataDisks[*].storageId ? (@ != "")')
 			FROM host_resources WHERE host_id=$1 AND kind='vm' AND present AND observation_valid
 			AND observed_state->>'status'='stopped' AND NOT observed_state @> '{"clustered":true}'
 			AND NOT observed_state @> '{"protection":{"delete":true}}'
-			AND NOT jsonb_path_exists(observed_state, '$.dataDisks[*].storageId ? (@ != "")')
+			AND (NOT jsonb_path_exists(observed_state, '$.dataDisks[*].storageId ? (@ != "")') OR EXISTS (
+				SELECT 1 FROM host_connections h WHERE h.id=$1 AND h.capabilities @> '{"vmRestoreMountedReplace":true}'))
 			AND (COALESCE(observed_state->>'systemDiskZfsPoolGuid','')='' OR EXISTS (
 				SELECT 1 FROM host_connections h WHERE h.id=$1 AND h.capabilities @> '{"vmRestoreReplacementZfs":true}'))
 			AND observed_state->>'configurationRevision' ~ '^[0-9a-f]{64}$'
@@ -88,7 +91,7 @@ func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string, inc
 		}
 		result.ReplacementVMs, err = pgx.AppendRows(make([]BackupReplacementVM, 0), rows, func(row pgx.CollectableRow) (BackupReplacementVM, error) {
 			var vm BackupReplacementVM
-			err := row.Scan(&vm.ID, &vm.Name, &vm.Revision, &vm.ZFSPoolGUID)
+			err := row.Scan(&vm.ID, &vm.Name, &vm.Revision, &vm.ZFSPoolGUID, &vm.MountedDataDisks)
 			return vm, err
 		})
 		if err != nil {

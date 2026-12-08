@@ -247,7 +247,7 @@ func stageMountedDataTestBackup(t *testing.T, ctx context.Context, path string, 
 			continue
 		}
 		raw[slot] = filepath.Join(work, disk.ID+".raw")
-		if err := os.WriteFile(raw[slot], fmt.Appendf(nil, "BBHyper guest data at SCSI slot %d", disk.Slot), 0600); err != nil {
+		if err := os.WriteFile(raw[slot], fmt.Appendf(nil, "BBHyper guest %s data at SCSI slot %d", source.ID, disk.Slot), 0600); err != nil {
 			t.Fatal(err)
 		}
 		run("truncate", "-s", "1G", raw[slot])

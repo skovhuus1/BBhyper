@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Ved godkendt overskrivning af en stoppet VM bevarer gendannelsen lageret for de tilsvarende datadiske. Værten klargør diskene, før den skifter konfigurationen, og kan genoptage et afbrudt skift efter genmontering.
+
 - Vælg et monteret lager til datadiskene, når du gendanner som ny VM i webpanelet eller fra værtskonsollen. BBHyper genkender lageret, når du monterer det igen. Lokal backup kan læse den private QCOW2-systemdisk efter en VM-opstart.
 
 - Blokbaserede backups skriver systemdisken direkte til den valgte OpenZFS-pulje, når du gendanner som ny VM. Det sparer plads på værtens lokale lager.

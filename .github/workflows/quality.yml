@@ -192,7 +192,7 @@ jobs:
           sudo modprobe loop
           sudo install -d -m 0700 /mnt/bbhyper-backup-volumes
           sudo env BBHYPER_TEST_MOUNTED_DATA_DISKS=1 "$RUNNER_TEMP/compute-native.test" \
-            -test.v -test.run '^TestNativeRestoreVMWithMountedDataDisks$' -test.timeout 3m
+            -test.v -test.run '^TestNative(RestoreVMWithMountedDataDisks|MountedReplacementRecoversAfterDefinition)$' -test.timeout 4m
       - name: Gendan blokbaseret backup til OpenZFS med begrænset lokal plads
         run: |
           disks=$(mktemp -d "$RUNNER_TEMP/restore-zfs.XXXXXXXX")

@@ -29,14 +29,18 @@ const (
 
 type guestRecoveryReader func([]string, func(io.Reader) error) error
 
-func backupGuestReader(ctx context.Context, point *backup.Point) guestRecoveryReader {
+func backupGuestReader(ctx context.Context, point *backup.Point, diskID string) guestRecoveryReader {
 	return func(operations []string, consume func(io.Reader) error) error {
-		return readGuestBackup(ctx, point, "", operations, consume)
+		return readGuestBackup(ctx, point, diskID, operations, consume)
 	}
 }
 
 func ListBackupFilesystems(ctx context.Context, point *backup.Point) ([]BackupFilesystem, error) {
-	return backupGuestReader(ctx, point).filesystems()
+	return ListBackupDiskFilesystems(ctx, point, "")
+}
+
+func ListBackupDiskFilesystems(ctx context.Context, point *backup.Point, diskID string) ([]BackupFilesystem, error) {
+	return backupGuestReader(ctx, point, diskID).filesystems()
 }
 
 func (read guestRecoveryReader) filesystems() ([]BackupFilesystem, error) {
@@ -64,7 +68,7 @@ func (read guestRecoveryReader) filesystems() ([]BackupFilesystem, error) {
 }
 
 func ListBackupDirectory(ctx context.Context, point *backup.Point, device, directory string) ([]BackupDirectoryEntry, error) {
-	return backupGuestReader(ctx, point).directory(device, directory)
+	return backupGuestReader(ctx, point, "").directory(device, directory)
 }
 
 func (read guestRecoveryReader) directory(device, directory string) ([]BackupDirectoryEntry, error) {
@@ -96,7 +100,7 @@ func (read guestRecoveryReader) directory(device, directory string) ([]BackupDir
 }
 
 func RestoreLocalBackupFile(ctx context.Context, point *backup.Point, device, guestPath, target string) (RecoveredFile, error) {
-	return backupGuestReader(ctx, point).recoverFile(ctx, device, guestPath, target)
+	return backupGuestReader(ctx, point, "").recoverFile(ctx, device, guestPath, target)
 }
 
 func (read guestRecoveryReader) recoverFile(ctx context.Context, device, guestPath, target string) (RecoveredFile, error) {
@@ -171,15 +175,21 @@ func readGuestListing(raw *[]byte) func(io.Reader) error {
 }
 
 func readGuestBackup(ctx context.Context, point *backup.Point, diskID string, operations []string, consume func(io.Reader) error) error {
-	entry, capacity, err := point.Manifest.DiskFile(diskID)
-	if err != nil {
-		return err
-	}
 	if _, err := os.Stat(guestfish); err != nil {
 		return fmt.Errorf("guest filesystem recovery requires guestfish: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
+	return withVerifiedBackupDiskView(ctx, point, diskID, func(view *backupDiskView) error {
+		return runGuestRecovery(ctx, view.work, operations, consume)
+	})
+}
+
+func withVerifiedBackupDiskView(ctx context.Context, point *backup.Point, diskID string, use func(*backupDiskView) error) error {
+	entry, capacity, err := point.Manifest.DiskFile(diskID)
+	if err != nil {
+		return err
+	}
 	format := "qcow2"
 	var file *os.File
 	if entry.Name == backup.DiskIndexName {
@@ -209,7 +219,7 @@ func readGuestBackup(ctx context.Context, point *backup.Point, diskID string, op
 	if err != nil {
 		return err
 	}
-	err = runGuestRecovery(ctx, view.work, operations, consume)
+	err = use(view)
 	view.Close()
 	if err != nil {
 		return err
@@ -229,23 +239,36 @@ func readGuestBackup(ctx context.Context, point *backup.Point, diskID string, op
 	return nil
 }
 
-func runGuestRecovery(ctx context.Context, socketDirectory string, operations []string, consume func(io.Reader) error) error {
+func openGuestRecoveryCache() (_ *os.File, err error) {
 	if err := os.MkdirAll(guestRecoveryCache, 0700); err != nil {
-		return err
+		return nil, err
 	}
 	cacheFD, err := unix.Open(guestRecoveryCache, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cache := os.NewFile(uintptr(cacheFD), "libguestfs appliance cache")
-	defer cache.Close()
+	defer func() {
+		if err != nil {
+			_ = cache.Close()
+		}
+	}()
 	var info unix.Stat_t
 	if err := unix.Fstat(cacheFD, &info); err != nil {
-		return err
+		return nil, err
 	}
 	if info.Uid != 0 || info.Mode&0077 != 0 {
-		return errors.New("libguestfs appliance cache must be private and root-owned")
+		return nil, errors.New("libguestfs appliance cache must be private and root-owned")
 	}
+	return cache, nil
+}
+
+func runGuestRecovery(ctx context.Context, socketDirectory string, operations []string, consume func(io.Reader) error) error {
+	cache, err := openGuestRecoveryCache()
+	if err != nil {
+		return err
+	}
+	defer cache.Close()
 	args := []string{
 		"--unshare-user", "--disable-userns", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts",
 		"--die-with-parent", "--new-session", "--cap-drop", "ALL",

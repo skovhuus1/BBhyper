@@ -1383,6 +1383,23 @@ I webpanelet åbner du **Backup og gendannelse**, vælger et lokalt backuplager 
 
 Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne følger med nye BBHyper-ISO’er og nodeafhængigheder. På en ældre installation skal de bibliotekspakker, som værten mangler, installeres, før filkommandoerne kan bruges. Det første opslag bygger læsemiljøet i `/var/cache/bbhyper/guestfs` og kan tage længere tid. Værten returnerer filens længde og SHA-256 og gemmer resultatet privat med tilstand `0600`. Vælg en ny destinationssti i en eksisterende mappe. Brug `browse` til mapper. `restore-file` accepterer almindelige filer og afviser symbolske links og specialfiler.
 
+### Montér en backupdisk skrivebeskyttet
+
+Brug værtskonsollen på den vært, hvor backupen er tilgængelig. List filsystemerne på den ønskede disk, og vælg derefter enheden fra svaret. Eksemplet viser systemdisken. Tilføj `--disk-id "$disk_id"` til begge kommandoer for at vælge en datadisk fra manifestet.
+
+```bash
+sudo "$compute" backup filesystems --repository-id "$repository_id" --id "$point_id" \
+  --expect-manifest "$manifest_sha256"
+sudo "$compute" backup mount-read-only --repository-id "$repository_id" --id "$point_id" \
+  --expect-manifest "$manifest_sha256" --device /dev/sda1
+```
+
+Læs `mountpoint` fra svaret, og åbn stien som root fra en anden terminal. Afslut monteringen med Ctrl+C i den første terminal. BBHyper holder backup-punktet åbent imens, så lagerets oprydning respekterer den aktive læsning. Et blokbaseret backup-punkt bruger midlertidig plads på værten til rekonstruktion af diskens data.
+
+På en ældre installation kræver monteringen Debian 13-pakken `guestmount` og en tilgængelig FUSE-enhed. For en krypteret ekstern kopi skal du først klargøre punktet i et lokalt repository. Vælg en almindelig diskenhed eller et logisk volumen fra filsystemlisten. [Debians guestmount-reference](https://manpages.debian.org/trixie/guestmount/guestmount.1.en.html)
+
+### Afprøv gendannelsespunktet
+
 Brug `restore-test` på en KVM-vært til at starte en midlertidig kopi fra gendannelsespunktet. Installér og aktivér QEMU Guest Agent i originalgæsten før backup. Tidsgrænsen dækker opstart og en eventuel applikationskontrol. Kopiering og kontrol af backupdata sker inden opstart.
 
 ```bash

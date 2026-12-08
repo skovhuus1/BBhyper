@@ -272,7 +272,15 @@ second_f2_sent=false
 # Includes the graphical guest, ordered guest boots after restart, and a signed update reboot.
 installed_timeout=990
 if [[ -n $hotplug_guest ]]; then installed_timeout=1350; fi
+update_reboot_wait=false
 for ((waited=0; waited<installed_timeout; waited+=2)); do
+    # The appliance has finished reconciling its first restart and queued the signed update reboot.
+    # Allow that last boot to finish when earlier guest and restore checks used most of the window.
+    if [[ -z $node_role && $update_reboot_wait == false ]] && (( waited + 240 > installed_timeout )) &&
+            grep -Fq 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log" 2>/dev/null; then
+        installed_timeout=$((waited + 240))
+        update_reboot_wait=true
+    fi
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result" 2>/dev/null; then
         grep -F "BBHYPER_INSTALLED_ZFS_HOST_ID $node_role " "$role_result"
         if [[ $node_role == compute ]]; then

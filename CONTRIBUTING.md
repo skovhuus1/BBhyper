@@ -54,6 +54,9 @@ Brug en ren checkout af udgivelsescommittet på en Linux-buildvært. Skriv versi
 
 En ny commit på en pull request erstatter dens tidligere native ISO-kørsel. Push til de faste grene og en versionsbundet release får hver sin kørsel med den fulde ISO-prøve. [ISO-build og installationsprøver](.github/workflows/native-iso.yml)
 
+GitHub bygger binærfiler og webpanel én gang. QEMU-prøverne og ISO-bygningen med offline-installation og RAID bruger samme arkiv på hver sin runner. Begge kontrollerer kildecommit, version og SHA-256 før udpakning. Den krævede kontrol `native-iso` godkender først kørslen, når begge job er bestået.
+
+
 Kør `packaging/sign-release.sh` på de testede filer med den eksisterende nøgle til udviklingskanalen. Bevar den private nøgle i den lokale signeringsopsætning, og brug den offentlige nøgle som tillidsanker på værterne. Forbered release-noterne fra changelog med testmiljø, testresultater og kendte begrænsninger.
 
 Push tagget til GitHub, når det matcher det verificerede manifest. Kør `packaging/publish-github-release.py` med repository, filmappe, tag, commit, kanal, noter, verifikationsværktøj og den betroede offentlige nøgle. Brug `--advance-main`, når build og installationsprøve er bestået for committet. Værktøjet verificerer filerne i en kladde, fast-forwarder `main`, publicerer releasen og håndhæver grænsen på tre publicerede releases.

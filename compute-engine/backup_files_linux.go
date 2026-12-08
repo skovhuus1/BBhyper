@@ -275,6 +275,12 @@ func runGuestRecovery(ctx context.Context, socketDirectory string, operations []
 	}
 	defer cache.Close()
 
+	device, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return runGuestRecoveryBackend(ctx, cache, socketDirectory, operations, consume, true)
+	}
+	_ = device.Close()
+
 	// Each request can start a separate worker. Give acceleration another chance on reboot.
 	bootID, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if len(bootID) != 0 && guestRecoveryPrefersSoftware(cache, bootID) {

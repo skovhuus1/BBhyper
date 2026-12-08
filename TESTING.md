@@ -300,6 +300,17 @@ Go-prøven for ZFS kontrollerer, at volumen-id og pulje-id bevares, at migration
 
 På Gamer-pc’en oprettede `TestNativeReconstructVMFromLocalRecoveryDisk` en ny VM med samme logiske kapacitet og frakoblet netværk. Prøven sammenlignede kopiens diskindhold, kontrollerede at kilden var byte for byte uændret, gentog importen med samme UUID efter at have fjernet adgang til kilden og startede kopien i QEMU til gæstens serielle bootmarkør. Kør den med `BBHYPER_TEST_RECOVERY_DISKS=1 go test -v ./compute-engine -run '^TestNativeReconstructVMFromLocalRecoveryDisk$'` på Linux med QEMU, binutils og bubblewrap. Prøven afviser en gammel diskrevision og ændret forventet kapacitet. ISO-prøven finder en bevaret systemdisk via management-API’et, afviser en gammel revision, opretter en stoppet VM fra den aktuelle disk og sammenligner begge diskes indhold. Browserprøven bruger dansk desktop og engelsk mobil til at afprøve formularen, et genforsøg med samme opgave-id og visningen for en rolle uden oprettelsesrettighed.
 
+## Gendannelse mellem to installerede værter
+
+Det publicerede dev.148-image blev installeret offline på to disponible KVM-værter på gamer-PC’en. Prøven brugte en Alt-i-én-vært som kilde og en separat Virtualiseringsvært som destination. Management registrerede destinationsværten med en engangskode og hentede dens inventar over mTLS. ISO’ets SHA-256 var `29d37e87c82c86af2df3ea7721d08dacd3b325aa013677a2012a486250c15aae`. [Signeret dev.148](https://github.com/skovhuus1/BBhyper/releases/tag/v0.1.0-dev.148)
+
+1. På kildeværten oprettede management en stoppet VM med en startbar systemdisk og en ext4-datadisk. En lokal backup blev kopieret som et krypteret gendannelsespunkt til OpenSSH SFTP i det isolerede testnet.
+2. Chromium åbnede det faktiske managementpanel, valgte destinationsværten og brugte **Tilslut samme backupmål**. Forbindelsesprøven og registreringen brugte samme backupmål-id. Panelet bevarede gendannelsespunktet og manifestets SHA-256 og bestilte en ny VM på destinationsværten.
+3. QEMU sammenlignede den gendannede VM’s systemdisk og datadisk med kildediskene. Indholdet matchede. Det samme gjaldt en separat QCOW2-disk gendannet til diskimportområdet på destinationsværten.
+4. Destinationsværten klargjorde den krypterede kopi til filgendannelse. Den hentede fil på 32.787 byte matchede den oprindelige binærfil og kvitteringens SHA-256. Den nye VM startede fra sin gendannede systemdisk og svarede med den forventede markør på serieporten.
+
+Prøven dækker SFTP på disponible virtualiserede værter. Placering af en hel gendannet VM på et selvvalgt lager og eksplicit overskrivning af en eksisterende VM eller disk afventer. [Gendannelseskravet](https://github.com/skovhuus1/BBhyper/issues/65)
+
 ## Prøv backup og gendannelse af platformmetadata
 
 Kør `go test -v ./backup-engine -run '^TestPlatformMetadata'` på Linux. Prøverne kontrollerer krypteret publicering, kontrol af kvitteringens checksum, afvisning af beskadigede arkiver, udeladelse af ISO-filer og disklinks samt bevaring af en eksisterende backup ved en afbrydelse.

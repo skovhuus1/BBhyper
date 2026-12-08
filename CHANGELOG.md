@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Kør de native QEMU-prøver og ISO-installationen parallelt på GitHub med samme byggede binærfiler. Udgivelsen afventer begge prøver.
+
 - Åbn **Auditlog** for at søge i organisationens administrative hændelser og se aktør, tidspunkt, mål og resultat. Loggen registrerer også afviste og fejlede ændringer af lokale konti.
 
 - Saml VM’er og containere i værtens inventartræ. Justér forsiden, værtspanelerne og VM-overblikket til fælles kolonner med centreret konsolpreview. Netværkstopologien åbner den valgte værts uplinks, og opdateringskilden vises ved siden af den fundne udgivelse på brede skærme.

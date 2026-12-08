@@ -19,18 +19,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: bbh-native-iso-${{ github.event_name == 'pull_request' && inputs.version == '' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.version == '' }}
+
+env:
+  BBHYPER_VERSION: ${{ inputs.version || format('0.1.0-dev.{0}', github.run_number) }}
+  BBHYPER_RELEASE_CHANNEL: ${{ inputs.channel || 'development' }}
+
 jobs:
-  native-iso:
+  native-binaries:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
-    concurrency:
-      group: bbh-native-iso-${{ github.event_name == 'pull_request' && inputs.version == '' && github.ref || github.run_id }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.version == '' }}
-    env:
-      BBHYPER_VERSION: ${{ inputs.version || format('0.1.0-dev.{0}', github.run_number) }}
-      BBHYPER_RELEASE_CHANNEL: ${{ inputs.channel || 'development' }}
+    timeout-minutes: 18
     outputs:
-      artifact-id: ${{ steps.image.outputs.artifact-id }}
+      artifact-id: ${{ steps.binaries.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +46,79 @@ jobs:
         run: >
           docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts
           --output type=local,dest=.bbhyper-build/appliance .
+      - name: Pak binarier med filrettigheder og buildidentitet
+        run: >
+          bash tests/native-iso-artifacts.sh pack .bbhyper-build/appliance
+          "$RUNNER_TEMP/bbhyper-appliance" "$GITHUB_SHA" "$BBHYPER_VERSION"
+      - id: binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BBHyper-native-binaries-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bbhyper-appliance/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  native-qemu:
+    needs: native-binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.native-binaries.outputs.artifact-id }}
+          path: .bbhyper-build/archive
+          merge-multiple: true
+      - name: Udpak og kontrollér appliance-binarier
+        run: >
+          bash tests/native-iso-artifacts.sh unpack .bbhyper-build/appliance
+          .bbhyper-build/archive "$GITHUB_SHA" "$BBHYPER_VERSION"
+      - name: Installér værktøjer til KVM og ISO
+        run: bash tests/native-iso-dependencies.sh
+      - name: Afprøv QEMU og QMP
+        run: |
+          sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
+          sudo env BBHYPER_TEST_RESTORE_MAPPED_ADAPTERS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeBackupRestoreMappedAdapters$'
+          if [[ -f /etc/apparmor.d/usr.bin.swtpm && -r /sys/module/apparmor/parameters/enabled ]] &&
+            [[ $(< /sys/module/apparmor/parameters/enabled) == Y ]]; then
+            sudo install -d /etc/apparmor.d/local
+            sudo tee -a /etc/apparmor.d/local/usr.bin.swtpm >/dev/null <<'RULES'
+          owner /run/bbhyper-guest-*/tpm.sock rw,
+          owner /tmp/TestNativeVMBackup[0-9]*/**/tpm/ rw,
+          owner /tmp/TestNativeVMBackup[0-9]*/**/tpm/** rwk,
+          RULES
+            sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
+          fi
+          sudo env BBHYPER_TEST_VM_BACKUP_DISPOSABLE=1 BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(VMBackup|VMDataDiskSystemdOwner)$'
+          sudo env BBHYPER_TEST_RECOVERY_DISKS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(RecoveryDiskInventory|ReconstructVMFromLocalRecoveryDisk)$'
+          sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
+          sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
+          sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
+
+  native-installation:
+    needs: native-binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    outputs:
+      artifact-id: ${{ steps.image.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.native-binaries.outputs.artifact-id }}
+          path: .bbhyper-build/archive
+          merge-multiple: true
+      - name: Udpak og kontrollér appliance-binarier
+        run: >
+          bash tests/native-iso-artifacts.sh unpack .bbhyper-build/appliance
+          .bbhyper-build/archive "$GITHUB_SHA" "$BBHYPER_VERSION"
+      - name: Installér værktøjer til KVM og ISO
+        run: bash tests/native-iso-dependencies.sh
       - name: Hent kilden til updateren fra dev.83
         if: inputs.version != '' && inputs.channel == 'development'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,27 +142,6 @@ jobs:
           updater="$GITHUB_WORKSPACE/.bbhyper-build/bbhyper-release-dev83"
           CGO_ENABLED=0 go build -trimpath -o "$updater" ./backend/cmd/bbhyper-release
           printf 'path=%s\nversion=0.1.0-dev.83\n' "$updater" >> "$GITHUB_OUTPUT"
-      - name: Afprøv QEMU og QMP
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils bubblewrap busybox-static cpio dosfstools e2fsprogs grub-pc-bin mtools ovmf python3-pil qemu-system-x86 qemu-utils squashfs-tools swtpm tesseract-ocr tesseract-ocr-eng xorriso zstd
-          sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'
-          sudo env BBHYPER_TEST_RESTORE_MAPPED_ADAPTERS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeBackupRestoreMappedAdapters$'
-          if [[ -f /etc/apparmor.d/usr.bin.swtpm && -r /sys/module/apparmor/parameters/enabled ]] &&
-            [[ $(< /sys/module/apparmor/parameters/enabled) == Y ]]; then
-            sudo install -d /etc/apparmor.d/local
-            sudo tee -a /etc/apparmor.d/local/usr.bin.swtpm >/dev/null <<'RULES'
-          owner /run/bbhyper-guest-*/tpm.sock rw,
-          owner /tmp/TestNativeVMBackup[0-9]*/**/tpm/ rw,
-          owner /tmp/TestNativeVMBackup[0-9]*/**/tpm/** rwk,
-          RULES
-            sudo apparmor_parser -r /etc/apparmor.d/usr.bin.swtpm
-          fi
-          sudo env BBHYPER_TEST_VM_BACKUP_DISPOSABLE=1 BBHYPER_TEST_VM_DATA_DISK_SYSTEMD=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(VMBackup|VMDataDiskSystemdOwner)$'
-          sudo env BBHYPER_TEST_RECOVERY_DISKS=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(RecoveryDiskInventory|ReconstructVMFromLocalRecoveryDisk)$'
-          sudo env BBHYPER_TEST_VM_EXPORT=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMExport$'
-          sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
-          sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
       - name: Byg det samlede offline-image
         run: |
           mkdir -p .bbhyper-build/image
@@ -186,3 +240,24 @@ jobs:
           path: .bbhyper-build/image/
           if-no-files-found: error
           retention-days: ${{ inputs.version != '' && 14 || 3 }}
+
+  native-iso:
+    needs: [native-qemu, native-installation]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      artifact-id: ${{ needs.native-installation.outputs.artifact-id }}
+    steps:
+      - name: Kontrollér at begge native prøver bestod
+        env:
+          QEMU_RESULT: ${{ needs.native-qemu.result }}
+          INSTALLATION_RESULT: ${{ needs.native-installation.result }}
+          EXPECT_IMAGE: ${{ github.event_name == 'push' || inputs.version != '' }}
+          IMAGE_ID: ${{ needs.native-installation.outputs.artifact-id }}
+        run: |
+          printf 'QEMU: %s\nInstallation: %s\n' "$QEMU_RESULT" "$INSTALLATION_RESULT"
+          test "$QEMU_RESULT" = success && test "$INSTALLATION_RESULT" = success || exit 1
+          if [[ $EXPECT_IMAGE == true ]]; then
+            [[ $IMAGE_ID =~ ^[0-9]+$ ]]
+          fi

@@ -36,6 +36,8 @@ class FixtureGitHub:
         self.older_releases = []
         self.deleted = []
         self.hidden_draft_lookups = 0
+        self.cache_cleanup_calls = 0
+        self.fail_cache_cleanup = False
 
     def call(self, *args: str) -> str:
         if args[0] == "api":
@@ -98,6 +100,15 @@ class FixtureGitHub:
             self.release["published_at"] = "2026-12-01T10:00:00Z"
             self.publications += 1
             return ""
+        if args[:2] == ("cache", "delete"):
+            assert args == ("cache", "delete", "--repo", REPO, "--all", "--succeed-on-no-caches")
+            assert self.release is not None and not self.release["draft"]
+            assert set(self.assets) == self.expected_assets
+            assert sum(not release["draft"] for release in self.older_releases) < 3
+            self.cache_cleanup_calls += 1
+            if self.fail_cache_cleanup:
+                raise subprocess.CalledProcessError(1, args)
+            return ""
         raise AssertionError(f"Unexpected GitHub CLI call: {args}")
 
 
@@ -124,6 +135,18 @@ class PublishTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(publisher, "gh", self.github.call).start()
         self.verify = patch.object(publisher.subprocess, "run").start()
+
+    def test_publisher_retries_cache_cleanup_after_successful_publication(self):
+        self.github.fail_cache_cleanup = True
+        with self.assertRaisesRegex(ValueError, "The release is published"):
+            publisher.update_release(self.args)
+        self.assertEqual(self.github.publications, 1)
+        self.assertEqual(self.github.cache_cleanup_calls, 1)
+
+        self.github.fail_cache_cleanup = False
+        self.assertEqual(publisher.update_release(self.args), self.github.release["html_url"])
+        self.assertEqual(self.github.publications, 1)
+        self.assertEqual(self.github.cache_cleanup_calls, 2)
 
     def test_large_iso_uses_parts_and_one_signed_manifest(self):
         complete = b"fixture-data" * 150

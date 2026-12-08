@@ -61,6 +61,8 @@ Kør `packaging/sign-release.sh` på de testede filer med den eksisterende nøgl
 
 Push tagget til GitHub, når det matcher det verificerede manifest. Kør `packaging/publish-github-release.py` med repository, filmappe, tag, commit, kanal, noter, verifikationsværktøj og den betroede offentlige nøgle. Brug `--advance-main`, når build og installationsprøve er bestået for committet. Værktøjet verificerer filerne i en kladde, fast-forwarder `main`, publicerer releasen og håndhæver grænsen på tre publicerede releases.
 
+Efter bekræftet publicering tømmes repositoryets GitHub Actions-cache. Brug en konto med Actions-skriveadgang ved lokal publicering. Hvis oprydningen fejler, genoptager samme publiceringskommando fra den verificerede udgivelse.
+
 Ved lokal publicering bruges GitHub til tag, versionshistorik og download. [ISO-build og installationsprøver](.github/workflows/native-iso.yml) [Signeringsværktøj](packaging/sign-release.sh) [Publiceringsværktøj](packaging/publish-github-release.py)
 
 GitHub kræver, at hver releasefil er under 2 GiB. Hvis ISO'et når grænsen, deler workflowet det i nummererede dele på højst 1 GiB. Det signerede manifest beskriver stadig den komplette, officielle ISO-fil med dens størrelse og SHA-256. [GitHubs grænser for releasefiler](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)

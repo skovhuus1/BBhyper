@@ -15,6 +15,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
 - Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.
 - Verifikationsbevis — På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.
+- Verifikationsbevis — Chromium på gamer-PC’en afprøvede den kompakte venstremenu, foldning med tastatur og automatisk åbning af den aktive undermenu på dansk desktop og engelsk mobil mod simuleret API.
 
 **Acceptkriterier**
 

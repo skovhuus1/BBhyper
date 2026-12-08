@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Overvågning kan afgrænse værter og VM’er efter datacenter og klynge. Den valgte måleperiode bevares, når du skifter placering.
+- Venstremenuen har faste genveje til værter, VM’er, gæstenetværk, overvågning og opgaver. Øvrige arbejdsområder ligger i foldbare undermenuer til infrastruktur, drift og administration. Inventartræet starter sammenfoldet på mobil.
 
 ## 0.1.0-dev.151
 

@@ -79,10 +79,6 @@
 .account-menu .header-button { color: var(--ink); }
 .rail { overflow: auto; }
 .workspaces { gap: .1rem; }
-.nav-group { min-width: 0; display: grid; }
-.nav-group + .nav-group { border-top: 1px solid var(--line); margin-top: .55rem; padding-top: .4rem; }
-.nav-group h2 { color: var(--muted); font-size: .76rem; padding: .3rem .6rem; font-weight: 500; }
-.nav-group:empty, .nav-group:not(:has(button)) { display: none; }
 .nav-item { width: 100%; }
 :root[data-theme="dark"] .rail {
   background: radial-gradient(ellipse at 38% 100%, #075da557 0%, transparent 17%),
@@ -346,10 +342,6 @@
   .dashboard-pair { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 50rem) {
-  .workspaces { align-items: flex-start; }
-  .workspaces .nav-group { display: flex; flex-wrap: wrap; border-top: 0; margin-top: 0; padding-top: 0; }
-  .nav-group > h2 { display: none; }
-  .nav-group .nav-item { width: auto; }
   .platform-bar .header-account { margin-left: auto; }
 }
 @media (max-width: 35rem) {

@@ -68,11 +68,12 @@ async function exercise(browser, locale, width, authorized) {
     await nav.waitFor();
     const recovery = nav.getByRole("button", { name: t("Gendannelsescenter", "Recovery Center"), exact: true });
     if (!authorized) {
-      assert.equal(await recovery.count(), 0);
+      assert.equal(await nav.getByRole("button", { name: t("Gendannelsescenter", "Recovery Center"), exact: true, includeHidden: true }).count(), 0);
       assert.deepEqual(calls, []);
       assert.deepEqual(errors, []);
       return;
     }
+    await nav.locator("summary").filter({ hasText: t("Drift", "Operations") }).press("Enter");
     await recovery.press("Enter");
     await page.getByRole("heading", { name: t("Gendannelsescenter", "Recovery Center"), exact: true }).waitFor();
     await page.getByText("0 / 3 " + t("VM’er verificeret", "VMs verified"), { exact: true }).waitFor();

@@ -25,7 +25,8 @@
       "testStatus": "Én lokal node verificeret.",
       "validationEvidence": [
         "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.",
-        "På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt."
+        "På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.",
+        "Chromium på gamer-PC’en afprøvede den kompakte venstremenu, foldning med tastatur og automatisk åbning af den aktive undermenu på dansk desktop og engelsk mobil mod simuleret API."
       ],
       "deliveryTrack": "Product",
       "compatibility": "BBHyper-værter og understøttede agentversioner",

@@ -393,6 +393,10 @@ Prøven `TestNativeQuorumMetadataSnapshot` bruger tre disponerede etcd-medlemmer
 
 ## Prøv installation og genstart af alle værtsroller
 
+Kørsel [48105001608](https://github.com/skovhuus1/BBhyper/actions/runs/48105001608) startede QEMU-prøven og ISO-installationen samtidigt efter det fælles build. QEMU-prøven pakkede det verificerede binærarkiv ud og bestod. På buildbærbaren BB matchede filer og agentversion før og efter arkivering. Samlejobbet blev afprøvet med beståede, fejlede, annullerede og oversprungne delprøver samt manglende ISO-id.
+
+I en disponibel Ubuntu 24.04-container på BB gennemførte det almindelige pakkespejl installationen. En særskilt prøve simulerede en timeout på første pakkehentning og gennemførte derefter installation af QEMU, xorriso og swtpm fra Ubuntus signerede arkiv over HTTPS.
+
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.
 
 ```bash

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Åbn **Auditlog** for at søge i organisationens administrative hændelser og se aktør, tidspunkt, mål og resultat. Loggen registrerer også afviste og fejlede ændringer af lokale konti.
+
 - Saml VM’er og containere i værtens inventartræ. Justér forsiden, værtspanelerne og VM-overblikket til fælles kolonner med centreret konsolpreview. Netværkstopologien åbner den valgte værts uplinks, og opdateringskilden vises ved siden af den fundne udgivelse på brede skærme.
 
 - Netværksoverblikket viser målt linkhastighed, duplex og trafik pr. fysisk adapter, når værten rapporterer værdierne.

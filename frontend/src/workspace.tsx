@@ -41,10 +41,11 @@ const PhysicalDisks = lazy(() => import("./physical-disks"));
 const Backups = lazy(() => import("./backups"));
 const VMSnapshotWorkspace = lazy(() => import("./backups").then(module => ({ default: module.VMSnapshotWorkspace })));
 const LocalAccounts = lazy(() => import("./local-accounts"));
+const AuditLog = lazy(() => import("./audit-log"));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "requirements" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
+type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "requirements" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -164,6 +165,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canImport = user.permissions.includes("media.import");
   const canDeleteISO = user.permissions.includes("media.delete");
   const canReadJobs = user.permissions.includes("tasks.read");
+  const canReadAudit = user.permissions.includes("audit.read");
   const recoveryCSRF = canReadRecoveryDisks && canCreateVM && canReadJobs ? csrf : undefined;
   const canReadBackups = user.permissions.includes("backups.read");
   const [vmSearch, setVMSearch] = useState("");
@@ -172,7 +174,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canManageUpdates = user.permissions.includes("updates.manage");
   const canSeeRequirements = user.permissions.includes("features.read");
   const canReadAccounts = user.permissions.includes("users.read");
-  const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : canReadAccounts ? "accounts" : "requirements");
+  const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : canReadAudit ? "audit" : canReadAccounts ? "accounts" : "requirements");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [supportDownload, setSupportDownload] = useState<string>();
@@ -509,7 +511,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     datacenters: t("Datacentre", "Datacenters"), hosts: t("Værter", "Hosts"), quorum: t("Klyngequorum", "Cluster quorum"),
     network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
-    recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"),
+    recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"), audit: t("Auditlog", "Audit log"),
     requirements: t("Kravregister", "Requirements"), metrics: t("Målingseksport", "Metrics export"),
     accounts: t("Brugere og rettigheder", "Users and permissions"), monitor: t("Overvågning", "Monitoring"), alerts: t("Alarmer", "Alerts"), updates: t("Opdateringscenter", "Update Center"),
   };
@@ -799,12 +801,14 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           {canReadMetrics && canRead && <button className="nav-item" aria-current={activeView === "monitor" ? "page" : undefined}
             onClick={() => navigate("monitor", scope)}>{glyph("pulse")}{t("Overvågning", "Monitoring")}</button>}
           {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
-          {canReadJobs && <button className="nav-item" aria-current={showingJobs ? "page" : undefined} onClick={() => {
-            if (jobID && view === "jobs") closeJob();
-            else navigate("jobs");
-          }}>
-            {glyph("list")}{t("Opgaver", "Jobs")}
-            <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>
+          {(canReadJobs || canReadAudit) && <button className="nav-item"
+            aria-current={showingJobs || activeView === "audit" ? "page" : undefined} onClick={() => {
+              if (jobID && view === "jobs") closeJob();
+              else navigate(canReadJobs ? "jobs" : "audit");
+            }}>
+            {glyph("list")}{canReadJobs && canReadAudit ? t("Opgaver og hændelser", "Jobs and events") :
+              canReadJobs ? pageLabels.jobs : pageLabels.audit}
+            {canReadJobs && <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>}
           </button>}
           {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
           </div>
@@ -841,6 +845,13 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             .map(({ id, icon }) => <a key={id} href="#workspace" aria-current={activeView === id ? "page" : undefined}
               onClick={event => { event.preventDefault(); navigate(id, scope); }}>{glyph(icon)}{pageLabels[id]}</a>)}
         </nav>}
+        {canReadJobs && canReadAudit && !jobID && (view === "audit" || view === "jobs") &&
+          <nav className="platform-context" aria-label={t("Opgaver og hændelser", "Jobs and events")}>
+            <a href="#workspace" aria-current={view === "jobs" ? "page" : undefined}
+              onClick={event => { event.preventDefault(); navigate("jobs", scope); }}>{glyph("list")}{pageLabels.jobs}</a>
+            <a href="#workspace" aria-current={view === "audit" ? "page" : undefined}
+              onClick={event => { event.preventDefault(); navigate("audit"); }}>{glyph("overview")}{pageLabels.audit}</a>
+          </nav>}
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
         {view !== "jobs" && <Activity mode={jobID ? "hidden" : "visible"}>
@@ -1043,6 +1054,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
             <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
+          </Suspense> :
+          view === "audit" && canReadAudit ? <Suspense fallback={<p className="empty" role="status">{t("Henter auditlog…", "Loading audit log…")}</p>}>
+            <AuditLog language={language} t={t} />
           </Suspense> :
           view === "accounts" && canReadAccounts ? <Suspense fallback={<p className="empty" role="status">{t("Henter brugere…", "Loading users…")}</p>}>
             <LocalAccounts self={user.id} csrf={csrf} canManage={user.permissions.includes("users.manage")} language={language} t={t} />

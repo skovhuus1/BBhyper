@@ -77,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /health/ready", s.healthReady)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
+	mux.HandleFunc("GET /api/v1/audit", s.listAudit)
 	mux.HandleFunc("GET /api/v1/identity/users", s.getLocalAccounts)
 	mux.HandleFunc("POST /api/v1/identity/users", s.createLocalAccount)
 	mux.HandleFunc("PATCH /api/v1/identity/users/{id}", s.changeLocalAccount)
@@ -447,6 +448,10 @@ func (s *Server) healthReady(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request, permission string) (auth.User, bool) {
+	return s.authorizeWithDenial(w, r, permission, nil)
+}
+
+func (s *Server) authorizeWithDenial(w http.ResponseWriter, r *http.Request, permission string, denied func(auth.User)) (auth.User, bool) {
 	token := s.sessionToken(r)
 	user, err := s.auth.CurrentUser(r.Context(), token)
 	if errors.Is(err, auth.ErrSession) {
@@ -458,11 +463,17 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, permission st
 		return auth.User{}, false
 	}
 	if permission != "" && !user.Can(permission) {
+		if denied != nil {
+			denied(user)
+		}
 		writeError(w, http.StatusForbidden, "permission_denied", "The required permission is missing.")
 		return auth.User{}, false
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead &&
 		!s.auth.VerifyCSRF(token, r.Header.Get("X-CSRF-Token")) {
+		if denied != nil {
+			denied(user)
+		}
 		writeError(w, http.StatusForbidden, "csrf_rejected", "Refresh the session and try again.")
 		return auth.User{}, false
 	}

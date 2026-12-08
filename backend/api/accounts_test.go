@@ -39,7 +39,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 	must(migrations.Apply(ctx, db, log))
 	authentication, err := auth.New(db, "", bytes.Repeat([]byte{27}, 32), nil)
 	must(err)
-	server := &Server{auth: authentication, log: log, origin: "https://accounts.test"}
+	server := &Server{auth: authentication, db: db, log: log, origin: "https://accounts.test"}
 	handler := server.Handler()
 	organization := func() string {
 		t.Helper()
@@ -66,7 +66,8 @@ func TestLocalAccountDirectory(t *testing.T) {
 	}
 	org := organization()
 	admin, adminToken := user(org, "super-admin")
-	_, auditToken := user(org, "auditor")
+	auditor, auditToken := user(org, "auditor")
+	_, readOnlyToken := user(org, "read-only")
 	foreign, foreignToken := user(organization(), "super-admin")
 
 	call := func(method, path, session string, input any, csrf bool, status int) []byte {
@@ -148,4 +149,73 @@ func TestLocalAccountDirectory(t *testing.T) {
 	if audited != 4 {
 		t.Fatalf("expected all local user changes to be audited, got %d", audited)
 	}
+
+	const auditPath = "/api/v1/audit"
+	call(http.MethodGet, auditPath, "", nil, false, http.StatusUnauthorized)
+	call(http.MethodGet, auditPath, readOnlyToken, nil, false, http.StatusForbidden)
+	for _, invalid := range []string{"before=invalid", "result=invalid", "search=%00", "search=%FF"} {
+		call(http.MethodGet, auditPath+"?"+invalid, auditToken, nil, false, http.StatusBadRequest)
+	}
+	readAudit := func(query, session string) auditPage {
+		t.Helper()
+		var result auditPage
+		body := call(http.MethodGet, auditPath+query, session, nil, false, http.StatusOK)
+		for _, secret := range []string{password, adminToken, auditToken, authentication.CSRFToken(adminToken)} {
+			if bytes.Contains(body, []byte(secret)) {
+				t.Fatal("an authentication secret was included in the audit response")
+			}
+		}
+		must(json.Unmarshal(body, &result))
+		return result
+	}
+	for _, event := range []struct {
+		result, action, actor, target string
+	}{
+		{"success", "auth.user.create", admin, created.ID},
+		{"denied", "auth.user.change", auditor, created.ID},
+		{"failed", "auth.user.change", admin, admin},
+	} {
+		hits := readAudit("?result="+event.result+"&search="+event.target, auditToken)
+		found := false
+		for _, row := range hits.Entries {
+			if row.Action == event.action && row.ActorID == event.actor && row.SubjectID != nil && *row.SubjectID == event.target {
+				if row.Result != event.result || row.Actor == "" || row.Subject == nil || row.ID == "" ||
+					row.OccurredAt.IsZero() || time.Since(row.OccurredAt) > time.Minute {
+					t.Fatalf("incomplete audit entry: %+v", row)
+				}
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing audit entry for %s / %s", event.action, event.result)
+		}
+	}
+	if result := readAudit("?search="+created.ID, foreignToken); len(result.Entries) != 0 {
+		t.Fatal("the audit log exposed entries to another organization")
+	}
+
+	_, err = db.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,action,result,occurred_at)
+		SELECT $1,$2,'test.audit','details must stay internal',now()
+		FROM generate_series(1,51)`, org, admin)
+	must(err)
+	first := readAudit("?search=test.audit", auditToken)
+	if len(first.Entries) != auditPageSize || first.Next == "" {
+		t.Fatal("the first page did not return fifty events and a cursor")
+	}
+	second := readAudit("?search=test.audit&before="+first.Next, auditToken)
+	if len(second.Entries) != 1 || second.Next != "" {
+		t.Fatalf("unexpected second audit page: %+v", second)
+	}
+	if first.Entries[0].Result != "recorded" || !first.Entries[0].OccurredAt.Equal(second.Entries[0].OccurredAt) {
+		t.Fatal("the audit result exposed internal details or the paging fixture lost its timestamp tie")
+	}
+	for _, row := range first.Entries {
+		if row.ID == second.Entries[0].ID {
+			t.Fatal("the same audit event occurred on both pages")
+		}
+	}
+	if result := readAudit("?before="+first.Next, foreignToken); len(result.Entries) != 0 {
+		t.Fatal("the audit cursor exposed entries to another organization")
+	}
+
 }

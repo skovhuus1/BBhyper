@@ -194,6 +194,8 @@ En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontro
 
 **Backup og gendannelse** viser værtens registrerede backupmål, fri plads, gendannelsespunkter og gemte testrapporter. En backupadministrator kan sætte lokal backup, integritetskontrol, gendannelse som ny VM og en isoleret opstartstest i kø på samme vært. En testplan kan løbende vælge det seneste læsbare gendannelsespunkt for en VM på et bestemt backupmål. [Registrér og vis et backupmål](INSTALLATION.md#vis-lokale-backupmål-i-management)
 
+Ved gendannelse som ny VM kan du vælge en anden vært med adgang til samme krypterede backup. En bruger med adgang til at administrere backupmål kan tilslutte det eksisterende mål direkte fra gendannelsesdialogen. Med det publicerede dev.148-image er registrering, gendannelse af VM og disk, fildownload og gæsteopstart afprøvet mellem to installerede BBHyper-værter via SFTP. [Prøve på to installerede værter](TESTING.md#gendannelse-mellem-to-installerede-værter)
+
 **Kontrollér backup** kan også kontrollere et eksternt gendannelsespunkt direkte på et registreret SFTP-, NFS- eller SMB-mål. Værten læser og dekrypterer arkivet og kontrollerer manifest, filer og diskblokke. [Kontrollér et eksternt gendannelsespunkt](INSTALLATION.md#kontrollér-integriteten-af-en-ekstern-backup)
 
 En separat privat offline-nøgle kan dekryptere nye fjernkopier uafhængigt af backupværtens nøgle. Værten kan rotere nøgler og verificere tidligere kopier. En separat gendannelsesvært kan importere et krypteret arkiv med den relevante private nøgle, dokumenteret punkt-id og manifest-SHA-256. [Opsæt og rotér offline-nøgler](INSTALLATION.md#separate-offline-nøgler-og-nøglerotation)

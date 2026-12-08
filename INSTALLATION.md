@@ -1385,7 +1385,11 @@ Kommandoerne bruger `guestfish` og `libguestfs-xfs` fra Debian 13. Pakkerne føl
 
 ### Montér en backupdisk skrivebeskyttet
 
-Brug værtskonsollen på den vært, hvor backupen er tilgængelig. List filsystemerne på den ønskede disk, og vælg derefter enheden fra svaret. Eksemplet viser systemdisken. Tilføj `--disk-id "$disk_id"` til begge kommandoer for at vælge en datadisk fra manifestet.
+Åbn **Backup og gendannelse**, vælg gendannelsespunkt og **Gennemse filer**. Vælg systemdisken eller den ønskede datadisk. Tryk **Montér skrivebeskyttet** ved filsystemet. Ved en krypteret ekstern kopi vælger du først **Klargør filbrowser**. Panelet viser stien, når filsystemet er klar. Åbn stien som root på den valgte vært.
+
+Vælg **Afmontér backupdisk**, når du er færdig. Hver bruger kan have én aktiv montering pr. gendannelsespunkt på en vært. Åbn samme punkt igen for at se eller afslutte en aktiv montering. Værten lukker den automatisk 15 minutter efter, at filsystemet blev klar. Start og afmontering registreres i auditloggen.
+
+Fra værtskonsollen lister du filsystemerne på den ønskede disk og vælger enheden fra svaret. Eksemplet viser systemdisken. Tilføj `--disk-id "$disk_id"` til begge kommandoer for at vælge en datadisk fra manifestet.
 
 ```bash
 sudo "$compute" backup filesystems --repository-id "$repository_id" --id "$point_id" \

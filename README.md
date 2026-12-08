@@ -296,7 +296,7 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Datadiske** under VM’ens lagerfane tilføjer lokal kapacitet under drift efter klargøring af diskkontrolleren. En kold backup inkluderer VM’ens lokale datadiske. [Tilføj en lokal datadisk](INSTALLATION.md#tilføj-en-lokal-datadisk)
 
-Fra værtskonsollen kan en administrator montere et filsystem fra systemdisken eller en datadisk i en verificeret VM-backup. Filerne er tilgængelige skrivebeskyttet via en midlertidig mappe på værten, mens kommandoen kører. [Montér en backupdisk skrivebeskyttet](INSTALLATION.md#montér-en-backupdisk-skrivebeskyttet)
+Fra webpanelet og værtskonsollen kan en administrator montere et filsystem fra systemdisken eller en datadisk i en verificeret VM-backup. Panelet viser en privat, skrivebeskyttet sti på værten og lader administratoren afmontere eller lade monteringen udløbe efter 15 minutter. [Montér en backupdisk skrivebeskyttet](INSTALLATION.md#montér-en-backupdisk-skrivebeskyttet)
 
 Under **Lager → VM-diske til gendannelse** kan en administrator finde BBHyper-diske uden aktiv VM-konfiguration og se deres tidligere VM-id. Søgningen bevarer kildefiler og puljeindstillinger. Vælg **Gendan som ny VM** i panelet eller brug `bbhyper-compute recovery-import` på værten for at kopiere systemdisken til en ny, stoppet VM med frakoblet netværk. [Find VM-diske til gendannelse](INSTALLATION.md#find-vm-diske-til-gendannelse) · [Gendan en systemdisk som en ny VM](INSTALLATION.md#gendan-en-systemdisk-som-en-ny-vm)
 

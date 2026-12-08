@@ -579,6 +579,9 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_disk_restore_unavailable": return t("Diskgendannelse kræver, at værten er online og opdateret.", "Disk recovery requires an online, up-to-date host.");
     case "backup_file_preparation_unavailable": return t("Filgendannelse fra offsite kræver en online, opdateret vært.", "Off-site file recovery requires an online, up-to-date host.");
     case "backup_file_preparation_expired": return t("Adgangen til de klargjorte filer er udløbet. Klargør filbrowseren igen.", "Access to the prepared files has expired. Prepare the file browser again.");
+    case "backup_mount_conflict": return t("Afmontér den aktive backupdisk, før du vælger et andet filsystem.", "Unmount the active backup disk before choosing another filesystem.");
+    case "backup_mount_unavailable": return t("Værten kunne ikke håndtere monteringen. Kontrollér forbindelsen og prøv igen.", "The host could not manage the mount. Check its connection and try again.");
+    case "backup_mount_failed": return t("Værten kunne ikke montere filsystemet. Kontrollér at enheden er korrekt, og prøv igen.", "The host could not mount the filesystem. Check the selected device and retry.");
     case "backup_file_preparation_conflict": return t("Opgave-id’et er allerede i brug. Start klargøringen igen.", "The job ID is already in use. Start the preparation again.");
     case "backup_file_preparation_timeout": return t("Værten nåede ikke at klargøre filerne. Start klargøringen igen.", "The host timed out preparing the files. Start the preparation again.");
     case "backup_file_preparation_unknown": return t("Værten kunne ikke bekræfte klargøringen.", "The host could not confirm the preparation.");

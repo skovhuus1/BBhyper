@@ -8,8 +8,9 @@ type Query = { action: RecoveryDiskFilePage["action"]; device?: string; pathBase
 type FileSource = { hostId: string; disk: RecoveryDisk & { revision: string } } |
   { pointPath: string; manifestSha256: string; name: string; diskId?: string; offsiteStageId?: string };
 
-export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onClose, onStageExpired }: {
+export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onClose, onStageExpired, mountAction }: {
   source: FileSource; csrf: string; canDownload?: boolean; t: Translate; onClose: () => void; onStageExpired?: () => void;
+  mountAction?: { disabled: boolean; start: (device: string) => void };
 }) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -146,6 +147,10 @@ export default function RecoveryFileBrowser({ source, csrf, canDownload, t, onCl
         <ul>{filesystemPage.filesystems?.map(fs => <li key={fs.device}>
           <button type="button" className="secondary" disabled={busy}
             onClick={() => openFolder(fs.device, [])}>{fs.device} · {fs.type}</button>
+          {mountAction && !fs.device.includes(":") && <button type="button" className="secondary"
+            disabled={busy || mountAction.disabled} onClick={() => mountAction.start(fs.device)}>
+            {t("Montér skrivebeskyttet", "Mount read-only")}
+          </button>}
         </li>)}</ul>}
     </>}
     {folder && <>

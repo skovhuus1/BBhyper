@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Netværksadministrationen viser overblik, portgrupper, fysiske uplinks, VXLAN og topologi i hver sin fane. Skift vært direkte under fysiske uplinks.
+
 ## 0.1.0-dev.150
 
 - Forsiden og værtsoversigten samler værtsstatus, ressourceforbrug, VM’er og seneste opgaver. Inventartræet grupperer VM’er og containere pr. vært.

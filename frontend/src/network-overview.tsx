@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type GuestUplink, type Host, type Resource } from "./api";
-import { PageSummary } from "./page-summary";
+import { PageSummary, PageTabPanel } from "./page-summary";
 import type { Language, Translate } from "./i18n";
 import { useHostHistory } from "./dashboard";
 
@@ -20,8 +20,10 @@ function measuredTraffic(current?: TrafficSample, previous?: TrafficSample) {
   return { receiveBytesPerSecond: Number(received) / seconds, sendBytesPerSecond: Number(sent) / seconds };
 }
 
-export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, openPortGroups, openUplinks }: {
+export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, activeSection, recentJobs, openPortGroups, openUplinks }: {
   hosts: Host[]; resources: Resource[]; canReadMetrics: boolean; locale: Language; t: Translate;
+  activeSection: string;
+  recentJobs?: ReactNode;
   openPortGroups: () => void;
   openUplinks: (hostId: string) => void;
 }) {
@@ -85,7 +87,25 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
   const countVMs = (host: string, vlan: number) => guests.filter(vm => vm.hostId === host &&
     (vm.networkVlan === vlan || vm.additionalNetworkAdapters?.some(adapter => adapter.vlan === vlan))).length;
 
-  return <section className="network-overview page-section-target" tabIndex={-1} id="network-overview">
+  const topology = <section className="surface dash-panel">
+    <header className="section-heading network-panel-heading">
+      <h2><span className="symbol symbol-cluster" aria-hidden="true" />{t("Netværkstopologi", "Network topology")}</h2>
+    </header>
+    <div className="network-topology-hosts">{hosts.map(host => {
+      const links = attached.filter(port => port.hostId === host.id);
+      return <div key={host.id} className="network-topology-host">
+        <strong><span className="symbol symbol-host" aria-hidden="true" />{host.name}</strong>
+        {links.length ? <ul>{links.map(port => <li key={port.device.interface}>
+          <button type="button" onClick={() => openUplinks(host.id)}>
+            <span data-link-up={port.linkUp}>{port.device.interface}</span>
+            <small>VLAN {port.binding?.groups.map(group => group.vlan).join(", ")}</small>
+          </button>
+        </li>)}</ul> : <small>{t("Ingen bekræftede uplinks", "No confirmed uplinks")}</small>}
+      </div>;
+    })}</div>
+  </section>;
+
+  const overview = <section className="network-overview">
     <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
       {label:t("Værter online", "Hosts online"), value:(hosts.length - offline) + " / " + hosts.length, icon:"host"},
       {label:t("Portgrupper", "Port groups"), value:groups.length, icon:"link"},
@@ -141,23 +161,7 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
         </section>
       </div>
       <aside className="network-overview-column">
-        <section className="surface dash-panel" id="network-topology" tabIndex={-1}>
-          <header className="section-heading network-panel-heading">
-            <h2><span className="symbol symbol-cluster" aria-hidden="true" />{t("Netværkstopologi", "Network topology")}</h2>
-          </header>
-          <div className="network-topology-hosts">{hosts.map(host => {
-            const links = attached.filter(port => port.hostId === host.id);
-            return <div key={host.id} className="network-topology-host">
-              <strong><span className="symbol symbol-host" aria-hidden="true" />{host.name}</strong>
-              {links.length ? <ul>{links.map(port => <li key={port.device.interface}>
-                <button type="button" onClick={() => openUplinks(host.id)}>
-                  <span data-link-up={port.linkUp}>{port.device.interface}</span>
-                  <small>VLAN {port.binding?.groups.map(group => group.vlan).join(", ")}</small>
-                </button>
-              </li>)}</ul> : <small>{t("Ingen bekræftede uplinks", "No confirmed uplinks")}</small>}
-            </div>;
-          })}</div>
-        </section>
+        {activeSection === "network-overview" && topology}
         <section className="surface dash-panel">
           <header className="section-heading network-panel-heading">
             <h2><span className="symbol symbol-pulse" aria-hidden="true" />{t("Netværksstatus", "Network status")}</h2>
@@ -174,5 +178,13 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
         </section>
       </aside>
     </div>
+    {recentJobs}
   </section>;
+
+  return <>
+    <PageTabPanel id="network-overview" active={activeSection}>{overview}</PageTabPanel>
+    <PageTabPanel id="network-topology" active={activeSection}>
+      {activeSection === "network-topology" && topology}
+    </PageTabPanel>
+  </>;
 }

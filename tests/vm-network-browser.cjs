@@ -1138,11 +1138,11 @@ async function check(browser, language, width) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
 
     await openNavigation(workspaceNav.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }));
-    const networkSections = page.getByRole("navigation", { name: t("Netværksafsnit", "Networking sections") });
-    const uplinksLink = networkSections.getByRole("link", { name: t("Fysiske uplinks", "Physical uplinks") });
-    await uplinksLink.press("Enter");
-    assert.equal(await uplinksLink.getAttribute("aria-current"), "location");
-    assert.equal(await page.locator("#network-uplinks").evaluate(panel => panel === document.activeElement), true);
+    const networkSections = page.getByRole("tablist", { name: t("Netværksafsnit", "Networking sections") });
+    const uplinksTab = networkSections.getByRole("tab", { name: t("Fysiske uplinks", "Physical uplinks") });
+    await uplinksTab.press("Enter");
+    assert.equal(await uplinksTab.getAttribute("aria-selected"), "true");
+    await page.getByRole("tabpanel", { name: t("Fysiske uplinks", "Physical uplinks") }).waitFor();
 
     visibleJobs = [
       { id: "fixture-edit", hostId: host.id, kind: "vm.edit", request: { vmId: vm.externalId, name: vm.name },

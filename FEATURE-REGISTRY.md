@@ -611,6 +611,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — Chrome med simuleret API viste netværksfeltet i VM-oprettelsen på dansk og engelsk ved 320, 390 og 1440 px. Valg med tastatur sendte den aktuelle portgruppegeneration, mens skift til en vært uden portgrupper bevarede VM-navn og vCPU og sendte ingen portgruppe.
 - Verifikationsbevis — En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.
 - Verifikationsbevis — En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.
+- Verifikationsbevis — Chromium på BB afprøvede tastaturbetjening af netværksfanerne, bevarede en portgruppekladde ved faneskift og åbnede de rigtige uplinks på to simulerede værter. Prøven kørte på dansk desktop og engelsk mobil.
 
 **Acceptkriterier**
 

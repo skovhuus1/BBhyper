@@ -14,6 +14,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const host = { id: "local", name: "bbhyper", status: "reachable", datacenterId: "dc", datacenter: "Lab",
   lastContact: "2026-12-08T06:00:00Z", version: "0.1.0", kernel: "6.12", capabilities: {
     kvmDevice: true, qemu: { available: true }, lxc: { available: false }, guestUplinkManagement: true,
+    portGroupManagement: true,
     hostHardware: { model: "BBHyper lab host", uptimeSeconds: 86400, cpuTemperature: 44 },
     portGroups: [{ vlan: 20, name: "Servers" }],
   } };
@@ -79,6 +80,8 @@ async function check(browser, language, width) {
   page.on("pageerror", error => errors.push(error.message));
   let screenshots = 0;
   let uplinkReads = 0;
+  const secondHost = { ...host, id: "secondary", name: "Secondary host" };
+  let visibleHosts = [host];
   const startingSessions = sessions;
   const t = (da, en) => language === "da" ? da : en;
   await page.clock.install();
@@ -87,9 +90,9 @@ async function check(browser, language, width) {
     const path = new URL(route.request().url()).pathname;
     const json = value => route.fulfill({ json: value });
     if (path === "/api/v1/session") return json({ csrfToken: "fixture", user: { username: "qa", permissions: [
-      "inventory.read", "vms.console", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import",
+      "inventory.read", "vms.console", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import", "network.portgroups.manage",
     ] } });
-    if (path === "/api/v1/inventory") return json({ hosts: [host], resources });
+    if (path === "/api/v1/inventory") return json({ hosts: visibleHosts, resources });
     if (path === "/api/v1/jobs") return json([{
       id: "job-start", hostId: host.id, kind: "vm.power", request: { vmId: "guest", action: "start" },
       status: "completed", createdAt: "2026-12-08T05:59:00Z", startedAt: "2026-12-08T05:59:01Z", finishedAt: "2026-12-08T05:59:09Z",
@@ -105,6 +108,10 @@ async function check(browser, language, width) {
       return route.fulfill({ body: frame, contentType: "image/png" });
     }
     if (path.endsWith("/network/uplinks")) {
+      if (path.startsWith("/api/v1/hosts/secondary/")) return json([{
+        device: { interface: "eth1", mac: "02:00:00:00:00:11", index: 5, mtu: 1500 }, linkUp: true,
+        binding: { groups: [{ vlan: 20 }] }, speedMbps: 1000, duplex: "full",
+      }]);
       const sample = uplinkReads++;
       const baseline = 2n ** 58n;
       const receiveBytes = sample < 2 ? baseline + BigInt(sample) * 80_000_000n : 650n;
@@ -186,6 +193,12 @@ async function check(browser, language, width) {
     await page.getByRole("row").filter({ hasText: "BBHyper lab host" }).getByText("44 °C", { exact: true }).waitFor();
     await capture("vaerter");
     await navigate(t("Gæstenetværk", "Guest networks"));
+    const networkTitle = await page.getByRole("heading", { name: t("Netværksadministration", "Network administration") }).boundingBox();
+    const createGroup = page.locator(".network-heading").getByRole("button", { name: t("Opret portgruppe", "Create port group"), exact: true });
+    const createButton = await createGroup.boundingBox();
+    const uplinkButton = await page.getByRole("button", { name: t("Se fysiske uplinks", "View physical uplinks"), exact: true }).boundingBox();
+    assert.ok(Math.abs(createButton.y - uplinkButton.y) < 3, "Network actions should line up");
+    if (width < 600) assert.ok(networkTitle.y + networkTitle.height < createButton.y, "Mobile actions should sit below the title");
     const adapter = page.getByRole("row").filter({ hasText: "02:00:00:00:00:10" });
     await adapter.getByRole("cell", { name: t("2,5 Gbit/s", "2.5 Gbit/s") }).waitFor();
     await adapter.getByRole("cell", { name: t("Fuld", "Full"), exact: true }).waitFor();
@@ -198,9 +211,33 @@ async function check(browser, language, width) {
     await page.clock.fastForward(21_000);
     await adapter.getByRole("cell", { name: "—", exact: true }).waitFor();
     await page.getByRole("button", { name: t("Se portgrupper", "View port groups"), exact: true }).click();
-    await page.waitForFunction(() => document.activeElement?.id === "network-local");
+    const tabs = page.getByRole("tablist", { name: t("Netværksafsnit", "Networking sections") });
+    const localTab = tabs.getByRole("tab", { name: t("Lokale portgrupper og VLAN", "Local port groups and VLANs") });
+    const localPanel = page.getByRole("tabpanel", { name: t("Lokale portgrupper og VLAN", "Local port groups and VLANs") });
+    await localPanel.waitFor();
+    assert.equal(await tabs.getByRole("tab", { selected: true }).getAttribute("id"), "tab-network-local");
+    await page.waitForFunction(() => document.activeElement?.id === "tab-network-local");
+    assert.equal(await adapter.isVisible(), false);
+    await createGroup.click();
+    const groupName = localPanel.getByRole("textbox", { name: t("Navn", "Name"), exact: true });
+    await page.waitForFunction(() => document.activeElement?.id === "network-port-group-name");
+    await groupName.fill("Backup VLAN");
+    await localTab.press("End");
+    const topologyTab = tabs.getByRole("tab", { name: t("Topologi", "Topology") });
+    assert.equal(await topologyTab.getAttribute("aria-selected"), "true");
+    assert.equal(await localPanel.isVisible(), false);
     await page.locator("#network-topology").getByRole("button", { name: /eth0/ }).click();
-    await page.waitForFunction(() => document.activeElement?.id === "network-uplinks");
+    await page.waitForFunction(() => document.activeElement?.id === "tab-network-uplinks");
+    const uplinkPanel = page.getByRole("tabpanel", { name: t("Fysiske uplinks", "Physical uplinks") });
+    await uplinkPanel.getByRole("combobox", { name: t("Fysisk port", "Physical port"), exact: true }).waitFor();
+    assert.equal(await uplinkPanel.getByRole("combobox", { name: t("Vært", "Host"), exact: true }).inputValue(), host.id);
+    await capture("netvaerk-uplinks");
+    await localTab.click();
+    assert.equal(await groupName.inputValue(), "Backup VLAN");
+    await capture("netvaerk-portgrupper");
+    await localTab.press("Home");
+    assert.equal(await tabs.getByRole("tab", { name: t("Overblik", "Overview"), exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await navigate(t("Opdateringer", "Updates"));
     await page.getByRole("button", { name: t("Søg efter opdateringer", "Check for updates"), exact: true }).click();
     const release = page.getByRole("heading", { name: t("Tilgængelig version", "Available version") + " 0.1.1" }).locator("../..");
@@ -211,6 +248,18 @@ async function check(browser, language, width) {
     else assert.ok(source.y + source.height <= available.y, "Update source should come first on mobile");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await capture("opdateringer");
+
+    visibleHosts = [host, secondHost];
+    await page.reload();
+    await navigate(t("Gæstenetværk", "Guest networks"));
+    await page.getByRole("button", { name: /eth1/ }).click();
+    const hostPicker = uplinkPanel.getByRole("combobox", { name: t("Vært", "Host"), exact: true });
+    const portPicker = uplinkPanel.getByRole("combobox", { name: t("Fysisk port", "Physical port"), exact: true });
+    assert.equal(await hostPicker.inputValue(), secondHost.id);
+    await portPicker.selectOption("eth1");
+    await hostPicker.selectOption(host.id);
+    await portPicker.selectOption("eth0");
+    assert.equal(await uplinkPanel.getByText(host.name + " / eth0", { exact: true }).isVisible(), true);
 
     assert.deepEqual(errors, []);
     console.log("BBHYPER_REFERENCE_LAYOUT_OK", language, width);

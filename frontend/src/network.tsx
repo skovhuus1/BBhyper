@@ -1,4 +1,4 @@
-import { PageSections, PageSummary } from "./page-summary";
+import { PageSummary, PageTabPanel, PageTabs } from "./page-summary";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview, type Resource } from "./api";
 import { GuestUplinks } from "./guest-uplinks";
@@ -23,6 +23,7 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
   recentJobs?: ReactNode;
 }) {
   const [hostID, setHostID] = useState(initialHostID);
+  const [section, setSection] = useState("network-overview");
   const [name, setName] = useState("");
   const [vlan, setVlan] = useState("");
   const [action, setAction] = useState<"rename" | "remove">();
@@ -35,16 +36,25 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
   const canEditExisting = canManage && host?.capabilities.portGroupLifecycle;
   const title = action === "rename" ? t("Omdøb portgruppe", "Rename port group") :
     action === "remove" ? t("Fjern portgruppe", "Remove port group") : t("Opret portgruppe", "Create port group");
+  const sections = [
+    { id: "network-overview", label: t("Overblik", "Overview"), icon: "overview" },
+    ...(host ? [{ id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs"), icon: "link" }] : []),
+    ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups"), icon: "cluster" }] : []),
+    ...(host ? [{ id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks"), icon: "host" }] : []),
+    { id: "network-links", label: t("VXLAN", "VXLAN"), icon: "link" },
+    ...(host ? [{ id: "network-topology", label: t("Topologi", "Topology"), icon: "cluster" }] : []),
+    ...(host && canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway"), icon: "host" }] : []),
+  ];
+  const activeSection = sections.some(item => item.id === section) ? section : "network-overview";
 
-  function jumpTo(id: string) {
+  function showSection(id: string, focusTarget?: string) {
+    setSection(id);
     window.requestAnimationFrame(() => {
-      const target = document.getElementById(id);
       if (id === "network-uplinks") {
-        const details = target?.querySelector("details");
+        const details = document.getElementById(id)?.querySelector("details");
         if (details) details.open = true;
       }
-      target?.scrollIntoView({ block: "start" });
-      target?.focus({ preventScroll: true });
+      if (focusTarget) document.getElementById(focusTarget)?.focus();
     });
   }
 
@@ -82,61 +92,21 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
     }
   }
 
-  return <>
-    <header className="page-heading">
-      <div className="page-heading-identity">
-        <span className="page-heading-icon"><span className="symbol symbol-link" aria-hidden="true" /></span>
-        <div><h1>{t("Netværksadministration", "Network administration")}</h1>
-          <p>{t("Administrer virtuelle netværk, portgrupper og forbindelser mellem værter.", "Manage virtual networks, port groups and connections between hosts.")}</p></div>
-      </div>
-      <div className="form-actions">
-        {!onReturn && canManage && host && <button type="button" className="primary" disabled={busy || !writable}
-          onClick={() => { chooseAction(); jumpTo("network-port-group-name"); }}>
-          <span className="symbol symbol-add" aria-hidden="true" />{t("Opret portgruppe", "Create port group")}
-        </button>}
-        {!onReturn && host && <button type="button" className="secondary" onClick={() => jumpTo("network-uplinks")}>
-          {t("Se fysiske uplinks", "View physical uplinks")}
-        </button>}
-        {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
-          {t("Tilbage til VM-netværk", "Back to VM network")}
-        </button>}
-      </div>
-    </header>
-    {!host && <div className="surface"><p className="empty">
-      {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
-        t("Ingen værter er tilsluttet.", "No hosts are connected.")}
-    </p></div>}
-    {host && !onReturn && <PageSections label={t("Netværksafsnit", "Networking sections")} initial="network-overview" items={[
-      { id: "network-overview", label: t("Overblik", "Overview"), icon: "overview" },
-      { id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs"), icon: "link" },
-      ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups"), icon: "cluster" }] : []),
-      { id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks"), icon: "host" },
-      { id: "network-links", label: t("VXLAN", "VXLAN"), icon: "link" },
-      { id: "network-topology", label: t("Topologi", "Topology"), icon: "cluster" },
-      ...(canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway"), icon: "host" }] : []),
-    ]} />}
-    {!!hosts.length && !onReturn && <NetworkOverview hosts={hosts} resources={resources} canReadMetrics={canReadMetrics} locale={language} t={t}
-      openPortGroups={() => jumpTo("network-local")}
-      openUplinks={id => { setHostID(id); chooseAction(); jumpTo("network-uplinks"); }} />}
-    {!onReturn && recentJobs}
-    {host && onReturn && <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
-      {label:t("Vært", "Host"), value:host.name, icon:"host"},
-      {label:t("Lokale portgrupper", "Local port groups"), value:groups.length, icon:"link"},
-      {label:t("Forbindelse", "Connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
-    ]} />}
-    {host && <div className="inventory-layout page-section-target" tabIndex={-1} id="network-local">
+  const hostPicker = <div className="fields">
+    <label>{t("Vært", "Host")}
+      <select value={host?.id ?? ""} disabled={busy || !!onReturn} onChange={event => {
+        setHostID(event.target.value);
+        chooseAction();
+        if (activeSection === "network-uplinks") showSection("network-uplinks");
+      }}>
+        {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
+      </select>
+    </label>
+  </div>;
+  const localPortGroups = host && <div className="inventory-layout">
       <section className="surface">
         <header className="section-heading"><h2>{t("Lokale portgrupper", "Local port groups")}</h2></header>
-        <div className="fields">
-          <label>{t("Vært", "Host")}
-            <select value={host.id} disabled={busy || !!onReturn} onChange={event => {
-              setHostID(event.target.value);
-              chooseAction();
-            }}>
-              {hosts.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
-            </select>
-          </label>
-        </div>
+        {hostPicker}
         {groups.length > 0 ? <div className="table-wrap">
           <table>
             <thead><tr><th scope="col">{t("Portgruppe", "Port group")}</th><th scope="col">VLAN</th>
@@ -190,18 +160,71 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
           </button>
         </div>
       </form>}
-    </div>}
-    {canManage && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-shared">
-      <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />
-    </div>}
-    {host && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-uplinks">
-      <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
-    </div>}
-    {!onReturn && <div className="page-section-target" tabIndex={-1} id="network-links">
-      <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
-    </div>}
-    {host && canManageGateway && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-management">
-      <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />
-    </div>}
+    </div>;
+
+  const noHosts = <div className="surface"><p className="empty">
+    {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
+      t("Ingen værter er tilsluttet.", "No hosts are connected.")}
+  </p></div>;
+
+  return <>
+    <header className="page-heading network-heading">
+      <div className="page-heading-identity">
+        <span className="page-heading-icon"><span className="symbol symbol-link" aria-hidden="true" /></span>
+        <div><h1>{t("Netværksadministration", "Network administration")}</h1>
+          <p>{t("Administrer virtuelle netværk, portgrupper og forbindelser mellem værter.", "Manage virtual networks, port groups and connections between hosts.")}</p></div>
+      </div>
+      <div className="form-actions">
+        {!onReturn && canManage && host && <button type="button" className="primary" disabled={busy || !writable}
+          onClick={() => { chooseAction(); showSection("network-local", "network-port-group-name"); }}>
+          <span className="symbol symbol-add" aria-hidden="true" />{t("Opret portgruppe", "Create port group")}
+        </button>}
+        {!onReturn && host && <button type="button" className="secondary"
+          onClick={() => showSection("network-uplinks", "tab-network-uplinks")}>
+          {t("Se fysiske uplinks", "View physical uplinks")}
+        </button>}
+        {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
+          {t("Tilbage til VM-netværk", "Back to VM network")}
+        </button>}
+      </div>
+    </header>
+    {!host && onReturn && noHosts}
+    {host && onReturn && <>
+      <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
+        {label:t("Vært", "Host"), value:host.name, icon:"host"},
+        {label:t("Lokale portgrupper", "Local port groups"), value:groups.length, icon:"link"},
+        {label:t("Forbindelse", "Connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
+      ]} />
+      {localPortGroups}
+    </>}
+    {!onReturn && <>
+      <PageTabs label={t("Netværksafsnit", "Networking sections")} active={activeSection} items={sections} onSelect={showSection} />
+      {host ? <NetworkOverview hosts={hosts} resources={resources} canReadMetrics={canReadMetrics} locale={language} t={t}
+        activeSection={activeSection} recentJobs={recentJobs}
+        openPortGroups={() => showSection("network-local", "tab-network-local")}
+        openUplinks={id => {
+          if (id !== host.id) { setHostID(id); chooseAction(); }
+          showSection("network-uplinks", "tab-network-uplinks");
+        }} /> : <PageTabPanel id="network-overview" active={activeSection}>{noHosts}</PageTabPanel>}
+      {host && <PageTabPanel id="network-local" active={activeSection}>{localPortGroups}</PageTabPanel>}
+      {canManage && <PageTabPanel id="network-shared" active={activeSection}>
+        <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />
+      </PageTabPanel>}
+      {host && <PageTabPanel id="network-uplinks" active={activeSection}>
+        <div className="network-overview">
+          <section className="surface">{hostPicker}</section>
+          <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
+        </div>
+      </PageTabPanel>}
+      <PageTabPanel id="network-links" active={activeSection}>
+        <VXLANConnections hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} canManage={canManage} />
+      </PageTabPanel>
+      {host && canManageGateway && <PageTabPanel id="network-management" active={activeSection}>
+        <div className="network-overview">
+          <section className="surface">{hostPicker}</section>
+          <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />
+        </div>
+      </PageTabPanel>}
+    </>}
   </>;
 }

@@ -84,6 +84,7 @@ async function exercise(browser, locale, width, loseConnection) {
     await dialog.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
     if (width <= 832) await page.getByRole("button", { name: t("Navigation", "Navigation"), exact: true }).press("Enter");
     await page.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }).first().click();
+    await page.getByRole("tab", { name: t("Management-gateway", "Management gateway"), exact: true }).click();
     await title.press("Enter");
     await card.getByText(before.gateway, { exact: true }).waitFor();
     await card.getByRole("textbox", { name: t("Ny IPv4-gateway", "New IPv4 gateway"), exact: true }).fill(after.gateway);

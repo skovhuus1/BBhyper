@@ -1,6 +1,6 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.151
 
 - GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.
 - VM’er kan vælge **Internetdeling (NAT)** under **Netværk** og få IPv4, gateway og DNS via DHCP.

@@ -18,13 +18,38 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore|restore-disk|filesystems|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-target|restore|resume-replacement|restore-disk|filesystems|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
 	}
 	command := args[0]
 	switch command {
+	case "restore-target", "resume-replacement":
+		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
+		id := flags.String("vm-id", "", "Target VM UUID")
+		var revision string
+		if command == "resume-replacement" {
+			flags.StringVar(&revision, "replace-revision", "", "Original approved target revision")
+		}
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || !compute.ValidID(*id) {
+			return errors.New("provide a target VM UUID")
+		}
+		if command == "restore-target" {
+			target, err := compute.ReadBackupReplacementTarget(ctx, *id)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(target)
+		}
+		vm, err := compute.ResumeBackupReplacement(ctx, *id, revision)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(vm)
 	case "retention":
 		return runBackupRetention(ctx, args[1:])
 	case "offsite-keyring":
@@ -150,7 +175,7 @@ func runBackup(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
-	var id, vmID, name, expected, target, device, guestPath, repositoryID, diskID, pool string
+	var id, vmID, name, expected, target, device, guestPath, repositoryID, diskID, pool, replaceRevision string
 	var vlan uint
 	var adapterMappings []network.VMNetworkMapping
 	var check compute.RestoreCheckOptions
@@ -166,7 +191,8 @@ func runBackup(ctx context.Context, args []string) error {
 		flags.StringVar(&id, "id", "", "Recovery point UUID")
 		flags.StringVar(&expected, "expect-manifest", "", "Recorded recovery point SHA-256")
 		if command == "restore" {
-			flags.StringVar(&vmID, "vm-id", "", "New VM UUID to reuse when resuming")
+			flags.StringVar(&vmID, "vm-id", "", "VM UUID, new by default")
+			flags.StringVar(&replaceRevision, "replace-revision", "", "Approve overwriting the existing VM at this revision")
 			flags.StringVar(&name, "name", "", "Name of the restored VM")
 			flags.UintVar(&vlan, "network-vlan", 0, "Destination port group VLAN (0 for disconnected)")
 			flags.StringVar(&pool, "zfs-pool-guid", "", "Destination OpenZFS pool GUID for the system disk")
@@ -215,6 +241,9 @@ func runBackup(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 || vlan > network.MaxVLAN || (diskID != "" && !backup.ValidID(diskID)) ||
 		(expected != "" && !compute.ValidMediaDigest(expected)) {
 		return errors.New("provide a repository and valid backup options")
+	}
+	if replaceRevision != "" && (!compute.ValidMediaDigest(replaceRevision) || !compute.ValidID(vmID) || expected == "" || name != "" || pool != "") {
+		return errors.New("replacement requires --vm-id, --replace-revision and --expect-manifest, retaining the current name and local storage")
 	}
 	if (*path == "") == (repositoryID == "") {
 		return errors.New("provide exactly one repository with --repository or --repository-id")
@@ -347,7 +376,7 @@ func runBackup(ctx context.Context, args []string) error {
 		return err
 	}
 	restored, err := compute.RestoreLocalVMBackup(ctx, point, compute.BackupRestoreOptions{
-		VMID: vmID, Name: name, NetworkVLAN: uint16(vlan), AdditionalNetworks: mappings, ZFSPoolGUID: pool,
+		VMID: vmID, Name: name, NetworkVLAN: uint16(vlan), AdditionalNetworks: mappings, ZFSPoolGUID: pool, ReplaceRevision: replaceRevision,
 	})
 	if err != nil {
 		return fmt.Errorf("restore VM %s: %w", vmID, err)

@@ -317,7 +317,13 @@ Prøven på gamer-PC’en brugte to disponible Debian 13/KVM-værter installeret
 
 Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypterede kopi og returnerede det eksisterende VM-id og volumen-GUID med samme diskindhold. Et separat kald til `bbhyper-compute backup restore --zfs-pool-guid` gendannede fra det lokale repository. Gentagelse med samme indstillinger bevarede volumenet, og et ændret navn med samme VM-id blev afvist. Browserregressionen afprøvede lagerlisten og den indsendte pulje på dansk desktop og engelsk mobil.
 
-Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske og eksplicit overskrivning afventer.
+Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afventer.
+
+### Godkendt overskrivning fra værtskonsollen
+
+Kør `go test -run '^TestBackupReplacementRecoversPublication$' -v ./compute-engine` på Linux. Prøven afbryder tilstandsforløbet før og efter mappeudvekslingen, efter lagring af den nye konfiguration og efter oprydning. Den bekræfter opstartsspærringen før genoptagelse og kontrollerer den publicerede mappe, diskdata og frigivelsen bagefter. En forkert stagingmappe efterlader den oprindelige disk intakt og bevarer spærringen.
+
+På en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en afprøvede den byggede `bbhyper-compute` overskrivning af den oprindelige VM fra et lokalt gendannelsespunkt. Prøven afviste kørende og slettebeskyttede VM’er, manglende godkendelse, en forældet revision og en systemdisk med internt snapshot. QEMU sammenlignede den erstattede systemdisk og datadisk med deres RAW-kilder. VM’en beholdt id og navn, svarede via serieporten efter opstart og beholdt diskens inode ved gentagelse af samme bestilling.
 
 ## Prøv backup og gendannelse af platformmetadata
 

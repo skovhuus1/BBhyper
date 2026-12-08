@@ -1,5 +1,10 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Vælg en OpenZFS-pulje til systemdisken, når en lokal eller krypteret ekstern backup gendannes som en ny VM.
+- Overskriv en stoppet VM med lokale QCOW2-diske fra værtskonsollen. Godkend den aktuelle VM-revision og det valgte backupmanifest. Værten klargør diskene før skiftet og kan færdiggøre en afbrudt udskiftning.
+
 ## 0.1.0-dev.148
 
 - Ved gendannelse til en anden vært kan du registrere det eksisterende krypterede backupmål direkte i gendannelsesdialogen. Panelet bevarer det valgte gendannelsespunkt og bruger automatisk backupmålets oprindelige id.

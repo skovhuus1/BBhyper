@@ -102,6 +102,8 @@ func editVMDataDisk(ctx context.Context, vm compute.Definition, input VMEditInpu
 			code = "vm_disk_capacity"
 		case errors.Is(err, compute.ErrVMOwnership):
 			code = "vm_ownership_unconfirmed"
+		case errors.Is(err, compute.ErrVMBackupReplacementInProgress):
+			code = "backup_restore_replacement_in_progress"
 		case errors.Is(err, compute.ErrVMStorageMoveInProgress):
 			code = "vm_storage_move_in_progress"
 		default:

@@ -184,6 +184,9 @@ func copyBackupState(ctx context.Context, stage *backup.Stage, source *backupSou
 }
 
 func captureBackupSource(ctx context.Context, definitions, state, vmID string, previous *backupSource) (*backupSource, error) {
+	if err := EnsureVMStorageMoveIdle(definitions, vmID); err != nil {
+		return nil, err
+	}
 	vm, err := Load(definitions, vmID)
 	if err != nil {
 		return nil, err
@@ -362,6 +365,7 @@ type BackupRestoreOptions struct {
 	NetworkGeneration  string
 	AdditionalNetworks network.VMNetworkMappings
 	ZFSPoolGUID        string
+	ReplaceRevision    string
 }
 
 var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
@@ -449,9 +453,31 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 }
 
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
+	if options.ReplaceRevision != "" && (!ValidMediaDigest(options.ReplaceRevision) || options.ZFSPoolGUID != "" || options.Name != "") {
+		return Definition{}, errors.New("replacement requires an approved local VM revision and retains the target name")
+	}
 	vm, err := backupRestoreDefinition(point, options, groups)
 	if err != nil {
 		return Definition{}, err
+	}
+	build := func(stage string) (DiskConversion, error) {
+		if err := vm.CheckNetworkGroups(groups); errors.Is(err, os.ErrNotExist) {
+			return DiskConversion{}, errRestoreNetworkMissing
+		} else if err != nil {
+			return DiskConversion{}, err
+		}
+		return restoreBackupFiles(ctx, point, vm, stage)
+	}
+	if options.ReplaceRevision != "" {
+		request, err := json.Marshal(struct {
+			Replacement BackupRestoreOptions
+			Backup      string
+		}{options, point.SHA256})
+		if err != nil {
+			return Definition{}, err
+		}
+		return replaceVMFromBackup(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), options.ReplaceRevision,
+			definitions, state, groups, PowerState, build)
 	}
 	request, err := json.Marshal(struct {
 		VM     Definition
@@ -464,15 +490,7 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	if options.ZFSPoolGUID != "" && point.Manifest.VirtualBytes%(1<<30) != 0 {
 		return Definition{}, errRestoreVolumeSize
 	}
-	return provisionVMWithPool(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups, options.ZFSPoolGUID,
-		func(stage string) (DiskConversion, error) {
-			if err := vm.CheckNetworkGroups(groups); errors.Is(err, os.ErrNotExist) {
-				return DiskConversion{}, errRestoreNetworkMissing
-			} else if err != nil {
-				return DiskConversion{}, err
-			}
-			return restoreBackupFiles(ctx, point, vm, stage)
-		})
+	return provisionVMWithPool(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups, options.ZFSPoolGUID, build)
 }
 
 func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, groups string) (Definition, error) {
@@ -481,7 +499,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		original.ID != point.Manifest.VMID || original.SystemDiskBytes() != point.Manifest.VirtualBytes {
 		return Definition{}, backup.ErrIntegrity
 	}
-	if options.VMID == original.ID {
+	if options.VMID == original.ID && options.ReplaceRevision == "" {
 		return Definition{}, errors.New("specify a new VM identifier for this restore")
 	}
 	var efi bool

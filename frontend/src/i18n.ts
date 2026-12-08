@@ -205,6 +205,7 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_storage_live_cancel_committed": return t("Værten var begyndt at skifte systemdisk, da annulleringen kom frem.", "The host had started switching the system disk when cancellation arrived.");
     case "vm_storage_live_cancel_unavailable": return t("Liveflytningen kan ikke længere annulleres.", "The live move can no longer be canceled.");
     case "vm_storage_live_guest_stopped": return t("VM’en stoppede under flytningen. Systemdisken er stadig i den oprindelige pulje.", "The VM stopped during the move. Its system disk is still in the original pool.");
+    case "backup_restore_replacement_in_progress": return t("Værten færdiggør en gendannelse til denne VM. Se værtskonsollen, hvis gendannelsen blev afbrudt.", "The host is publishing a restore to this VM. Check the host console if the restore was interrupted.");
     case "vm_storage_move_in_progress": return t("Der kører en liveflytning af systemdisken.", "A live move of the system disk is in progress.");
     case "vm_storage_move_unsupported": return t("Denne VM har ingen administreret OpenZFS-systemdisk.", "This VM has no managed OpenZFS system disk.");
     case "vm_storage_move_unavailable": return t("Værten understøtter ikke denne diskflytning.", "The host does not support this disk move.");

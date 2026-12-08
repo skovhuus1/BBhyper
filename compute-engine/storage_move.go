@@ -18,6 +18,8 @@ var (
 	ErrLiveStorageMoveCommitted = errors.New("the live system disk move reached cutover")
 )
 
+var ErrVMBackupReplacementInProgress = errors.New("a backup replacement is publishing for this VM")
+
 type StorageMoveInput struct {
 	OperationID         string                        `json:"operationId"`
 	Revision            string                        `json:"revision"`

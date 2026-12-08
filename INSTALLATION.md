@@ -1394,6 +1394,32 @@ sudo "$compute" backup test-results --repository "$repo" --id "$point_id"
 
 Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindelse til værten eller produktionsnettet. En kørende QEMU-proces og et svar fra gæsteagenten bekræfter opstart. `--check-program` er valgfrit. Programmet kører i testgæsten og rapporterer succes med exitkode 0. Resultatet viser backup, integritet, opstart, gæsteagent, applikationskontrol og oprydning særskilt. En mislykket prøve gemmer også sin rapport og returnerer en exitkode forskellig fra 0. En fejlet applikationskontrol vises særskilt fra en bestået VM-gendannelse.
 
+### Overskriv en eksisterende VM fra værtskonsollen
+
+Kør kommandoerne på den vært, hvor destinations-VM’en allerede findes. Brug et lokalt gendannelsespunkt og en stoppet VM med lokale QCOW2-diske. Klyngeejede VM’er, OpenZFS-systemdiske, beskyttede VM’er og lokale diske med snapshots afvises. Gendannelsen bevarer destinationens VM-id, navn og opstartspolitik. Den erstatter systemdisk, datadiske, firmwaretilstand og øvrig VM-konfiguration med data fra gendannelsespunktet. Netkort er frakoblet som standard. Brug de eksisterende valg for destinationsnetværk, hvis de skal tilsluttes igen.
+
+```bash
+compute=/usr/lib/bbhyper/bbhyper-compute
+sudo "$compute" backup restore-target --vm-id "$target_vm_id"
+```
+
+Kontrollér VM-id og navn i svaret. Brug værdien `revision` som `target_revision` for at godkende overskrivning af den viste VM. Hvis konfigurationen ændres, kræver værten en ny godkendelse. Gem en separat backup af de nuværende diske, hvis de også skal kunne gendannes.
+
+```bash
+sudo "$compute" backup restore --repository "$repo" --id "$point_id" \
+  --expect-manifest "$manifest_sha256" --vm-id "$target_vm_id" \
+  --replace-revision "$target_revision"
+```
+
+Værten beholder den oprindelige tilstand, mens de gendannede diske klargøres og verificeres. Efter en afbrydelse kan du gentage den samme kommando. Hvis diskene blev klargjort færdigt, kan du også færdiggøre skiftet uden adgang til backupmålet med den oprindelige godkendelse.
+
+```bash
+sudo "$compute" backup resume-replacement --vm-id "$target_vm_id" \
+  --replace-revision "$target_revision"
+```
+
+Start VM’en, når kommandoen har bekræftet gendannelsen.
+
 ## Vis lokale backupmål i management
 
 Registrér et initialiseret repository fra værtskonsollen. Gem det UUID, du vælger, sammen med navnet og stien, hvis registreringen skal gentages.

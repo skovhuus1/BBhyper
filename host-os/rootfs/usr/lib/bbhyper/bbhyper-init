@@ -286,7 +286,7 @@ ensure_tls() (
             echo "BBHyper TLS certificate and private key do not match in $dir." >&2
             exit 1
         fi
-        if [[ $replace_loopback != true ]] || ! is_backup_loopback_certificate "$cert"; then
+        if [[ $replace_loopback != true || $ip == 127.* ]] || ! is_backup_loopback_certificate "$cert"; then
             exit 0
         fi
     fi
@@ -318,9 +318,7 @@ write_once "$agent/token" agent_token
 install -d -m 0700 "$credentials/controller"
 if [[ ! -f $settings/quorum-only ]]; then
     install -d -m 0700 "$credentials/backup-node"
-    if [[ $address != 127.* ]]; then
-        ensure_tls "$credentials/backup-node" "$address" serverAuth true
-    fi
+    ensure_tls "$credentials/backup-node" "$address" serverAuth true
 fi
 ensure_tls "$agent" 127.0.0.1 serverAuth
 ensure_tls "$credentials/controller" 127.0.0.1 clientAuth

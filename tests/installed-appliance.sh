@@ -876,7 +876,7 @@ print(group["vlan"])
 PY
 )
 test -s /run/bbhyper-guest-internet/ready
-sharing_port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name +    find Port external_ids:bbhyper-vm=guest-internet)
+sharing_port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name find Port external_ids:bbhyper-vm=guest-internet)
 test "$(ovs-vsctl --timeout=3 get Port "$sharing_port" tag)" = "$sharing_vlan"
 echo BBHYPER_INSTALLED_GUEST_INTERNET_READY
 if [[ -f /usr/lib/bbhyper/bbh-ci-hotplug ]]; then
@@ -972,7 +972,7 @@ grep -q '"networkVlan": 203' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -Eq '"networkGeneration": "[0-9a-f]{64}"' "/etc/bbhyper/vms/$catalog_vm.json"
 grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
 if [[ $start == true ]]; then
-    port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name +        find Port "external_ids:bbhyper-vm=$catalog_vm")
+    port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name find Port "external_ids:bbhyper-vm=$catalog_vm")
     test "$(ovs-vsctl --timeout=3 get Port "$port" tag)" = 203
 fi
 

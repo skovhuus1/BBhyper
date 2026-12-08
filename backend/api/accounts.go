@@ -32,16 +32,21 @@ func (s *Server) getLocalAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createLocalAccount(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, auth.ManageUsersPermission)
+	const action = "auth.user.create"
+	actor, ok := s.authorizeWithDenial(w, r, auth.ManageUsersPermission, func(actor auth.User) {
+		s.recordAuditAttempt(r.Context(), actor, action, "", "denied")
+	})
 	if !ok {
 		return
 	}
 	var input auth.CreateAccountInput
 	if !decodeBody(w, r, &input, 4096) {
+		s.recordAuditAttempt(r.Context(), actor, action, "", "failed")
 		return
 	}
 	id, err := s.auth.CreateLocalAccount(r.Context(), actor, input)
 	if err != nil {
+		s.recordAuditAttempt(r.Context(), actor, action, "", localAccountAuditResult(err))
 		s.writeLocalAccountError(w, err)
 		return
 	}
@@ -49,19 +54,32 @@ func (s *Server) createLocalAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) changeLocalAccount(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, auth.ManageUsersPermission)
+	const action = "auth.user.change"
+	target := r.PathValue("id")
+	actor, ok := s.authorizeWithDenial(w, r, auth.ManageUsersPermission, func(actor auth.User) {
+		s.recordAuditAttempt(r.Context(), actor, action, target, "denied")
+	})
 	if !ok {
 		return
 	}
 	var input auth.ChangeAccountInput
 	if !decodeBody(w, r, &input, 4096) {
+		s.recordAuditAttempt(r.Context(), actor, action, target, "failed")
 		return
 	}
-	if err := s.auth.ChangeLocalAccount(r.Context(), actor, r.PathValue("id"), input); err != nil {
+	if err := s.auth.ChangeLocalAccount(r.Context(), actor, target, input); err != nil {
+		s.recordAuditAttempt(r.Context(), actor, action, target, localAccountAuditResult(err))
 		s.writeLocalAccountError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func localAccountAuditResult(err error) string {
+	if errors.Is(err, auth.ErrAccountDenied) {
+		return "denied"
+	}
+	return "failed"
 }
 
 func (s *Server) writeLocalAccountError(w http.ResponseWriter, err error) {

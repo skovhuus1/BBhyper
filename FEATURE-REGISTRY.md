@@ -1645,11 +1645,13 @@ REST API, CLI, Terraform og Ansible.
 Logning af administrative handlinger.
 
 - Implementering — In development
-- Test — Not tested
+- Test — Kontohandlinger, organisationsadgang og sideinddeling verificeret i PostgreSQL. Auditvisningen er afprøvet i Chromium på dansk desktop og engelsk mobil.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Identificerede aktører og sikkert opbevaret auditlog
 - Rolle — Auditor
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/86)
+- Verifikationsbevis — TestLocalAccountDirectory afprøvede en gennemført, en afvist og en fejlet kontohandling med aktør, tidspunkt, mål og resultat. API-prøven kontrollerede, at adgangskode, sessionstoken og CSRF-token ikke fremgik af svaret, og at en fremmed organisation ikke kunne læse poster eller bruge deres sidecursor.
+- Verifikationsbevis — Browserprøven på buildbærbaren BB åbnede Auditlog med auditrettighed, valgte en post, filtrerede og hentede næste side. En bruger med opgavelæseadgang så sit arbejdsområde uden auditadgang.
 
 **Acceptkriterier**
 

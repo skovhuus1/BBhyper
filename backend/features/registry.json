@@ -2792,8 +2792,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "testStatus": "Kontohandlinger, organisationsadgang og sideinddeling verificeret i PostgreSQL. Auditvisningen er afprøvet i Chromium på dansk desktop og engelsk mobil.",
+      "validationEvidence": [
+        "TestLocalAccountDirectory afprøvede en gennemført, en afvist og en fejlet kontohandling med aktør, tidspunkt, mål og resultat. API-prøven kontrollerede, at adgangskode, sessionstoken og CSRF-token ikke fremgik af svaret, og at en fremmed organisation ikke kunne læse poster eller bruge deres sidecursor.",
+        "Browserprøven på buildbærbaren BB åbnede Auditlog med auditrettighed, valgte en post, filtrerede og hentede næste side. En bruger med opgavelæseadgang så sit arbejdsområde uden auditadgang."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Identificerede aktører og sikkert opbevaret auditlog",
       "acceptanceCriteria": [

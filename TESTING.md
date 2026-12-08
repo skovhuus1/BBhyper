@@ -325,7 +325,13 @@ Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypte
 
 `TestNativeChunkedRestoreToZFSWithLimitedLocalSpace` gendanner en blokbaseret systemdisk på 1 GiB med 80 MiB ukomprimerbare data. Værtens VM-state ligger på en tmpfs med 64 MiB. Prøven fjerner sidste backupblok og bekræfter, at en afbrudt gendannelse rydder det klargjorte volumen før registrering. Efter blokken er lagt tilbage, sammenligner QEMU hele volumenet med RAW-kilden, og et genforsøg bruger samme volumen-GUID. Prøven bestod på en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en. Sæt `BBHYPER_TEST_RESTORE_POOL` til navnet på den skrivbare pulje på testværten ved gentagelse. `TestChunkedDiskBackup` kontrollerer også gendannelse over eksisterende bytes, herunder nulblokke, og afviser en manglende blok.
 
-Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afventer.
+### Gendan datadiske til monteret lager
+
+Kør `TestNativeRestoreVMWithMountedDataDisks` på en disponibel Linux-vært med BBHyper-binarier, systemd-enheder, QEMU og `BBHYPER_TEST_MOUNTED_DATA_DISKS=1`. Prøven vælger ext4-lageret fra værtskonsollen, sammenligner to datadiske med deres RAW-kilder og læser de samme SCSI-pladser i QEMU. Den tager også backup efter opstart, afviser et andet filsystem på den oprindelige sti og starter igen fra samme diske efter genmontering. Prøven gentager også fjernelse af de gendannede datadiske. Hele forløbet bestod på en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en.
+
+Chromium valgte det monterede ext4-lager i webpanelet på en disponibel dev.148-vært med den nye managementserver, agent og computekode. Management gemte det valgte lager i opgaven og kvitteringen. QEMU sammenlignede systemdisken og datadisken med deres RAW-kilder, og gæsten svarede via serieporten efter opstart.
+
+`TestBackupCatalogOrganizationAccess` bruger PostgreSQL, Redis og to mTLS-testagenter til at bestille gendannelse fra lokal og krypteret backup. Den kontrollerer værts- og organisationsadgang, afviser et lager fra en anden vært og skjuler et lager, der forsvinder. Chromium med simuleret API afprøver lagervalg, værtskift og nyt valg efter en lagerkonflikt på dansk desktop og engelsk mobil.
 
 ### Godkendt overskrivning fra webpanelet
 
@@ -334,6 +340,14 @@ Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afvente
 `tests/vm-network-browser.cjs` afprøver valg af destinations-VM, forkert VM-navn, afvisning og fornyet godkendelse ved en ændret revision samt genoptagelse af opgaven i Chromium med simuleret API på dansk desktop og engelsk mobil.
 
 På en disponibel KVM-vært installeret fra dev.148 åbnede Chromium det faktiske webpanel på gamer-PC’en. Prøven valgte den eksisterende VM, bekræftede navnet og fulgte gendannelsesopgaven gennem management, den installerede agent og systemd. QEMU sammenlignede den erstattede systemdisk og datadisk med kilden. Efter fjernelse af jobbets værtskvittering og frakobling af backupmålet genskabte samme job kvitteringen med den oprindelige VM og samme diskinode. Den gendannede VM startede og svarede via serieporten.
+
+### Overskriv VM-datadiske på monteret lager
+
+På gamer-PC’ens disponible værtsinstallation fra dev.148 godkendte Chromium overskrivning gennem det faktiske webpanel. Værten brugte et OpenZFS-spejl til systemdisken og et monteret ext4-lager til datadisken. QEMU bekræftede de gendannede diskbytes, og den eksisterende VM startede fra systemdisken. Da backupmålet var frakoblet og værtens jobresultat var fjernet, genskabte samme opgave kvitteringen med den samme datadisk og samme volumen-GUID.
+
+Kør `BBHYPER_TEST_MOUNTED_DATA_DISKS=1 go test -v ./compute-engine -run '^TestNativeMountedReplacementRecoversAfterDefinition$'` som root på en disponibel Linux-vært med loop, ext4 og QEMU. Prøven afbryder gendannelsen lige efter, at den nye konfiguration er gemt, og afmonterer lageret. Den kontrollerer opstartsspærringen, bevarer den gamle datadisk indtil genmontering og genoptager med backupmålet fjernet. Den verificerer både data på en bevaret lagerplacering og data på en ny lokal SCSI-plads.
+
+Managementprøven med PostgreSQL, Redis og to mTLS-testagenter bekræfter, at det monterede mål først tilbydes, når værten rapporterer understøttelse. Chromium med simuleret API afprøver bekræftelsen og teksten om datadiskplacering på dansk desktop og engelsk mobil.
 
 ### Overskriv en OpenZFS-systemdisk
 

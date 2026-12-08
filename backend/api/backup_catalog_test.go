@@ -114,6 +114,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var offsitePreparationCalls atomic.Int32
 	dataDiskID := compute.NewID()
 	diskRestoreStorageID := compute.NewID()
+	localDataStore := backup.LocalBackupStorage{ID: diskRestoreStorageID, Name: "ci-usb", FreeBytes: 3 << 30, CapacityBytes: 4 << 30, ExternalDrive: true}
 	var backupFileRequests atomic.Int32
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
 	retentionJobID, protectionJobID, collectionJobID := compute.NewID(), compute.NewID(), compute.NewID()
@@ -160,7 +161,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
-				VMRestoreNetworkMapping: true, VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true, BackupDiskRestoreOffsite: true,
+				VMRestoreNetworkMapping: true, VMRestoreDataStores: []backup.LocalBackupStorage{localDataStore},
+				VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true, BackupDiskRestoreOffsite: true,
 				BackupFileRecovery: true, BackupFileRecoveryOffsite: true,
 				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
@@ -403,9 +405,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}}, nil
 		},
 		ListLocalBackupStorage: func(context.Context, string, struct{}) ([]backup.LocalBackupStorage, error) {
-			return []backup.LocalBackupStorage{{
-				ID: diskRestoreStorageID, Name: "ci-usb", FreeBytes: 3 << 30, CapacityBytes: 4 << 30, ExternalDrive: true,
-			}}, nil
+			return []backup.LocalBackupStorage{localDataStore}, nil
 		},
 		CreateBackup: func(_ context.Context, id string, input backup.CreationRequest) (backup.CreationStatus, error) {
 			if input.RepositoryID != repositoryID || input.VMID != vmID || input.Revision != vmRevision {
@@ -889,7 +889,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var target inventory.BackupRestoreTarget
 	targetURL := "/api/v1/hosts/" + host + "/backup-restore-target"
 	must(json.Unmarshal(read(targetURL, backupSession, http.StatusOK), &target))
-	if !target.Available || !target.NetworkMapping || len(target.PortGroups) != 1 || target.PortGroups[0].Generation != destinationGeneration {
+	if !target.Available || !target.NetworkMapping || len(target.PortGroups) != 1 ||
+		target.PortGroups[0].Generation != destinationGeneration || !slices.Equal(target.DataStores, []backup.LocalBackupStorage{localDataStore}) {
 		t.Fatalf("incorrect available restore target: %+v", target)
 	}
 	read(targetURL, otherSession, http.StatusNotFound)
@@ -906,6 +907,15 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	mappings := []network.VMNetworkMapping{{Slot: 1, VLAN: 1, Generation: strings.Repeat("1", 64)}, {Slot: 3}}
 	restoreWithAdapters := restore(restoreID, destinationGeneration)
 	restoreWithAdapters["additionalNetworks"] = mappings
+	restoreWithAdapters["dataStorageId"] = "invalid"
+	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusBadRequest)
+	restoreWithAdapters["dataStorageId"] = compute.NewID()
+	var unavailableDataStore struct{ Code string }
+	must(json.Unmarshal(mutate(http.MethodPost, restoreURL, backupSession, restoreWithAdapters, true, http.StatusConflict), &unavailableDataStore))
+	if unavailableDataStore.Code != backup.RestoreDataStorageUnavailable {
+		t.Fatalf("unexpected data store rejection: %+v", unavailableDataStore)
+	}
+	restoreWithAdapters["dataStorageId"] = localDataStore.ID
 	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusConflict)
 	mappings[0].Generation = destinationGeneration
 	postPath(restoreURL, backupSession, restoreWithAdapters, true, http.StatusAccepted)
@@ -1137,7 +1147,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			var receipt backup.RestoreReceipt
 			must(json.Unmarshal(history[0].Result, &receipt))
 			if receipt.VMID != restoreID || receipt.VMName != "Restored VM" || receipt.NetworkGeneration != destinationGeneration ||
-				!slices.Equal(receipt.AdditionalNetworks.Items(), mappings) {
+				receipt.DataStorageID != localDataStore.ID || !slices.Equal(receipt.AdditionalNetworks.Items(), mappings) {
 				t.Fatalf("unexpected restore receipt: %+v", receipt)
 			}
 			break
@@ -1161,6 +1171,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	t.Run("restore encrypted point on another host", func(t *testing.T) {
 		targetAgentID, targetRepositoryID, cloneID := compute.NewID(), compute.NewID(), compute.NewID()
 		existingID, replacementJobID := compute.NewID(), compute.NewID()
+		mountedVMID, mountedReplacementID := compute.NewID(), compute.NewID()
+		var allowMountedReplacement atomic.Bool
+		targetStore := backup.LocalBackupStorage{ID: compute.NewID(), Name: "DR mounted store", FreeBytes: 16 << 30, CapacityBytes: 32 << 30}
+		var datastoreUnavailable atomic.Bool
 		var allowReplacement atomic.Bool
 		var replacementCalls atomic.Int32
 		group := network.PortGroup{VLAN: 220, Name: "Destination site network", Generation: network.GroupRevision("restore-destination")}
@@ -1173,10 +1187,15 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			snapshot := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: targetAgentID,
 				Hostname: "disaster-recovery", Version: "ci", Kernel: "6.12",
 				Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMRestore: true, VMRestoreOffsite: true,
-					VMRestoreNetworkMapping: true, VMRestoreReplacement: true, PortGroups: []network.PortGroup{group}},
+					VMRestoreNetworkMapping: true, VMRestoreReplacement: true, VMRestoreDataStores: []backup.LocalBackupStorage{targetStore},
+					VMRestoreMountedReplace: allowMountedReplacement.Load(),
+					PortGroups:              []network.PortGroup{group}},
 				Resources: []agent.Resource{
 					{Kind: "host", ExternalID: targetAgentID, Name: "Recovery host", Node: "disaster-recovery", Status: "online"},
 					{Kind: "vm", ExternalID: existingID, Name: "Existing destination", Node: "disaster-recovery", Status: "stopped", ConfigurationRevision: vmRevision},
+					{Kind: "vm", ExternalID: mountedVMID, Name: "Mounted data destination", Node: "disaster-recovery", Status: "stopped",
+						ConfigurationRevision: vmRevision, DataDiskController: true,
+						DataDisks: []agent.VMDataDiskResource{{VMDataDisk: compute.VMDataDisk{ID: dataDiskID, Slot: 2, SizeGiB: 2, StorageID: targetStore.ID}}}},
 				},
 			}
 			if vm := restored.Load(); vm != nil {
@@ -1189,9 +1208,27 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 					{ID: targetRepositoryID, Name: "Shared copy", Kind: "sftp", FormatVersion: backup.Version, Available: true},
 				}}, nil
 			},
+			ListLocalBackupStorage: func(context.Context, string, struct{}) ([]backup.LocalBackupStorage, error) {
+				if datastoreUnavailable.Load() {
+					return []backup.LocalBackupStorage{localDataStore}, nil
+				}
+				current := targetStore
+				current.FreeBytes -= 1 << 30
+				return []backup.LocalBackupStorage{localDataStore, current}, nil
+			},
 			RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 				if input.VerificationRequest != targetSource {
 					return backup.RestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+				}
+				if input.VMID == mountedVMID {
+					if id != mountedReplacementID || input.ReplaceRevision != vmRevision || input.ConfirmName != "Mounted data destination" ||
+						input.DataStorageID != "" {
+						t.Errorf("mounted replacement dispatch did not match approval: %s %+v", id, input)
+						return backup.RestoreStatus{State: "failed", ErrorCode: "backup_restore_target_changed"}, nil
+					}
+					return backup.RestoreStatus{State: "completed", Receipt: &backup.RestoreReceipt{
+						RestoreRequest: input, VMID: mountedVMID, VMName: input.ConfirmName, RestoredAt: time.Now().UTC(), VirtualBytes: 512,
+					}}, nil
 				}
 				if input.VMID != "" {
 					replacementCalls.Add(1)
@@ -1207,6 +1244,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 					}}, nil
 				}
 				items := input.AdditionalNetworks.Items()
+				if input.DataStorageID != targetStore.ID {
+					return backup.RestoreStatus{State: "failed", ErrorCode: backup.RestoreDataStorageUnavailable}, nil
+				}
 				if id != cloneID || input.NetworkVLAN != group.VLAN || input.NetworkGeneration != group.Generation ||
 					!slices.Equal(items, []network.VMNetworkMapping{{Slot: 1, VLAN: group.VLAN, Generation: group.Generation}, {Slot: 3}}) {
 					return backup.RestoreStatus{State: "failed", ErrorCode: "backup_restore_network_mapping"}, nil
@@ -1240,13 +1280,30 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		if !destination.Available || !destination.Offsite || !destination.NetworkMapping || !slices.Equal(destination.PortGroups, []network.PortGroup{group}) {
 			t.Fatalf("the destination did not expose its own network: %+v", destination)
 		}
+		if len(destination.DataStores) != 1 || destination.DataStores[0].ID != targetStore.ID ||
+			destination.DataStores[0].FreeBytes != targetStore.FreeBytes-(1<<30) {
+			t.Fatalf("the destination did not expose only its own live datastore: %+v", destination.DataStores)
+		}
+		datastoreUnavailable.Store(true)
+		var unavailable inventory.BackupRestoreTarget
+		must(json.Unmarshal(read(targetBase+"/backup-restore-target", backupSession, http.StatusOK), &unavailable))
+		if !unavailable.Available || len(unavailable.DataStores) != 0 {
+			t.Fatalf("an unmounted datastore was offered or blocked local restore: %+v", unavailable)
+		}
+		datastoreUnavailable.Store(false)
 		destinationURL := targetBase + "/backup-repositories/" + targetRepositoryID + "/points/" + pointID + "/restores"
 		input := map[string]any{"id": cloneID, "manifestSha256": manifestDigest, "offsite": true, "name": "Recovered at second site",
-			"networkVlan": group.VLAN, "networkGeneration": group.Generation,
+			"networkVlan": group.VLAN, "networkGeneration": group.Generation, "dataStorageId": localDataStore.ID,
 			"additionalNetworks": []network.VMNetworkMapping{{Slot: 1, VLAN: group.VLAN, Generation: group.Generation}, {Slot: 3}}}
 		postPath(destinationURL, otherSession, input, true, http.StatusNotFound)
 		postPath(destinationURL, readOnlySession, input, true, http.StatusForbidden)
 		postPath(restoreURL, backupSession, input, true, http.StatusConflict)
+		var wrongHostStore struct{ Code string }
+		must(json.Unmarshal(mutate(http.MethodPost, destinationURL, backupSession, input, true, http.StatusConflict), &wrongHostStore))
+		if wrongHostStore.Code != backup.RestoreDataStorageUnavailable {
+			t.Fatalf("the source datastore was accepted on another host: %+v", wrongHostStore)
+		}
+		input["dataStorageId"] = targetStore.ID
 		input["networkGeneration"] = destinationGeneration
 		postPath(destinationURL, backupSession, input, true, http.StatusConflict)
 		input["networkGeneration"] = group.Generation
@@ -1260,7 +1317,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				var receipt backup.RestoreReceipt
 				must(json.Unmarshal(history[0].Result, &receipt))
 				if history[0].HostID != targetID || history[0].ID != cloneID || calls.Load() != 2 ||
-					receipt.VerificationRequest != targetSource || receipt.VMID != cloneID || receipt.NetworkGeneration != group.Generation {
+					receipt.VerificationRequest != targetSource || receipt.VMID != cloneID || receipt.NetworkGeneration != group.Generation ||
+					receipt.DataStorageID != targetStore.ID {
 					t.Fatalf("incorrect destination restore receipt: %+v / %+v", history[0], receipt)
 				}
 				break
@@ -1283,12 +1341,54 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			inventory.BackupReplacementVM{BackupVM: inventory.BackupVM{ID: existingID, Name: "Existing destination", Revision: vmRevision}}) {
 			t.Fatalf("replacement target was missing: %+v", destination)
 		}
+		if slices.ContainsFunc(destination.ReplacementVMs, func(vm inventory.BackupReplacementVM) bool { return vm.ID == mountedVMID }) {
+			t.Fatalf("mounted data VM was offered as a replacement target: %+v", destination)
+		}
 		overwrite := map[string]any{"id": replacementJobID, "manifestSha256": manifestDigest, "offsite": true,
 			"replaceVmId": existingID, "replaceRevision": vmRevision}
 		postPath(destinationURL, setupSession, overwrite, true, http.StatusBadRequest)
 		overwrite["confirmName"] = "Another VM"
 		postPath(destinationURL, setupSession, overwrite, true, http.StatusConflict)
 		overwrite["confirmName"] = "Existing destination"
+		overwrite["dataStorageId"] = targetStore.ID
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusBadRequest)
+		delete(overwrite, "dataStorageId")
+		overwrite["replaceVmId"], overwrite["confirmName"] = mountedVMID, "Mounted data destination"
+		var mountedUnsupported struct{ Code string }
+		must(json.Unmarshal(mutate(http.MethodPost, destinationURL, setupSession, overwrite, true, http.StatusConflict), &mountedUnsupported))
+		if mountedUnsupported.Code != "backup_restore_target_unsupported" {
+			t.Fatalf("mounted data replacement returned %+v", mountedUnsupported)
+		}
+		allowMountedReplacement.Store(true)
+		postPath(targetBase+"/refresh", setupSession, nil, true, http.StatusNoContent)
+		must(json.Unmarshal(read(targetBase+"/backup-restore-target", setupSession, http.StatusOK), &destination))
+		if !slices.ContainsFunc(destination.ReplacementVMs, func(vm inventory.BackupReplacementVM) bool {
+			return vm.ID == mountedVMID && vm.MountedDataDisks
+		}) {
+			t.Fatalf("mount-aware agent did not expose the mounted replacement target: %+v", destination)
+		}
+		overwrite["id"] = mountedReplacementID
+		postPath(destinationURL, backupSession, overwrite, true, http.StatusForbidden)
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusAccepted)
+		for end := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			var history []jobs.Job
+			must(json.Unmarshal(read(destinationURL, backupSession, http.StatusOK), &history))
+			if i := slices.IndexFunc(history, func(job jobs.Job) bool {
+				return job.ID == mountedReplacementID && job.Status == "completed"
+			}); i >= 0 {
+				var receipt backup.RestoreReceipt
+				must(json.Unmarshal(history[i].Result, &receipt))
+				if receipt.VMID != mountedVMID {
+					t.Fatalf("mounted replacement returned the wrong VM: %+v", receipt)
+				}
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("mounted replacement did not complete: %+v", history)
+			}
+		}
+		overwrite["id"] = replacementJobID
+		overwrite["replaceVmId"], overwrite["confirmName"] = existingID, "Existing destination"
 		postPath(destinationURL, backupSession, overwrite, true, http.StatusForbidden)
 		postPath(destinationURL, otherSetupSession, overwrite, true, http.StatusNotFound)
 		overwrite["replaceRevision"] = strings.Repeat("3", 64)

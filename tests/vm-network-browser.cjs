@@ -42,6 +42,9 @@ async function check(browser, language, width) {
   const exportedBackupDisks = [];
   const diskRestoreRequests = [];
   const diskRestoreStorageID = "12b1910b-9a9f-49ac-b577-de82eea0afef";
+  const restoreDataStorageID = "fbde37f2-064e-4959-bbf0-152090a75ef6";
+  let restoreDataStoreAvailable = true;
+  let rejectStaleRestoreDataStore = true;
   const diskStoragePath = "/mnt/bbhyper-backup-volumes/ci-usb/.bbhyper-restored-disks";
   let restoredDiskJob;
   let restoredStorageJob;
@@ -194,10 +197,15 @@ async function check(browser, language, width) {
         diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true,
         offsiteFileRecoveryAvailable: true, vmRestoreAvailable: true },
       { id: "dr-host", name: "Recovery host", datacenter: "Disaster recovery", vmRestoreAvailable: true }]);
+      if (pathname === "/api/v1/hosts/host/backup-restore-target") return reply({
+        available: true, offsite: true, portGroups: [], networkMapping: true,
+        dataStores: [{ id: diskRestoreStorageID, name: "Origin storage", freeBytes: 4 * 2 ** 30 }],
+      });
       if (pathname === destinationBase + "/backup-restore-target") return reply({
         available: true, offsite: true, networkMapping: true, portGroups: [destinationNetwork],
-        canReplace: true, replacementVms: [{ id: replacementVMID, name: "Existing VM", revision: replacementRevision }],
+        canReplace: true, replacementVms: [{ id: replacementVMID, name: "Existing VM", revision: replacementRevision, mountedDataDisks: true }],
         zfsPools: [{ guid: "18446744073709551614", name: "recovery-zfs" }],
+        dataStores: restoreDataStoreAvailable ? [{ id: restoreDataStorageID, name: "Recovery data store", freeBytes: 14 * 2 ** 30 }] : [],
       });
       if (pathname === destinationRepositoryPath) return reply({
         repositories: [
@@ -236,11 +244,16 @@ async function check(browser, language, width) {
           return reply(replacementAtDestination, 202);
         }
         assert.deepEqual(input, { manifestSha256: gen("b"), name: "Recovered VM", offsite: true, networkVlan: 220,
-          zfsPoolGuid: "18446744073709551614", networkGeneration: gen("e"),
+          zfsPoolGuid: "18446744073709551614", dataStorageId: restoreDataStorageID, networkGeneration: gen("e"),
           additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
+        if (rejectStaleRestoreDataStore) {
+          rejectStaleRestoreDataStore = false;
+          restoreDataStoreAvailable = false;
+          return reply({ code: "backup_restore_data_storage_unavailable" }, 409);
+        }
         restoredAtDestination = { id, kind: "backup.restore", status: "completed", createdAt: new Date().toISOString(),
           request: { ...input, repositoryId: sharedRepositoryID, pointId: offsitePointID },
-          result: { vmId: id, vmName: "Recovered VM", zfsPoolGuid: input.zfsPoolGuid } };
+          result: { vmId: id, vmName: "Recovered VM", zfsPoolGuid: input.zfsPoolGuid, dataStorageId: input.dataStorageId } };
         return reply(restoredAtDestination, 202);
       }
       if (replacementAtDestination && pathname === "/api/v1/jobs/" + replacementAtDestination.id + "/resume-backup-replacement") {
@@ -848,6 +861,8 @@ async function check(browser, language, width) {
     assert.ok(await prepareFiles.isEnabled());
     console.log(`BBHYPER_OFFSITE_FILE_RECOVERY_PANEL_OK ${language} ${width}px`);
     const vmRestore = page.getByRole("region", { name: new RegExp(t("^(Gendan som ny VM|Gendan virtuel maskine)$", "^(Restore as new VM|Restore virtual machine)$")) });
+    const dataStorage = vmRestore.getByRole("combobox", { name: t("Lager til datadiske", "Data disk storage") });
+    await dataStorage.selectOption(diskRestoreStorageID);
     await vmRestore.getByLabel(t("Destinationsvært", "Destination host"), { exact: true }).selectOption("dr-host");
     const destinationRepository = vmRestore.getByLabel(t("Backup-lager på destinationsværten", "Backup repository on destination host"));
     await vmRestore.getByRole("button", { name: t("Tilslut samme backupmål", "Connect the same backup repository") }).press("Enter");
@@ -875,11 +890,21 @@ async function check(browser, language, width) {
     const systemStorage = vmRestore.getByRole("combobox", { name: t("Lager til systemdisk", "System disk storage") });
     assert.equal(await systemStorage.inputValue(), "");
     await systemStorage.selectOption("18446744073709551614");
+    assert.deepEqual(await dataStorage.locator("option").evaluateAll(options => options.map(option => option.value)), ["", restoreDataStorageID]);
+    assert.equal(await dataStorage.inputValue(), "");
+    await dataStorage.selectOption(restoreDataStorageID);
     await vmRestore.getByRole("combobox", { name: t("Destinationsnetværk", "Destination network"), exact: true }).selectOption(generation);
     await vmRestore.getByLabel(/VIF #1/).selectOption(generation);
-    await vmRestore.getByRole("button", { name: t("Gendan VM", "Restore VM"), exact: true }).click();
+    const restoreSubmit = vmRestore.getByRole("button", { name: t("Gendan VM", "Restore VM"), exact: true });
+    await restoreSubmit.click();
+    await vmRestore.getByText(t("Vælg lager til datadiskene igen.", "Select the data disk storage again."), {exact: true}).waitFor();
+    assert.ok(await restoreSubmit.isDisabled());
+    restoreDataStoreAvailable = true;
+    await vmRestore.getByRole("button", { name: t("Opdatér lagre", "Refresh storage"), exact: true }).press("Enter");
+    await dataStorage.selectOption(restoreDataStorageID);
+    await restoreSubmit.press("Enter");
     await vmRestore.getByText(/^Recovered VM ·/).waitFor();
-    await vmRestore.getByRole("cell", { name: /Recovered VM.*OpenZFS.*recovery-zfs/ }).waitFor();
+    await vmRestore.getByRole("cell", { name: /Recovered VM.*OpenZFS.*recovery-zfs.*Recovery data store/ }).waitFor();
     assert.ok(restoredAtDestination);
     console.log(`BBHYPER_CROSS_HOST_RESTORE_PANEL_OK ${language} ${width}px`);
     await vmRestore.getByLabel(t("Gendannelsestype", "Restore type")).selectOption("replace");
@@ -888,6 +913,9 @@ async function check(browser, language, width) {
     const replacementSelect = vmRestore.getByLabel(t("Destinations-VM", "Destination VM"), { exact: true });
     const firstRevision = replacementVMID + "/" + replacementRevision;
     await replacementSelect.selectOption(firstRevision);
+    await vmRestore.getByText(t("Datadiske beholder lagerplaceringen for deres SCSI-plads. Nye pladser bruger værtens lokale lager.",
+      "Data disks keep the storage assigned to their SCSI slot. New slots use local host storage."), {exact: true}).waitFor();
+    assert.equal(await vmRestore.getByRole("combobox", { name: t("Lager til datadiske", "Data disk storage") }).count(), 0);
     const confirmation = vmRestore.getByLabel(t("Bekræft VM-navn", "Confirm VM name"));
     await confirmation.fill("Wrong VM");
     assert.ok(await replaceSubmit.isDisabled());

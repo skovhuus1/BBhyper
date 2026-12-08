@@ -115,7 +115,14 @@ func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository,
 		return backup.RecoveryPoint{}, ErrBackupSourceChanged
 	}
 
-	converted, err := convertOpenDisk(ctx, source.disk, source.vm.SystemDiskBytes(), stage.DiskPath())
+	conversionSource := source.disk
+	if !source.vm.ZFSVolume.Valid() {
+		// After the guest has started, systemd may own the protected QCOW2
+		// under a dynamic UID. Bubblewrap drops the capabilities for reopening
+		// that source, so use the same file-owner credential as chunked backup.
+		conversionSource.sandbox.credential = backupDiskOwner(conversionSource)
+	}
+	converted, err := convertOpenDisk(ctx, conversionSource, source.vm.SystemDiskBytes(), stage.DiskPath())
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
@@ -241,7 +248,12 @@ func openStoppedVMSource(ctx context.Context, vm Definition, layout ManagedVMSta
 		if !layout.Directory {
 			return nil, ErrVMStateLayout
 		}
-		file, err := openVMDataDiskWithAccess(layout.directoryPath, disk, os.O_RDONLY)
+		var file *os.File
+		if disk.StorageID == "" {
+			file, err = openVMDataDiskWithAccess(layout.directoryPath, disk, os.O_RDONLY)
+		} else {
+			file, err = openMountedVMDataDisk(ctx, vm.ID, disk, os.O_RDONLY)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -367,11 +379,16 @@ type BackupRestoreOptions struct {
 	ZFSPoolGUID        string
 	ReplaceRevision    string
 	ConfirmName        string `json:",omitempty"`
+	DataStorageID      string `json:",omitempty"`
 }
 
 var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
+var errRestoreNoDataDisks = errors.New("the selected recovery point contains no data disks")
 
 func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions) (Definition, error) {
+	if options.DataStorageID != "" && !mountedVMDataReady() {
+		return Definition{}, backup.ErrLocalBackupStorage
+	}
 	if options.ZFSPoolGUID != "" && !ZFSSystemDiskReady() {
 		return Definition{}, storage.ErrZFSUnavailable
 	}
@@ -454,7 +471,7 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 }
 
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
-	if options.ReplaceRevision != "" && (!ValidMediaDigest(options.ReplaceRevision) || options.ZFSPoolGUID != "" || options.Name != "") {
+	if options.ReplaceRevision != "" && (!ValidMediaDigest(options.ReplaceRevision) || options.ZFSPoolGUID != "" || options.Name != "" || options.DataStorageID != "") {
 		return Definition{}, errors.New("replacement requires an approved local VM revision and retains the target name")
 	}
 	vm, err := backupRestoreDefinition(point, options, groups)
@@ -468,19 +485,18 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 		}
 		return err
 	}
-	build := func(stage string) (DiskConversion, error) {
-		if err := checkNetwork(); err != nil {
-			return DiskConversion{}, err
-		}
-		return restoreBackupFiles(ctx, point, vm, stage, true)
-	}
 	if options.ReplaceRevision != "" {
 		request, err := backupReplacementIdentity(options, point.SHA256)
 		if err != nil {
 			return Definition{}, err
 		}
 		return replaceVMFromBackup(ctx, vm, request, options.ReplaceRevision, options.ConfirmName,
-			definitions, state, groups, PowerState, build)
+			definitions, state, groups, PowerState, func(stage string, target Definition, mounted mountedDataTargets) (DiskConversion, error) {
+				if err := checkNetwork(); err != nil {
+					return DiskConversion{}, err
+				}
+				return restoreBackupFiles(ctx, point, target, stage, true, mounted)
+			})
 	}
 	request, err := json.Marshal(struct {
 		VM     Definition
@@ -492,28 +508,51 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	}
 	identity := fmt.Sprintf("%x", sha256.Sum256(request))
 	pool := options.ZFSPoolGUID
-	if pool == "" {
-		return provisionVMWithDisk(ctx, vm, identity, definitions, state, groups, build)
-	}
-	if point.Manifest.VirtualBytes%(1<<30) != 0 {
+	if pool != "" && point.Manifest.VirtualBytes%(1<<30) != 0 {
 		return Definition{}, errRestoreVolumeSize
 	}
 	systemDisk, _, err := point.Manifest.DiskFile("")
 	if err != nil {
 		return Definition{}, err
 	}
-	direct := systemDisk.Name == backup.DiskIndexName
+	direct := pool != "" && systemDisk.Name == backup.DiskIndexName
 	return provisionVMState(ctx, vm, identity, definitions, state, groups, pool, func(stage string) (Definition, error) {
 		return stageVMState(stage, func() (Definition, error) {
 			if err := checkNetwork(); err != nil {
 				return Definition{}, err
 			}
-			if _, err := restoreBackupFiles(ctx, point, vm, stage, !direct); err != nil {
-				return Definition{}, err
-			}
-			return stageRestoredVMVolume(ctx, point, vm, identity, stage, pool, direct)
+			return stageBackupRestore(ctx, point, vm, identity, stage, pool, direct)
 		})
 	})
+}
+
+func stageBackupRestore(ctx context.Context, point *backup.Point, vm Definition, identity, stage, pool string, direct bool) (_ Definition, err error) {
+	mounted, err := prepareMountedDataTargets(ctx, vm, identity)
+	if err != nil {
+		return Definition{}, err
+	}
+	defer func() { err = errors.Join(err, mounted.close()) }()
+	system, err := restoreBackupFiles(ctx, point, vm, stage, !direct, mounted)
+	if err != nil {
+		return Definition{}, err
+	}
+	var candidate Definition
+	if pool == "" {
+		candidate, err = recordImportedDisk(vm, identity, stage, system)
+	} else {
+		candidate, err = stageRestoredVMVolume(ctx, point, vm, identity, stage, pool, direct)
+	}
+	if err != nil || mounted == nil {
+		return candidate, err
+	}
+	if err := mounted.publish(ctx, vm); err != nil {
+		err = errors.Join(err, discardUnpublishedMountedData(ctx, vm, identity))
+		if candidate.ZFSVolume.Valid() {
+			err = errors.Join(err, discardRestoreVolume(ctx, candidate))
+		}
+		return Definition{}, err
+	}
+	return candidate, nil
 }
 
 func backupReplacementIdentity(options BackupRestoreOptions, manifest string) (string, error) {
@@ -559,7 +598,12 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 			continue
 		}
 		disk.ID = restoredDataDiskID(options.VMID, disk.ID)
+		disk.StorageID = options.DataStorageID
+		disk.StorageGeneration = ""
 		vm.DataDisks[slot] = disk
+	}
+	if options.DataStorageID != "" && vm.DataDisks.mountedCount() == 0 {
+		return Definition{}, errRestoreNoDataDisks
 	}
 	if name := strings.TrimSpace(options.Name); name != "" {
 		vm.Name = name
@@ -612,7 +656,7 @@ func restoredDataDiskID(vmID, sourceID string) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
 }
 
-func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string, restoreSystem bool) (DiskConversion, error) {
+func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string, restoreSystem bool, mounted mountedDataTargets) (DiskConversion, error) {
 	var original Definition
 	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil ||
 		!backupDataDisksMatch(original.DataDisks, point.Manifest.Files) {
@@ -656,7 +700,21 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 			return DiskConversion{}, err
 		}
 		target := entry.Name
-		if disk, ok := dataDisks[entry.Name]; ok {
+		disk, isData := dataDisks[entry.Name]
+		if isData && disk.StorageID != "" {
+			target := mounted[disk.mountedLocation()]
+			if target == nil {
+				file.Close()
+				return DiskConversion{}, ErrVMDataDiskConflict
+			}
+			err := target.stageDisk(ctx, file, entry, disk)
+			file.Close()
+			if err != nil {
+				return DiskConversion{}, err
+			}
+			continue
+		}
+		if isData {
 			target = disk.fileName()
 		}
 		err = copyBackupFile(ctx, root, target, file, entry.Bytes)
@@ -667,7 +725,7 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 		if err != nil {
 			return DiskConversion{}, err
 		}
-		if disk, ok := dataDisks[entry.Name]; ok {
+		if isData {
 			if err := verifyRestoredVMDataDisk(root, disk); err != nil {
 				return DiskConversion{}, err
 			}

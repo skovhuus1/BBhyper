@@ -1096,9 +1096,9 @@ export interface BackupRestoreJob extends JobBase {
   kind: "backup.restore";
   phase?: "backup_restore_on_host";
   request: BackupVerificationRequest & { name?: string; networkVlan?: number; networkGeneration?: string; zfsPoolGuid?: string;
-    replaceVmId?: string; replaceRevision?: string; confirmName?: string;
+    dataStorageId?: string; replaceVmId?: string; replaceRevision?: string; confirmName?: string;
     additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
-  result?: { vmId: string; vmName: string; restoredAt: string; virtualBytes: number; networkVlan?: number; zfsPoolGuid?: string };
+  result?: { vmId: string; vmName: string; restoredAt: string; virtualBytes: number; networkVlan?: number; zfsPoolGuid?: string; dataStorageId?: string };
 }
 
 export interface BackupDiskRestoreJob extends JobBase {

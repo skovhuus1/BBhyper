@@ -248,7 +248,8 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
     {host && repo && point?.manifestSha256 && <BackupRestore key={"restore:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
       pointId={point.id} repository={repo} digest={point.manifestSha256} host={host} hosts={hosts?.data ?? []}
       originalName={point.vmName} sourceAdapters={point.additionalNetworkAdapters}
-      revision={revision} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
+      hasDataDisks={!point.dataDiskMetadataInvalid && !!point.dataDisks?.length}
+      revision={revision} date={date} size={size} csrf={csrf} canRestore={canRestore} t={t} />}
     {point?.manifestSha256 && <BackupVerification key={pointURL + "/" + point.id + "/" + point.manifestSha256}
       path={pointURL + "/" + point.id + "/verifications"} digest={point.manifestSha256} date={date} csrf={csrf} canVerify={canVerify} t={t} />}
     {host && repo && point?.manifestSha256 && <BackupCopy key={"copy:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
@@ -828,8 +829,10 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
   const valid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointID) && /^[0-9a-f]{64}$/.test(sha256);
   const url = path + "/points/" + pointID;
   const { jobs: verificationJobs } = useBackupHistory<BackupVerificationJob>(valid && canRestore ? url + "/verifications?offsite=true" : "");
-  const verifiedVM = verificationJobs?.find(job => job.status === "completed" &&
-    job.request.pointId === pointID && job.request.manifestSha256 === sha256 && job.result?.vm)?.result?.vm;
+  const verifiedPoint = verificationJobs?.find(job => job.status === "completed" &&
+    job.request.pointId === pointID && job.request.manifestSha256 === sha256)?.result;
+  const verifiedVM = verifiedPoint?.vm;
+  const disks = verifiedPoint?.disks;
   const pointKey = pointID + "/" + sha256;
   const protocol = backupProtocolLabel(kind);
   const pointHeading = t(`${protocol}-gendannelsespunkt`, `${protocol} recovery point`);
@@ -855,7 +858,8 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
     </section>
     {valid && <BackupRestore key={"restore:" + pointKey} pointId={pointID} repository={sourceRepository} digest={sha256}
       host={host} hosts={hosts} originalName={verifiedVM?.name} sourceAdapters={verifiedVM?.additionalNetworkAdapters}
-      showVerificationNote={!verifiedVM} revision={revision} date={date} csrf={csrf} canRestore={canRestore}
+      hasDataDisks={disks && !disks.dataDiskMetadataInvalid ? !!disks.dataDisks?.length : undefined}
+      showVerificationNote={!verifiedVM} revision={revision} date={date} size={size} csrf={csrf} canRestore={canRestore}
       canManageRepositories={canManageRepositories} t={t} />}
     {valid && <BackupVerification key={"verify:" + pointKey} path={url + "/verifications"} digest={sha256}
       available={available && host.offsiteVerificationAvailable === true} canVerify={canVerify} offsite csrf={csrf} date={date} t={t} />}
@@ -1856,22 +1860,23 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type ReplacementVM = { id: string; name: string; revision: string; zfsPoolGuid?: string };
+type ReplacementVM = { id: string; name: string; revision: string; zfsPoolGuid?: string; mountedDataDisks?: boolean };
 type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; canReplace?: boolean; replacementVms?: ReplacementVM[]; portGroups: { vlan: number; name: string; generation: string }[];
-  zfsPools?: { guid: string; name: string }[] };
+  zfsPools?: { guid: string; name: string }[]; dataStores?: { id: string; name: string; freeBytes: number }[] };
 type RestoreSelection = { vlan: number; generation: string };
 type RestoreSubmission = { id: string; manifestSha256: string; name?: string; replaceVmId?: string; replaceRevision?: string; confirmName?: string; offsite?: boolean; networkVlan?: number; networkGeneration?: string;
-  zfsPoolGuid?: string;
+  zfsPoolGuid?: string; dataStorageId?: string;
   additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
 
 function restoreNetworkValue(selection?: RestoreSelection) {
   return selection ? selection.vlan + "/" + selection.generation : "";
 }
 
-function BackupRestore({ pointId, repository, digest, host, hosts, originalName, sourceAdapters, showVerificationNote, revision, date, csrf, canRestore, canManageRepositories, t }: {
+function BackupRestore({ pointId, repository, digest, host, hosts, originalName, sourceAdapters, hasDataDisks, showVerificationNote,
+  revision, date, size, csrf, canRestore, canManageRepositories, t }: {
   pointId: string; repository: Repository; digest: string; host: BackupHost; hosts: BackupHost[];
-  originalName?: string; sourceAdapters?: PointNetworkAdapter[]; showVerificationNote?: boolean; revision: number;
-  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; canManageRepositories?: boolean; t: Translate;
+  originalName?: string; sourceAdapters?: PointNetworkAdapter[]; hasDataDisks?: boolean; showVerificationNote?: boolean; revision: number;
+  date: Intl.DateTimeFormat; size: (bytes?: number) => string; csrf?: string; canRestore: boolean; canManageRepositories?: boolean; t: Translate;
 }) {
   const [hostId, setHostId] = useState(host.id);
   const [repositoryId, setRepositoryId] = useState("");
@@ -1940,16 +1945,19 @@ function BackupRestore({ pointId, repository, digest, host, hosts, originalName,
         "Use Verify backup to see additional network adapters. Adapters without a selection are restored disconnected.")}
     </p>}
     {destination && selected && !registering && <BackupRestoreForm key={path} path={path} digest={digest} offsite={!!selected.kind}
-      originalName={originalName} sourceAdapters={sourceAdapters} target={target} date={date} csrf={csrf} canRestore={canRestore}
+      originalName={originalName} sourceAdapters={sourceAdapters} hasDataDisks={hasDataDisks}
+      target={target} date={date} size={size} csrf={csrf} canRestore={canRestore}
       refreshTarget={refreshTarget} t={t} />}
   </section>;
 }
 
-function BackupRestoreForm({ path, digest, target, offsite, originalName, sourceAdapters = [], date, csrf, canRestore, refreshTarget, t }: {
+function BackupRestoreForm({ path, digest, target, offsite, originalName, sourceAdapters = [], hasDataDisks,
+  date, size, csrf, canRestore, refreshTarget, t }: {
   path: string; digest: string; target?: Reading<RestoreTarget>; originalName?: string;
   offsite: boolean;
   sourceAdapters?: PointNetworkAdapter[];
-  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; refreshTarget: () => void; t: Translate;
+  hasDataDisks?: boolean;
+  date: Intl.DateTimeFormat; size: (bytes?: number) => string; csrf?: string; canRestore: boolean; refreshTarget: () => void; t: Translate;
 }) {
   const { jobs, setJobs, failure } = useBackupHistory<BackupRestoreJob>(path);
   const [name, setName] = useState("");
@@ -1958,23 +1966,26 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
   const [confirmName, setConfirmName] = useState("");
   const [primaryNetwork, setPrimaryNetwork] = useState<RestoreSelection>();
   const [pool, setPool] = useState("");
+  const [dataStorageId, setDataStorageId] = useState("");
   const [adapterSelections, setAdapterSelections] = useState<Record<number, RestoreSelection | undefined>>({});
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const request = useRef<RestoreSubmission | null>(null);
   const portGroups = target?.data?.portGroups ?? [];
   const pools = target?.data?.zfsPools ?? [];
+  const dataStores = target?.data?.dataStores ?? [];
   const candidates = target?.data?.replacementVms ?? [];
   const replacement = candidates.find(vm => vm.id === selection?.id && vm.revision === selection.revision);
   const staleVM = !!selection && !replacement;
   const stalePool = !replace && pool !== "" && !pools.some(candidate => candidate.guid === pool);
+  const staleDataStore = !replace && dataStorageId !== "" && (hasDataDisks === false || !dataStores.some(candidate => candidate.id === dataStorageId));
   const canMapAdapters = target?.data?.networkMapping === true;
   const groupForValue = (value: string) => portGroups.find(group => restoreNetworkValue(group) === value);
   const isStale = (selection?: RestoreSelection) => !!selection && !groupForValue(restoreNetworkValue(selection));
   const staleSelection = isStale(primaryNetwork) || sourceAdapters.some(({ slot }) => isStale(adapterSelections[slot]));
   const available = target?.data?.available && (!offsite || target.data.offsite === true);
   const valid = available && (sourceAdapters.length === 0 || canMapAdapters) &&
-    !staleSelection && !stalePool && (replace
+    !staleSelection && !stalePool && !staleDataStore && (replace
       ? target?.data?.canReplace === true && !!replacement && confirmName.trim() === replacement.name
       : new TextEncoder().encode(name.trim()).length <= 160);
   const running = jobs?.some(job => {
@@ -1994,7 +2005,7 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
     if (busy || !valid) return;
     const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, offsite: offsite || undefined,
       ...(replace && replacement ? {replaceVmId: replacement.id, replaceRevision: replacement.revision, confirmName: confirmName.trim()}
-        : {name: name.trim(), zfsPoolGuid: pool || undefined}),
+        : {name: name.trim(), zfsPoolGuid: pool || undefined, dataStorageId: dataStorageId || undefined}),
       networkVlan: primaryNetwork?.vlan, networkGeneration: primaryNetwork?.generation,
       additionalNetworks: canMapAdapters && sourceAdapters.length ? sourceAdapters.map(({ slot }) => ({
         slot, vlan: adapterSelections[slot]?.vlan ?? 0, generation: adapterSelections[slot]?.generation,
@@ -2010,6 +2021,7 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
       if (error instanceof RequestError && error.status < 500) {
         request.current = null;
         if (replace) { setConfirmName(""); refreshTarget(); }
+        if (error.code === "backup_restore_data_storage_unavailable") refreshTarget();
       }
       setSubmitError(error);
     } finally { setBusy(false); }
@@ -2065,6 +2077,10 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
         {replacement?.zfsPoolGuid && <p className="field-note">
           {t("Systemdisken gendannes på den nuværende OpenZFS-pulje.", "The system disk is restored to its current OpenZFS pool.")}
         </p>}
+        {replacement?.mountedDataDisks && <p className="field-note">
+          {t("Datadiske beholder lagerplaceringen for deres SCSI-plads. Nye pladser bruger værtens lokale lager.",
+            "Data disks keep the storage assigned to their SCSI slot. New slots use local host storage.")}
+        </p>}
         {staleVM && <p className="error" role="alert">{t("Vælg destinations-VM’en igen.", "Select the destination VM again.")}</p>}
         {replacement && <label>{t("Bekræft VM-navn", "Confirm VM name")}
           <input aria-label={t("Bekræft VM-navn", "Confirm VM name")} value={confirmName} disabled={busy} maxLength={160} autoComplete="off"
@@ -2082,8 +2098,19 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
           {stalePool && <option value={pool} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
           {pools.map(candidate => <option key={candidate.guid} value={candidate.guid}>OpenZFS · {candidate.name}</option>)}
         </select>
-        {pool && <small>{t("Datadiske og firmwaretilstand gemmes på værtens lokale lager.",
-          "Data disks and firmware state are stored on the host’s local storage.")}</small>}
+        {pool && <small>{t("Firmwaretilstand gemmes på værtens lokale lager.",
+          "Firmware state is stored on the host’s local storage.")}</small>}
+      </label>}
+      {!replace && (dataStorageId || hasDataDisks !== false && dataStores.length > 0) && <label>{t("Lager til datadiske", "Data disk storage")}
+        <select value={dataStorageId} disabled={busy} onChange={event => { setDataStorageId(event.target.value); change(); }}>
+          <option value="">{t("Værtens lokale lager", "Local host storage")}</option>
+          {staleDataStore && <option value={dataStorageId} disabled>{t("Valgt lager er utilgængeligt", "Selected storage is unavailable")}</option>}
+          {hasDataDisks !== false && dataStores.map(store => <option key={store.id} value={store.id}>
+            {store.name} · {size(store.freeBytes)} {t("ledig", "free")}
+          </option>)}
+        </select>
+        {hasDataDisks === undefined && <small>{t("Kontrollér backup for at se, om gendannelsespunktet indeholder datadiske.",
+          "Verify the backup to see whether this recovery point has data disks.")}</small>}
       </label>}
       <label>{sourceAdapters.length ? t("Destinationsnetværk · VIF #0", "Destination network · VIF #0") : t("Destinationsnetværk", "Destination network")}
         <select aria-label={t("Destinationsnetværk", "Destination network")} value={restoreNetworkValue(primaryNetwork)} disabled={busy}
@@ -2110,6 +2137,10 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
       </fieldset>}
       {staleSelection && <p className="error" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
       {stalePool && <p className="error" role="alert">{t("Vælg lager til systemdisken igen.", "Select the system disk storage again.")}</p>}
+      {staleDataStore && <>
+        <p className="error" role="alert">{t("Vælg lager til datadiskene igen.", "Select the data disk storage again.")}</p>
+        <button type="button" className="secondary" disabled={busy} onClick={refreshTarget}>{t("Opdatér lagre", "Refresh storage")}</button>
+      </>}
       <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>
         {replace ? t("Overskriv og gendan", "Replace and restore") : t("Gendan VM", "Restore VM")}
       </button>
@@ -2130,7 +2161,8 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
         <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
           job.result ? <>{job.result.vmName} · <code>{job.result.vmId}</code>
-            {job.result.zfsPoolGuid && <> · OpenZFS · {pools.find(candidate => candidate.guid === job.result?.zfsPoolGuid)?.name ?? job.result.zfsPoolGuid}</>}</> :
+            {job.result.zfsPoolGuid && <> · OpenZFS · {pools.find(candidate => candidate.guid === job.result?.zfsPoolGuid)?.name ?? job.result.zfsPoolGuid}</>}
+            {job.result.dataStorageId && <> · {t("Datadiske", "Data disks")} · {dataStores.find(store => store.id === job.result?.dataStorageId)?.name ?? job.result.dataStorageId}</>}</> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}
           {job.request.replaceVmId && job.status === "recovery_required" && target?.data?.canReplace &&
             <button type="button" className="secondary" disabled={busy || !csrf} onClick={() => void resume(job)}>

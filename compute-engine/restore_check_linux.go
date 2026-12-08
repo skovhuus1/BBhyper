@@ -78,7 +78,7 @@ func executeLocalRestoreCheck(ctx context.Context, point *backup.Point, parent, 
 		}
 	}()
 
-	if _, err := restoreBackupFiles(ctx, point, vm, work, true); err != nil {
+	if _, err := restoreBackupFiles(ctx, point, vm, work, true, nil); err != nil {
 		return report, err
 	}
 	report.IntegrityVerified = true

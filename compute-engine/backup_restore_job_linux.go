@@ -138,7 +138,7 @@ func backupRestoreError(err error) string {
 		return "backup_restore_target_running"
 	case errors.Is(err, errBackupTargetProtected):
 		return "backup_restore_target_protected"
-	case errors.Is(err, errBackupTargetLayout):
+	case errors.Is(err, errBackupTargetLayout), errors.Is(err, storage.ErrVMVolumeDependents):
 		return "backup_restore_target_unsupported"
 	case errors.Is(err, ErrVMBackupReplacementInProgress):
 		return "backup_restore_replacement_in_progress"

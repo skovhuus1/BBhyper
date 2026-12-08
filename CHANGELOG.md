@@ -3,7 +3,7 @@
 ## Under udvikling
 
 - Vælg en OpenZFS-pulje til systemdisken, når en lokal eller krypteret ekstern backup gendannes som en ny VM.
-- Overskriv en stoppet VM med lokale QCOW2-diske fra gendannelsesguiden eller værtskonsollen. Godkend den konkrete VM og backup. Værten klargør diskene før skiftet, og en afbrudt udskiftning kan genoptages fra opgaven.
+- Overskriv en stoppet VM med lokale QCOW2-diske eller en OpenZFS-systemdisk fra gendannelsesguiden eller værtskonsollen. OpenZFS klargør et nyt volumen på samme pulje. En afbrudt udskiftning kan genoptages fra opgaven.
 
 ## 0.1.0-dev.148
 

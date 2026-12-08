@@ -1856,7 +1856,7 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type ReplacementVM = { id: string; name: string; revision: string };
+type ReplacementVM = { id: string; name: string; revision: string; zfsPoolGuid?: string };
 type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; canReplace?: boolean; replacementVms?: ReplacementVM[]; portGroups: { vlan: number; name: string; generation: string }[];
   zfsPools?: { guid: string; name: string }[] };
 type RestoreSelection = { vlan: number; generation: string };
@@ -2060,7 +2060,10 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
           {t("Opdatér destination", "Refresh destination")}
         </button>
         {!candidates.length && <p className="field-note">
-          {t("Stop en VM med lokale QCOW2-diske, og opdatér destinationen.", "Stop a VM with local QCOW2 disks, then refresh the destination.")}
+          {t("Stop en VM på destinationsværten, og opdatér listen.", "Stop a VM on the destination host, then refresh the list.")}
+        </p>}
+        {replacement?.zfsPoolGuid && <p className="field-note">
+          {t("Systemdisken gendannes på den nuværende OpenZFS-pulje.", "The system disk is restored to its current OpenZFS pool.")}
         </p>}
         {staleVM && <p className="error" role="alert">{t("Vælg destinations-VM’en igen.", "Select the destination VM again.")}</p>}
         {replacement && <label>{t("Bekræft VM-navn", "Confirm VM name")}

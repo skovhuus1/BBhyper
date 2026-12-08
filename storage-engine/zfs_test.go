@@ -217,6 +217,9 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 	t.Run("managed VM volume", func(t *testing.T) {
 		testNativeVMVolume(t, run, name, guid)
 	})
+	t.Run("VM volume replacement", func(t *testing.T) {
+		testNativeVMVolumeReplacement(t, run, name, guid)
+	})
 }
 
 func TestZFSDatasetsStayInsideSelectedPool(t *testing.T) {

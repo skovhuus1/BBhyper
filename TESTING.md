@@ -327,6 +327,12 @@ Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afvente
 
 På en disponibel KVM-vært installeret fra dev.148 åbnede Chromium det faktiske webpanel på gamer-PC’en. Prøven valgte den eksisterende VM, bekræftede navnet og fulgte gendannelsesopgaven gennem management, den installerede agent og systemd. QEMU sammenlignede den erstattede systemdisk og datadisk med kilden. Efter fjernelse af jobbets værtskvittering og frakobling af backupmålet genskabte samme job kvitteringen med den oprindelige VM og samme diskinode. Den gendannede VM startede og svarede via serieporten.
 
+### Overskriv en OpenZFS-systemdisk
+
+På gamer-PC’ens disponible dev.148-installation valgte Chromium en eksisterende VM med en OpenZFS-systemdisk på et to-disksspejl. Management og værtsagenten gennemførte overskrivningen med den nye kode. QEMU sammenlignede den erstattede systemdisk og lokale datadisk med kilden. Systemdisken fik et nyt volumen-GUID på samme pulje, og VM’en startede fra volumenet med sit oprindelige id. Efter fjernelse af værtens jobresultat og frakobling af backupmålet genskabte samme job kvitteringen med samme volumen-GUID. De midlertidige volumener var fjernet.
+
+Kør `BBHYPER_TEST_ZFS=1 go test -v ./storage-engine -run '^TestNativeZFSPoolInventory$/^VM_volume_replacement$'` på en disponibel Linux-vært med OpenZFS. Prøven afviser en forkert godkendelse og et aktivt snapshot. Den afprøver genoptagelse før og efter begge navneskift, kontrollerer at det gamle volumen bevares indtil konfigurationsskiftet og gentager oprydning efter et bekræftet skift.
+
 ### Godkendt overskrivning fra værtskonsollen
 
 Kør `go test -run '^TestBackupReplacementRecoversPublication$' -v ./compute-engine` på Linux. Prøven afbryder tilstandsforløbet før og efter mappeudvekslingen, efter lagring af den nye konfiguration og efter oprydning. Den bekræfter opstartsspærringen før genoptagelse og kontrollerer den publicerede mappe, diskdata og frigivelsen bagefter. En forkert stagingmappe efterlader den oprindelige disk intakt og bevarer spærringen.

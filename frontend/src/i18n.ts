@@ -560,7 +560,7 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_restore_target_changed": return t("Destinations-VM’en er ændret. Vælg den igen for at godkende den aktuelle konfiguration.", "The destination VM changed. Select it again to approve its current configuration.");
     case "backup_restore_target_running": return t("Stop destinations-VM’en før gendannelse.", "Stop the destination VM before restoring it.");
     case "backup_restore_target_protected": return t("Destinations-VM’en er beskyttet mod sletning.", "The destination VM is protected against deletion.");
-    case "backup_restore_target_unsupported": return t("Vælg en stoppet, selvstændig VM med lokale QCOW2-diske uden snapshots.", "Select a stopped standalone VM with local QCOW2 disks and no snapshots.");
+    case "backup_restore_target_unsupported": return t("Vælg en stoppet, selvstændig VM med understøttede diske uden snapshots.", "Select a stopped standalone VM with supported disks and no snapshots.");
     case "backup_restore_replacement_permission": return t("Overskrivning kræver adgang til at gendanne backups og slette VM-diske.", "Replacing a VM requires permission to restore backups and delete VM disks.");
     case "backup_restore_replacement_unconfirmed": return t("Værten har ikke bekræftet gendannelsen. Genoptag opgaven for at hente den seneste status.", "The host did not confirm the restore. Resume the job to recover its latest status.");
     case "backup_restore_conflict": return t("VM-id’et eller gendannelsesopgaven er allerede i brug.", "The VM or restore job identifier is already in use.");

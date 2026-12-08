@@ -224,8 +224,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           return <tr role="row" key={adapter.slot}>
             <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
             <NetworkCell label={labels.network}>
-              {group && <strong>{portGroupLabel(group, t)}</strong>}
-              {!group && <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>}
+              {group && <strong>{group.internetSharing ? portGroupLabel(group, t) : group.name}</strong>}
+              {!group?.internetSharing && <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>}
               {!group && reachable && !!adapter.vlan && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
               {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
             </NetworkCell>

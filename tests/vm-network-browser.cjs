@@ -1197,9 +1197,10 @@ async function check(browser, language, width) {
     const portPicker = uplinkPanel.getByLabel(t("Ledig uplinkport", "Available uplink port"));
     assert.deepEqual(await portPicker.locator("option").evaluateAll(options => options.map(option => option.value)), ["", "eth2"]);
     await portPicker.selectOption("eth2");
-    await uplinkPanel.getByRole("checkbox", { name: "Services (VLAN 42)" }).check();
+    await uplinkPanel.getByRole("checkbox", { name: secondary.name + " (VLAN 42)" }).check();
     await uplinkPanel.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).click();
     await uplinkPanel.getByRole("button", { name: t("Godkend ændring", "Approve change"), exact: true }).click();
+    await page.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();
     await uplinkPanel.getByRole("button", { name: t("Vis uplink", "Show uplink") + " eth2" }).waitFor();
     console.log("BBHYPER_ADD_UPLINK_BROWSER_OK", language, width);
 

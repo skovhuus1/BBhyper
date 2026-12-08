@@ -319,7 +319,9 @@ Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypte
 
 `TestNativeChunkedRestoreToZFSWithLimitedLocalSpace` gendanner en blokbaseret systemdisk på 1 GiB med 80 MiB ukomprimerbare data. Værtens VM-state ligger på en tmpfs med 64 MiB. Prøven fjerner sidste backupblok og bekræfter, at en afbrudt gendannelse rydder det klargjorte volumen før registrering. Efter blokken er lagt tilbage, sammenligner QEMU hele volumenet med RAW-kilden, og et genforsøg bruger samme volumen-GUID. Prøven bestod på en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en. Sæt `BBHYPER_TEST_RESTORE_POOL` til navnet på den skrivbare pulje på testværten ved gentagelse. `TestChunkedDiskBackup` kontrollerer også gendannelse over eksisterende bytes, herunder nulblokke, og afviser en manglende blok.
 
-Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afventer.
+### Gendan datadiske til monteret lager
+
+Kør `TestNativeRestoreVMWithMountedDataDisks` på en disponibel Linux-vært med BBHyper-binarier, systemd-enheder, QEMU og `BBHYPER_TEST_MOUNTED_DATA_DISKS=1`. Prøven vælger ext4-lageret fra værtskonsollen, sammenligner to datadiske med deres RAW-kilder og læser de samme SCSI-pladser i QEMU. Den tager også backup efter opstart, afviser et andet filsystem på den oprindelige sti og starter igen fra samme diske efter genmontering. Prøven gentager også fjernelse af de gendannede datadiske. Hele forløbet bestod på en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en.
 
 ### Godkendt overskrivning fra webpanelet
 

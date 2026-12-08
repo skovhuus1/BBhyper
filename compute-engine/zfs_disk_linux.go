@@ -57,8 +57,15 @@ func zfsDiskRequest(d Definition) [sha256.Size]byte {
 	return sha256.Sum256([]byte(request))
 }
 
-// ServeZFSSystemDisk receives a connection from PID 1. The connecting VM unit
-// is derived from kernel peer credentials before its disk can be requested.
+func vmDiskRequest(d Definition) [sha256.Size]byte {
+	if d.DataDisks.mountedCount() == 0 {
+		return zfsDiskRequest(d)
+	}
+	return sha256.Sum256([]byte("bbhyper-vm-disks/v1/" + d.ID + "/" + d.Revision()))
+}
+
+// ServeZFSSystemDisk receives a connection from PID 1. Kernel peer credentials
+// identify the VM unit before the broker opens any disks from its definition.
 func ServeZFSSystemDisk(ctx context.Context) error {
 	if os.Geteuid() != 0 {
 		return errors.New("the VM disk listener requires root")
@@ -106,19 +113,37 @@ func ServeZFSSystemDisk(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if !d.ZFSVolume.Valid() || request != zfsDiskRequest(d) {
-			return errors.New("the requested system disk does not match the VM definition")
+		if request != vmDiskRequest(d) || !d.ZFSVolume.Valid() && d.DataDisks.mountedCount() == 0 {
+			return errors.New("the requested disks do not match the VM definition")
 		}
+		return sendVMDefinitionDisks(ctx, conn, d)
+	})
+}
+
+func sendVMDefinitionDisks(ctx context.Context, conn *net.UnixConn, d Definition) error {
+	var files []*os.File
+	defer func() { closeVMDataDiskFiles(files) }()
+	if d.ZFSVolume.Valid() {
 		device, err := storage.OpenVMVolumeDevice(ctx, d.ID, d.ZFSVolume, d.SystemDiskBytes())
 		if err != nil {
 			return err
 		}
-		defer device.Close()
+		files = append(files, device)
 		if err := lockZFSSystemDisk(ctx, device); err != nil {
 			return err
 		}
-		return sendZFSSystemDisk(conn, device)
-	})
+	}
+	for _, disk := range d.DataDisks {
+		if disk.StorageID == "" {
+			continue
+		}
+		file, err := openMountedVMDataDisk(ctx, d.ID, disk, os.O_RDWR)
+		if err != nil {
+			return err
+		}
+		files = append(files, file)
+	}
+	return sendVMDiskDescriptors(conn, files)
 }
 
 // udev may briefly take a shared lock while processing a newly created zvol.
@@ -212,8 +237,15 @@ func zfsDiskVMFromCgroup(value string) (string, error) {
 	return "", errors.New("the VM disk socket peer is outside a BBHyper VM unit")
 }
 
-func sendZFSSystemDisk(conn *net.UnixConn, device *os.File) error {
-	rights := unix.UnixRights(int(device.Fd()))
+func sendVMDiskDescriptors(conn *net.UnixConn, files []*os.File) error {
+	if len(files) < 1 || len(files) > MaxVMDataDiskSlots+1 {
+		return ErrVMDataDiskConflict
+	}
+	descriptors := make([]int, len(files))
+	for i, file := range files {
+		descriptors[i] = int(file.Fd())
+	}
+	rights := unix.UnixRights(descriptors...)
 	n, oob, err := conn.WriteMsgUnix([]byte{zfsDiskDescriptor}, rights, nil)
 	if err != nil {
 		return err
@@ -224,9 +256,9 @@ func sendZFSSystemDisk(conn *net.UnixConn, device *os.File) error {
 	return nil
 }
 
-func receiveZFSSystemDisk(conn *net.UnixConn) (*os.File, error) {
+func receiveVMDiskDescriptors(conn *net.UnixConn, count int) ([]*os.File, error) {
 	var marker [1]byte
-	oob := make([]byte, unix.CmsgSpace(4))
+	oob := make([]byte, unix.CmsgSpace(4*(MaxVMDataDiskSlots+1)))
 	n, oobN, flags, _, err := conn.ReadMsgUnix(marker[:], oob)
 	if err != nil {
 		return nil, err
@@ -243,57 +275,76 @@ func receiveZFSSystemDisk(conn *net.UnixConn) (*os.File, error) {
 		}
 	}
 	if n != 1 || marker[0] != zfsDiskDescriptor || flags&unix.MSG_CTRUNC != 0 ||
-		len(messages) != 1 || len(descriptors) != 1 {
+		len(messages) != 1 || len(descriptors) != count {
 		for _, fd := range descriptors {
 			unix.Close(fd)
 		}
-		return nil, errors.New("the VM disk listener did not provide one disk descriptor")
+		return nil, errors.New("the VM disk listener did not provide the requested disk descriptors")
 	}
-	unix.CloseOnExec(descriptors[0])
-	return os.NewFile(uintptr(descriptors[0]), zfsDiskSocket), nil
+	files := make([]*os.File, len(descriptors))
+	for i, fd := range descriptors {
+		unix.CloseOnExec(fd)
+		files[i] = os.NewFile(uintptr(fd), zfsDiskSocket)
+	}
+	return files, nil
 }
 
 func openZFSSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
+	if d.DataDisks.mountedCount() != 0 {
+		return nil, ErrVMDataDiskUnsupported
+	}
+	system, _, err := openVMDisks(ctx, d)
+	return system, err
+}
+
+func openVMDisks(ctx context.Context, d Definition) (*os.File, []*os.File, error) {
+	count := d.DataDisks.mountedCount()
+	if d.ZFSVolume.Valid() {
+		count++
+	}
 	socket, err := systemdDiskFD(zfsDiskSocket)
-	if !d.ZFSVolume.Valid() {
+	if count == 0 {
 		if socket != nil {
 			socket.Close()
 		}
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	connection, err := net.FileConn(socket)
 	socket.Close()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer connection.Close()
 	conn, ok := connection.(*net.UnixConn)
 	if !ok || conn.RemoteAddr().String() != zfsDiskSocketPath {
-		return nil, errors.New("systemd supplied a different VM disk socket")
+		return nil, nil, errors.New("systemd supplied a different VM disk socket")
 	}
 	if _, err := rootDiskPeer(conn); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, zfsDiskTimeout)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	request := zfsDiskRequest(d)
+	request := vmDiskRequest(d)
 	if _, err := conn.Write(request[:]); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	device, err := receiveZFSSystemDisk(conn)
+	files, err := receiveVMDiskDescriptors(conn, count)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := storage.CheckVMVolumeDevice(device, d.SystemDiskBytes()); err != nil {
-		device.Close()
-		return nil, err
+	if !d.ZFSVolume.Valid() {
+		return nil, files, nil
 	}
-	return device, nil
+	if err := storage.CheckVMVolumeDevice(files[0], d.SystemDiskBytes()); err != nil {
+		closeVMDataDiskFiles(files)
+		return nil, nil, err
+	}
+	return files[0], files[1:], nil
 }

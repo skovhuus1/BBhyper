@@ -15,25 +15,35 @@ import (
 
 const dataDiskIdentityAttribute = "user.bbhyper.disk-id"
 
-func prepareVMDataDiskLaunch(args []string, state string, vm Definition, existingFDs int) ([]string, []*os.File, error) {
+func prepareVMDataDiskLaunch(args []string, state string, vm Definition, existingFDs int, mounted []*os.File) ([]string, []*os.File, error) {
 	if !vm.DataDiskController {
 		return args, nil, nil
 	}
+	if len(mounted) != vm.DataDisks.mountedCount() {
+		return nil, nil, ErrVMDataDiskConflict
+	}
 	args = addQEMUDataDiskController(args)
 	files := make([]*os.File, 0)
+	var local []*os.File
 	for _, disk := range vm.DataDisks {
 		if disk == (VMDataDisk{}) {
 			continue
 		}
 		option, err := appendQEMUDataDisk(args, disk, 3+existingFDs+len(files))
 		if err != nil {
-			closeVMDataDiskFiles(files)
+			closeVMDataDiskFiles(local)
 			return nil, nil, err
 		}
-		file, err := openVMDataDisk(state, disk)
-		if err != nil {
-			closeVMDataDiskFiles(files)
-			return nil, nil, err
+		var file *os.File
+		if disk.StorageID == "" {
+			file, err = openVMDataDisk(state, disk)
+			if err != nil {
+				closeVMDataDiskFiles(local)
+				return nil, nil, err
+			}
+			local = append(local, file)
+		} else {
+			file, mounted = mounted[0], mounted[1:]
 		}
 		args = option
 		files = append(files, file)
@@ -44,7 +54,7 @@ func prepareVMDataDiskLaunch(args []string, state string, vm Definition, existin
 // provisionVMDataDisk publishes a local QCOW2 file with its identity already
 // written. It is called for a new disk operation, never during VM startup.
 func provisionVMDataDisk(ctx context.Context, state string, disk VMDataDisk) error {
-	if !disk.Valid() {
+	if !disk.Valid() || disk.StorageID != "" {
 		return ErrVMDataDiskConflict
 	}
 	var owner unix.Stat_t
@@ -86,6 +96,9 @@ func VerifyRetainedVMDataDisks(vm Definition) error {
 		if disk == (VMDataDisk{}) {
 			continue
 		}
+		if disk.StorageID != "" {
+			continue
+		}
 		file, err := openVMDataDisk(state.directoryPath, disk)
 		if err != nil {
 			return err
@@ -94,7 +107,7 @@ func VerifyRetainedVMDataDisks(vm Definition) error {
 			return err
 		}
 	}
-	return nil
+	return verifyMountedVMDataDisks(context.Background(), vm)
 }
 
 func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
@@ -102,7 +115,7 @@ func openVMDataDisk(state string, disk VMDataDisk) (*os.File, error) {
 }
 
 func openVMDataDiskWithAccess(state string, disk VMDataDisk, access int) (*os.File, error) {
-	if !disk.Valid() {
+	if !disk.Valid() || disk.StorageID != "" {
 		return nil, ErrVMDataDiskConflict
 	}
 	root, err := os.OpenRoot(state)

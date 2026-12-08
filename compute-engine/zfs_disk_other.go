@@ -19,6 +19,14 @@ func growStoppedZFSSystemDisk(context.Context, Definition, uint64) error {
 	return storage.ErrZFSUnavailable
 }
 
+func openVMDisks(ctx context.Context, d Definition) (*os.File, []*os.File, error) {
+	if d.DataDisks.mountedCount() != 0 {
+		return nil, nil, ErrVMDataDiskUnsupported
+	}
+	device, err := openZFSSystemDisk(ctx, d)
+	return device, nil, err
+}
+
 func openZFSSystemDisk(_ context.Context, d Definition) (*os.File, error) {
 	if d.ZFSVolume.Valid() {
 		return nil, storage.ErrZFSUnavailable

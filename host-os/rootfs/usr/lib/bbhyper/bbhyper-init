@@ -221,9 +221,14 @@ agent=/etc/bbhyper-agent
 if [[ ${1:-} != --backup-certificate ]]; then
     install -d -m 0700 "$credentials" "$agent"
     install -d -m 0755 /run/lxc/lock
+    install -d -o root -g root -m 0711 /run/bbhyper-console-preview
 
     if ! /usr/lib/bbhyper/bbhyper-compute prepare-management-gateway-runtime; then
         echo "BBHyper could not prepare automatic management gateway recovery." >&2
+    fi
+
+    if ! /usr/lib/bbhyper/bbhyper-release clean-node-updates; then
+        echo "BBHyper could not clean obsolete node update files." >&2
     fi
 
     if ! refresh_host_boot_menu; then
@@ -260,23 +265,34 @@ agent_token() {
     printf '\n'
 }
 
-ensure_tls() {
-    local dir=$1 ip=$2 usage=$3 temp
-    if [[ -s $dir/tls.key ]] && openssl verify -partial_chain -trusted "$dir/tls.crt" \
-        -verify_ip "$ip" "$dir/tls.crt" >/dev/null 2>&1 &&
-        [[ $(openssl x509 -pubkey -noout -in "$dir/tls.crt") == "$(openssl pkey -pubout -in "$dir/tls.key" 2>/dev/null)" ]]; then
-        return
+ensure_tls() (
+    local dir=$1 ip=$2 usage=$3 temp private_public certificate_public lock
+    local cert="$dir/tls.crt" key="$dir/tls.key"
+    local -a subject=(-sha256 -days 825 -subj "/CN=$ip" -addext "subjectAltName=IP:$ip"
+        -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=$usage")
+    exec {lock}>"$dir/.tls.lock"
+    flock -x "$lock" || exit 1
+    if [[ -e $cert || -L $cert ]]; then
+        if ! certificate_public=$(openssl x509 -pubkey -noout -in "$cert" 2>/dev/null) ||
+            ! private_public=$(openssl pkey -pubout -passin pass: -in "$key" 2>/dev/null) ||
+            [[ -z $certificate_public || $certificate_public != "$private_public" ]]; then
+            echo "BBHyper TLS certificate and private key do not match in $dir." >&2
+            exit 1
+        fi
+        exit 0
     fi
-    temp=$(mktemp -d "$dir/tls.XXXXXX")
-    openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-        -sha256 -nodes -days 825 -subj "/CN=$ip" -addext "subjectAltName=IP:$ip" \
-        -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=$usage" \
-        -keyout "$temp/tls.key" -out "$temp/tls.crt" >/dev/null 2>&1
-    install -m 0600 "$temp/tls.key" "$dir/tls.key"
-    install -m 0644 "$temp/tls.crt" "$dir/tls.crt"
-    rm -- "$temp/tls.key" "$temp/tls.crt"
-    rmdir -- "$temp"
-}
+
+    temp=$(mktemp -d "$dir/tls.XXXXXX") || exit 1
+    trap 'rm -f -- "$temp/tls.key" "$temp/tls.crt"; rmdir -- "$temp"' EXIT
+    if [[ -e $key || -L $key ]]; then
+        openssl req -new -x509 -key "$key" -passin pass: "${subject[@]}" -out "$temp/tls.crt" >/dev/null 2>&1 || exit 1
+    else
+        openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes "${subject[@]}" \
+            -keyout "$temp/tls.key" -out "$temp/tls.crt" >/dev/null 2>&1 || exit 1
+        chmod 0600 "$temp/tls.key" && mv -T -- "$temp/tls.key" "$key" || exit 1
+    fi
+    chmod 0644 "$temp/tls.crt" && mv -T -- "$temp/tls.crt" "$cert"
+)
 
 if [[ ${1:-} == --backup-certificate ]]; then
     if [[ ! -f $settings/backup-only || $address == 127.* ]]; then

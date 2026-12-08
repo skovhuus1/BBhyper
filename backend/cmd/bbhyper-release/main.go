@@ -117,7 +117,7 @@ func run(args []string) error {
 		return nodeUpdate(flags, args[1:], args[0] == "prepare-node")
 	case "install-node", "recover-node":
 		return offlineNodeUpdate(flags, args[1:], args[0] == "recover-node")
-	case "schedule-node", "scheduled-node", "cancel-scheduled-node", "apply-system-update", "control-boot-update", "run-boot-reboot", "refresh-host-boot-menu":
+	case "schedule-node", "scheduled-node", "cancel-scheduled-node", "apply-system-update", "control-boot-update", "run-boot-reboot", "refresh-host-boot-menu", "clean-node-updates":
 		return bootNodeUpdateCommand(flags, args[1:])
 	case "control-host-restart", "run-host-restart":
 		return hostRestartCommand(flags, args[1:])

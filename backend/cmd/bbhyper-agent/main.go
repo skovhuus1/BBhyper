@@ -142,6 +142,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		HostRestart:        hostRestart,
 		ManagementGateway:  agent.ControlManagementGateway,
 		HostConsole:        hostConsole,
+		ConsolePreview:     compute.CaptureConsoleFrame,
 		QuorumObservation:  cluster.ObserveLocalQuorum,
 		QuorumMembership:   cluster.ChangeHostMembership,
 		QuorumProvision:    provider.ProvisionQuorum,

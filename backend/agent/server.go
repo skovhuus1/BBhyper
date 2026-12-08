@@ -49,6 +49,7 @@ type NativeOperations struct {
 	HAFailovers              func(context.Context, string, cluster.HAEventCursor) (*cluster.HAEventPage, error)
 	HostRestart              HostRestartControl
 	HostConsole              HostConsoleDial
+	ConsolePreview           func(context.Context, string) ([]byte, error)
 	RestoreBackup            func(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error)
 	RestoreBackupDisk        func(context.Context, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
 	PrepareBackupFiles       func(context.Context, string, backup.VerificationRequest) (backup.FilePreparationStatus, error)
@@ -381,6 +382,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		for _, kind := range []ConsoleKind{SerialConsole, GraphicalConsole} {
 			mux.HandleFunc("GET /v1/vms/{id}/"+string(kind), consoleHandler(agentID, kind, openConsole))
 		}
+	}
+	if operations.ConsolePreview != nil {
+		mux.HandleFunc("GET /v1/vms/{id}/console-preview", consolePreviewHandler(agentID, operations.ConsolePreview))
 	}
 	if operations.HostConsole != nil {
 		mux.HandleFunc("GET /v1/host-console", hostConsoleHandler(agentID, operations.HostConsole))

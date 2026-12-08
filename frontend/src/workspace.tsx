@@ -24,7 +24,8 @@ import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
 import { HostSSHAccess } from "./host-ssh-access";
 import { HostRestartAction } from "./host-restart";
-import { Dashboard } from "./dashboard";
+import { Dashboard, hostUptime, Meter, useHostHistory } from "./dashboard";
+import { VMConsolePreview } from "./vm-console-preview";
 import { PageSummary } from "./page-summary";
 
 const SerialConsole = lazy(() => import("./console"));
@@ -176,7 +177,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [failure, setFailure] = useState<unknown>(null);
   const [supportDownload, setSupportDownload] = useState<string>();
   const [busy, setBusy] = useState("");
-  const [scope, setScope] = useState<Scope>(all);
+  const [scopeSelection, setScope] = useState<Scope>();
+  const homeHost = data?.hosts.length === 1 ? data.hosts[0] : undefined;
+  const scope: Scope = scopeSelection ?? (view === "overview" && homeHost ? { kind: "host", id: homeHost.id } : all);
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const [selectedID, setSelectedID] = useState("");
@@ -205,6 +208,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [navigationOpen, setNavigationOpen] = useState(false);
   const inventoryTree = useId();
   const [inventoryOpen, setInventoryOpen] = useState(true);
+  const [hostDetailID, setHostDetailID] = useState<string>();
   const refreshInventory = useCallback(() => {
     void api<Inventory>("/inventory").then(setData, setFailure);
   }, []);
@@ -323,14 +327,14 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowContainer(false);
   }
 
-  function navigate(next: View, nextScope: Scope = all) {
+  function navigate(next: View, nextScope?: Scope) {
     setNavigationOpen(false);
     clearJobNavigation();
     setNetworkSetup(undefined);
     setUpdateFocus(undefined);
     if (next === "storage") refreshInventory();
     setView(next);
-    setScope(nextScope);
+    setScope(nextScope ?? (next === "overview" ? undefined : all));
     setKind("");
     setQuery("");
     setSelectedID("");
@@ -486,6 +490,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const menuVM = resourceMenu?.kind === "vm" ? inventory.resources.find(resource => resource.id === resourceMenu.id && resource.kind === "vm") : undefined;
   const menuHost = resourceMenu?.kind === "host" ? byID.get(resourceMenu.id) : undefined;
   const scopeHost = scope.kind === "host" ? byID.get(scope.id) : undefined;
+  const hostDetail = hosts.find(host => host.id === hostDetailID) ?? scopeHost ?? hosts[0];
   const openHostConsole = canOpenHostConsole ? setConsoleHost : undefined;
   const scopeConsole = scopeHost?.capabilities.hostConsole && openHostConsole ? scopeHost : undefined;
   const siteCount = new Set(hosts.map(host => host.datacenterId)).size;
@@ -501,7 +506,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const pageLabels: Record<View, string> = {
     overview: kind === "vm" ? t("Virtuelle maskiner", "Virtual machines") :
       kind === "container" ? t("Containere", "Containers") : t("Oversigt", "Overview"),
-    datacenters: t("Datacentre", "Datacenters"), hosts: t("Værtstilslutning", "Host connections"), quorum: t("Klyngequorum", "Cluster quorum"),
+    datacenters: t("Datacentre", "Datacenters"), hosts: t("Værter", "Hosts"), quorum: t("Klyngequorum", "Cluster quorum"),
     network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
     recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"),
@@ -741,7 +746,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           }
         }}>
         {canRead && <nav className="rail-overview" aria-label={t("Forside", "Home")}>
-          <button type="button" className="nav-item" aria-current={activeView === "overview" && scope.kind === "all" && !kind && !queryText ? "page" : undefined}
+          <button type="button" className="nav-item" aria-current={activeView === "overview" && !scopeSelection && !kind && !queryText ? "page" : undefined}
             onClick={() => navigate("overview")}>{glyph("overview")}{t("Oversigt", "Overview")}</button>
         </nav>}
         {canRead && <div className="rail-inventory">
@@ -768,7 +773,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           <div className="nav-group">
           <h2>{t("Infrastruktur", "Infrastructure")}</h2>
-          {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("link")}{t("Værtstilslutning", "Host connections")}</button>}
+          {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("host")}{t("Værter", "Hosts")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
@@ -813,7 +818,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               {itemScope.kind === "all" && glyph("overview")}
               <button type="button" onClick={() => chooseScope(itemScope)}>{label}</button>
             </li>)}
-            <li aria-current="page">{pageLabels[activeView]}</li>
+            {!(activeView === "overview" && showDashboard && scopeHost) && <li aria-current="page">{pageLabels[activeView]}</li>}
           </ol>
         </nav>}
         {canRead && scope.kind !== "all" && activeView !== "jobs" && <nav className="platform-context" aria-label={t("Ressourcevisninger", "Resource views")}>
@@ -942,15 +947,47 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             {!isVMList && renderDetails(selected)}
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
-          <HostConnections hosts={hosts} loaded={data !== null} canRead={canRead} canManage={canManage} canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC} canApprovePXE={canApprovePXE} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
-            clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole}
-            openJob={canReadJobs ? showJob : undefined} openUpdate={canManageUpdates ? openHostUpdate : undefined} t={t} language={language} /> :
+          <>
+            <HostConnections hosts={hosts} resources={scoped} selectedHost={hostDetail?.id} onSelectHost={setHostDetailID}
+              canReadMetrics={canReadMetrics} refresh={refreshInventory} loaded={data !== null} canRead={canRead} canManage={canManage}
+              canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC}
+              canApprovePXE={canApprovePXE} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
+              clearScope={scope.kind === "all" ? undefined : () => setScope(all)} onHostMenu={openHostMenu} onConsole={openHostConsole}
+              openJob={canReadJobs ? showJob : undefined} openUpdate={canManageUpdates ? openHostUpdate : undefined} t={t} language={language} />
+            {hostDetail && canRead && <Dashboard hosts={[hostDetail]} resources={scoped.filter(item => item.hostId === hostDetail.id)}
+              selectedHost={hostDetail} hostDetails loaded={data !== null} scopeName={hostDetail.name} siteCount={1} clusterCount={hostDetail.clusterId ? 1 : 0}
+              lastContact={hostDetail.lastContact} canReadMetrics={canReadMetrics} actions={[]} t={t} language={language}
+              hostTabs={<nav className="platform-context host-detail-tabs" aria-label={t("Værtsvisninger", "Host views")}>
+                <a href="#workspace" aria-current="page" onClick={event => event.preventDefault()}>{glyph("overview")}{t("Oversigt", "Overview")}</a>
+                {canReadDisks && <a href="#workspace" onClick={event => { event.preventDefault(); navigate("disks", {kind: "host", id: hostDetail.id}); }}>
+                  {glyph("storage")}{t("Hardware", "Hardware")}</a>}
+                <a href="#workspace" onClick={event => { event.preventDefault(); navigate("network", {kind: "host", id: hostDetail.id}); }}>
+                  {glyph("link")}{t("Netværk", "Networking")}</a>
+                <a href="#workspace" onClick={event => { event.preventDefault(); navigate("storage", {kind: "host", id: hostDetail.id}); }}>
+                  {glyph("storage")}{t("Lager", "Storage")}</a>
+                <a href="#workspace" onClick={event => { event.preventDefault(); navigate("overview", {kind: "host", id: hostDetail.id}); setKind("vm"); }}>
+                  {glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</a>
+                {canReadJobs && <a href="#workspace" onClick={event => { event.preventDefault(); navigate("jobs", {kind: "host", id: hostDetail.id}); }}>
+                  {glyph("list")}{t("Opgaver", "Jobs")}</a>}
+              </nav>}
+              hostLinks={{ disks: canReadDisks ? () => navigate("disks", {kind: "host", id: hostDetail.id}) : undefined,
+                network: () => navigate("network", {kind: "host", id: hostDetail.id}) }}
+              onFilter={filter => { navigate("overview", {kind: "host", id: hostDetail.id}); setKind(filter); }}
+              onHost={host => chooseScope({kind: "host", id: host.id}, roots.get(host.id)?.id)}
+              recentJobs={canReadJobs && <RecentJobs hosts={[hostDetail]} global={false} language={language} t={t} onSelect={showJob}
+                onAll={() => navigate("jobs", {kind: "host", id: hostDetail.id})} />}
+              onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}
+              renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf} />}
+          </> :
           view === "quorum" && canRead ? <Suspense fallback={<p className="empty" role="status">{t("Henter klynger…", "Loading clusters…")}</p>}>
             <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
-          view === "network" && canRead ? <GuestNetworks key={networkSetup?.vmID} hosts={hosts} canManage={canManagePortGroups} canManageGateway={canManage}
-            initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "network" && canRead ? <GuestNetworks key={networkSetup?.vmID} hosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
+            language={language} canManage={canManagePortGroups} canManageGateway={canManage}
+            initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob}
+            recentJobs={canReadJobs && <RecentJobs hosts={hosts} global={scope.kind === "all"} kindPrefix="network." language={language} t={t}
+              onSelect={showJob} onAll={() => navigate("jobs", scope)} />} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
             canReadRecoveryDisks={canReadRecoveryDisks} recoveryCSRF={recoveryCSRF}
@@ -1401,14 +1438,13 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
     const openConsole = () => selectView("console");
     return <div className="vm-overview-grid">
       {showConsole && <VMWorkspacePanel title={t("Grafisk konsol", "Graphical console")}
-        actions={<button type="button" className="secondary" onClick={openConsole}>{t("Åbn konsol i stort format", "Open full-size console")}</button>}>
-        {consoleKind === "graphical" && consoleAvailable ? <Suspense fallback={<p role="status" className="empty">{t("Indlæser konsol…", "Loading console…")}</p>}>
-          <GraphicalConsole resource={resource} t={t} embedded />
-        </Suspense> : <div className="vm-overview-console">
-          {glyph("remote")}
-          {consoleAvailable ? <button type="button" className="primary" onClick={() => setConsoleKind("graphical")}>{t("Vis konsol", "Show console")}</button> :
-            <p>{t("Start VM’en for at åbne konsollen.", "Start the VM to open the console.")}</p>}
-        </div>}
+        actions={<button type="button" className="secondary" disabled={!consoleAvailable} onClick={openConsole}>{t("Åbn konsol i stort format", "Open full-size console")}</button>}>
+        {consoleAvailable ? <VMConsolePreview key={resource.hostId + "/" + resource.externalId} vm={resource} t={t} open={openConsole} /> :
+          <div className="vm-overview-console">
+            {glyph("remote")}
+            <p>{t("Konsollen er tilgængelig, når VM’en kører og værten er forbundet.",
+              "The console is available while the VM is running and its host is reachable.")}</p>
+          </div>}
       </VMWorkspacePanel>}
       <VMWorkspacePanel title={t("VM-detaljer", "VM details")}
         actions={<button type="button" className="secondary" onClick={() => selectView("configuration")}>{t("Åbn indstillinger", "Open settings")}</button>}>
@@ -1550,8 +1586,9 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   </aside>;
 }
 
-function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, canApprovePXE, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
-  hosts: Host[]; loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
+function HostConnections({ hosts, resources, selectedHost, onSelectHost, canReadMetrics, refresh, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, canApprovePXE, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
+  hosts: Host[]; resources: Resource[]; selectedHost?: string; onSelectHost: (id: string) => void; canReadMetrics: boolean; refresh: () => void;
+  loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
   canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; canLaunchBMC: boolean; canApprovePXE: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
   onConsole?: (host: Host) => void;
@@ -1559,6 +1596,9 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
   openUpdate?: (hostId: string) => void;
 }) {
   const [panel, setPanel] = useState<"preflight" | "bmc" | "pxe" | undefined>(!canRead && canInspectNodes ? "preflight" : undefined);
+  const hostRecords = resources.filter(item => item.kind === "host");
+  const history = useHostHistory(canReadMetrics, hostRecords.map(item => item.id).sort().join(","));
+  const locale = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
   function togglePanel(next: "preflight" | "bmc" | "pxe") {
     setPanel(current => current === next ? undefined : next);
     setShowForm(false);
@@ -1575,7 +1615,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
   }
   return <>
     <header className="page-heading">
-      <div><p className="breadcrumb">{t("Infrastruktur", "Infrastructure")}</p><h1>{t("Værtstilslutning", "Host connections")}</h1></div>
+      <div><h1>{t("Værter", "Hosts")}</h1><p>{t("Fysiske værter i det valgte datacenter eller den valgte klynge.", "Physical hosts in the selected datacenter or cluster.")}</p></div>
       <div className="form-actions">
         {canInspectNodes && <button type="button" className="primary" aria-expanded={panel === "preflight"}
           onClick={() => togglePanel("preflight")}>{panel === "preflight" ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
@@ -1586,8 +1626,9 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
         {canApprovePXE && <button type="button" className="secondary" aria-expanded={panel === "pxe"} onClick={() => togglePanel("pxe")}>
           {panel === "pxe" ? t("Luk PXE", "Close PXE") : t("PXE-registrering", "PXE registration")}
         </button>}
-        {canManage && <button type="button" className="secondary" aria-expanded={showForm}
-          onClick={() => { setShowForm(!showForm); setPanel(undefined); }}>{showForm ? t("Luk", "Close") : t("Tilslut vært", "Connect host")}</button>}
+        {canManage && <button type="button" className="primary" aria-expanded={showForm}
+          onClick={() => { setShowForm(!showForm); setPanel(undefined); }}>{showForm ? t("Luk", "Close") : t("Tilføj vært", "Add host")}</button>}
+        {canRead && <button type="button" className="secondary" onClick={refresh}>{t("Opdatér værtsoverblik", "Refresh host overview")}</button>}
       </div>
     </header>
     {panel === "preflight" && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
@@ -1617,18 +1658,31 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
         {clearScope && <button className="secondary trailing" type="button" onClick={clearScope}>{t("Vis alle værter", "Show all hosts")}</button>}
       </header>
       <div className="table-wrap"><table>
-        <thead><tr>{[t("Vært", "Host"), t("Placering", "Location"), t("Motorer", "Runtimes"), t("Agent", "Agent"), "Status", t("Seneste kontakt", "Last contact"), ...(canManageSSH ? ["SSH"] : []), t("Handlinger", "Actions")].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{hosts.map(host => <tr key={host.id} onContextMenu={event => onHostMenu(event, host)}>
-          <td><strong>{host.name}</strong>
+        <thead><tr>{[t("Vært", "Host"), "Status", t("Model", "Model"), "CPU", "RAM", t("Temperatur", "Temperature"),
+          t("Oppetid", "Uptime"), t("Hypervisor", "Hypervisor"), ...(canManageSSH ? ["SSH"] : []), t("Handlinger", "Actions")].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{hosts.map(host => {
+          const live = host.status === "reachable";
+          const record = hostRecords.find(item => item.hostId === host.id && !item.stale);
+          const measures = record && history[record.id];
+          const cpu = live && measures && !measures.stale ? measures.points.at(-1)?.cpuPercent ?? undefined : undefined;
+          const memory = live && record?.totalMemory && record.memoryBytes != null ? 100 * record.memoryBytes / record.totalMemory : undefined;
+          const hardware = host.capabilities.hostHardware;
+          return <tr key={host.id} data-selected={host.id === selectedHost || undefined} onContextMenu={event => onHostMenu(event, host)}>
+          <td><button type="button" className="dash-row-name host-list-name" aria-current={host.id === selectedHost ? "true" : undefined}
+            onClick={() => onSelectHost(host.id)}>{glyph("host")}{host.name}</button>
             {host.capabilities.installationRole === "compute" && <small>{t("Virtualiseringsvært", "Virtualization host")}</small>}
             {host.capabilities.installationRole === "all-in-one" && <small>{t("Alt-i-én", "All-in-one")}</small>}
             {host.capabilities.installationRole === "backup" && <small>{t("Backupvært", "Backup host")}</small>}
             {host.capabilities.installationRole === "quorum" && <small>{t("Quorumvært", "Quorum host")}</small>}
             <small>{host.endpoint}</small>
           </td>
-          <td>{host.datacenter}{host.cluster && <small>{host.cluster}</small>}</td>
-          <td>{host.status === "reachable" ? [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"), host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ") || "—" : "—"}</td><td>{host.version}</td>
-          <td><Status value={host.status} t={t} /></td><td>{formatTime(host.lastContact,language)}</td>
+          <td><Status value={host.status} t={t} /></td>
+          <td>{hardware?.model || "—"}<small>{host.datacenter}{host.cluster && " / " + host.cluster}</small></td>
+          <td><Meter value={cpu} channel="cpu" /></td><td><Meter value={memory} channel="ram" /></td>
+          <td>{live && hardware?.cpuTemperature != null ? locale.format(hardware.cpuTemperature) + " °C" : "—"}</td>
+          <td>{live ? hostUptime(hardware?.uptimeSeconds, t) : "—"}</td>
+          <td>{host.version ? "BBHyper " + host.version : "—"}<small>{live && [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"),
+            host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ")}</small></td>
           {canManageSSH && <td><HostSSHAccess host={host.id} csrf={csrf} t={t} /></td>}
           <td><div className="host-row-actions">
             {onConsole && host.capabilities.hostConsole && <button className="secondary" type="button"
@@ -1638,7 +1692,7 @@ function HostConnections({ hosts, loaded, canRead, canManage, canManageSSH, canI
             <button type="button" className="vm-menu-trigger" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + host.name}
               onClick={event => onHostMenu(event, host, true)}>···</button>
           </div></td>
-        </tr>)}</tbody>
+        </tr>})}</tbody>
       </table></div>
       {!hosts.length && <p className="empty">{loaded ? t("Ingen værter er tilsluttet.", "No hosts are connected.") : t("Indlæser værter…", "Loading hosts…")}</p>}
     </section>}

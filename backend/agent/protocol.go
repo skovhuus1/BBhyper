@@ -24,7 +24,21 @@ type Runtime struct {
 	Version   string `json:"version,omitempty"`
 }
 
+type HostHardware struct {
+	Model          string   `json:"model,omitempty"`
+	Serial         string   `json:"serial,omitempty"`
+	UptimeSeconds  int64    `json:"uptimeSeconds,omitempty"`
+	CPUTemperature *float64 `json:"cpuTemperature,omitempty"`
+}
+
+func (h HostHardware) valid() bool {
+	return (h.Model == "" || validLabel(h.Model, 160)) && (h.Serial == "" || validLabel(h.Serial, 160)) &&
+		h.UptimeSeconds >= 0 && h.UptimeSeconds <= 10_000_000_000 &&
+		(h.CPUTemperature == nil || *h.CPUTemperature >= -50 && *h.CPUTemperature <= 150)
+}
+
 type Capabilities struct {
+	HostHardware          *HostHardware       `json:"hostHardware,omitempty"`
 	InstallationRole      string              `json:"installationRole,omitempty"`
 	BootUpdates           bool                `json:"bootUpdates,omitempty"`
 	BootReboot            bool                `json:"bootReboot,omitempty"`
@@ -257,6 +271,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if s.HAFailovers != nil && !s.HAFailovers.Valid(s.AgentID, cluster.HAEventCursor{}) {
+		return ErrProtocol
+	}
+	if hardware := s.Capabilities.HostHardware; hardware != nil && !hardware.valid() {
 		return ErrProtocol
 	}
 	if s.Disks != nil && !s.Disks.valid() {

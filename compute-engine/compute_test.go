@@ -2,11 +2,13 @@ package compute
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"net"
 	"os"
@@ -67,6 +69,9 @@ func TestNativeGraphicalGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	machine := Definition{Version: Version, ID: NewID(), Name: "Graphics probe", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, ISO: filepath.Base(image)}
 	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
 	stopped := make(chan error, 1)
@@ -109,6 +114,26 @@ func TestNativeGraphicalGuest(t *testing.T) {
 		switch {
 		case !graphicsReady && strings.Contains(line, "BBHYPER_GRAPHICAL_VM_READY"):
 			verifyPrivateVNC(t, ctx, graphicalSocketForMonitor(socket))
+			preview, err := captureConsoleFrame(ctx, socket, t.TempDir())
+			if err != nil {
+				t.Fatalf("capture running guest: %v", err)
+			}
+			screen, err := png.Decode(bytes.NewReader(preview))
+			if err != nil || screen.Bounds().Dx() < 320 || screen.Bounds().Dy() < 200 {
+				t.Fatalf("invalid guest preview: %v", err)
+			}
+			bounds := screen.Bounds()
+			origin := screen.At(bounds.Min.X, bounds.Min.Y)
+			different := false
+			for y := bounds.Min.Y; y < bounds.Max.Y; y += 3 {
+				for x := bounds.Min.X; x < bounds.Max.X; x += 3 {
+					different = different || screen.At(x, y) != origin
+				}
+			}
+			if !different {
+				t.Fatal("guest preview contains no visible detail")
+			}
+			t.Log("The running guest returned a recognizable PNG console preview.")
 			t.Log("The Linux graphical probe booted with a keyboard and mouse.")
 			graphicsReady = true
 		case verifyDisk && !resizeRequested && strings.Contains(line, "BBHYPER_GUEST_DISK_READY"):

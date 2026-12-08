@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -58,6 +59,35 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 	t.Logf("Graphical socket negotiated RFB at %dx%d", width, height)
 	checkGraphicalFramebuffer(t, stream, width, height)
 	t.Log("Graphical console returned a visible framebuffer")
+	previewURL := "https" + strings.TrimPrefix(base, "wss") + "/console-preview"
+	httpClient := applianceHTTPClient(t, os.Getenv("BBHYPER_CI_CONSOLE_CERT"))
+	for _, trial := range []struct {
+		cookie string
+		status int
+	}{{readOnly, http.StatusForbidden}, {support, http.StatusOK}} {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, previewURL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Cookie", trial.cookie)
+		response, err := httpClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != trial.status || response.Header.Get("Cache-Control") != "private, no-store" {
+			response.Body.Close()
+			t.Fatalf("preview returned %d, want %d with no-store", response.StatusCode, trial.status)
+		}
+		if trial.status == http.StatusOK {
+			frame, err := png.DecodeConfig(response.Body)
+			if err != nil || frame.Width != int(width) || frame.Height != int(height) {
+				response.Body.Close()
+				t.Fatalf("unexpected console preview geometry: %+v, %v", frame, err)
+			}
+		}
+		response.Body.Close()
+	}
+	t.Log("The private preview was authorized and served while the interactive session stayed open.")
 
 	sendGraphicalInput(t, stream, []byte{4, 1, 0, 0, 0, 0, 0, 'a', 4, 0, 0, 0, 0, 0, 0, 'a'})
 	readConsoleMarker(t, ctx, serial, "BBHYPER_GRAPHICAL_KEY_OK")

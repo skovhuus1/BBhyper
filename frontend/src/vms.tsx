@@ -964,8 +964,26 @@ type JobDetailsProps = {
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
-export function RecentJobs({ hosts, global, language, t, onSelect, onAll }: {
+function taskTiming(job: Job) {
+  const transfer = job.kind === "iso.download" || job.kind === "vm.create-with-media" ? job.progress : undefined;
+  const percent = job.status === "completed" ? 100 : transfer?.total && transfer.total > 0
+    ? Math.max(0, Math.min(100, Math.round(100 * transfer.bytes / transfer.total))) : undefined;
+  const elapsed = job.startedAt && job.finishedAt
+    ? Math.round((Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 1000) : NaN;
+  const duration = elapsed >= 0 ? [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
+    .map(part => String(part).padStart(2, "0")).join(":") : "—";
+  return { percent, duration };
+}
+
+function TaskProgress({ percent, t }: { percent: number | undefined; t: Translate }) {
+  return percent === undefined ? <>—</> : <span className="job-table-progress">
+    <progress aria-label={t("Fremdrift", "Progress")} value={percent} max={100} /> <span>{percent} %</span>
+  </span>;
+}
+
+export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPrefix }: {
   hosts: Host[]; global: boolean; language: Language; t: Translate; onSelect: (id: string) => void; onAll: () => void;
+  kindPrefix?: string;
 }) {
   const [rows, setRows] = useState<Job[]>();
   const [unavailable, setUnavailable] = useState(false);
@@ -989,21 +1007,29 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll }: {
     return () => { controller.abort(); clearTimeout(next); };
   }, []);
   const hostNames = new Map(hosts.map(host => [host.id, host.name]));
-  const recent = rows?.filter(job => global || hostNames.has(job.hostId)).slice(0, 4);
+  const recent = rows?.filter(job => (global || hostNames.has(job.hostId)) && (!kindPrefix || job.kind.startsWith(kindPrefix))).slice(0, 4);
   const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "short", timeStyle: "short" });
   return <section className="surface dash-panel dashboard-jobs">
     <h2>{t("Seneste opgaver", "Recent jobs")}<button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
     {unavailable && <p className="empty" role="status">{t("Opgaver kunne ikke opdateres.", "Jobs could not be refreshed.")}</p>}
     {recent?.length ? <div className="table-wrap">
       <table>
-        <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Vært", "Host")}</th>
-          <th scope="col">Status</th><th scope="col">{t("Oprettet", "Created")}</th></tr></thead>
-        <tbody>{recent.map(job => <tr key={job.id}>
-          <td><button className="dash-row-name" type="button" onClick={() => onSelect(job.id)}>{jobLabel(job, t)}</button></td>
-          <td>{hostNames.get(job.hostId) ?? "—"}</td>
-          <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
-          <td><time dateTime={job.createdAt}>{format.format(new Date(job.createdAt))}</time></td>
-        </tr>)}</tbody>
+        <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Mål", "Target")}</th>
+          <th scope="col">Status</th><th scope="col">{t("Fremdrift", "Progress")}</th>
+          <th scope="col">{t("Startet", "Started")}</th><th scope="col">{t("Varighed", "Duration")}</th></tr></thead>
+        <tbody>{recent.map(job => {
+          const { percent, duration } = taskTiming(job);
+          const target = "name" in job.request && typeof job.request.name === "string" && job.request.name.trim() ?
+            job.request.name : hostNames.get(job.hostId);
+          return <tr key={job.id}>
+            <td><button className="dash-row-name" type="button" onClick={() => onSelect(job.id)}>{jobLabel(job, t)}</button></td>
+            <td>{target ?? "—"}</td>
+            <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
+            <td><TaskProgress percent={percent} t={t} /></td>
+            <td>{job.startedAt ? <time dateTime={job.startedAt}>{format.format(new Date(job.startedAt))}</time> : "—"}</td>
+            <td>{duration}</td>
+          </tr>;
+        })}</tbody>
       </table>
     </div> : !unavailable && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
   </section>;
@@ -1115,13 +1141,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
               <th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th>
               <th scope="col">{t("Fremdrift", "Progress")}</th><th scope="col">{t("Varighed", "Duration")}</th></tr></thead>
             <tbody>{filtered?.map(job => {
-              const transfer = job.kind === "iso.download" || job.kind === "vm.create-with-media" ? job.progress : undefined;
-              const percent = job.status === "completed" ? 100 : transfer?.total && transfer.total > 0
-                ? Math.min(100, Math.round(100 * transfer.bytes / transfer.total)) : undefined;
-              const elapsed = job.startedAt && job.finishedAt
-                ? Math.round((Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 1000) : NaN;
-              const duration = elapsed >= 0 ? [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
-                .map(part => String(part).padStart(2, "0")).join(":") : "—";
+              const { percent, duration } = taskTiming(job);
               return <tr key={job.id} data-selected={id === job.id}>
                 <td><time dateTime={job.createdAt}>{format(job.createdAt)}</time></td>
                 <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
@@ -1131,9 +1151,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
                   job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}
                   {job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
                 <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
-                <td>{percent === undefined ? "—" : <span className="job-table-progress">
-                  <progress aria-label={t("Fremdrift", "Progress")} value={percent} max={100} /> <span>{percent} %</span>
-                </span>}</td>
+                <td><TaskProgress percent={percent} t={t} /></td>
                 <td>{duration}</td>
               </tr>;
             })}</tbody>

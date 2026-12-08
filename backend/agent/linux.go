@@ -95,6 +95,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Capabilities: Capabilities{InstallationRole: role, KVMDevice: guestRuntime && err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
 	}
+	result.Capabilities.HostHardware = readHostHardware(clock)
 	result.Capabilities.Multipath = &multipath
 	result.Capabilities.HostConsole = l.HostConsole
 	if l.HostRestart {

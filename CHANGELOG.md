@@ -1,5 +1,12 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Forsiden viser værtens banner, ressourceforbrug og seneste opgaver på installationer med én vært. Under **Værter** kan du vælge en vært og se dens rapporterede hardware og VM’er.
+- VM-overblikket viser et billede af den kørende gæsts skærm. Den interaktive konsol centrerer billedet ved tilpasning og zoom.
+- Netværksadministrationen viser værternes portgrupper, VLAN, VM-tilknytninger og fysiske uplinks med de netværksmålinger, der er tilgængelige.
+- En node bevarer sit eksisterende TLS-certifikat og den matchende private nøgle ved opdatering. Efter en bekræftet installation rydder værten gamle lokale opdateringsfiler og bevarer den seneste gendannelsestransaktion.
+
 ## 0.1.0-dev.149
 
 - Montér og afmontér et skrivebeskyttet filsystem fra et gendannelsespunkt i webpanelet. En aktiv montering kan findes igen efter genindlæsning og udløber efter 15 minutter.

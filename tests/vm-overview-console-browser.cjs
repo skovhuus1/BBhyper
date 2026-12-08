@@ -1,0 +1,201 @@
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const { once } = require("node:events");
+const { createServer } = require("node:http");
+const { mkdir, readFile } = require("node:fs/promises");
+const { extname, resolve } = require("node:path");
+const { chromium } = require("playwright-core");
+
+let origin;
+let sessions = 0;
+const dist = resolve(process.argv[2] ?? "frontend/dist");
+const frame = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQcYwGAAFlAMl4LWrzAAAAAElFTkSuQmCC", "base64");
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp" };
+const host = { id: "local", name: "bbhyper", status: "reachable", datacenterId: "dc", datacenter: "Lab",
+  lastContact: "2026-12-08T06:00:00Z", version: "0.1.0", kernel: "6.12", capabilities: {
+    kvmDevice: true, qemu: { available: true }, lxc: { available: false }, guestUplinkManagement: true,
+    hostHardware: { model: "BBHyper lab host", uptimeSeconds: 86400, cpuTemperature: 44 },
+    portGroups: [{ vlan: 20, name: "Servers" }],
+  } };
+const resources = [
+  { id: "host", hostId: host.id, kind: "host", externalId: host.id, name: host.name, cpuCapacity: 8, memoryBytes: 2 ** 30, totalMemory: 8 * 2 ** 30 },
+  { id: "storage", hostId: host.id, kind: "storage", name: "ISO storage", diskBytes: 10 * 2 ** 30, totalDisk: 14 * 2 ** 30 },
+  { id: "guest", hostId: host.id, externalId: "guest", kind: "vm", name: "QA guest", status: "running",
+    configurationRevision: "a".repeat(64), totalMemory: 2 ** 31, networkVlan: 20 },
+].map(item => ({ stale: false, observedAt: host.lastContact, ...item }));
+
+function replyToVNC(request, socket) {
+  sessions++;
+  const accept = createHash("sha1")
+    .update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
+  socket.on("error", () => socket.destroy());
+  function send(data) {
+    const header = data.length < 126 ? Buffer.from([0x82, data.length]) : Buffer.from([0x82, 126, data.length >> 8, data.length & 255]);
+    if (socket.writable) socket.write(Buffer.concat([header, data]));
+  }
+  const name = Buffer.from("QA guest");
+  const init = Buffer.alloc(24 + name.length);
+  init.writeUInt16BE(640, 0);
+  init.writeUInt16BE(400, 2);
+  Buffer.from([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]).copy(init, 4);
+  init.writeUInt32BE(name.length, 20);
+  name.copy(init, 24);
+  const responses = [Buffer.from([1, 1]), Buffer.alloc(4), init];
+  const pictureHeader = Buffer.from([0, 0, 0, 1, 0, 16, 0, 16, 0, 96, 0, 48, 0, 0, 0, 0]);
+  const picture = Buffer.concat([pictureHeader, Buffer.alloc(96 * 48 * 4, Buffer.from([170, 125, 32, 0]))]);
+  let pending = Buffer.alloc(0);
+  let step = 0;
+  let sentPicture = false;
+  socket.on("data", chunk => {
+    pending = Buffer.concat([pending, chunk]);
+    while (pending.length >= 6) {
+      const opcode = pending[0] & 15;
+      const extended = (pending[1] & 127) === 126;
+      if (extended && pending.length < 8) return;
+      const header = extended ? 4 : 2;
+      const length = extended ? pending.readUInt16BE(2) : pending[1] & 127;
+      const end = header + 4 + length;
+      if (pending.length < end) return;
+      pending = pending.subarray(end);
+      if (opcode === 8) {
+        socket.end(Buffer.from([0x88, 0]));
+        return;
+      }
+      if (opcode !== 2) continue;
+      if (step < responses.length) send(responses[step++]);
+      else if (!sentPicture) {
+        sentPicture = true;
+        send(picture);
+      }
+    }
+  });
+  send(Buffer.from("RFB 003.008\n"));
+}
+
+async function check(browser, language, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let screenshots = 0;
+  const startingSessions = sessions;
+  const t = (da, en) => language === "da" ? da : en;
+  await page.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+  await page.route(origin + "/api/v1/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = value => route.fulfill({ json: value });
+    if (path === "/api/v1/session") return json({ csrfToken: "fixture", user: { username: "qa", permissions: [
+      "inventory.read", "vms.console", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import",
+    ] } });
+    if (path === "/api/v1/inventory") return json({ hosts: [host], resources });
+    if (path === "/api/v1/jobs") return json([{
+      id: "job-start", hostId: host.id, kind: "vm.power", request: { vmId: "guest", action: "start" },
+      status: "completed", createdAt: "2026-12-08T05:59:00Z", startedAt: "2026-12-08T05:59:01Z", finishedAt: "2026-12-08T05:59:09Z",
+    }]);
+    if (path === "/api/v1/jobs/running-count") return json({ running: 0 });
+    if (path.endsWith("/console-preview")) {
+      screenshots++;
+      return route.fulfill({ body: frame, contentType: "image/png" });
+    }
+    if (path.endsWith("/network/uplinks")) return json([
+      { device: { interface: "eth0", mac: "02:00:00:00:00:10", mtu: 1500 }, linkUp: true, binding: { groups: [{ vlan: 20 }] } },
+    ]);
+    if (path.endsWith("/metrics")) return json({ points: [{ at: host.lastContact, cpuPercent: 12, memoryBytes: 2 ** 30,
+      receiveBytesPerSecond: 4e6, sendBytesPerSecond: 2e6 }], stale: false });
+    return json({});
+  });
+
+  async function capture(name) {
+    if (!process.env.BBHYPER_DESIGN_CAPTURE) return;
+    await mkdir(process.env.BBHYPER_DESIGN_CAPTURE, { recursive: true });
+    await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/" + name + "-" + width + ".png"});
+  }
+  async function navigate(label) {
+    if (width < 700) {
+      const picker = page.getByRole("button", { name: "Navigation", exact: true });
+      if (await picker.getAttribute("aria-expanded") === "false") await picker.click();
+    }
+    await page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") }).getByRole("button", { name: label, exact: true }).click();
+  }
+  try {
+    await page.goto(origin);
+    await page.getByRole("heading", { name: host.name, exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".dashboard-server")?.naturalWidth > 0);
+    await page.getByRole("heading", { name: t("Seneste opgaver", "Recent jobs") }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    await capture("forside");
+
+    await page.getByRole("button", { name: "QA guest", exact: true }).last().click();
+    const dialog = page.getByRole("dialog", { name: "QA guest" });
+    await dialog.getByRole("img", { name: t("Aktuelt billede af gæstens skærm", "Current guest display") }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".vm-console-preview img")?.naturalWidth > 0);
+    assert.ok(screenshots >= 1);
+    assert.equal(sessions, startingSessions);
+    await capture("vm-overblik");
+    await dialog.getByRole("button", { name: t("Åbn interaktiv konsol", "Open interactive console") }).click();
+    await dialog.getByText(t("Tilsluttet", "Connected"), { exact: true }).waitFor();
+    assert.equal(sessions, startingSessions + 1);
+    const display = dialog.getByRole("region", { name: t("VM-skærm", "VM display") });
+    const checkCentered = () => display.evaluate(frame => {
+      const outer = frame.getBoundingClientRect();
+      const inner = frame.querySelector("canvas").getBoundingClientRect();
+      return Math.max(Math.abs(outer.left + outer.width / 2 - inner.left - inner.width / 2),
+        Math.abs(outer.top + outer.height / 2 - inner.top - inner.height / 2));
+    });
+    await page.waitForFunction(() => document.querySelector(".graphical-console-screen canvas")?.width === 640);
+    assert.ok(await checkCentered() < 3, "Fit should center the guest display in its frame");
+    await dialog.getByRole("button", { name: t("Zoom ind", "Zoom in"), exact: true }).click();
+    await page.waitForFunction(() => (document.querySelector(".graphical-console-scroll")?.scrollLeft ?? 0) > 0);
+    assert.ok(await checkCentered() < 3, "Zoom should keep the center of the guest display visible");
+    await capture("vm-konsol");
+    await dialog.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
+
+    await navigate(t("Værter", "Hosts"));
+    await page.getByRole("heading", { name: t("Hardware- og sundhedsstatus", "Hardware and health") }).waitFor();
+    await page.getByRole("row").filter({ hasText: "BBHyper lab host" }).getByText("44 °C", { exact: true }).waitFor();
+    await capture("vaerter");
+    await navigate(t("Gæstenetværk", "Guest networks"));
+    await page.getByRole("cell", { name: "02:00:00:00:00:10" }).waitFor();
+    await page.getByRole("heading", { name: t("Netværkstopologi", "Network topology") }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    await capture("netvaerk");
+    assert.deepEqual(errors, []);
+    console.log("BBHYPER_DASHBOARD_HOST_NETWORK_CONSOLE_OK", language, width);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const server = createServer(async (request, reply) => {
+    const path = new URL(request.url, "http://localhost").pathname;
+    const file = path === "/" ? "index.html" : path.slice(1);
+    try {
+      const body = await readFile(resolve(dist, file));
+      reply.writeHead(200, {
+        "Content-Type": types[extname(file)] ?? "application/octet-stream",
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      }).end(body);
+    } catch {
+      reply.writeHead(404).end();
+    }
+  });
+  server.on("upgrade", (request, socket) => {
+    if (request.url === "/api/v1/hosts/local/vms/guest/graphical-console") replyToVNC(request, socket);
+    else socket.destroy();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  origin = "http://127.0.0.1:" + server.address().port;
+  const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
+  try {
+    await check(browser, "da", 1779);
+    await check(browser, "en", 390);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

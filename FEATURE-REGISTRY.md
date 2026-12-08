@@ -14,6 +14,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
 - Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.
+- Verifikationsbevis — På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.
 
 **Acceptkriterier**
 
@@ -757,6 +758,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 - Verifikationsbevis — CI 46561695221 viste aktive tunnelporte, pakketal og MTU-fejl på virkelige Open vSwitch-endepunkter før og efter rollback.
 - Verifikationsbevis — CI 46562070926 registrerede tab og genoprettelse af transportlinket mellem to Linux-netværksmiljøer.
 - Verifikationsbevis — En lokal Chrome-prøve af cfa2f36 viste status fra to HTTPS-testagenter og genoptog verifikation efter et simuleret rutesvigt.
+- Verifikationsbevis — Netværksoverblikket læser de fysiske adaptere via værtsagentens eksisterende mTLS-inventar og sammenholder bekræftede uplinks med VLAN og VM-inventar. Manglende adaptermålinger vises særskilt.
 
 **Acceptkriterier**
 
@@ -854,6 +856,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — Chrome godkendte genstart af en enkelt Debian 13-vært. Systemd installerede den signerede testpakke og vendte tilbage til normal drift. Chrome viste den installerede version og kvitteringen for samme vært, job, plan og manifest. Gentagelse af job-id gav samme resultat.
 - Verifikationsbevis — På Debian 13 med PostgreSQL 17 afsluttede et sent inventarsvar et opdateringsjob markeret til gendannelse. Prøven verificerede værts- og planmatch, en aktiv joblås og præcis én afslutningspost ved gentagelse.
 - Verifikationsbevis — Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox. Release-kontrollen genbrugte den tidligere updater på Debian 13 og skelnede mellem de to layouts.
+- Verifikationsbevis — Linux-prøven bevarede SHA-256 for et brugerinstalleret TLS-certifikat og privat nøgle ved ændret IP, genbrugte nøglen ved manglende certifikat og afviste et uoverensstemmende nøglepar. En disponibel opdateringstest fjernede den brugte nodecache og en ældre transaktion, mens nyere klargøring og den aktuelle gendannelsestransaktion blev bevaret.
 
 **Acceptkriterier**
 
@@ -1741,6 +1744,7 @@ HTML5-konsol med tastatur og mus.
 - Verifikationsbevis — En lokal Chrome-prøve med PGlite og en RFB-testagent verificerede noVNC-billede, tastatur, museklik, Ctrl+Alt+Del, genforbindelse og journalføring.
 - Verifikationsbevis — CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.
 - Verifikationsbevis — CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist.
+- Verifikationsbevis — Gamer-PC’ens KVM-prøve startede en Linux-gæst, læste dens private VNC-håndtryk og kontrollerede, at QEMU returnerede synligt gæsteindhold som PNG. Den installerede HTTPS-prøve er udvidet med rettighedskontrol og hentning af PNG under en aktiv konsol.
 
 **Acceptkriterier**
 
@@ -1875,12 +1879,13 @@ Diagnostikpakker med fjernelse af følsomme oplysninger.
 
 RAID, diske, temperatur, strømforsyninger og sensorer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værtsoversigten viser rapporteret systemmodel, serienummer, oppetid og CPU-temperatur, når Linux stiller oplysningerne til rådighed. RAID-controllere, blæsere og strømforsyninger er endnu ikke dækket af den visning.
 - Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
 - Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/100)
+- Verifikationsbevis — Agenten læser DMI, Linux-oppetid og tilgængelige CPU-sensorer. Værtsoversigten er afprøvet i Chromium med et testinventar for de felter. Fysisk sensorvalidering afventer.
 
 **Acceptkriterier**
 

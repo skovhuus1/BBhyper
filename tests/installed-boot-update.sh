@@ -129,6 +129,13 @@ request --data-binary "$(printf '{"jobId":"%s","revision":"%s","replaceConfig":f
 expect_job "$schedule" scheduled
 test "$(readlink /system-update)" = /var/lib/bbhyper/update-transactions
 if [[ $mode == apply ]]; then
+    install -d -m 0700 "$menu_probe"
+    "$tool" stage --directory "$work" --cache /var/lib/bbhyper/node-updates --public-key "$trust" \
+        --channel "$channel" --installed-version "$local_version" > "$work/downloaded"
+    printf '%s\n' "$manifest" > "$menu_probe/manifest"
+    sha256sum "$credentials/tls.crt" "$credentials/tls.key" \
+        "$credentials/controller/tls.crt" "$credentials/controller/tls.key" \
+        /etc/bbhyper-agent/tls.crt /etc/bbhyper-agent/tls.key > "$menu_probe/tls-before"
     # Recreate the boot-image configuration on an older installed host.
     cat > /etc/default/grub.d/60-bbhyper.cfg <<'LEGACY'
 GRUB_DISTRIBUTOR=BBHyper

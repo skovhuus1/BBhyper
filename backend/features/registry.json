@@ -24,7 +24,8 @@
       "status": "In development",
       "testStatus": "Én lokal node verificeret.",
       "validationEvidence": [
-        "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management."
+        "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.",
+        "På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt."
       ],
       "deliveryTrack": "Product",
       "compatibility": "BBHyper-værter og understøttede agentversioner",
@@ -1293,7 +1294,8 @@
       "validationEvidence": [
         "CI 46561695221 viste aktive tunnelporte, pakketal og MTU-fejl på virkelige Open vSwitch-endepunkter før og efter rollback.",
         "CI 46562070926 registrerede tab og genoprettelse af transportlinket mellem to Linux-netværksmiljøer.",
-        "En lokal Chrome-prøve af cfa2f36 viste status fra to HTTPS-testagenter og genoptog verifikation efter et simuleret rutesvigt."
+        "En lokal Chrome-prøve af cfa2f36 viste status fra to HTTPS-testagenter og genoptog verifikation efter et simuleret rutesvigt.",
+        "Netværksoverblikket læser de fysiske adaptere via værtsagentens eksisterende mTLS-inventar og sammenholder bekræftede uplinks med VLAN og VM-inventar. Manglende adaptermålinger vises særskilt."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller",
@@ -1461,7 +1463,8 @@
         "En isoleret Debian 13-vært med en aktiv QEMU-gæst afviste godkendt genstart over mTLS og beholdt opdateringsreservationen og boot-id. Chrome viste den gemte fejl fra PostgreSQL, og API’et afviste genforsøg uden en ny godkendelse.",
         "Chrome godkendte genstart af en enkelt Debian 13-vært. Systemd installerede den signerede testpakke og vendte tilbage til normal drift. Chrome viste den installerede version og kvitteringen for samme vært, job, plan og manifest. Gentagelse af job-id gav samme resultat.",
         "På Debian 13 med PostgreSQL 17 afsluttede et sent inventarsvar et opdateringsjob markeret til gendannelse. Prøven verificerede værts- og planmatch, en aktiv joblås og præcis én afslutningspost ved gentagelse.",
-        "Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox. Release-kontrollen genbrugte den tidligere updater på Debian 13 og skelnede mellem de to layouts."
+        "Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox. Release-kontrollen genbrugte den tidligere updater på Debian 13 og skelnede mellem de to layouts.",
+        "Linux-prøven bevarede SHA-256 for et brugerinstalleret TLS-certifikat og privat nøgle ved ændret IP, genbrugte nøglen ved manglende certifikat og afviste et uoverensstemmende nøglepar. En disponibel opdateringstest fjernede den brugte nodecache og en ældre transaktion, mens nyere klargøring og den aktuelle gendannelsestransaktion blev bevaret."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve",
@@ -2961,7 +2964,8 @@
         "CI 46564171348 verificerede serielt input og output, adgangskontrol og genforbindelse gennem installeret HTTPS-proxy, management og mTLS-agent på en KVM-gæst uden netkort.",
         "En lokal Chrome-prøve med PGlite og en RFB-testagent verificerede noVNC-billede, tastatur, museklik, Ctrl+Alt+Del, genforbindelse og journalføring.",
         "CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.",
-        "CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist."
+        "CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist.",
+        "Gamer-PC’ens KVM-prøve startede en Linux-gæst, læste dens private VNC-håndtryk og kontrollerede, at QEMU returnerede synligt gæsteindhold som PNG. Den installerede HTTPS-prøve er udvidet med rettighedskontrol og hentning af PNG under en aktiv konsol."
       ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU-konsolkanal og understøttet browser",
@@ -3196,9 +3200,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Værtsoversigten viser rapporteret systemmodel, serienummer, oppetid og CPU-temperatur, når Linux stiller oplysningerne til rådighed. RAID-controllere, blæsere og strømforsyninger er endnu ikke dækket af den visning.",
+      "validationEvidence": [
+        "Agenten læser DMI, Linux-oppetid og tilgængelige CPU-sensorer. Værtsoversigten er afprøvet i Chromium med et testinventar for de felter. Fysisk sensorvalidering afventer."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt BMC, SMART, NVMe og controlleradgang",
       "acceptanceCriteria": [

@@ -1,14 +1,18 @@
 import { PageSections, PageSummary } from "./page-summary";
-import { useState, type FormEvent } from "react";
-import { api, RequestError, type Host, type Job, type PortGroupPreview } from "./api";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { api, RequestError, type Host, type Job, type PortGroupPreview, type Resource } from "./api";
 import { GuestUplinks } from "./guest-uplinks";
-import { errorText, type Translate } from "./i18n";
+import { errorText, type Language, type Translate } from "./i18n";
+import { NetworkOverview } from "./network-overview";
 import { ManagementGateway } from "./management-gateway";
 import { SharedPortGroups } from "./shared-port-groups";
 import { VXLANConnections } from "./vxlan";
 
-export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQueued, initialHostID = "", onReturn }: {
+export function GuestNetworks({ hosts, resources, canManage, canManageGateway, canReadMetrics, csrf, language, t, onQueued, recentJobs, initialHostID = "", onReturn }: {
   hosts: Host[];
+  resources: Resource[];
+  canReadMetrics: boolean;
+  language: Language;
   canManage: boolean;
   canManageGateway?: boolean;
   csrf?: string;
@@ -16,6 +20,7 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
   onQueued: (id: string) => void;
   initialHostID?: string;
   onReturn?: () => void;
+  recentJobs?: ReactNode;
 }) {
   const [hostID, setHostID] = useState(initialHostID);
   const [name, setName] = useState("");
@@ -30,6 +35,18 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
   const canEditExisting = canManage && host?.capabilities.portGroupLifecycle;
   const title = action === "rename" ? t("Omdøb portgruppe", "Rename port group") :
     action === "remove" ? t("Fjern portgruppe", "Remove port group") : t("Opret portgruppe", "Create port group");
+
+  function jumpTo(id: string) {
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(id);
+      if (id === "network-uplinks") {
+        const details = target?.querySelector("details");
+        if (details) details.open = true;
+      }
+      target?.scrollIntoView({ block: "start" });
+      target?.focus({ preventScroll: true });
+    });
+  }
 
   function chooseAction(next?: "rename" | "remove", group?: { vlan: number; name: string }) {
     setAction(next);
@@ -69,22 +86,30 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
     <header className="page-heading">
       <div><h1>{t("Netværksadministration", "Network administration")}</h1>
         <p>{t("Administrer virtuelle netværk, portgrupper og forbindelser mellem værter.", "Manage virtual networks, port groups and connections between hosts.")}</p></div>
-      {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
-        {t("Tilbage til VM-netværk", "Back to VM network")}
-      </button>}
+      <div className="form-actions">
+        {!onReturn && canManage && host && <button type="button" className="primary" disabled={busy || !writable}
+          onClick={() => { chooseAction(); jumpTo("network-port-group-name"); }}>{t("Opret portgruppe", "Create port group")}</button>}
+        {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
+          {t("Tilbage til VM-netværk", "Back to VM network")}
+        </button>}
+      </div>
     </header>
     {!host && <div className="surface"><p className="empty">
       {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
         t("Ingen værter er tilsluttet.", "No hosts are connected.")}
     </p></div>}
     {host && !onReturn && <PageSections label={t("Netværksafsnit", "Networking sections")} items={[
-      { id: "network-local", label: t("Lokale portgrupper", "Local port groups") },
+      { id: "network-overview", label: t("Overblik", "Overview") },
+      { id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs") },
       ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups") }] : []),
       { id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks") },
       { id: "network-links", label: t("VXLAN", "VXLAN") },
+      { id: "network-topology", label: t("Topologi", "Topology") },
       ...(canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway") }] : []),
     ]} />}
-    {host && <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
+    {!!hosts.length && !onReturn && <NetworkOverview hosts={hosts} resources={resources} canReadMetrics={canReadMetrics} locale={language} t={t}
+      openUplinks={id => { setHostID(id); chooseAction(); jumpTo("network-uplinks"); }} />}
+    {host && onReturn && <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
       {label:t("Vært", "Host"), value:host.name, icon:"host"},
       {label:t("Lokale portgrupper", "Local port groups"), value:groups.length, icon:"link"},
       {label:t("Forbindelse", "Connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
@@ -139,7 +164,7 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
               t("Portgruppen bliver tilgængelig i VM-guiden.", "The port group becomes available in the VM wizard.")}</p>
         </> : <fieldset className="fields vm-fields" disabled={busy || !writable}>
           <label className="full">{action === "rename" ? t("Nyt navn", "New name") : t("Navn", "Name")}
-            <input value={name} onChange={event => setName(event.target.value)} required maxLength={80} readOnly={action === "remove"} /></label>
+            <input id="network-port-group-name" value={name} onChange={event => setName(event.target.value)} required maxLength={80} readOnly={action === "remove"} /></label>
           <label className="full">VLAN<input value={vlan} onChange={event => setVlan(event.target.value)}
             type="number" min={2} max={4094} required readOnly={Boolean(action)} /></label>
         </fieldset>}
@@ -168,5 +193,6 @@ export function GuestNetworks({ hosts, canManage, canManageGateway, csrf, t, onQ
     {host && canManageGateway && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-management">
       <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />
     </div>}
+    {!onReturn && recentJobs}
   </>;
 }

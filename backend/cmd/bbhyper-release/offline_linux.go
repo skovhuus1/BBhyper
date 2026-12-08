@@ -80,6 +80,8 @@ func bootNodeUpdateCommand(flags *flag.FlagSet, args []string) error {
 		return update.ApplyBootNodeUpdate(ctx)
 	case "refresh-host-boot-menu":
 		return update.RefreshHostBootMenu(ctx)
+	case "clean-node-updates":
+		return update.CleanupNodeUpdates(ctx)
 	case "run-boot-reboot":
 		return update.RunApprovedBootNodeReboot(ctx, operation)
 	case "control-boot-update":

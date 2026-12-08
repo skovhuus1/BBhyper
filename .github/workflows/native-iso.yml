@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 scripts/sync-feature-registry.py --check
           python3 packaging/test-publish-github-release.py
+          bash tests/installed-tls-preservation.sh host-os/rootfs/usr/lib/bbhyper/bbhyper-init
       - name: Byg BBHyper-binarier og webpanel
         run: >
           docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts

@@ -376,6 +376,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
         grep -F 'BBHYPER_INSTALLED_GATEWAY_READY' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_GATEWAY_LEGACY_LAYOUT' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_GATEWAY_RESTORED_AFTER_UPDATE' "$work/installed.log"
+        grep -F 'BBHYPER_INSTALLED_TLS_AND_UPDATE_CLEANUP_OK' "$work/installed.log"
         grep -F 'BBHYPER_FIRST_ADMIN_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_OK' "$work/installed.log"
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"

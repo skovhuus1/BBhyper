@@ -135,6 +135,10 @@ if [[ -f $menu_probe/version ]]; then
     test "$(< /etc/bbhyper/version)" = "BBHyper $expected"
     test "$(< "$menu_probe/before-restart")" = "$expected"
     test ! -L /system-update
+    sha256sum --status -c "$menu_probe/tls-before"
+    test ! -e "/var/lib/bbhyper/node-updates/$(< "$menu_probe/manifest")"
+    test -s "/var/lib/bbhyper/update-transactions/$(< "$menu_probe/plan")/plan.json"
+    echo BBHYPER_INSTALLED_TLS_AND_UPDATE_CLEANUP_OK
     /usr/lib/bbhyper/bbhyper-release scheduled-node | python3 -c \
         'import json,sys; update=json.load(sys.stdin); assert update["state"] == "installed" and update["planId"] == sys.argv[1] and update["version"] == sys.argv[2]' \
         "$(< "$menu_probe/plan")" "$expected"

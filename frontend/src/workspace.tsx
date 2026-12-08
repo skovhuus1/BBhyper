@@ -543,12 +543,21 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     const guests = guestsByHost.get(host.id) ?? [];
     return <TreeBranch key={host.id} title={host.name} icon="host" initialOpen={inventory.hosts.length === 1} active={currentScope && sameScope(currentScope,hostScope) && selectedID === root?.id}
       onSelect={() => chooseScope(hostScope,root?.id)} onMenu={(event, anchored) => openHostMenu(event, host, anchored)} t={t}>
-      {guests.length > 0 ? guests.map(guest =>
-        <button key={guest.id} className="tree-select tree-leaf" aria-current={activeView === "overview" && (vmWindow?.id === guest.id || selectedID === guest.id) ? "true" : undefined}
-          title={guest.name} aria-haspopup={guest.kind === "vm" ? "dialog" : undefined}
-          onContextMenu={guest.kind === "vm" ? event => openVMMenu(event, guest) : undefined}
-          onClick={() => { setNavigationOpen(false); if (guest.kind === "vm") openVM(guest.id); else chooseScope(hostScope, guest.id); }}>
-          {glyph(guest.kind)}<span>{guest.name}</span></button>) : null}
+      {(["vm", "container"] as const).map(guestKind => {
+        const members = guests.filter(guest => guest.kind === guestKind);
+        const title = guestKind === "vm" ? t("Virtuelle maskiner", "Virtual machines") : t("Containere", "Containers");
+        return <TreeBranch key={guestKind} title={title + " (" + members.length + ")"} icon={guestKind} initialOpen
+          active={activeView === "overview" && kind === guestKind && sameScope(scope, hostScope)}
+          onSelect={() => { navigate("overview", hostScope); setKind(guestKind); }} t={t}>
+          {members.length ? members.map(guest =>
+            <button key={guest.id} className="tree-select tree-leaf" aria-current={activeView === "overview" && (vmWindow?.id === guest.id || selectedID === guest.id) ? "true" : undefined}
+              title={guest.name} aria-haspopup={guestKind === "vm" ? "dialog" : undefined}
+              onContextMenu={guestKind === "vm" ? event => openVMMenu(event, guest) : undefined}
+              onClick={() => { setNavigationOpen(false); if (guestKind === "vm") openVM(guest.id); else chooseScope(hostScope, guest.id); }}>
+              {glyph(guestKind)}<span>{guest.name}</span>
+            </button>) : null}
+        </TreeBranch>;
+      })}
     </TreeBranch>;
   }
 
@@ -1305,9 +1314,11 @@ function Metric({ id, title, resources, available, pressed, onSelect, t }: {
   </button>;
 }
 
-function VMWorkspacePanel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+function VMWorkspacePanel({ title, children, actions, icon, toolbar }: {
+  title: string; children: ReactNode; actions?: ReactNode; icon?: string; toolbar?: ReactNode;
+}) {
   return <section className="surface vm-workspace-panel">
-    <header className="section-heading"><h3>{title}</h3></header>
+    <header className="section-heading"><h3>{icon && glyph(icon)}{title}</h3>{toolbar}</header>
     <div className="vm-workspace-panel-body">{children}</div>
     {actions && <footer className="vm-workspace-actions">{actions}</footer>}
   </section>;
@@ -1436,57 +1447,63 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   }
   if (selectView && isVM) {
     const openConsole = () => selectView("console");
-    return <div className="vm-overview-grid">
-      {showConsole && <VMWorkspacePanel title={t("Grafisk konsol", "Graphical console")}
-        actions={<button type="button" className="secondary" disabled={!consoleAvailable} onClick={openConsole}>{t("Åbn konsol i stort format", "Open full-size console")}</button>}>
-        {consoleAvailable ? <VMConsolePreview key={resource.hostId + "/" + resource.externalId} vm={resource} t={t} open={openConsole} /> :
-          <div className="vm-overview-console">
-            {glyph("remote")}
-            <p>{t("Konsollen er tilgængelig, når VM’en kører og værten er forbundet.",
-              "The console is available while the VM is running and its host is reachable.")}</p>
-          </div>}
-      </VMWorkspacePanel>}
-      <VMWorkspacePanel title={t("VM-detaljer", "VM details")}
-        actions={<button type="button" className="secondary" onClick={() => selectView("configuration")}>{t("Åbn indstillinger", "Open settings")}</button>}>
-        <dl className="properties">
-          <dt>Status</dt><dd><Status value={statusOf(resource)} t={t} /></dd>
-          <dt>vCPU</dt><dd>{resource.actualVcpus ?? resource.cpuCapacity ?? "—"}</dd>
-          <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
-          <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}{resource.guestFirmware?.secureBoot ? " · Secure Boot" : ""}</dd>
-          {host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} />}
-          {host && <><dt>{t("Placering", "Location")}</dt><dd>{host.datacenter} / {host.name}</dd></>}
-          <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt, language)}</dd>
-        </dl>
-        {resource.stale && <p className="stale">{t("Sidst kendte observation.", "Last known observation.")}</p>}
-        {host?.status === "reachable" && !host.capabilities.kvmDevice && <p className="stale">{host.capabilities.vmPower ?
-          t("Værten bruger QEMU-softwareemulering, fordi KVM mangler.", "The host uses QEMU software emulation because KVM is unavailable.") :
-          t("Opdatér værtens agent for at kunne starte VM’en uden KVM.", "Update the host agent to start the VM without KVM.")}</p>}
-        {resource.ubuntuInstallPhase && <p className="empty">Ubuntu Autoinstall · {t(...(ubuntuPhases[resource.ubuntuInstallPhase] ?? ["Ukendt", "Unknown"]))}</p>}
-      </VMWorkspacePanel>
-      <VMWorkspacePanel title={t("Lager", "Storage")}
-        actions={<button type="button" className="secondary" onClick={() => selectView("storage")}>{t("Vis diske og medier", "View disks and media")}</button>}>
-        <dl className="properties">
-          <dt>{t("Systemdisk", "System disk")}</dt><dd>{resource.totalDisk == null ? "—" : units(resource.totalDisk)}</dd>
-          <dt>{t("Datadiske", "Data disks")}</dt><dd>{resource.dataDisks?.length ?? 0}</dd>
-          <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
-        </dl>
-        {installationAction}
-      </VMWorkspacePanel>
-      <VMWorkspacePanel title={t("Netværk", "Networking")}
-        actions={<button type="button" className="secondary" onClick={() => selectView("network")}>{t("Vis netkort", "View network adapters")}</button>}>
-        <dl className="properties">
-          <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
-          <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{resource.networkMac ?? "—"}</dd>
-        </dl>
-      </VMWorkspacePanel>
-      {utilization.length > 0 && <VMWorkspacePanel title={t("Seneste ressourceforbrug", "Latest resource usage")}
-        actions={canReadMetrics && <button type="button" className="secondary" onClick={() => selectView("history")}>{t("Åbn statistik", "Open stats")}</button>}>
-        <div className="utilization">{utilization.map(({ label, value, capacity, text }) => <div key={label}>
-          <div className="utilization-label"><strong>{label}</strong><span>{text}</span></div>
-          <progress aria-label={label} value={Math.max(0, Math.min(value, capacity))} max={capacity} />
-        </div>)}</div>
-      </VMWorkspacePanel>}
-      {powerAction && <VMWorkspacePanel title={t("Hurtige handlinger", "Quick actions")}>{powerAction}</VMWorkspacePanel>}
+    return <div className="vm-overview-grid" data-console={showConsole}>
+      <div className="vm-overview-column">
+        {showConsole && <VMWorkspacePanel title={t("Grafisk konsol", "Graphical console")} icon="remote"
+          toolbar={<button type="button" className="workspace-link" disabled={!consoleAvailable} onClick={openConsole}>{t("Åbn konsol i stort format", "Open full-size console")}</button>}>
+          {consoleAvailable ? <VMConsolePreview key={resource.hostId + "/" + resource.externalId} vm={resource} t={t} open={openConsole} /> :
+            <div className="vm-overview-console">
+              {glyph("remote")}
+              <p>{t("Konsollen er tilgængelig, når VM’en kører og værten er forbundet.",
+                "The console is available while the VM is running and its host is reachable.")}</p>
+            </div>}
+        </VMWorkspacePanel>}
+        <div className="vm-overview-devices">
+          <VMWorkspacePanel title={t("Lager", "Storage")} icon="storage"
+            actions={<button type="button" className="secondary" onClick={() => selectView("storage")}>{t("Vis diske og medier", "View disks and media")}</button>}>
+            <dl className="properties">
+              <dt>{t("Systemdisk", "System disk")}</dt><dd>{resource.totalDisk == null ? "—" : units(resource.totalDisk)}</dd>
+              <dt>{t("Datadiske", "Data disks")}</dt><dd>{resource.dataDisks?.length ?? 0}</dd>
+              <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
+            </dl>
+            {installationAction}
+          </VMWorkspacePanel>
+          <VMWorkspacePanel title={t("Netværk", "Networking")} icon="link"
+            actions={<button type="button" className="secondary" onClick={() => selectView("network")}>{t("Vis netkort", "View network adapters")}</button>}>
+            <dl className="properties">
+              <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
+              <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{resource.networkMac ?? "—"}</dd>
+            </dl>
+          </VMWorkspacePanel>
+        </div>
+      </div>
+      <div className="vm-overview-column">
+        {utilization.length > 0 && <VMWorkspacePanel title={t("Seneste ressourceforbrug", "Latest resource usage")} icon="pulse"
+          actions={canReadMetrics && <button type="button" className="secondary" onClick={() => selectView("history")}>{t("Åbn statistik", "Open stats")}</button>}>
+          <div className="utilization">{utilization.map(({ label, value, capacity, text }) => <div key={label}>
+            <div className="utilization-label"><strong>{label}</strong><span>{text}</span></div>
+            <progress aria-label={label} value={Math.max(0, Math.min(value, capacity))} max={capacity} />
+          </div>)}</div>
+        </VMWorkspacePanel>}
+        <VMWorkspacePanel title={t("VM-detaljer", "VM details")} icon="list"
+          actions={<button type="button" className="secondary" onClick={() => selectView("configuration")}>{t("Åbn indstillinger", "Open settings")}</button>}>
+          <dl className="properties">
+            <dt>Status</dt><dd><Status value={statusOf(resource)} t={t} /></dd>
+            <dt>vCPU</dt><dd>{resource.actualVcpus ?? resource.cpuCapacity ?? "—"}</dd>
+            <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
+            <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}{resource.guestFirmware?.secureBoot ? " · Secure Boot" : ""}</dd>
+            {host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} />}
+            {host && <><dt>{t("Placering", "Location")}</dt><dd>{host.datacenter} / {host.name}</dd></>}
+            <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt, language)}</dd>
+          </dl>
+          {resource.stale && <p className="stale">{t("Sidst kendte observation.", "Last known observation.")}</p>}
+          {host?.status === "reachable" && !host.capabilities.kvmDevice && <p className="stale">{host.capabilities.vmPower ?
+            t("Værten bruger QEMU-softwareemulering, fordi KVM mangler.", "The host uses QEMU software emulation because KVM is unavailable.") :
+            t("Opdatér værtens agent for at kunne starte VM’en uden KVM.", "Update the host agent to start the VM without KVM.")}</p>}
+          {resource.ubuntuInstallPhase && <p className="empty">Ubuntu Autoinstall · {t(...(ubuntuPhases[resource.ubuntuInstallPhase] ?? ["Ukendt", "Unknown"]))}</p>}
+        </VMWorkspacePanel>
+        {powerAction && <VMWorkspacePanel title={t("Hurtige handlinger", "Quick actions")} icon="update">{powerAction}</VMWorkspacePanel>}
+      </div>
     </div>;
   }
   return <aside className="surface detail" aria-label={t("Detaljer", "Details")} aria-live="polite">
@@ -1615,7 +1632,10 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
   }
   return <>
     <header className="page-heading">
-      <div><h1>{t("Værter", "Hosts")}</h1><p>{t("Fysiske værter i det valgte datacenter eller den valgte klynge.", "Physical hosts in the selected datacenter or cluster.")}</p></div>
+      <div className="page-heading-identity">
+        <span className="page-heading-icon">{glyph("host")}</span>
+        <div><h1>{t("Værter", "Hosts")}</h1><p>{t("Fysiske værter i det valgte datacenter eller den valgte klynge.", "Physical hosts in the selected datacenter or cluster.")}</p></div>
+      </div>
       <div className="form-actions">
         {canInspectNodes && <button type="button" className="primary" aria-expanded={panel === "preflight"}
           onClick={() => togglePanel("preflight")}>{panel === "preflight" ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
@@ -1681,8 +1701,8 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
           <td><Meter value={cpu} channel="cpu" /></td><td><Meter value={memory} channel="ram" /></td>
           <td>{live && hardware?.cpuTemperature != null ? locale.format(hardware.cpuTemperature) + " °C" : "—"}</td>
           <td>{live ? hostUptime(hardware?.uptimeSeconds, t) : "—"}</td>
-          <td>{host.version ? "BBHyper " + host.version : "—"}<small>{live && [host.capabilities.qemu.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"),
-            host.capabilities.lxc.available && "LXC"].filter(Boolean).join(" · ")}</small></td>
+          <td>{host.version ? "BBHyper " + host.version : "—"}<small>{live && [host.capabilities.qemu?.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"),
+            host.capabilities.lxc?.available && "LXC"].filter(Boolean).join(" · ")}</small></td>
           {canManageSSH && <td><HostSSHAccess host={host.id} csrf={csrf} t={t} /></td>}
           <td><div className="host-row-actions">
             {onConsole && host.capabilities.hostConsole && <button className="secondary" type="button"

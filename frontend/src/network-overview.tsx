@@ -20,8 +20,9 @@ function measuredTraffic(current?: TrafficSample, previous?: TrafficSample) {
   return { receiveBytesPerSecond: Number(received) / seconds, sendBytesPerSecond: Number(sent) / seconds };
 }
 
-export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, openUplinks }: {
+export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, openPortGroups, openUplinks }: {
   hosts: Host[]; resources: Resource[]; canReadMetrics: boolean; locale: Language; t: Translate;
+  openPortGroups: () => void;
   openUplinks: (hostId: string) => void;
 }) {
   const hostKey = hosts.filter(host => host.status === "reachable" && host.capabilities.guestUplinkManagement)
@@ -78,6 +79,8 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
   const failed = observed.filter(host => host.ports === null).length;
   const attached = ports.filter(port => port.binding);
   const unavailable = attached.filter(port => !port.linkUp).length;
+  const missing = hosts.length - observed.length + failed;
+  const health = offline > 0 || unavailable > 0 ? "warning" : missing > 0 ? "unknown" : "reachable";
   const guests = resources.filter(item => item.kind === "vm");
   const countVMs = (host: string, vlan: number) => guests.filter(vm => vm.hostId === host &&
     (vm.networkVlan === vlan || vm.additionalNetworkAdapters?.some(adapter => adapter.vlan === vlan))).length;
@@ -94,7 +97,10 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
     <div className="network-overview-grid">
       <div className="network-overview-column">
         <section className="surface dash-panel">
-          <h2>{t("Portgrupper", "Port groups")}</h2>
+          <header className="section-heading network-panel-heading">
+            <h2><span className="symbol symbol-link" aria-hidden="true" />{t("Portgrupper", "Port groups")} <span className="counter">{groups.length}</span></h2>
+            <button type="button" className="workspace-link" onClick={openPortGroups}>{t("Se portgrupper", "View port groups")}</button>
+          </header>
           {groups.length > 0 ? <div className="table-wrap"><table>
             <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Vært", "Host")}</th>
               <th scope="col">VLAN</th><th scope="col">{t("VM’er", "VMs")}</th><th scope="col">{t("Forbindelse", "Connection")}</th></tr></thead>
@@ -106,7 +112,11 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
           </table></div> : <p className="empty">{t("Ingen portgrupper rapporteret.", "No port groups reported.")}</p>}
         </section>
         <section className="surface dash-panel">
-          <h2>{t("Fysiske netværksadaptere", "Physical network adapters")}</h2>
+          <header className="section-heading network-panel-heading">
+            <h2><span className="symbol symbol-host" aria-hidden="true" />{t("Fysiske netværksadaptere", "Physical network adapters")}
+              {hasPorts && <span className="counter">{ports.length}</span>}
+            </h2>
+          </header>
           {ports.length > 0 ? <div className="table-wrap"><table>
             <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">Interface</th><th scope="col">MAC</th>
               <th scope="col">MTU</th><th scope="col">VLAN</th><th scope="col">{t("Hastighed", "Speed")}</th>
@@ -132,23 +142,33 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
       </div>
       <aside className="network-overview-column">
         <section className="surface dash-panel" id="network-topology" tabIndex={-1}>
-          <h2>{t("Netværkstopologi", "Network topology")}</h2>
+          <header className="section-heading network-panel-heading">
+            <h2><span className="symbol symbol-cluster" aria-hidden="true" />{t("Netværkstopologi", "Network topology")}</h2>
+          </header>
           <div className="network-topology-hosts">{hosts.map(host => {
             const links = attached.filter(port => port.hostId === host.id);
             return <div key={host.id} className="network-topology-host">
-              <strong>{host.name}</strong>
+              <strong><span className="symbol symbol-host" aria-hidden="true" />{host.name}</strong>
               {links.length ? <ul>{links.map(port => <li key={port.device.interface}>
-                <span data-link-up={port.linkUp}>{port.device.interface}</span>
-                <small>VLAN {port.binding?.groups.map(group => group.vlan).join(", ")}</small>
+                <button type="button" onClick={() => openUplinks(host.id)}>
+                  <span data-link-up={port.linkUp}>{port.device.interface}</span>
+                  <small>VLAN {port.binding?.groups.map(group => group.vlan).join(", ")}</small>
+                </button>
               </li>)}</ul> : <small>{t("Ingen bekræftede uplinks", "No confirmed uplinks")}</small>}
             </div>;
           })}</div>
         </section>
         <section className="surface dash-panel">
-          <h2>{t("Netværksstatus", "Network status")}</h2>
+          <header className="section-heading network-panel-heading">
+            <h2><span className="symbol symbol-pulse" aria-hidden="true" />{t("Netværksstatus", "Network status")}</h2>
+          </header>
+          <p className="network-health"><span className="status" data-state={health}><i aria-hidden="true" />
+            {health === "warning" ? t("Kræver opmærksomhed", "Needs attention") :
+              health === "unknown" ? t("Målinger mangler", "Readings missing") : t("Målinger rapporteret", "Readings reported")}
+          </span></p>
           <dl className="dashboard-datacenter">
             <div><dt>{t("Utilgængelige værter", "Unreachable hosts")}</dt><dd>{offline}</dd></div>
-            <div><dt>{t("Værter uden portmåling", "Hosts without adapter readings")}</dt><dd>{hosts.length - observed.length + failed}</dd></div>
+            <div><dt>{t("Værter uden portmåling", "Hosts without adapter readings")}</dt><dd>{missing}</dd></div>
             <div><dt>{t("Forbundne uplinks uden link", "Attached uplinks without link")}</dt><dd>{hasPorts ? unavailable : "—"}</dd></div>
           </dl>
         </section>

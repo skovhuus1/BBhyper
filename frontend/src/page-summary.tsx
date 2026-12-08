@@ -15,8 +15,10 @@ export function PageSummary({ label, items }: {
   </dl>;
 }
 
-export function PageSections({ label, items }: { label: string; items: { id: string; label: string }[] }) {
-  const [selected, setSelected] = useState("");
+export function PageSections({ label, items, initial }: {
+  label: string; items: { id: string; label: string; icon?: string }[]; initial?: string;
+}) {
+  const [selected, setSelected] = useState(initial ?? "");
   if (items.length < 2) return null;
   return <nav className="platform-context page-sections" aria-label={label}>
     {items.map(item => <a key={item.id} href={"#" + item.id}
@@ -27,6 +29,6 @@ export function PageSections({ label, items }: { label: string; items: { id: str
         panel.scrollIntoView({ block: "start" });
         panel.focus({ preventScroll: true });
         setSelected(item.id);
-      }}>{item.label}</a>)}
+      }}>{item.icon && <span className={"symbol symbol-" + item.icon} aria-hidden="true" />}{item.label}</a>)}
   </nav>;
 }

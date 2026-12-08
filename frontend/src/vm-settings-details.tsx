@@ -58,7 +58,7 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
       </dl>
     </section>}
     <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
-      [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu.available ? "QEMU" : unknown],
+      [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu?.available ? "QEMU" : unknown],
       [t("Opstartsfirmware", "Boot firmware"), vm.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"],
       ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
       [t("Virtualisering inde i VM’en", "Virtualization inside this VM"),

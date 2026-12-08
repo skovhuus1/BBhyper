@@ -21,7 +21,7 @@ const resources = [
   { id: "host", hostId: host.id, kind: "host", externalId: host.id, name: host.name, cpuCapacity: 8, memoryBytes: 2 ** 30, totalMemory: 8 * 2 ** 30 },
   { id: "storage", hostId: host.id, kind: "storage", name: "ISO storage", diskBytes: 10 * 2 ** 30, totalDisk: 14 * 2 ** 30 },
   { id: "guest", hostId: host.id, externalId: "guest", kind: "vm", name: "QA guest", status: "running",
-    configurationRevision: "a".repeat(64), totalMemory: 2 ** 31, networkVlan: 20 },
+    configurationRevision: "a".repeat(64), memoryBytes: 2 ** 30, totalMemory: 2 ** 31, networkVlan: 20 },
 ].map(item => ({ stale: false, observedAt: host.lastContact, ...item }));
 
 function replyToVNC(request, socket) {
@@ -95,6 +95,11 @@ async function check(browser, language, width) {
       status: "completed", createdAt: "2026-12-08T05:59:00Z", startedAt: "2026-12-08T05:59:01Z", finishedAt: "2026-12-08T05:59:09Z",
     }]);
     if (path === "/api/v1/jobs/running-count") return json({ running: 0 });
+    if (path === "/api/v1/updates") return json({
+      ready: true, distributionReady: true, repository: "fixture/BBHyper", installedVersion: "0.1.0",
+      downloads: [], distributions: [], plans: [],
+    });
+    if (path === "/api/v1/updates/check") return json({ release: { id: "fixture", manifest: { version: "0.1.1", artifacts: [] } } });
     if (path.endsWith("/console-preview")) {
       screenshots++;
       return route.fulfill({ body: frame, contentType: "image/png" });
@@ -141,6 +146,16 @@ async function check(browser, language, width) {
     await page.waitForFunction(() => document.querySelector(".vm-console-preview img")?.naturalWidth > 0);
     assert.ok(screenshots >= 1);
     assert.equal(sessions, startingSessions);
+    const preview = await dialog.getByRole("button", { name: t("Åbn interaktiv konsol", "Open interactive console") }).boundingBox();
+    const details = await dialog.getByRole("heading", { name: t("VM-detaljer", "VM details") }).boundingBox();
+    const storage = await dialog.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).boundingBox();
+    assert.ok(preview.y + preview.height <= storage.y, "VM device cards should start below the preview");
+    if (width > 900) {
+      assert.ok(preview.x + preview.width <= details.x, "VM details should sit beside the preview");
+      assert.ok(details.y < storage.y, "VM details should start before the device cards");
+    } else {
+      assert.ok(details.y > storage.y, "VM details should stack below the device cards");
+    }
     await capture("vm-overblik");
     await dialog.getByRole("button", { name: t("Åbn interaktiv konsol", "Open interactive console") }).click();
     await dialog.getByText(t("Tilsluttet", "Connected"), { exact: true }).waitFor();
@@ -161,7 +176,13 @@ async function check(browser, language, width) {
     await dialog.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
 
     await navigate(t("Værter", "Hosts"));
-    await page.getByRole("heading", { name: t("Hardware- og sundhedsstatus", "Hardware and health") }).waitFor();
+    const hardware = page.getByRole("heading", { name: t("Hardware- og sundhedsstatus", "Hardware and health") });
+    await hardware.waitFor();
+    if (width > 1264) {
+      const usage = await page.locator(".dashboard-usage .dash-panel").first().boundingBox();
+      const health = await hardware.locator("..").boundingBox();
+      assert.ok(Math.abs(usage.y - health.y) < 3, "Host health and resource usage should share the top row");
+    }
     await page.getByRole("row").filter({ hasText: "BBHyper lab host" }).getByText("44 °C", { exact: true }).waitFor();
     await capture("vaerter");
     await navigate(t("Gæstenetværk", "Guest networks"));
@@ -176,8 +197,23 @@ async function check(browser, language, width) {
     await capture("netvaerk");
     await page.clock.fastForward(21_000);
     await adapter.getByRole("cell", { name: "—", exact: true }).waitFor();
+    await page.getByRole("button", { name: t("Se portgrupper", "View port groups"), exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "network-local");
+    await page.locator("#network-topology").getByRole("button", { name: /eth0/ }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "network-uplinks");
+    await navigate(t("Opdateringer", "Updates"));
+    await page.getByRole("button", { name: t("Søg efter opdateringer", "Check for updates"), exact: true }).click();
+    const release = page.getByRole("heading", { name: t("Tilgængelig version", "Available version") + " 0.1.1" }).locator("../..");
+    await release.waitFor();
+    const available = await release.boundingBox();
+    const source = await page.locator("#update-source").boundingBox();
+    if (width > 1056) assert.ok(available.x + available.width <= source.x, "Update source should sit alongside the release");
+    else assert.ok(source.y + source.height <= available.y, "Update source should come first on mobile");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    await capture("opdateringer");
+
     assert.deepEqual(errors, []);
-    console.log("BBHYPER_DASHBOARD_HOST_NETWORK_CONSOLE_OK", language, width);
+    console.log("BBHYPER_REFERENCE_LAYOUT_OK", language, width);
   } finally {
     await page.close();
   }
@@ -207,6 +243,7 @@ async function check(browser, language, width) {
   const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
   try {
     await check(browser, "da", 1779);
+    await check(browser, "da", 1440);
     await check(browser, "en", 390);
   } finally {
     await browser.close();

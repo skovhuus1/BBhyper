@@ -24,7 +24,8 @@ NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 DevicePolicy=closed
 DeviceAllow=/dev/net/tun rw
-Restart=on-failure
+KillMode=mixed
+Restart=always
 RestartSec=5s
 
 [Install]

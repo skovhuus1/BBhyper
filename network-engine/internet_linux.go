@@ -124,6 +124,8 @@ func RunInternetSharing(ctx context.Context) error {
 		"--disable-host-loopback", "--enable-seccomp", "--cidr=172.30.254.0/24", "3")
 	command.ExtraFiles = []*os.File{fd, notify}
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
+	command.Cancel = func() error { return command.Process.Signal(unix.SIGTERM) }
+	command.WaitDelay = 5 * time.Second
 	if err := command.Start(); err != nil {
 		return err
 	}
@@ -134,14 +136,22 @@ func RunInternetSharing(ctx context.Context) error {
 	_, err = io.ReadFull(ready, response[:])
 	if err != nil || response[0] != '1' {
 		stop()
-		return errors.Join(errors.New("the Internet sharing gateway did not become ready"), err, command.Wait())
+		waitErr := command.Wait()
+		if ctx.Err() != nil {
+			return nil
+		}
+		return errors.Join(errors.New("the Internet sharing gateway did not become ready"), err, waitErr)
 	}
 	if err := os.WriteFile(internetReady, []byte("ready\n"), 0644); err != nil {
 		stop()
 		return errors.Join(err, command.Wait())
 	}
 	defer os.Remove(internetReady)
-	return command.Wait()
+	err = command.Wait()
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }
 
 func StopInternetSharing(ctx context.Context) error {

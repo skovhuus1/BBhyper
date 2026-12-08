@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 
 const (
 	vmVolumeOwner     = "org.bbhyper:vm-disk"
+	vmVolumeRestore   = "org.bbhyper:vm-restore"
 	vmVolumeBlockSize = 16 << 10
 )
 
@@ -39,11 +41,12 @@ func ValidVMVolumeDataset(dataset, vmID string) bool {
 }
 
 type VMVolume struct {
-	Ref            VMVolumeRef
-	Dataset        string
-	SizeBytes      uint64
-	AllocatedBytes uint64
-	ReadOnly       bool
+	Ref             VMVolumeRef
+	Dataset         string
+	SizeBytes       uint64
+	AllocatedBytes  uint64
+	ReadOnly        bool
+	RestoreIdentity string
 }
 
 type vmVolumeTarget struct {
@@ -113,7 +116,7 @@ func (target vmVolumeTarget) checkPool(ctx context.Context) error {
 
 func (target vmVolumeTarget) read(ctx context.Context, expectedGUID string) (VMVolume, error) {
 	output, err := runZFSQuery(ctx, 3*time.Second, target.tool, "get", "-Hp", "-o", "property,value,source",
-		"guid,type,volsize,volblocksize,volmode,readonly,usedbydataset,"+vmVolumeOwner, target.name)
+		"guid,type,volsize,volblocksize,volmode,readonly,usedbydataset,"+vmVolumeOwner+","+vmVolumeRestore, target.name)
 	if poolErr := target.checkPool(ctx); poolErr != nil {
 		return VMVolume{}, poolErr
 	}
@@ -151,9 +154,17 @@ func (target vmVolumeTarget) parse(output, expectedGUID string) (VMVolume, error
 	if sizeErr != nil || !validVMVolumeSize(size) || allocationErr != nil || (readOnly != "on" && readOnly != "off") {
 		return VMVolume{}, ErrZFSUnavailable
 	}
+	restore := props[vmVolumeRestore]
+	var identity string
+	if restore.source == "local" {
+		if !validVMRestoreIdentity(restore.value) {
+			return VMVolume{}, ErrVMVolumeChanged
+		}
+		identity = restore.value
+	}
 	return VMVolume{
 		Ref: VMVolumeRef{PoolGUID: target.pool.GUID, VolumeGUID: guid}, Dataset: target.name,
-		SizeBytes: size, AllocatedBytes: allocated, ReadOnly: readOnly == "on",
+		SizeBytes: size, AllocatedBytes: allocated, ReadOnly: readOnly == "on", RestoreIdentity: identity,
 	}, nil
 }
 
@@ -177,17 +188,34 @@ func ReadVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) (VMVolume, 
 // the same owner and size when the native create succeeded before its reply arrived.
 // The caller holds the VM definition lock and only calls this before recording a volume.
 func CreateVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64) (VMVolume, error) {
-	return createVMVolume(ctx, vmID, poolGUID, bytes, nil)
+	return createVMVolume(ctx, vmID, poolGUID, bytes, nil, "")
 }
 
 func CreateVMVolumeForPolicy(ctx context.Context, vmID, poolGUID string, bytes uint64, constraints VMStorageConstraints) (VMVolume, error) {
 	if !constraints.Valid() {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
-	return createVMVolume(ctx, vmID, poolGUID, bytes, &constraints)
+	return createVMVolume(ctx, vmID, poolGUID, bytes, &constraints, "")
 }
 
-func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, constraints *VMStorageConstraints) (VMVolume, error) {
+// CreateVMRestoreVolume claims a volume for one exact restore request before any
+// disk bytes can be written. A retry can recover only its own volume.
+func CreateVMRestoreVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, identity string) (VMVolume, error) {
+	if !validVMRestoreIdentity(identity) {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	return createVMVolume(ctx, vmID, poolGUID, bytes, nil, identity)
+}
+
+func validVMRestoreIdentity(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, constraints *VMStorageConstraints, restore string) (VMVolume, error) {
 	if !validVMVolumeSize(bytes) {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
@@ -213,8 +241,12 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 		if err := target.checkPool(ctx); err != nil {
 			return VMVolume{}, err
 		}
-		_, createErr := runZFSQuery(ctx, 30*time.Second, target.tool, "create", "-b", strconv.Itoa(vmVolumeBlockSize),
-			"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-V", strconv.FormatUint(bytes, 10), target.name)
+		args := []string{"create", "-b", strconv.Itoa(vmVolumeBlockSize), "-o", "volmode=dev", "-o", vmVolumeOwner + "=" + vmID}
+		if restore != "" {
+			args = append(args, "-o", vmVolumeRestore+"="+restore)
+		}
+		args = append(args, "-V", strconv.FormatUint(bytes, 10), target.name)
+		_, createErr := runZFSQuery(ctx, 30*time.Second, target.tool, args...)
 		created = createErr == nil
 		volume, err = target.read(ctx, "")
 		if errors.Is(err, ErrVMVolumeNotFound) && createErr != nil {
@@ -228,7 +260,7 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 	if err != nil {
 		return VMVolume{}, err
 	}
-	if volume.SizeBytes != bytes || volume.ReadOnly {
+	if volume.SizeBytes != bytes || volume.ReadOnly || volume.RestoreIdentity != restore {
 		return VMVolume{}, ErrVMVolumeChanged
 	}
 	if constraints != nil {

@@ -10,6 +10,7 @@ import (
 
 func VMRestoreReady() bool        { return false }
 func VMRestoreOffsiteReady() bool { return false }
+func VMRestoreZFSReady() bool     { return false }
 
 func DispatchBackupRestore(context.Context, string, backup.RestoreRequest) (backup.RestoreStatus, error) {
 	return backup.RestoreStatus{}, ErrBackupJobUnavailable

@@ -193,6 +193,7 @@ async function check(browser, language, width) {
       { id: "dr-host", name: "Recovery host", datacenter: "Disaster recovery", vmRestoreAvailable: true }]);
       if (pathname === destinationBase + "/backup-restore-target") return reply({
         available: true, offsite: true, networkMapping: true, portGroups: [destinationNetwork],
+        zfsPools: [{ guid: "18446744073709551614", name: "recovery-zfs" }],
       });
       if (pathname === destinationRepositoryPath) return reply({
         repositories: [
@@ -219,10 +220,11 @@ async function check(browser, language, width) {
         const { id, ...input } = request.postDataJSON();
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         assert.deepEqual(input, { manifestSha256: gen("b"), name: "Recovered VM", offsite: true, networkVlan: 220,
-          networkGeneration: gen("e"), additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
+          zfsPoolGuid: "18446744073709551614", networkGeneration: gen("e"),
+          additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
         restoredAtDestination = { id, kind: "backup.restore", status: "completed", createdAt: new Date().toISOString(),
           request: { ...input, repositoryId: sharedRepositoryID, pointId: offsitePointID },
-          result: { vmId: id, vmName: "Recovered VM" } };
+          result: { vmId: id, vmName: "Recovered VM", zfsPoolGuid: input.zfsPoolGuid } };
         return reply(restoredAtDestination, 202);
       }
       if (pathname === "/api/v1/hosts/host/backup-disk-restore-targets") return reply([
@@ -847,10 +849,14 @@ async function check(browser, language, width) {
     assert.deepEqual(repositoryChecks, [destinationRepositoryPath + "/sftp/test", destinationRepositoryPath + "/sftp"]);
     const generation = "220/" + gen("e");
     await vmRestore.getByRole("textbox", { name: t("VM-navn", "VM name") }).fill("Recovered VM");
+    const systemStorage = vmRestore.getByRole("combobox", { name: t("Lager til systemdisk", "System disk storage") });
+    assert.equal(await systemStorage.inputValue(), "");
+    await systemStorage.selectOption("18446744073709551614");
     await vmRestore.getByRole("combobox", { name: t("Destinationsnetværk", "Destination network"), exact: true }).selectOption(generation);
     await vmRestore.getByLabel(/VIF #1/).selectOption(generation);
     await vmRestore.getByRole("button", { name: t("Gendan VM", "Restore VM"), exact: true }).click();
     await vmRestore.getByText(/^Recovered VM ·/).waitFor();
+    await vmRestore.getByRole("cell", { name: /Recovered VM.*OpenZFS.*recovery-zfs/ }).waitFor();
     assert.ok(restoredAtDestination);
     console.log(`BBHYPER_CROSS_HOST_RESTORE_PANEL_OK ${language} ${width}px`);
     const repositorySection = page.getByRole("region", { name: t("Backupmål", "Backup repositories"), exact: true });

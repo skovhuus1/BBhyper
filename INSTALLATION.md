@@ -1473,7 +1473,13 @@ Under **Gendan som ny VM** kan du vælge en anden registreret vært i samme orga
 
 Hvis det krypterede backupmål mangler på destinationen, vælg **Tilslut samme backupmål** under gendannelsen. Angiv forbindelsen til samme backupplacering og gendannelsesnøglen. Gendannelsespunktet og backupmålets id følger med, og panelet vælger målet efter registrering. Registrering kræver `backups.repositories.manage`. På en ny managementserver kan du under **Tilføj backupmål** vælge **Brug et eksisterende backupmål** og indsætte id’et fra den oprindelige registrering. For en BBHyper-backupnode står id’et i eksportens HTTPS-adresse.
 
-Angiv et VM-navn, eller lad feltet stå tomt for at bruge navnet fra backupen. Handlingen kræver `backups.restore` og opretter en stoppet VM på destinationsværtens standardlager til VM’er. Følg opgaven i historikken. Når den er færdig, viser historikken den nye VM’s id, og destinationsagenten opdaterer sit inventar.
+#### Vælg lager til systemdisken ved gendannelse
+
+Vælg destinationsværten under **Gendan som ny VM**. Når værten understøtter gendannelse til OpenZFS, viser **Lager til systemdisk** de online, skrivbare puljer. Standardvalget er **Lokal QCOW2**. En OpenZFS-systemdisk skal have en kapacitet i hele GiB. Datadiske, EFI og TPM placeres på destinationsværtens lokale lager. Afsæt også lokal plads til den verificerede systemdisk, mens den kopieres til OpenZFS.
+
+Et genforsøg bruger den valgte puljes GUID. Hvis puljen forsvinder, afvises gendannelsen til den pulje. BBHyper binder det klargjorte volumen til gendannelsesjobbet og verificerer diskens indhold før registrering af den nye VM. Fra værtskonsollen kan du tilføje `--zfs-pool-guid <puljens GUID>` til `bbhyper-compute backup restore` for en lokal backup.
+
+Angiv et VM-navn, eller lad feltet stå tomt for at bruge navnet fra backupen. Handlingen kræver `backups.restore` og opretter en stoppet VM på destinationsværten. Følg opgaven i historikken. Når den er færdig, viser historikken VM’ens id og den valgte OpenZFS-pulje, når en sådan er brugt. Destinationsagenten opdaterer sit inventar.
 
 Hvis backupen indeholder ekstra netkort, vises deres placering og tidligere VLAN. Brug først **Kontrollér backup** for at finde de ekstra netkort i en krypteret kopi. Vælg en destinationsportgruppe for hvert netkort, eller behold **Frakoblet**. Den nye VM får sine egne MAC-adresser, og hvert ekstra netkort bevarer sin model og placering. Værten kontrollerer destinationsgrupperne igen før den registrerer VM’en.
 

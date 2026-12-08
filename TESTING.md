@@ -309,7 +309,15 @@ Det publicerede dev.148-image blev installeret offline på to disponible KVM-væ
 3. QEMU sammenlignede den gendannede VM’s systemdisk og datadisk med kildediskene. Indholdet matchede. Det samme gjaldt en separat QCOW2-disk gendannet til diskimportområdet på destinationsværten.
 4. Destinationsværten klargjorde den krypterede kopi til filgendannelse. Den hentede fil på 32.787 byte matchede den oprindelige binærfil og kvitteringens SHA-256. Den nye VM startede fra sin gendannede systemdisk og svarede med den forventede markør på serieporten.
 
-Prøven dækker SFTP på disponible virtualiserede værter. Placering af en hel gendannet VM på et selvvalgt lager og eksplicit overskrivning af en eksisterende VM eller disk afventer. [Gendannelseskravet](https://github.com/skovhuus1/BBhyper/issues/65)
+Prøven dækker SFTP på disponible virtualiserede værter. [Gendannelseskravet](https://github.com/skovhuus1/BBhyper/issues/65)
+
+### Gendan systemdisken til OpenZFS
+
+Prøven på gamer-PC’en brugte to disponible Debian 13/KVM-værter installeret fra dev.148 med den nye management-, agent- og computekode samt det byggede webpanel. Chromium valgte en OpenZFS-pulje på destinationsværten og bestilte gendannelse fra en krypteret OpenSSH SFTP-kopi. Management afviste en pulje, der manglede i værtens inventar. QEMU sammenlignede den nye systemdisks OpenZFS-volumen og den lokale QCOW2-datadisk med kilden. Gæsten startede fra volumenet og svarede via serieporten.
+
+Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypterede kopi og returnerede det eksisterende VM-id og volumen-GUID med samme diskindhold. Et separat kald til `bbhyper-compute backup restore --zfs-pool-guid` gendannede fra det lokale repository. Gentagelse med samme indstillinger bevarede volumenet, og et ændret navn med samme VM-id blev afvist. Browserregressionen afprøvede lagerlisten og den indsendte pulje på dansk desktop og engelsk mobil.
+
+Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske og eksplicit overskrivning afventer.
 
 ## Prøv backup og gendannelse af platformmetadata
 

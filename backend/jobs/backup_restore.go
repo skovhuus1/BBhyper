@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const RestoreBackup = "backup.restore"
@@ -29,11 +31,13 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 		err := tx.QueryRow(ctx, "SELECT id::text FROM jobs WHERE organization_id=$1 AND id=$2 AND kind=$3",
 			actor.OrganizationID, id, RestoreBackup).Scan(&existing)
 		if errors.Is(err, pgx.ErrNoRows) {
-			var available, occupied, networkMapping, offsite bool
+			var available, occupied, networkMapping, offsite, zfs bool
+			var pools []storage.ZFSPool
 			err = tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
 				EXISTS(SELECT 1 FROM host_resources WHERE host_id=$1 AND present AND kind='vm' AND external_id=$2),
-				capabilities @> '{"vmRestoreNetworkMapping":true}', capabilities @> '{"vmRestoreOffsite":true}'
-				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied, &networkMapping, &offsite)
+				capabilities @> '{"vmRestoreNetworkMapping":true}', capabilities @> '{"vmRestoreOffsite":true}',
+				capabilities @> '{"vmRestoreZfs":true}', COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb)
+				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied, &networkMapping, &offsite, &zfs, &pools)
 			if err != nil {
 				return err
 			}
@@ -42,6 +46,11 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 			}
 			if occupied {
 				return ErrConflict
+			}
+			if input.ZFSPoolGUID != "" && (!zfs || !slices.ContainsFunc(pools, func(pool storage.ZFSPool) bool {
+				return pool.GUID == input.ZFSPoolGUID && (storage.VMStorageConstraints{}).CheckPool(pool, 0) == ""
+			})) {
+				return agent.VMError{Code: storage.VMStoragePoolUnavailable}
 			}
 			network := agent.VMRequest{NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration}
 			if err := bindVMPortGroup(ctx, tx, host, id, RestoreBackup, &network); err != nil {

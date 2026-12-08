@@ -1509,7 +1509,18 @@ Hvis det krypterede backupmål mangler på destinationen, vælg **Tilslut samme 
 
 #### Vælg lager til systemdisken ved gendannelse
 
-Vælg destinationsværten under **Gendan som ny VM**. Når værten understøtter gendannelse til OpenZFS, viser **Lager til systemdisk** de online, skrivbare puljer. Standardvalget er **Lokal QCOW2**. En OpenZFS-systemdisk skal have en kapacitet i hele GiB. Datadiske, EFI og TPM placeres på destinationsværtens lokale lager. Ved en blokbaseret backup gendanner BBHyper systemdisken direkte til OpenZFS og verificerer indholdet på volumenet. Ved en backup med en samlet QCOW2-systemdisk skal værten også have lokal plads til den midlertidige systemdisk.
+Vælg destinationsværten under **Gendan som ny VM**. Når værten understøtter gendannelse til OpenZFS, viser **Lager til systemdisk** de online, skrivbare puljer. Standardvalget er **Lokal QCOW2**. En OpenZFS-systemdisk skal have en kapacitet i hele GiB. EFI og TPM placeres på destinationsværtens lokale lager. Datadiske bruger som standard samme lokale lager. Ved en blokbaseret backup gendanner BBHyper systemdisken direkte til OpenZFS og verificerer indholdet på volumenet. Ved en backup med en samlet QCOW2-systemdisk skal værten også have lokal plads til den midlertidige systemdisk.
+
+På destinationsværten kan du montere et skrivbart ext4-, XFS- eller Btrfs-lager direkte under `/mnt/bbhyper-backup-volumes` og vælge det til datadiskene i en ny VM. Brug lager-ID’et fra `restore-data-stores`. Samme kommando kan også anvende `--zfs-pool-guid` til systemdisken.
+
+```bash
+sudo bbhyper-compute backup restore-data-stores
+sudo bbhyper-compute backup restore --repository /var/lib/bbhyper/backups/recovery \
+  --id GENDANNELSESPUNKT_UUID --expect-manifest MANIFEST_SHA256 \
+  --vm-id NY_VM_UUID --data-storage-id LAGER_UUID
+```
+
+Montér det valgte lager på samme sti før VM-opstart. Et andet filsystem monteret på den sti får et nyt lager-ID. Gendannelsesguiden i webpanelet bruger fortsat værtens lokale lager til datadiskene. Godkendt overskrivning af en eksisterende VM med datadiske på monteret lager afventer.
 
 Et genforsøg bruger den valgte puljes GUID. Hvis puljen forsvinder, afvises gendannelsen til den pulje. BBHyper binder det klargjorte volumen til gendannelsesjobbet og verificerer diskens indhold før registrering af den nye VM. Fra værtskonsollen kan du tilføje `--zfs-pool-guid <puljens GUID>` til `bbhyper-compute backup restore` for en lokal backup.
 

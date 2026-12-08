@@ -131,8 +131,11 @@ func provisionVMState(ctx context.Context, vm Definition, request, definitions, 
 			var err error
 			result, err = existingVMProvision(ctx, definitions, state, vm.ID, request, pool)
 			return err
-		}); err != nil || result.ID != "" {
+		}); err != nil {
 			return err
+		}
+		if result.ID != "" {
+			return verifyMountedVMDataDisks(ctx, result)
 		}
 		layout, err := InspectVMState(state, vm.ID)
 		if err != nil {
@@ -148,20 +151,32 @@ func provisionVMState(ctx context.Context, vm Definition, request, definitions, 
 			}
 			defer os.RemoveAll(stage)
 			defer func() {
-				if staged.ZFSVolume.Valid() && !publishedState && result.ID == "" {
+				if publishedState || result.ID != "" {
+					return
+				}
+				if staged.ZFSVolume.Valid() {
 					err = errors.Join(err, discardRestoreVolume(ctx, staged))
+				}
+				if staged.HasMountedDataDisks() {
+					err = errors.Join(err, discardUnpublishedMountedData(ctx, staged, request))
 				}
 			}()
 		}
 		publish := func() error {
 			return WithDefinitionLock(ctx, definitions, true, func() error {
 				current, err := existingVMProvision(ctx, definitions, state, vm.ID, request, pool)
-				if err != nil || current.ID != "" {
-					result = current
+				if err != nil {
 					return err
+				}
+				if current.ID != "" {
+					result = current
+					return verifyMountedVMDataDisks(ctx, current)
 				}
 				machine, err := readVMProvisionReceipt(ctx, prepared, vm.ID, request, pool)
 				if err != nil {
+					return err
+				}
+				if err := verifyMountedVMDataDisks(ctx, machine); err != nil {
 					return err
 				}
 				if prepared == stage {

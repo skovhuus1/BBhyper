@@ -121,6 +121,7 @@ type vmDeletionOperations struct {
 	state            func(context.Context, string) (string, error)
 	inspect          func(string) (compute.ManagedVMState, error)
 	verifyDataDisks  func(compute.Definition) error
+	removeDataDisks  func(context.Context, compute.Definition) error
 	inspectVolume    func(context.Context, string, storage.VMVolumeRef) (storage.VMVolume, error)
 	checkVolume      func(context.Context, compute.Definition) error
 	removeVolume     func(context.Context, string, storage.VMVolumeRef) error
@@ -143,8 +144,8 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 		result, err = deleteVM(ctx, dir, id, input, vmDeletionOperations{
 			state: compute.PowerState, validateCleanup: compute.VMStateCleanable, cleanup: compute.CleanVMState,
 			inspect:         func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },
-			verifyDataDisks: compute.VerifyRetainedVMDataDisks,
-			inspectVolume:   storage.ReadVMVolume, checkVolume: compute.CheckZFSSystemDiskDeletion, removeVolume: storage.DestroyVMVolume,
+			verifyDataDisks: compute.VerifyRetainedVMDataDisks, removeDataDisks: compute.RemoveMountedVMDataDisks,
+			inspectVolume: storage.ReadVMVolume, checkVolume: compute.CheckZFSSystemDiskDeletion, removeVolume: storage.DestroyVMVolume,
 			removeCredential: func(id string) error { return compute.RemoveUbuntuCredential(compute.UbuntuCredentialsDir, id) },
 		})
 		return err
@@ -249,7 +250,7 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 				}
 			}
 		}
-		if input.DiskPolicy == "keep" && current.DataDisks != (compute.VMDataDisks{}) {
+		if current.HasMountedDataDisks() || input.DiskPolicy == "keep" && current.DataDisks != (compute.VMDataDisks{}) {
 			if err := ops.verifyDataDisks(current); err != nil {
 				return VMDeleteResult{}, VMError{"vm_delete_storage"}
 			}
@@ -277,6 +278,11 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 		return VMDeleteResult{}, err
 	}
 	if input.DiskPolicy == "delete" {
+		if record.Definition.HasMountedDataDisks() {
+			if err := ops.removeDataDisks(ctx, record.Definition); err != nil {
+				return VMDeleteResult{}, VMError{"vm_delete_unknown"}
+			}
+		}
 		if record.Definition.ZFSVolume.Valid() {
 			if err := ops.removeVolume(ctx, id, record.Definition.ZFSVolume); err != nil {
 				return VMDeleteResult{}, VMError{"vm_delete_unknown"}

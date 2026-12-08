@@ -193,10 +193,11 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	native, err := openZFSSystemDisk(ctx, d)
+	native, mounted, err := openVMDisks(ctx, d)
 	if err != nil {
 		return err
 	}
+	defer func() { closeVMDataDiskFiles(mounted) }()
 	if native != nil {
 		defer native.Close()
 	}
@@ -237,10 +238,11 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if native != nil {
 		files = append(files, native)
 	}
-	args, dataFiles, err := prepareVMDataDiskLaunch(args, state, d, len(files))
+	args, dataFiles, err := prepareVMDataDiskLaunch(args, state, d, len(files), mounted)
 	if err != nil {
 		return err
 	}
+	mounted = nil
 	defer closeVMDataDiskFiles(dataFiles)
 	files = append(files, dataFiles...)
 	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}

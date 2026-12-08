@@ -172,6 +172,27 @@ jobs:
           (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 BBHYPER_TEST_ARCHIVED_QCOW2=1 BBHYPER_TEST_MULTIPLE_NICS=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNative(ZFSVMColdCopies|RecoveryDisksFromImportedZFS|RegisterArchivedZFSVM|RegisterArchivedQCOW2VM)$' -test.timeout 7m)
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
+      - name: Klargør Ubuntu-runnerens Bubblewrap-profil til diskverifikation
+        run: |
+          # Diskværktøjet kører med VM-diskens uprivilegerede ejer.
+          probe=(sudo -u nobody /usr/bin/bwrap --unshare-user --disable-userns --unshare-net
+            --cap-drop ALL --ro-bind /usr /usr --symlink usr/lib /lib
+            --symlink usr/lib64 /lib64 --remount-ro / -- /usr/bin/true)
+          if ! "${probe[@]}"; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            "${probe[@]}"
+          fi
+      - name: Gendan og start en VM med datadiske på monteret lager
+        run: |
+          sudo modprobe loop
+          sudo install -d -m 0700 /mnt/bbhyper-backup-volumes
+          sudo env BBHYPER_TEST_MOUNTED_DATA_DISKS=1 "$RUNNER_TEMP/compute-native.test" \
+            -test.v -test.run '^TestNativeRestoreVMWithMountedDataDisks$' -test.timeout 3m
       - name: Gendan blokbaseret backup til OpenZFS med begrænset lokal plads
         run: |
           disks=$(mktemp -d "$RUNNER_TEMP/restore-zfs.XXXXXXXX")

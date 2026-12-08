@@ -237,6 +237,11 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
             or not (published["body"] or "").rstrip().endswith(marker)):
         raise ValueError("GitHub has not confirmed publication of the expected release.")
     prune_releases(args.repository, release_id)
+    try:
+        gh("cache", "delete", "--repo", args.repository, "--all", "--succeed-on-no-caches")
+    except subprocess.CalledProcessError as error:
+        raise ValueError("The release is published. Retry the publication command to finish clearing the GitHub Actions cache.") from error
+    print(f"GitHub Actions cache cleared for {args.repository}.", file=sys.stderr)
     return published["html_url"]
 
 

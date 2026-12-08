@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Tøm GitHub Actions-cachen efter hver bekræftet udgivelse, både ved publicering fra GitHub og ved lokal publicering.
+
 - Netværksadministrationen viser overblik, portgrupper, fysiske uplinks, VXLAN og topologi i hver sin fane. Skift vært direkte under fysiske uplinks.
 
 ## 0.1.0-dev.150

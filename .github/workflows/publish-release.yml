@@ -94,7 +94,7 @@ jobs:
     environment: bbh-release
     permissions:
       contents: write
-      actions: read
+      actions: write
     env:
       BBHYPER_VERSION: ${{ needs.release-source.outputs.version }}
       BBHYPER_COMMIT: ${{ needs.release-source.outputs.commit }}

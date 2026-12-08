@@ -8,4 +8,4 @@ Opdatér dokumentation og relevant status i `backend/features/registry.json` sam
 
 Brug udviklingsbranch og review for produktionsændringer. Se [CONTRIBUTING.md](CONTRIBUTING.md) og [TESTING.md](TESTING.md).
 
-Tilføj en versionspost i `CHANGELOG.md` til hver release og brug den i GitHub-release-noterne. Når releasens build og installationsprøve er bestået, fremfør `main` til den præcise testede commit. Udgivelsen skal efterlade højst tre publicerede releases på GitHub.
+Tilføj en versionspost i `CHANGELOG.md` til hver release og brug den i GitHub-release-noterne. Når releasens build og installationsprøve er bestået, fremfør `main` til den præcise testede commit. Udgivelsen skal efterlade højst tre publicerede releases på GitHub og rydde GitHub Actions-cachen efter bekræftet publicering.

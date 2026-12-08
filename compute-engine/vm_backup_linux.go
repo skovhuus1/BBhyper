@@ -366,6 +366,7 @@ type BackupRestoreOptions struct {
 	AdditionalNetworks network.VMNetworkMappings
 	ZFSPoolGUID        string
 	ReplaceRevision    string
+	ConfirmName        string `json:",omitempty"`
 }
 
 var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
@@ -469,14 +470,11 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 		return restoreBackupFiles(ctx, point, vm, stage)
 	}
 	if options.ReplaceRevision != "" {
-		request, err := json.Marshal(struct {
-			Replacement BackupRestoreOptions
-			Backup      string
-		}{options, point.SHA256})
+		request, err := backupReplacementIdentity(options, point.SHA256)
 		if err != nil {
 			return Definition{}, err
 		}
-		return replaceVMFromBackup(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), options.ReplaceRevision,
+		return replaceVMFromBackup(ctx, vm, request, options.ReplaceRevision, options.ConfirmName,
 			definitions, state, groups, PowerState, build)
 	}
 	request, err := json.Marshal(struct {
@@ -491,6 +489,17 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 		return Definition{}, errRestoreVolumeSize
 	}
 	return provisionVMWithPool(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups, options.ZFSPoolGUID, build)
+}
+
+func backupReplacementIdentity(options BackupRestoreOptions, manifest string) (string, error) {
+	request, err := json.Marshal(struct {
+		Replacement BackupRestoreOptions
+		Backup      string
+	}{options, manifest})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(request)), nil
 }
 
 func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, groups string) (Definition, error) {

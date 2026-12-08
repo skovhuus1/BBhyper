@@ -1394,6 +1394,14 @@ sudo "$compute" backup test-results --repository "$repo" --id "$point_id"
 
 Testgæsten får nyt VM-id, ny MAC-adresse og et privat netværk uden forbindelse til værten eller produktionsnettet. En kørende QEMU-proces og et svar fra gæsteagenten bekræfter opstart. `--check-program` er valgfrit. Programmet kører i testgæsten og rapporterer succes med exitkode 0. Resultatet viser backup, integritet, opstart, gæsteagent, applikationskontrol og oprydning særskilt. En mislykket prøve gemmer også sin rapport og returnerer en exitkode forskellig fra 0. En fejlet applikationskontrol vises særskilt fra en bestået VM-gendannelse.
 
+### Overskriv en eksisterende VM fra webpanelet
+
+Åbn gendannelsespunktet i **Backup og gendannelse**, vælg destinationsværten, og vælg **Overskriv eksisterende VM** under **Gendannelsestype**. Vælg den stoppede VM på destinationsværten, og skriv dens navn for at bekræfte. **Overskriv og gendan** erstatter diske og VM-konfiguration fra den viste backup. Destinations-VM’en beholder sit id, navn og sin opstartspolitik. Brug netværksvalgene til at tilknytte destinationens portgrupper.
+
+Overskrivning kræver både adgang til at gendanne backups og ret til at slette VM-diske. Destinationsværten skal understøtte overskrivning, og VM’en skal have lokale QCOW2-diske uden snapshots. Værten kontrollerer konfiguration, opstartstilstand og slettebeskyttelse igen før udskiftningen. Ved en ændret revision opdaterer du destinationen, vælger VM’en igen og bekræfter navnet.
+
+Hvis opgaven viser **Kræver kontrol**, vælger du **Genoptag gendannelse** ved den samme opgave. Den bevarer den allerede godkendte VM og det konkrete gendannelsespunkt.
+
 ### Overskriv en eksisterende VM fra værtskonsollen
 
 Kør kommandoerne på den vært, hvor destinations-VM’en allerede findes. Brug et lokalt gendannelsespunkt og en stoppet VM med lokale QCOW2-diske. Klyngeejede VM’er, OpenZFS-systemdiske, beskyttede VM’er og lokale diske med snapshots afvises. Gendannelsen bevarer destinationens VM-id, navn og opstartspolitik. Den erstatter systemdisk, datadiske, firmwaretilstand og øvrig VM-konfiguration med data fra gendannelsespunktet. Netkort er frakoblet som standard. Brug de eksisterende valg for destinationsnetværk, hvis de skal tilsluttes igen.

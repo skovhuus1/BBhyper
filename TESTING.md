@@ -319,6 +319,14 @@ Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypte
 
 Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afventer.
 
+### Godkendt overskrivning fra webpanelet
+
+`TestBackupCatalogOrganizationAccess` bruger PostgreSQL, Redis og to testagenter med mTLS på gamer-PC’en. Prøven binder overskrivningen til den valgte destinations-VM og revision, afviser manglende godkendelse, en forældet revision, andre organisationer og konti uden ret til at slette VM-diske. Den afviser parallel overskrivning af samme VM og genoptager en uafklaret opgave med samme id. Resultatet refererer til den oprindelige VM.
+
+`tests/vm-network-browser.cjs` afprøver valg af destinations-VM, forkert VM-navn, afvisning og fornyet godkendelse ved en ændret revision samt genoptagelse af opgaven i Chromium med simuleret API på dansk desktop og engelsk mobil.
+
+På en disponibel KVM-vært installeret fra dev.148 åbnede Chromium det faktiske webpanel på gamer-PC’en. Prøven valgte den eksisterende VM, bekræftede navnet og fulgte gendannelsesopgaven gennem management, den installerede agent og systemd. QEMU sammenlignede den erstattede systemdisk og datadisk med kilden. Efter fjernelse af jobbets værtskvittering og frakobling af backupmålet genskabte samme job kvitteringen med den oprindelige VM og samme diskinode. Den gendannede VM startede og svarede via serieporten.
+
 ### Godkendt overskrivning fra værtskonsollen
 
 Kør `go test -run '^TestBackupReplacementRecoversPublication$' -v ./compute-engine` på Linux. Prøven afbryder tilstandsforløbet før og efter mappeudvekslingen, efter lagring af den nye konfiguration og efter oprydning. Den bekræfter opstartsspærringen før genoptagelse og kontrollerer den publicerede mappe, diskdata og frigivelsen bagefter. En forkert stagingmappe efterlader den oprindelige disk intakt og bevarer spærringen.

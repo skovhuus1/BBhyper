@@ -1856,10 +1856,11 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; portGroups: { vlan: number; name: string; generation: string }[];
+type ReplacementVM = { id: string; name: string; revision: string };
+type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; canReplace?: boolean; replacementVms?: ReplacementVM[]; portGroups: { vlan: number; name: string; generation: string }[];
   zfsPools?: { guid: string; name: string }[] };
 type RestoreSelection = { vlan: number; generation: string };
-type RestoreSubmission = { id: string; manifestSha256: string; name: string; offsite?: boolean; networkVlan?: number; networkGeneration?: string;
+type RestoreSubmission = { id: string; manifestSha256: string; name?: string; replaceVmId?: string; replaceRevision?: string; confirmName?: string; offsite?: boolean; networkVlan?: number; networkGeneration?: string;
   zfsPoolGuid?: string;
   additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
 
@@ -1876,12 +1877,14 @@ function BackupRestore({ pointId, repository, digest, host, hosts, originalName,
   const [repositoryId, setRepositoryId] = useState("");
   const [showRegistration, setShowRegistration] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
+  const [targetRevision, setTargetRevision] = useState(0);
+  const refreshTarget = () => setTargetRevision(current => current + 1);
   const otherHost = hostId !== host.id;
   const destination = otherHost ? hosts.find(item => item.id === hostId && item.vmRestoreAvailable) : host;
   const destinationPath = destination ? "/hosts/" + destination.id + "/backup-repositories" : "";
   const eligible = hosts.filter(item => item.id !== host.id && item.vmRestoreAvailable);
   const catalog = useBackupRead<Catalog>(otherHost ? destinationPath : "", revision + catalogRevision);
-  const target = useBackupRead<RestoreTarget>(canRestore && destination ? "/hosts/" + destination.id + "/backup-restore-target" : "", revision);
+  const target = useBackupRead<RestoreTarget>(canRestore && destination ? "/hosts/" + destination.id + "/backup-restore-target" : "", revision + targetRevision);
   const registered = catalog?.data?.repositories ?? [];
   const repositories = registered.filter(item => item.available);
   const sameRepository = registered.find(item => item.id === repository.id && item.kind === repository.kind);
@@ -1891,9 +1894,10 @@ function BackupRestore({ pointId, repository, digest, host, hosts, originalName,
   const canRegister = needsRegistration && target?.data?.available === true && target.data.offsite === true && canManageRepositories && !!csrf;
   const registering = showRegistration && canRegister;
   const path = destination && selected ? destinationPath + "/" + selected.id + "/points/" + pointId + "/restores" : "";
-  return <section className="surface" aria-label={t("Gendan som ny VM", "Restore as new VM")}>
+  const heading = target?.data?.canReplace ? t("Gendan virtuel maskine", "Restore virtual machine") : t("Gendan som ny VM", "Restore as new VM");
+  return <section className="surface" aria-label={heading}>
     <header className="section-heading">
-      <h2>{t("Gendan som ny VM", "Restore as new VM")}</h2><span>{destination?.name ?? host.name}</span>
+      <h2>{heading}</h2><span>{destination?.name ?? host.name}</span>
     </header>
     {canRestore && <div className="filters">
       {eligible.length > 0 || otherHost ? <label>{t("Destinationsvært", "Destination host")}
@@ -1936,18 +1940,22 @@ function BackupRestore({ pointId, repository, digest, host, hosts, originalName,
         "Use Verify backup to see additional network adapters. Adapters without a selection are restored disconnected.")}
     </p>}
     {destination && selected && !registering && <BackupRestoreForm key={path} path={path} digest={digest} offsite={!!selected.kind}
-      originalName={originalName} sourceAdapters={sourceAdapters} target={target} date={date} csrf={csrf} canRestore={canRestore} t={t} />}
+      originalName={originalName} sourceAdapters={sourceAdapters} target={target} date={date} csrf={csrf} canRestore={canRestore}
+      refreshTarget={refreshTarget} t={t} />}
   </section>;
 }
 
-function BackupRestoreForm({ path, digest, target, offsite, originalName, sourceAdapters = [], date, csrf, canRestore, t }: {
+function BackupRestoreForm({ path, digest, target, offsite, originalName, sourceAdapters = [], date, csrf, canRestore, refreshTarget, t }: {
   path: string; digest: string; target?: Reading<RestoreTarget>; originalName?: string;
   offsite: boolean;
   sourceAdapters?: PointNetworkAdapter[];
-  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; t: Translate;
+  date: Intl.DateTimeFormat; csrf?: string; canRestore: boolean; refreshTarget: () => void; t: Translate;
 }) {
   const { jobs, setJobs, failure } = useBackupHistory<BackupRestoreJob>(path);
   const [name, setName] = useState("");
+  const [replace, setReplace] = useState(false);
+  const [selection, setSelection] = useState<ReplacementVM>();
+  const [confirmName, setConfirmName] = useState("");
   const [primaryNetwork, setPrimaryNetwork] = useState<RestoreSelection>();
   const [pool, setPool] = useState("");
   const [adapterSelections, setAdapterSelections] = useState<Record<number, RestoreSelection | undefined>>({});
@@ -1956,15 +1964,25 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
   const request = useRef<RestoreSubmission | null>(null);
   const portGroups = target?.data?.portGroups ?? [];
   const pools = target?.data?.zfsPools ?? [];
-  const stalePool = pool !== "" && !pools.some(candidate => candidate.guid === pool);
+  const candidates = target?.data?.replacementVms ?? [];
+  const replacement = candidates.find(vm => vm.id === selection?.id && vm.revision === selection.revision);
+  const staleVM = !!selection && !replacement;
+  const stalePool = !replace && pool !== "" && !pools.some(candidate => candidate.guid === pool);
   const canMapAdapters = target?.data?.networkMapping === true;
   const groupForValue = (value: string) => portGroups.find(group => restoreNetworkValue(group) === value);
   const isStale = (selection?: RestoreSelection) => !!selection && !groupForValue(restoreNetworkValue(selection));
   const staleSelection = isStale(primaryNetwork) || sourceAdapters.some(({ slot }) => isStale(adapterSelections[slot]));
   const available = target?.data?.available && (!offsite || target.data.offsite === true);
   const valid = available && (sourceAdapters.length === 0 || canMapAdapters) &&
-    !staleSelection && !stalePool && new TextEncoder().encode(name.trim()).length <= 160;
-  const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
+    !staleSelection && !stalePool && (replace
+      ? target?.data?.canReplace === true && !!replacement && confirmName.trim() === replacement.name
+      : new TextEncoder().encode(name.trim()).length <= 160);
+  const running = jobs?.some(job => {
+    const active = ["queued", "running", "retrying"].includes(job.status);
+    return replace
+      ? job.request.replaceVmId === selection?.id && (active || job.status === "recovery_required")
+      : !job.request.replaceVmId && job.request.manifestSha256 === digest && active;
+  });
 
   function change() {
     request.current = null;
@@ -1974,8 +1992,9 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !valid) return;
-    const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, name: name.trim(), offsite: offsite || undefined,
-      zfsPoolGuid: pool || undefined,
+    const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, offsite: offsite || undefined,
+      ...(replace && replacement ? {replaceVmId: replacement.id, replaceRevision: replacement.revision, confirmName: confirmName.trim()}
+        : {name: name.trim(), zfsPoolGuid: pool || undefined}),
       networkVlan: primaryNetwork?.vlan, networkGeneration: primaryNetwork?.generation,
       additionalNetworks: canMapAdapters && sourceAdapters.length ? sourceAdapters.map(({ slot }) => ({
         slot, vlan: adapterSelections[slot]?.vlan ?? 0, generation: adapterSelections[slot]?.generation,
@@ -1988,9 +2007,26 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
       request.current = null;
       setJobs(previous => [restored, ...(previous ?? []).filter(job => job.id !== restored.id)].slice(0, 20));
     } catch (error) {
-      if (error instanceof RequestError && error.status < 500) request.current = null;
+      if (error instanceof RequestError && error.status < 500) {
+        request.current = null;
+        if (replace) { setConfirmName(""); refreshTarget(); }
+      }
       setSubmitError(error);
     } finally { setBusy(false); }
+  }
+
+  async function resume(job: BackupRestoreJob) {
+    if (busy) return;
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      await api("/jobs/" + job.id + "/resume-backup-replacement", "POST", {}, csrf);
+      setJobs(previous => previous?.map(item => item.id === job.id ? {...item, status: "queued", errorCode: undefined} : item));
+    } catch (error) {
+      setSubmitError(error);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const networkOptions = (selection?: RestoreSelection) => <>
@@ -2001,11 +2037,43 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
 
   return <>
     {canRestore && available && <form className="filters" onSubmit={submit}>
-      <label>{t("VM-navn", "VM name")}
+      {(target?.data?.canReplace || replace) && <label>{t("Gendannelsestype", "Restore type")}
+        <select value={replace ? "replace" : "new"} disabled={busy} onChange={event => {
+          setReplace(event.target.value === "replace"); setSelection(undefined); setConfirmName(""); change();
+        }}>
+          <option value="new">{t("Gendan som ny VM", "Restore as new VM")}</option>
+          <option value="replace" disabled={!target?.data?.canReplace}>{t("Overskriv eksisterende VM", "Replace existing VM")}</option>
+        </select>
+      </label>}
+      {replace ? <>
+        <label>{t("Destinations-VM", "Destination VM")}
+          <select aria-label={t("Destinations-VM", "Destination VM")} value={selection ? selection.id + "/" + selection.revision : ""} disabled={busy} onChange={event => {
+            setSelection(candidates.find(vm => vm.id + "/" + vm.revision === event.target.value));
+            setConfirmName(""); change();
+          }}>
+            <option value="">{t("Vælg en stoppet VM", "Select a stopped VM")}</option>
+            {staleVM && <option value={selection.id + "/" + selection.revision} disabled>{t("VM’en er ændret", "VM has changed")}</option>}
+            {candidates.map(vm => <option key={vm.id} value={vm.id + "/" + vm.revision}>{vm.name} · {vm.id}</option>)}
+          </select>
+        </label>
+        <button type="button" className="secondary" disabled={busy} onClick={() => {setConfirmName(""); change(); refreshTarget();}}>
+          {t("Opdatér destination", "Refresh destination")}
+        </button>
+        {!candidates.length && <p className="field-note">
+          {t("Stop en VM med lokale QCOW2-diske, og opdatér destinationen.", "Stop a VM with local QCOW2 disks, then refresh the destination.")}
+        </p>}
+        {staleVM && <p className="error" role="alert">{t("Vælg destinations-VM’en igen.", "Select the destination VM again.")}</p>}
+        {replacement && <label>{t("Bekræft VM-navn", "Confirm VM name")}
+          <input aria-label={t("Bekræft VM-navn", "Confirm VM name")} value={confirmName} disabled={busy} maxLength={160} autoComplete="off"
+            onChange={event => { setConfirmName(event.target.value); change(); }} />
+          <small>{t("Skriv navnet på den valgte VM. Gendannelsen erstatter dens diske og konfiguration.",
+            "Type the selected VM name. The restore replaces its disks and configuration.")}</small>
+        </label>}
+      </> : <label>{t("VM-navn", "VM name")}
         <input aria-label={t("VM-navn", "VM name")} value={name} placeholder={originalName} maxLength={160} disabled={busy}
           onChange={event => { setName(event.target.value); change(); }} />
-      </label>
-      {(pools.length > 0 || pool) && <label>{t("Lager til systemdisk", "System disk storage")}
+      </label>}
+      {!replace && (pools.length > 0 || pool) && <label>{t("Lager til systemdisk", "System disk storage")}
         <select value={pool} disabled={busy} onChange={event => { setPool(event.target.value); change(); }}>
           <option value="">{t("Lokal QCOW2", "Local QCOW2")}</option>
           {stalePool && <option value={pool} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
@@ -2039,7 +2107,9 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
       </fieldset>}
       {staleSelection && <p className="error" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
       {stalePool && <p className="error" role="alert">{t("Vælg lager til systemdisken igen.", "Select the system disk storage again.")}</p>}
-      <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>{t("Gendan VM", "Restore VM")}</button>
+      <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>
+        {replace ? t("Overskriv og gendan", "Replace and restore") : t("Gendan VM", "Restore VM")}
+      </button>
     </form>}
     {canRestore && !target && <p className="empty" role="status">{t("Henter lager og netværk på destinationsværten…", "Loading storage and networks on the destination host…")}</p>}
     {target?.data && !available && <p className="empty">{offsite && target.data.available
@@ -2058,7 +2128,12 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
           job.result ? <>{job.result.vmName} · <code>{job.result.vmId}</code>
             {job.result.zfsPoolGuid && <> · OpenZFS · {pools.find(candidate => candidate.guid === job.result?.zfsPoolGuid)?.name ?? job.result.zfsPoolGuid}</>}</> :
-          job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
+          job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}
+          {job.request.replaceVmId && job.status === "recovery_required" && target?.data?.canReplace &&
+            <button type="button" className="secondary" disabled={busy || !csrf} onClick={() => void resume(job)}>
+              {t("Genoptag gendannelse", "Resume restore")}
+            </button>}
+        </td>
       </tr>)}</tbody>
     </table></div>}
   </>;

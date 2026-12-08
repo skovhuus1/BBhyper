@@ -197,6 +197,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			(job.Kind == RetainBackups && reason == "backup_retention_unknown") ||
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
+			(job.Kind == RestoreBackup && reason == backupReplacementUnconfirmed) ||
 			(job.Kind == RestartHost && reason == "host_restart_unconfirmed") ||
 			(job.Kind == CreateSharedPortGroup && reason == sharedPortGroupConflict) {
 			status = "recovery_required"
@@ -302,7 +303,7 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		return s.runFilesystemSnapshotRestore(ctx, job, lease)
 	}
 	if job.Kind == RestoreBackup {
-		return s.runBackupRestore(ctx, job)
+		return s.runBackupRestore(ctx, job, lease)
 	}
 	if job.Kind == RestoreBackupDisk {
 		return s.runBackupDiskRestore(ctx, job)
@@ -656,7 +657,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_snapshot_restore", filesystemRestorePermission, filesystemRestoreUnconfirmed:
 			return input.Code, false
-		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout":
+		case "invalid_backup_restore", "backup_restore_unavailable", "backup_restore_timeout", backupReplacementPermission, backupReplacementUnconfirmed:
 			return input.Code, false
 		case "invalid_backup_disk_restore", "backup_disk_restore_unavailable":
 			return input.Code, false

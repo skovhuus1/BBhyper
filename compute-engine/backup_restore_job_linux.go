@@ -50,7 +50,7 @@ func RunBackupRestore(ctx context.Context, id string) error {
 			if input.Offsite {
 				return completeOffsiteVMRestore(ctx, id, input)
 			}
-			return vmRestoreResult(ctx, id, input), nil
+			return vmRestoreResult(ctx, id, input)
 		})
 }
 
@@ -58,17 +58,56 @@ func restoreResultValid(id string, input backup.RestoreRequest, status backup.Re
 	return status.State != "pending" && status.Valid(id, input)
 }
 
-func vmRestoreResult(ctx context.Context, id string, input backup.RestoreRequest) backup.RestoreStatus {
+func vmRestoreResult(ctx context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 	vm, err := restoreRegisteredBackup(ctx, id, input)
 	if err != nil {
-		return backup.RestoreStatus{State: "failed", ErrorCode: backupRestoreError(err)}
+		if backupRestoreWorkArmed(id, input) {
+			return backup.RestoreStatus{}, err
+		}
+		return backup.RestoreStatus{State: "failed", ErrorCode: backupRestoreError(err)}, nil
 	}
 	receipt := backup.RestoreReceipt{RestoreRequest: input, VMID: vm.ID, VMName: strings.TrimSpace(vm.Name),
 		RestoredAt: time.Now().UTC(), VirtualBytes: vm.SystemDiskBytes()}
-	return backup.RestoreStatus{State: "completed", Receipt: &receipt}
+	return backup.RestoreStatus{State: "completed", Receipt: &receipt}, nil
+}
+
+func hostBackupRestoreOptions(id string, input backup.RestoreRequest) BackupRestoreOptions {
+	return BackupRestoreOptions{VMID: input.Destination(id), Name: input.Name,
+		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
+		ZFSPoolGUID: input.ZFSPoolGUID, ReplaceRevision: input.ReplaceRevision, ConfirmName: input.ConfirmName}
+}
+
+// Matching durable state lets a poll reconcile this exact request without the
+// source backup after the verified VM state has already been staged.
+func backupRestoreWorkArmed(id string, input backup.RestoreRequest) bool {
+	if input.VMID == "" {
+		return false
+	}
+	request, err := backupReplacementIdentity(hostBackupRestoreOptions(id, input), input.ManifestSHA256)
+	if err != nil {
+		return false
+	}
+	for _, name := range []string{backupReplacementName(input.VMID), completedBackupReplacementName(input.VMID)} {
+		var journal backupReplacement
+		if readPrivateJobRecord(DefinitionsDir, name, &journal) == nil && journal.Request == request {
+			return true
+		}
+	}
+	return false
 }
 
 func restoreRegisteredBackup(ctx context.Context, id string, input backup.RestoreRequest) (Definition, error) {
+	options := hostBackupRestoreOptions(id, input)
+	if input.VMID != "" {
+		request, err := backupReplacementIdentity(options, input.ManifestSHA256)
+		if err != nil {
+			return Definition{}, err
+		}
+		vm, err := resumeBackupReplacement(ctx, input.VMID, input.ReplaceRevision, request)
+		if !errors.Is(err, os.ErrNotExist) {
+			return vm, err
+		}
+	}
 	var repository *backup.Repository
 	var err error
 	if input.Offsite {
@@ -88,16 +127,21 @@ func restoreRegisteredBackup(ctx context.Context, id string, input backup.Restor
 	if point.SHA256 != input.ManifestSHA256 {
 		return Definition{}, backup.ErrIntegrity
 	}
-	if point.Manifest.VMID == id {
-		return Definition{}, ErrBackupJobConflict
-	}
-	return RestoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: id, Name: input.Name,
-		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
-		ZFSPoolGUID: input.ZFSPoolGUID})
+	return RestoreLocalVMBackup(ctx, point, options)
 }
 
 func backupRestoreError(err error) string {
 	switch {
+	case errors.Is(err, errBackupTargetChanged):
+		return "backup_restore_target_changed"
+	case errors.Is(err, ErrPowerState):
+		return "backup_restore_target_running"
+	case errors.Is(err, errBackupTargetProtected):
+		return "backup_restore_target_protected"
+	case errors.Is(err, errBackupTargetLayout):
+		return "backup_restore_target_unsupported"
+	case errors.Is(err, ErrVMBackupReplacementInProgress):
+		return "backup_restore_replacement_in_progress"
 	case errors.Is(err, backup.ErrIntegrity):
 		return "backup_catalog_integrity"
 	case errors.Is(err, backup.ErrSFTPHostKey):

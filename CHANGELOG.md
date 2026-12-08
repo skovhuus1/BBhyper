@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.
+
 ## 0.1.0-dev.150
 
 - Forsiden og værtsoversigten samler værtsstatus, ressourceforbrug, VM’er og seneste opgaver. Inventartræet grupperer VM’er og containere pr. vært.

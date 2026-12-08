@@ -98,7 +98,7 @@ jobs:
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest.iso
           sudo env BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
 
-  native-installation:
+  native-image:
     needs: native-binaries
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -160,9 +160,57 @@ jobs:
         run: |
           bash packaging/verify-development-release.sh .bbhyper-build/appliance .bbhyper-build/image "$BBHYPER_VERSION" "$BBHYPER_RELEASE_CHANNEL"
           (cd .bbhyper-build/image && sha256sum --check SHA256SUMS)
+      - id: image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: >-
+            ${{ inputs.version != '' && format('BBHyper-amd64-release-{0}', inputs.version) ||
+            github.event_name == 'push' && 'BBHyper-amd64-development' ||
+            format('BBHyper-native-test-image-{0}-{1}', github.run_id, github.run_attempt) }}
+          path: .bbhyper-build/image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ inputs.version != '' && 14 || github.event_name == 'push' && 3 || 1 }}
+
+  native-installation:
+    name: ${{ matrix.job }}
+    needs: [native-binaries, native-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [native-installation, native-iso-probes, native-raid]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.native-image.outputs.artifact-id }}
+          path: .bbhyper-build/image
+          merge-multiple: true
+      - name: Kontrollér det byggede image
+        working-directory: .bbhyper-build/image
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: matrix.job != 'native-raid'
+        with:
+          artifact-ids: ${{ needs.native-binaries.outputs.artifact-id }}
+          path: .bbhyper-build/archive
+          merge-multiple: true
+      - name: Udpak og kontrollér appliance-binarier
+        if: matrix.job != 'native-raid'
+        run: >
+          bash tests/native-iso-artifacts.sh unpack .bbhyper-build/appliance
+          .bbhyper-build/archive "$GITHUB_SHA" "$BBHYPER_VERSION"
+      - name: Installér værktøjer til KVM og ISO
+        run: bash tests/native-iso-dependencies.sh
       - name: Start det byggede system uden netværk
+        if: matrix.job == 'native-iso-probes'
         run: sudo bash tests/iso_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso "$BBHYPER_VERSION"
       - name: Afprøv guidet optisk opstart gennem Redfish i BIOS og UEFI
+        if: matrix.job == 'native-iso-probes'
         run: |
           set -euo pipefail
           fixture=$(mktemp -d "$RUNNER_TEMP/redfish-fixture.XXXXXXXX")
@@ -177,12 +225,15 @@ jobs:
               "$image/release-manifest.json" "$fixture/manifest.sig" "$fixture/public.pem" "$firmware"
           done
       - name: Afprøv rollevalg og registreringstekst på dansk og engelsk
+        if: matrix.job == 'native-iso-probes'
         run: sudo /usr/bin/python3 tests/installer-role-probe.py .bbhyper-build/image/BBHyper-amd64.iso
       - name: Byg og afprøv grafisk gæst med appliance-kernen
+        if: matrix.job == 'native-iso-probes'
         run: |
           sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest-debian.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_GUEST_ACPI=1 BBHYPER_TEST_DISK_RESIZE=1 BBHYPER_TEST_GRAPHICAL_ISO="$PWD/.bbhyper-build/console-guest-debian.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeGraphicalGuest$'
       - name: Afprøv nested KVM på kompatible runners
+        if: matrix.job == 'native-iso-probes'
         run: |
           set -euo pipefail
           if grep -qw vmx /proc/cpuinfo; then
@@ -200,27 +251,33 @@ jobs:
           sudo env BBHYPER_TEST_NESTED=1 bash tests/build-console-guest.sh .bbhyper-build/nested-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_NESTED_ISO="$PWD/.bbhyper-build/nested-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeNestedVirtualization$'
       - name: Mål diskens I/O-grænser og tynde allokering i en kørende Linux-gæst
+        if: matrix.job == 'native-iso-probes'
         run: |
           sudo env BBHYPER_TEST_DISK_LIMITS=1 bash tests/build-console-guest.sh .bbhyper-build/disk-io-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_DISK_IO_ISO="$PWD/.bbhyper-build/disk-io-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(DiskLimits|ThinSystemDisk)$'
       - name: Sænk og hæv RAM i en kørende KVM-gæst
+        if: matrix.job == 'native-iso-probes'
         run: |
           sudo env BBHYPER_TEST_MEMORY_BALLOON=1 bash tests/build-console-guest.sh .bbhyper-build/balloon-guest.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_MEMORY_BALLOON_ISO="$PWD/.bbhyper-build/balloon-guest.iso" .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeMemoryBalloon$'
       - name: Tilføj vCPU og RAM under drift, og genstart med den gemte konfiguration
+        if: matrix.job == 'native-iso-probes'
         run: |
           sudo env BBHYPER_TEST_CPU_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/cpu-hotplug .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_CPU_HOTPLUG_KERNEL="$PWD/.bbhyper-build/cpu-hotplug/vmlinuz" \
             BBHYPER_TEST_CPU_HOTPLUG_INITRD="$PWD/.bbhyper-build/cpu-hotplug/guest.img" \
             .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVM(CPU|Memory)Hotplug$'
       - name: Tilføj vCPU, RAM, netkort og datadiske til én kørende Linux-gæst
+        if: matrix.job == 'native-iso-probes'
         run: |
           sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/data-disk .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_DATA_DISK_KERNEL="$PWD/.bbhyper-build/data-disk/vmlinuz" \
             BBHYPER_TEST_DATA_DISK_INITRD="$PWD/.bbhyper-build/data-disk/guest.img" \
             .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMDataDiskHotplug$'
       - name: Installér offline og genstart alle værtsroller
+        if: matrix.job == 'native-installation'
         run: |
+          sudo bash tests/build-console-guest.sh .bbhyper-build/console-guest-debian.iso .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/installed-hotplug.iso .bbhyper-build/image/BBHyper-amd64.iso
           minio="$PWD/.bbhyper-build/minio-s3-fixture"
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \
@@ -231,33 +288,29 @@ jobs:
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
             .bbhyper-build/console-guest-debian.iso "$minio" .bbhyper-build/installed-hotplug.iso
       - name: Start RAID 1 fra hvert systemmedlem
+        if: matrix.job == 'native-raid'
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both
-      - id: image
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' || inputs.version != ''
-        with:
-          name: ${{ inputs.version != '' && format('BBHyper-amd64-release-{0}', inputs.version) || 'BBHyper-amd64-development' }}
-          path: .bbhyper-build/image/
-          if-no-files-found: error
-          retention-days: ${{ inputs.version != '' && 14 || 3 }}
 
   native-iso:
-    needs: [native-qemu, native-installation]
+    needs: [native-image, native-qemu, native-installation]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
-      artifact-id: ${{ needs.native-installation.outputs.artifact-id }}
+      artifact-id: ${{ steps.verified.outputs.artifact-id }}
     steps:
-      - name: Kontrollér at begge native prøver bestod
+      - id: verified
+        name: Kontrollér at alle native prøver bestod
         env:
+          IMAGE_RESULT: ${{ needs.native-image.result }}
           QEMU_RESULT: ${{ needs.native-qemu.result }}
           INSTALLATION_RESULT: ${{ needs.native-installation.result }}
           EXPECT_IMAGE: ${{ github.event_name == 'push' || inputs.version != '' }}
-          IMAGE_ID: ${{ needs.native-installation.outputs.artifact-id }}
+          IMAGE_ID: ${{ needs.native-image.outputs.artifact-id }}
         run: |
-          printf 'QEMU: %s\nInstallation: %s\n' "$QEMU_RESULT" "$INSTALLATION_RESULT"
-          test "$QEMU_RESULT" = success && test "$INSTALLATION_RESULT" = success || exit 1
+          printf 'Image: %s\nQEMU: %s\nInstallation, probes and RAID: %s\n' "$IMAGE_RESULT" "$QEMU_RESULT" "$INSTALLATION_RESULT"
+          test "$IMAGE_RESULT" = success && test "$QEMU_RESULT" = success && test "$INSTALLATION_RESULT" = success || exit 1
           if [[ $EXPECT_IMAGE == true ]]; then
             [[ $IMAGE_ID =~ ^[0-9]+$ ]]
+            printf 'artifact-id=%s\n' "$IMAGE_ID" >> "$GITHUB_OUTPUT"
           fi

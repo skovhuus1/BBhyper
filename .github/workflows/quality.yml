@@ -172,6 +172,15 @@ jobs:
           (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 BBHYPER_TEST_ARCHIVED_QCOW2=1 BBHYPER_TEST_MULTIPLE_NICS=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNative(ZFSVMColdCopies|RecoveryDisksFromImportedZFS|RegisterArchivedZFSVM|RegisterArchivedQCOW2VM)$' -test.timeout 7m)
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
+      - name: Gendan blokbaseret backup til OpenZFS med begrænset lokal plads
+        run: |
+          disks=$(mktemp -d "$RUNNER_TEMP/restore-zfs.XXXXXXXX")
+          pool="bbh-restore-$GITHUB_RUN_ID"
+          truncate -s 4G "$disks/left.img" "$disks/right.img"
+          sudo zpool create -o cachefile=none -m none "$pool" mirror "$disks/left.img" "$disks/right.img"
+          trap 'sudo zpool destroy "$pool"' EXIT
+          sudo env BBHYPER_TEST_RESTORE_POOL="$pool" "$RUNNER_TEMP/compute-native.test" \
+            -test.v -test.run '^TestNativeChunkedRestoreToZFSWithLimitedLocalSpace$' -test.timeout 2m
       - name: Afprøv HA-overtagelse og opstartsreservation gennem systemd
         run: |
           version=v3.6.16

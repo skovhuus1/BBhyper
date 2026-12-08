@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/storage-engine"
 )
 
@@ -20,7 +21,8 @@ func VMRestoreZFSReady() bool {
 	return VMRestoreReady() && ZFSSystemDiskReady()
 }
 
-func stageRestoredVMVolume(ctx context.Context, vm Definition, request, stage, pool string, size uint64) (_ Definition, err error) {
+func stageRestoredVMVolume(ctx context.Context, point *backup.Point, vm Definition, request, stage, pool string, direct bool) (_ Definition, err error) {
+	size := point.Manifest.VirtualBytes
 	vm.DiskGiB = size >> 30
 	if size != vm.DiskGiB<<30 || !ValidDiskGiB(vm.DiskGiB) {
 		return Definition{}, errRestoreVolumeSize
@@ -41,11 +43,7 @@ func stageRestoredVMVolume(ctx context.Context, vm Definition, request, stage, p
 	if err := vm.Validate(); err != nil {
 		return Definition{}, err
 	}
-	path := filepath.Join(stage, "disk.qcow2")
-	if err := populateRestoreVolume(ctx, volume, vm.ID, path); err != nil {
-		return Definition{}, err
-	}
-	if err := os.Remove(path); err != nil {
+	if err := writeRestoreSystemVolume(ctx, point, volume, vm.ID, stage, direct); err != nil {
 		return Definition{}, err
 	}
 	if err := writePrivateJobRecord(stage, restoreVolumeReceipt, vm); err != nil {
@@ -54,13 +52,26 @@ func stageRestoredVMVolume(ctx context.Context, vm Definition, request, stage, p
 	return vm, SyncDefinitions(stage)
 }
 
-func populateRestoreVolume(ctx context.Context, volume storage.VMVolume, vmID, path string) error {
+func writeRestoreSystemVolume(ctx context.Context, point *backup.Point, volume storage.VMVolume, vmID, stage string, direct bool) error {
 	disk, err := storage.OpenVMVolumeDevice(ctx, vmID, volume.Ref, volume.SizeBytes)
 	if err != nil {
 		return err
 	}
 	defer disk.Close()
-	return populateVerifiedRestoreVolume(ctx, disk, volume.SizeBytes, path)
+	if direct {
+		if err := lockZFSSystemDisk(ctx, disk); err != nil {
+			return err
+		}
+		if err := point.RestoreChunkedDisk(ctx, disk); err != nil {
+			return err
+		}
+		return storage.CheckVMVolumeDevice(disk, volume.SizeBytes)
+	}
+	path := filepath.Join(stage, backup.DiskName)
+	if err := populateVerifiedRestoreVolume(ctx, disk, volume.SizeBytes, path); err != nil {
+		return err
+	}
+	return os.Remove(path)
 }
 
 func populateVerifiedRestoreVolume(ctx context.Context, disk *os.File, size uint64, path string) error {

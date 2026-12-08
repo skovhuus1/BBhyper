@@ -317,6 +317,8 @@ Prøven på gamer-PC’en brugte to disponible Debian 13/KVM-værter installeret
 
 Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypterede kopi og returnerede det eksisterende VM-id og volumen-GUID med samme diskindhold. Et separat kald til `bbhyper-compute backup restore --zfs-pool-guid` gendannede fra det lokale repository. Gentagelse med samme indstillinger bevarede volumenet, og et ændret navn med samme VM-id blev afvist. Browserregressionen afprøvede lagerlisten og den indsendte pulje på dansk desktop og engelsk mobil.
 
+`TestNativeChunkedRestoreToZFSWithLimitedLocalSpace` gendanner en blokbaseret systemdisk på 1 GiB med 80 MiB ukomprimerbare data. Værtens VM-state ligger på en tmpfs med 64 MiB. Prøven fjerner sidste backupblok og bekræfter, at en afbrudt gendannelse rydder det klargjorte volumen før registrering. Efter blokken er lagt tilbage, sammenligner QEMU hele volumenet med RAW-kilden, og et genforsøg bruger samme volumen-GUID. Prøven bestod på en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en. Sæt `BBHYPER_TEST_RESTORE_POOL` til navnet på den skrivbare pulje på testværten ved gentagelse. `TestChunkedDiskBackup` kontrollerer også gendannelse over eksisterende bytes, herunder nulblokke, og afviser en manglende blok.
+
 Lagerplaceringen gælder systemdisken. Valg af andet lager til datadiske afventer.
 
 ### Godkendt overskrivning fra webpanelet

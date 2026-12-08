@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Blokbaserede backups skriver systemdisken direkte til den valgte OpenZFS-pulje, når du gendanner som ny VM. Det sparer plads på værtens lokale lager.
 - Vælg en OpenZFS-pulje til systemdisken, når en lokal eller krypteret ekstern backup gendannes som en ny VM.
 - Overskriv en stoppet VM med lokale QCOW2-diske eller en OpenZFS-systemdisk fra gendannelsesguiden eller værtskonsollen. OpenZFS klargør et nyt volumen på samme pulje. En afbrudt udskiftning kan genoptages fra opgaven.
 

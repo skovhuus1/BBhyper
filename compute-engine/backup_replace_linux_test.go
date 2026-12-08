@@ -39,7 +39,7 @@ func TestBackupReplacementRecoversPublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			request := strings.Repeat("a", 64)
-			replacement, err := stageImportedDisk(ctx, target, request, stage, "", func(path string) (DiskConversion, error) {
+			replacement, err := stageImportedDisk(target, request, stage, func(path string) (DiskConversion, error) {
 				return DiskConversion{SourceFormat: "raw", VirtualBytes: 1 << 30}, os.WriteFile(disk(path), []byte("restored system"), 0600)
 			})
 			if err != nil {

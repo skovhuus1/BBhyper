@@ -333,7 +333,7 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 		if current.ZFSVolume.Valid() {
 			machine, err = stageBackupReplacementVolume(ctx, vm, current, request, stage, build)
 		} else {
-			machine, err = stageImportedDisk(ctx, vm, request, stage, "", build)
+			machine, err = stageImportedDisk(vm, request, stage, build)
 		}
 		if err != nil {
 			return err

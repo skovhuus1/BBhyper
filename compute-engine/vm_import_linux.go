@@ -106,10 +106,12 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 }
 
 func provisionVMWithDisk(ctx context.Context, vm Definition, request, definitions, state, groups string, build func(string) (DiskConversion, error)) (Definition, error) {
-	return provisionVMWithPool(ctx, vm, request, definitions, state, groups, "", build)
+	return provisionVMState(ctx, vm, request, definitions, state, groups, "", func(stage string) (Definition, error) {
+		return stageImportedDisk(vm, request, stage, build)
+	})
 }
 
-func provisionVMWithPool(ctx context.Context, vm Definition, request, definitions, state, groups, pool string, build func(string) (DiskConversion, error)) (Definition, error) {
+func provisionVMState(ctx context.Context, vm Definition, request, definitions, state, groups, pool string, build func(string) (Definition, error)) (Definition, error) {
 	private := filepath.Join(state, "private")
 	if err := os.Mkdir(private, 0700); err == nil {
 		if err := SyncDefinitions(state); err != nil {
@@ -140,7 +142,7 @@ func provisionVMWithPool(ctx context.Context, vm Definition, request, definition
 		publishedState := false
 		if !layout.Directory {
 			prepared = stage
-			staged, stageErr := stageImportedDisk(ctx, vm, request, stage, pool, build)
+			staged, stageErr := build(stage)
 			if stageErr != nil {
 				return stageErr
 			}
@@ -254,14 +256,11 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 	return existing, SyncDefinitions(definitions)
 }
 
-func stageImportedDisk(ctx context.Context, vm Definition, request, stage, pool string, build func(string) (DiskConversion, error)) (Definition, error) {
+func stageImportedDisk(vm Definition, request, stage string, build func(string) (DiskConversion, error)) (Definition, error) {
 	return stageVMState(stage, func() (Definition, error) {
 		disk, err := build(stage)
 		if err != nil {
 			return Definition{}, err
-		}
-		if pool != "" {
-			return stageRestoredVMVolume(ctx, vm, request, stage, pool, disk.VirtualBytes)
 		}
 		return recordImportedDisk(vm, request, stage, disk)
 	})

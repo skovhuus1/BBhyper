@@ -86,6 +86,8 @@ async function check(browser, language, width) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    let activeBackupMount = false;
+    const mountedPath = "/run/bbhyper-backup-mount-01234567-aaaa-bbbb-cccc-89abcdef0123/disk";
     await context.route(origin + "/**", async route => {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
@@ -190,7 +192,7 @@ async function check(browser, language, width) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
-      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, diskRestoreAvailable: true,
+      if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, mountAvailable: true, diskRestoreAvailable: true,
         diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true,
         offsiteFileRecoveryAvailable: true, vmRestoreAvailable: true },
       { id: "dr-host", name: "Recovery host", datacenter: "Disaster recovery", vmRestoreAvailable: true }]);
@@ -315,6 +317,24 @@ async function check(browser, language, width) {
       if (pathname === pointList) return reply({ points: [{ id: "lab-point", vmName: "Backup VM",
         createdAt: "2026-02-01T10:00:00Z", virtualBytes: 2 ** 32, manifestSha256: gen("a"), readable: true,
         dataDisks: [{ id: dataDiskID, slot: 2, sizeGiB: 8 }] }] });
+      if (pathname === pointPath + "/mount") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.ok(canReadRecoveryDisks);
+        const input = request.postDataJSON();
+        if (input.action === "start") {
+          assert.deepEqual(input, { action: "start", manifestSha256: gen("a"), diskId: dataDiskID, device: "/dev/sda1" });
+          activeBackupMount = true;
+          return reply({ state: "preparing" });
+        }
+        assert.ok(["status", "stop"].includes(input.action));
+        assert.deepEqual(Object.keys(input), ["action"]);
+        if (input.action === "stop") {
+          activeBackupMount = false;
+          return reply({ state: "stopping" });
+        }
+        return reply(activeBackupMount ? { state: "mounted", device: "/dev/sda1", diskId: dataDiskID, mountpoint: mountedPath } : { state: "idle" });
+      }
       if (pathname === pointPath + "/files" || pathname === pointPath + "/file-export") {
         assert.equal(request.method(), "POST");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
@@ -790,6 +810,21 @@ async function check(browser, language, width) {
     assert.deepEqual(exportedBackupDisks, [undefined, dataDiskID]);
     await backupFiles.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
     assert.equal(await browseBackup.evaluate(button => button === document.activeElement), true);
+    await browseBackup.press("Enter");
+    await diskSelect.selectOption(dataDiskID);
+    const mountButton = backupFiles.getByRole("button", { name: t("Montér skrivebeskyttet", "Mount read-only"), exact: true });
+    await mountButton.click();
+    await backupPoints.getByText(mountedPath, { exact: true }).waitFor();
+    assert.equal(await mountButton.isDisabled(), true);
+    await page.reload();
+    await openPoint();
+    await browseBackup.press("Enter");
+    await backupPoints.getByText(mountedPath, { exact: true }).waitFor();
+    await backupPoints.getByRole("button", { name: t("Afmontér backupdisk", "Unmount backup disk"), exact: true }).click();
+    await backupPoints.getByText(mountedPath, { exact: true }).waitFor({ state: "hidden" });
+    assert.equal(activeBackupMount, false);
+    await backupFiles.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
+    console.log("BBHYPER_BACKUP_MOUNT_PANEL_OK", language, width);
 
     const diskRestoreButton = backupPoints.getByRole("button", { name: t("Gendan disk", "Restore disk"), exact: true });
     await diskRestoreButton.press("Enter");

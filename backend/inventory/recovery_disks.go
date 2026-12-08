@@ -54,3 +54,13 @@ func (s *Service) BrowseRecoveryDisk(ctx context.Context, organizationID, hostID
 	defer client.Close()
 	return client.BrowseRecoveryDisk(ctx, agentID, query)
 }
+
+func (s *Service) BackupMount(ctx context.Context, organization, host string,
+	operation compute.BackupMountOperation) (compute.BackupMountStatus, error) {
+	client, agentID, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return compute.BackupMountStatus{}, err
+	}
+	defer client.Close()
+	return client.BackupMount(ctx, agentID, operation)
+}

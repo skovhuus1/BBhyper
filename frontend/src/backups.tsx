@@ -6,6 +6,7 @@ import { stateText } from "./vms";
 import { RepositorySetup, type RemoteBackupKind } from "./backup-repository-setup";
 import { NativeBackupNode } from "./native-backup-node";
 import RecoveryFileBrowser from "./recovery-file-browser";
+import { BackupMountDetails, useBackupMount } from "./backup-mount";
 
 type BackupHost = {
   id: string; name: string; datacenter: string; restoreCheckAvailable: boolean; restoreCheckScheduleAvailable: boolean;
@@ -13,6 +14,7 @@ type BackupHost = {
   retentionAvailable?: boolean;
   fileRecoveryAvailable?: boolean;
   offsiteFileRecoveryAvailable?: boolean;
+  mountAvailable?: boolean;
   vmRestoreAvailable?: boolean;
   diskRestoreAvailable?: boolean;
   diskRestoreStorageAvailable?: boolean;
@@ -236,7 +238,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
         key={pointURL + "/" + point.id + "/" + point.manifestSha256}
         pointPath={pointURL + "/" + point.id} name={point.vmName || point.vmId || point.id} manifestSha256={point.manifestSha256}
         systemBytes={point.virtualBytes} dataDisks={point.dataDisks} dataDiskMetadataInvalid={point.dataDiskMetadataInvalid} size={size}
-        available={!!host.fileRecoveryAvailable} csrf={csrf} t={t} />}
+        available={!!host.fileRecoveryAvailable} mountAvailable={!!host.mountAvailable} csrf={csrf} t={t} />}
       {canRestore && csrf && point?.manifestSha256 && host && <BackupDiskRestore
         key={"disk:" + pointURL + "/" + point.id + "/" + point.manifestSha256}
         path={pointURL + "/" + point.id + "/disk-restores"} point={point} digest={point.manifestSha256}
@@ -288,11 +290,12 @@ type BackupPointFileSelectionProps = {
   systemBytes?: number; dataDisks?: PointDataDisk[]; dataDiskMetadataInvalid?: boolean; size: (bytes?: number) => string;
 };
 
-function BackupPointFiles({ available, ...selection }: BackupPointFileSelectionProps & { available: boolean }) {
+function BackupPointFiles({ available, mountAvailable, ...selection }: BackupPointFileSelectionProps & { available: boolean; mountAvailable: boolean }) {
   const { t } = selection;
   const [open, setOpen] = useState(false);
   const [diskId, setDiskId] = useState("");
   const action = useRef<HTMLButtonElement>(null);
+  const mount = useBackupMount(selection.pointPath, selection.csrf, open && available && mountAvailable);
   if (!available) {
     return <p className="field-note">
       {t("Filgendannelse er ikke tilgængelig på værten. Kontrollér at den er online og opdateret.",
@@ -303,16 +306,21 @@ function BackupPointFiles({ available, ...selection }: BackupPointFileSelectionP
     <button ref={action} type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       {t("Gennemse filer", "Browse files")}
     </button>
-    {open && <BackupPointFileSelection {...selection} diskId={diskId} onDiskChange={setDiskId} onClose={() => {
-      setOpen(false);
-      action.current?.focus();
-    }} />}
+    {open && <>
+      {mountAvailable && <BackupMountDetails control={mount} dataDisks={selection.dataDisks} t={t} />}
+      <BackupPointFileSelection {...selection} diskId={diskId} onDiskChange={setDiskId} mount={mountAvailable ? mount : undefined}
+        onClose={() => {
+          setOpen(false);
+          action.current?.focus();
+        }} />
+    </>}
   </>;
 }
 
 function BackupPointFileSelection({ pointPath, name, manifestSha256, systemBytes, dataDisks, dataDiskMetadataInvalid, size,
-  offsiteStageId, csrf, t, diskId, onDiskChange, onClose, onStageExpired }: BackupPointFileSelectionProps & {
+  offsiteStageId, csrf, t, diskId, onDiskChange, onClose, onStageExpired, mount }: BackupPointFileSelectionProps & {
   diskId: string; onDiskChange: (id: string) => void; onClose: () => void; onStageExpired?: () => void;
+  mount?: ReturnType<typeof useBackupMount>;
 }) {
   return <>
     {!!dataDisks?.length && <div className="filters">
@@ -326,7 +334,10 @@ function BackupPointFileSelection({ pointPath, name, manifestSha256, systemBytes
       {t("Datadiskene kunne ikke bekræftes i backuppunktet.", "The data disks could not be verified in this recovery point.")}
     </p>}
     <RecoveryFileBrowser key={diskId} source={{pointPath, name, manifestSha256, diskId: diskId || undefined, offsiteStageId}}
-      csrf={csrf} canDownload t={t} onClose={onClose} onStageExpired={onStageExpired} />
+      csrf={csrf} canDownload t={t} onClose={onClose} onStageExpired={onStageExpired} mountAction={mount && {
+        disabled: !mount.canStart,
+        start: device => void mount.start({ device, manifestSha256, diskId: diskId || undefined, offsiteStageId }),
+      }} />
   </>;
 }
 
@@ -846,7 +857,7 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
         </label>
       </div>
       {valid && canRestore && csrf && <OffsiteBackupFiles key={"files:" + pointKey} pointPath={url} manifestSha256={sha256}
-        name={protocol + " · " + pointID} available={available && host.offsiteFileRecoveryAvailable === true}
+        name={protocol + " · " + pointID} available={available && host.offsiteFileRecoveryAvailable === true} mountAvailable={!!host.mountAvailable}
         date={date} size={size} csrf={csrf} t={t} openJob={openJob} />}
       {valid && canRestore && csrf && <BackupDiskRestore key={"disk:" + pointKey} path={url + "/disk-restores"}
         point={{id: pointID, readable: true}} digest={sha256} verificationPath={url + "/verifications"}
@@ -869,8 +880,8 @@ function OffsiteRecoveryPoint({ path, kind, available, canVerify, canCopy, canCh
   </>;
 }
 
-function OffsiteBackupFiles({ pointPath, manifestSha256, name, available, csrf, size, date, t, openJob }: {
-  pointPath: string; manifestSha256: string; name: string; available: boolean; csrf: string;
+function OffsiteBackupFiles({ pointPath, manifestSha256, name, available, mountAvailable, csrf, size, date, t, openJob }: {
+  pointPath: string; manifestSha256: string; name: string; available: boolean; mountAvailable: boolean; csrf: string;
   size: (bytes?: number) => string; date: Intl.DateTimeFormat; t: Translate; openJob?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -882,6 +893,7 @@ function OffsiteBackupFiles({ pointPath, manifestSha256, name, available, csrf, 
   const pending = useRef<string>(null);
   const path = pointPath + "/file-preparations";
   const { jobs, setJobs, failure } = useBackupHistory<BackupFilePreparationJob>(open && available ? path : "");
+  const mount = useBackupMount(pointPath, csrf, open && available && mountAvailable);
   const matching = jobs?.filter(job => job.request.manifestSha256 === manifestSha256);
   const running = matching?.find(job => ["queued", "running", "retrying"].includes(job.status));
   const latest = matching?.[0];
@@ -920,6 +932,7 @@ function OffsiteBackupFiles({ pointPath, manifestSha256, name, available, csrf, 
       {t("Gennemse filer", "Browse files")}
     </button>
     {open && <section aria-label={t("Filer fra offsite-backup", "Files from off-site backup")}>
+      {mountAvailable && <BackupMountDetails control={mount} dataDisks={ready?.disks.dataDisks} t={t} />}
       {!available && <p className="field-note">{errorText(new RequestError(409, "backup_file_preparation_unavailable"), t)}</p>}
       {available && <>
         {failure !== null && <p role="alert" className="error">{errorText(failure, t)}</p>}
@@ -944,7 +957,7 @@ function OffsiteBackupFiles({ pointPath, manifestSha256, name, available, csrf, 
           <BackupPointFileSelection key={ready.id} pointPath={pointPath} manifestSha256={manifestSha256} name={name}
             systemBytes={ready.disks.systemBytes} dataDisks={ready.disks.dataDisks} dataDiskMetadataInvalid={ready.disks.dataDiskMetadataInvalid}
             diskId={selectedDisk?.stage === ready.id ? selectedDisk.id : ""} onDiskChange={id => setSelectedDisk({stage: ready.id, id})}
-            offsiteStageId={ready.id} size={size} csrf={csrf} t={t} onStageExpired={markExpired} onClose={() => {
+            offsiteStageId={ready.id} size={size} csrf={csrf} t={t} onStageExpired={markExpired} mount={mountAvailable ? mount : undefined} onClose={() => {
               setOpen(false);
               button.current?.focus();
             }} />

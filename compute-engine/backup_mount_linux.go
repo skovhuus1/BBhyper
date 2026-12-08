@@ -24,17 +24,29 @@ var errBackupMountStopped = errors.New("backup mount stopped by request")
 // MountBackupDiskReadOnly exposes one filesystem for the lifetime of the caller.
 // Device discovery and parsing stay in the libguestfs appliance.
 func MountBackupDiskReadOnly(ctx context.Context, point *backup.Point, diskID, device string, ready func(string) error) error {
+	return mountBackupDiskReadOnly(ctx, point, diskID, device, "", ready)
+}
+
+func mountBackupDiskReadOnly(ctx context.Context, point *backup.Point, diskID, device, work string, ready func(string) error) error {
 	if os.Geteuid() != 0 {
 		return os.ErrPermission
 	}
-	if !validGuestDevice(device) || strings.ContainsRune(device, ':') {
+	if !validBackupMountDevice(device) {
 		return errors.New("provide a guest filesystem device from backup filesystems")
 	}
 	if _, err := os.Stat(guestmount); err != nil {
 		return fmt.Errorf("mounting a backup filesystem requires guestmount: %w", err)
 	}
+	if work == "" {
+		var err error
+		work, err = os.MkdirTemp("/run", backupMountUnitPrefix)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(work)
+	}
 	err := withVerifiedBackupDiskView(ctx, point, diskID, func(view *backupDiskView) error {
-		return runBackupMount(ctx, view.socket, device, ready)
+		return runBackupMount(ctx, view.socket, device, work, ready)
 	})
 	if err == errBackupMountStopped {
 		return nil
@@ -42,17 +54,12 @@ func MountBackupDiskReadOnly(ctx context.Context, point *backup.Point, diskID, d
 	return err
 }
 
-func runBackupMount(ctx context.Context, socket, device string, ready func(string) error) (err error) {
+func runBackupMount(ctx context.Context, socket, device, work string, ready func(string) error) (err error) {
 	cache, err := openGuestRecoveryCache()
 	if err != nil {
 		return err
 	}
 	defer cache.Close()
-	work, err := os.MkdirTemp("/run", "bbhyper-backup-mount-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(work)
 	mountpoint := filepath.Join(work, "disk")
 	if err := os.Mkdir(mountpoint, 0700); err != nil {
 		return err
@@ -73,7 +80,7 @@ func runBackupMount(ctx context.Context, socket, device string, ready func(strin
 	command.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin", "HOME=" + work,
 		"LIBGUESTFS_BACKEND=direct", "LIBGUESTFS_CACHEDIR=" + guestRecoveryCache}
 	command.ExtraFiles = []*os.File{writer}
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM, Cloneflags: syscall.CLONE_NEWNET}
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
 	if err := command.Start(); err != nil {

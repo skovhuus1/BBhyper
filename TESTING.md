@@ -317,6 +317,12 @@ På gamer-PC’en kørte `TestNativeBackupFileRecovery` og `TestNativeBackupData
 
 Gentag prøven på en disponibel Linux-vært med `BBHYPER_TEST_BACKUP_FILES=1`, `BBHYPER_TEST_BACKUP_MOUNT=1` og `BBHYPER_TEST_BACKUP_COMPUTE` sat til den byggede kommandos absolutte sti. GitHub-jobbet **Gendannelse af filer fra backup** bruger samme CLI-prøver og Debian-pakkerne `guestfish` og `guestmount`.
 
+Kør `BBHYPER_TEST_MANAGED_BACKUP_MOUNT=1 go test -v ./compute-engine -run '^TestNativeManagedBackupMountLifecycle$'` på en disponibel BBHyper-vært med den nye `bbhyper-compute` installeret, systemd, FUSE og guestmount. Prøven læser en fil fra den faktiske værtsmontering, gentager en allerede godkendt bestilling, afviser et ændret filsystem og en forkert manifestdigest og kontrollerer oprydning efter både afmontering og automatisk udløb.
+
+På gamer-PC’ens disponible værtsinstallation fra dev.148 åbnede Chromium et lokalt ext4-gendannelsespunkt i det faktiske webpanel. Værtskonsollen læste testfilen fra monteringen og kontrollerede Linux-monteringsflagene. Efter genstart af agenten og genindlæsning af panelet viste BBHyper samme sti. **Afmontér backupdisk** fjernede monteringen og den private mappe. Testens libguestfs-appliance brugte softwarevirtualisering i det indlejrede miljø.
+
+`TestBackupCatalogOrganizationAccess` med PostgreSQL, Redis og mTLS afprøver adskilte brugere, roller og organisationer, start og afmontering i auditloggen samt binding til en godkendt offsite-klargøring. Prøven kan afmontere efter klargøringens udløb. Chromium med simuleret API dækker valgt datadisk og genindlæsning på dansk desktop og engelsk mobil.
+
 ### Gendan systemdisken til OpenZFS
 
 Prøven på gamer-PC’en brugte to disponible Debian 13/KVM-værter installeret fra dev.148 med den nye management-, agent- og computekode samt det byggede webpanel. Chromium valgte en OpenZFS-pulje på destinationsværten og bestilte gendannelse fra en krypteret OpenSSH SFTP-kopi. Management afviste en pulje, der manglede i værtens inventar. QEMU sammenlignede den nye systemdisks OpenZFS-volumen og den lokale QCOW2-datadisk med kilden. Gæsten startede fra volumenet og svarede via serieporten.

@@ -73,35 +73,41 @@ func recoveryQueryReader(ctx context.Context, query RecoveryDiskFileQuery) guest
 	}
 	source := *query.Backup
 	return func(operations []string, consume func(io.Reader) error) error {
-		var repository *backup.Repository
-		var err error
-		if source.Offsite {
-			lock, openErr := openPreparedBackupFiles(query.OffsiteStageID, source)
-			if openErr != nil {
-				return openErr
-			}
-			defer lock.Close()
-			repository, err = backup.OpenRepository(filepath.Join(lock.Name(), "repository"))
-		} else {
-			repository, err = backup.OpenRegisteredRepository(source.RepositoryID)
-		}
-		if err != nil {
-			return errors.Join(backup.ErrManagedRepository, err)
-		}
-		defer repository.Close()
-		point, err := repository.OpenPoint(source.PointID)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) && !errors.Is(err, backup.ErrIntegrity) {
-				return ErrRecoveryBackupPointMissing
-			}
-			return err
-		}
-		defer point.Close()
-		if point.SHA256 != source.ManifestSHA256 {
-			return backup.ErrIntegrity
-		}
-		return readGuestBackup(ctx, point, query.BackupDiskID, operations, consume)
+		return withBackupFilePoint(source, query.OffsiteStageID, func(point *backup.Point) error {
+			return readGuestBackup(ctx, point, query.BackupDiskID, operations, consume)
+		})
 	}
+}
+
+func withBackupFilePoint(source backup.VerificationRequest, stageID string, use func(*backup.Point) error) error {
+	var repository *backup.Repository
+	var err error
+	if source.Offsite {
+		lock, openErr := openPreparedBackupFiles(stageID, source)
+		if openErr != nil {
+			return openErr
+		}
+		defer lock.Close()
+		repository, err = backup.OpenRepository(filepath.Join(lock.Name(), "repository"))
+	} else {
+		repository, err = backup.OpenRegisteredRepository(source.RepositoryID)
+	}
+	if err != nil {
+		return errors.Join(backup.ErrManagedRepository, err)
+	}
+	defer repository.Close()
+	point, err := repository.OpenPoint(source.PointID)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && !errors.Is(err, backup.ErrIntegrity) {
+			return ErrRecoveryBackupPointMissing
+		}
+		return err
+	}
+	defer point.Close()
+	if point.SHA256 != source.ManifestSHA256 {
+		return backup.ErrIntegrity
+	}
+	return use(point)
 }
 
 func RecoveryDiskFileBrowserReady() bool {

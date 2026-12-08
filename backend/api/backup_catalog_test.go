@@ -115,6 +115,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	dataDiskID := compute.NewID()
 	diskRestoreStorageID := compute.NewID()
 	var backupFileRequests atomic.Int32
+	var mountRequest atomic.Pointer[compute.BackupMountOperation]
 	retentionPlanID, retainedPoint := strings.Repeat("e", 64), compute.NewID()
 	retentionJobID, protectionJobID, collectionJobID := compute.NewID(), compute.NewID(), compute.NewID()
 	var resumeRetention atomic.Bool
@@ -161,7 +162,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		result := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, Hostname: "backup-fixture", Version: "ci", Kernel: "6.12",
 			Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMBackup: true, VMRestore: true, VMBackupCheck: true, VMPower: true,
 				VMRestoreNetworkMapping: true, VMDiskImport: true, BackupDiskRestore: true, BackupDiskRestoreStorage: true, BackupDiskRestoreOffsite: true,
-				BackupFileRecovery: true, BackupFileRecoveryOffsite: true,
+				BackupFileRecovery: true, BackupFileRecoveryOffsite: true, BackupMount: true,
 				VMBackupCheckSchedule: true, VMBackupCopy: true, VMBackupRemoteCheck: true, VMGuestAgent: true, VMFilesystemSnapshots: true, VMSnapshotRestore: true, VMBackupRetention: true,
 				PortGroups: []network.PortGroup{{VLAN: 1, Name: "Restore test network", Generation: destinationGeneration}}},
 			Resources: []agent.Resource{
@@ -208,6 +209,24 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}
 			return compute.RecoveryDiskFilePage{Action: query.Action,
 				Filesystems: []compute.BackupFilesystem{{Device: "/dev/sda1", Type: "ext4"}}}, nil
+		},
+		BackupMount: func(_ context.Context, id string, operation compute.BackupMountOperation) (compute.BackupMountStatus, error) {
+			if id != agentID || !operation.Valid() {
+				return compute.BackupMountStatus{}, agent.VMError{Code: "invalid_backup_mount"}
+			}
+			if operation.Action == "start" {
+				mountRequest.Store(&operation)
+			}
+			started := mountRequest.Load()
+			if started == nil || started.ID != operation.ID {
+				return compute.BackupMountStatus{State: "idle"}, nil
+			}
+			if operation.Action == "stop" {
+				mountRequest.Store(nil)
+				return compute.BackupMountStatus{State: "stopping"}, nil
+			}
+			return compute.BackupMountStatus{State: "mounted", Mountpoint: "/run/bbhyper-backup-mount-" + operation.ID + "/disk",
+				DiskID: started.Selection.DiskID, Device: started.Selection.Device}, nil
 		},
 		PrepareRecoveryDownload: func(_ context.Context, id string, input compute.RecoveryDownloadRequest) (compute.RecoveryDownload, error) {
 			if source := input.Query.Backup; source != nil {
@@ -520,7 +539,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		SnapshotRestore:    inventoryService.RestoreFilesystemSnapshot,
 		SnapshotCatalog:    inventoryService.FilesystemSnapshotCatalog,
 	})
-	s := &Server{auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
+	s := &Server{db: db, auth: authentication, log: log, inventory: inventoryService, jobs: jobService, origin: "https://backup.test"}
 	if address := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); address != "" {
 		s.redis = redis.NewClient(&redis.Options{Addr: address})
 		t.Cleanup(func() { _ = s.redis.Close() })
@@ -562,7 +581,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	must(json.Unmarshal(read("/api/v1/backup-hosts", backupSession, http.StatusOK), &hosts))
 	if len(hosts) != 1 || hosts[0].ID != host || !hosts[0].RestoreCheckAvailable || !hosts[0].RestoreCheckScheduleAvailable ||
 		!hosts[0].CopyAvailable || !hosts[0].RemoteRestoreCheckAvailable || !hosts[0].SnapshotsAvailable || !hosts[0].RetentionAvailable ||
-		!hosts[0].FileRecoveryAvailable || !hosts[0].OffsiteFileRecoveryAvailable {
+		!hosts[0].FileRecoveryAvailable || !hosts[0].OffsiteFileRecoveryAvailable || !hosts[0].MountAvailable {
 		t.Fatalf("backup admin could not find the enrolled host: %+v", hosts)
 	}
 	var catalog backup.Catalog
@@ -631,6 +650,40 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	backupFilePath := catalogURL + "/" + repositoryID + "/points/" + pointID
 	backupBrowseURL := backupFilePath + "/files"
 	backupExportURL := backupFilePath + "/file-export"
+	mountURL := backupFilePath + "/mount"
+	startMount := map[string]string{"action": "start", "manifestSha256": manifestDigest, "diskId": dataDiskID, "device": "/dev/sda1"}
+	mountStatus := map[string]string{"action": "status"}
+	stopMount := map[string]string{"action": "stop"}
+	postPath(mountURL, backupSession, startMount, false, http.StatusForbidden)
+	postPath(mountURL, readOnlySession, startMount, true, http.StatusForbidden)
+	postPath(mountURL, otherSession, startMount, true, http.StatusNotFound)
+	postPath(mountURL, backupSession, map[string]string{"action": "start", "manifestSha256": manifestDigest, "device": "/dev/sda1:/:rw"}, true, http.StatusBadRequest)
+	if mountRequest.Load() != nil {
+		t.Fatal("an invalid or unauthorized mount reached the agent")
+	}
+	postPath(mountURL, backupSession, startMount, true, http.StatusOK)
+	started := mountRequest.Load()
+	if started == nil || started.ID != compute.BackupMountSessionID(organization, owner.ID, host, repositoryID, pointID) ||
+		started.Selection.Source != pointSource || started.Selection.DiskID != dataDiskID {
+		t.Fatalf("the agent did not receive the authenticated mount scope and disk: %+v", started)
+	}
+	var mountResult compute.BackupMountStatus
+	must(json.Unmarshal(mutate(http.MethodPost, mountURL, setupSession, stopMount, true, http.StatusOK), &mountResult))
+	if mountResult.State != "idle" || mountRequest.Load() == nil {
+		t.Fatal("another user altered the active mount")
+	}
+	must(json.Unmarshal(mutate(http.MethodPost, mountURL, secondBackupSession, mountStatus, true, http.StatusOK), &mountResult))
+	if mountResult.State != "mounted" || !mountResult.Valid(started.ID) {
+		t.Fatalf("a new login could not locate its active mount: %+v", mountResult)
+	}
+	postPath(mountURL, backupSession, stopMount, true, http.StatusOK)
+	var mountAudits int
+	must(db.QueryRow(ctx, `SELECT count(DISTINCT action) FROM audit_logs
+		WHERE organization_id=$1 AND actor_id=$2 AND subject_id=$3 AND result='requested'
+		AND action IN ('backup.mount.start','backup.mount.stop')`, organization, owner.ID, pointID).Scan(&mountAudits))
+	if mountAudits != 2 {
+		t.Fatal("management did not audit both mount actions")
+	}
 	browsePoint := map[string]string{"manifestSha256": manifestDigest, "action": "filesystems", "diskId": dataDiskID}
 	postPath(backupBrowseURL, backupSession, browsePoint, false, http.StatusForbidden)
 	postPath(backupBrowseURL, readOnlySession, browsePoint, true, http.StatusForbidden)
@@ -1016,6 +1069,14 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			t.Fatal("an unbound preparation reached the host")
 		}
 		postPath(point+"/files", backupSession, query, true, http.StatusOK)
+		mountOffsite := map[string]string{"action": "start", "manifestSha256": manifestDigest, "diskId": dataDiskID,
+			"device": "/dev/sda1", "offsiteStageId": offsitePreparationID}
+		postPath(point+"/mount", setupSession, mountOffsite, true, http.StatusGone)
+		postPath(point+"/mount", backupSession, mountOffsite, true, http.StatusOK)
+		if started := mountRequest.Load(); started == nil || started.Selection.Source != offsiteFileSource ||
+			started.Selection.OffsiteStageID != offsitePreparationID {
+			t.Fatalf("the offsite preparation was not bound to the mount request: %+v", started)
+		}
 		if s.redis != nil {
 			query["action"] = "entry"
 			query["device"] = "/dev/sda1"
@@ -1035,6 +1096,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			return err
 		}())
 		postPath(point+"/files", backupSession, query, true, http.StatusGone)
+		postPath(point+"/mount", backupSession, stopMount, true, http.StatusOK)
+		postPath(point+"/mount", backupSession, mountOffsite, true, http.StatusGone)
 	})
 	deadline := time.Now().Add(15 * time.Second)
 	t.Run("retention replays the approved request", func(t *testing.T) {

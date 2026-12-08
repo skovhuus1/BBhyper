@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Montér og afmontér et skrivebeskyttet filsystem fra et gendannelsespunkt i webpanelet. En aktiv montering kan findes igen efter genindlæsning og udløber efter 15 minutter.
+
 - Montér et filsystem fra en verificeret VM-backup skrivebeskyttet på værten med `backup mount-read-only`. Du kan vælge systemdisken eller en bestemt datadisk.
 
 - Blokbaserede backups skriver systemdisken direkte til den valgte OpenZFS-pulje, når du gendanner som ny VM. Det sparer plads på værtens lokale lager.

@@ -78,6 +78,11 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
+	case "backup-mount-worker":
+		if len(args) != 2 {
+			return errors.New("provide a backup mount worker request")
+		}
+		return compute.RunBackupMountWorker(ctx, args[1])
 	case "vm-autostart":
 		return runVMAutostart(ctx, args[1:])
 	case "vm-shutdown-plan":

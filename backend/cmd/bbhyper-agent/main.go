@@ -160,6 +160,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ReadRecoveryDisks:       provider.ReadRecoveryDisks,
 		InspectRecoveryDisk:     provider.InspectRecoveryDisk,
 		BrowseRecoveryDisk:      provider.BrowseRecoveryDisk,
+		BackupMount:             provider.BackupMount,
 		PrepareRecoveryDownload: provider.PrepareRecoveryDownload,
 		OpenRecoveryDownload:    compute.OpenRecoveryDownload,
 		QuorumRecovery:          provider.QuorumRecovery,

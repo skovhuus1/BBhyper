@@ -84,11 +84,19 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
 
   return <>
     <header className="page-heading">
-      <div><h1>{t("Netværksadministration", "Network administration")}</h1>
-        <p>{t("Administrer virtuelle netværk, portgrupper og forbindelser mellem værter.", "Manage virtual networks, port groups and connections between hosts.")}</p></div>
+      <div className="page-heading-identity">
+        <span className="page-heading-icon"><span className="symbol symbol-link" aria-hidden="true" /></span>
+        <div><h1>{t("Netværksadministration", "Network administration")}</h1>
+          <p>{t("Administrer virtuelle netværk, portgrupper og forbindelser mellem værter.", "Manage virtual networks, port groups and connections between hosts.")}</p></div>
+      </div>
       <div className="form-actions">
         {!onReturn && canManage && host && <button type="button" className="primary" disabled={busy || !writable}
-          onClick={() => { chooseAction(); jumpTo("network-port-group-name"); }}>{t("Opret portgruppe", "Create port group")}</button>}
+          onClick={() => { chooseAction(); jumpTo("network-port-group-name"); }}>
+          <span className="symbol symbol-add" aria-hidden="true" />{t("Opret portgruppe", "Create port group")}
+        </button>}
+        {!onReturn && host && <button type="button" className="secondary" onClick={() => jumpTo("network-uplinks")}>
+          {t("Se fysiske uplinks", "View physical uplinks")}
+        </button>}
         {onReturn && <button className="secondary" type="button" autoFocus onClick={onReturn}>
           {t("Tilbage til VM-netværk", "Back to VM network")}
         </button>}
@@ -98,17 +106,19 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
       {initialHostID ? t("Den valgte vært er utilgængelig.", "The selected host is unavailable.") :
         t("Ingen værter er tilsluttet.", "No hosts are connected.")}
     </p></div>}
-    {host && !onReturn && <PageSections label={t("Netværksafsnit", "Networking sections")} items={[
-      { id: "network-overview", label: t("Overblik", "Overview") },
-      { id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs") },
-      ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups") }] : []),
-      { id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks") },
-      { id: "network-links", label: t("VXLAN", "VXLAN") },
-      { id: "network-topology", label: t("Topologi", "Topology") },
-      ...(canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway") }] : []),
+    {host && !onReturn && <PageSections label={t("Netværksafsnit", "Networking sections")} initial="network-overview" items={[
+      { id: "network-overview", label: t("Overblik", "Overview"), icon: "overview" },
+      { id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs"), icon: "link" },
+      ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups"), icon: "cluster" }] : []),
+      { id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks"), icon: "host" },
+      { id: "network-links", label: t("VXLAN", "VXLAN"), icon: "link" },
+      { id: "network-topology", label: t("Topologi", "Topology"), icon: "cluster" },
+      ...(canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway"), icon: "host" }] : []),
     ]} />}
     {!!hosts.length && !onReturn && <NetworkOverview hosts={hosts} resources={resources} canReadMetrics={canReadMetrics} locale={language} t={t}
+      openPortGroups={() => jumpTo("network-local")}
       openUplinks={id => { setHostID(id); chooseAction(); jumpTo("network-uplinks"); }} />}
+    {!onReturn && recentJobs}
     {host && onReturn && <PageSummary label={t("Netværksoverblik", "Network overview")} items={[
       {label:t("Vært", "Host"), value:host.name, icon:"host"},
       {label:t("Lokale portgrupper", "Local port groups"), value:groups.length, icon:"link"},
@@ -193,6 +203,5 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
     {host && canManageGateway && !onReturn && <div className="page-section-target" tabIndex={-1} id="network-management">
       <ManagementGateway key={host.id} host={host} csrf={csrf} t={t} />
     </div>}
-    {!onReturn && recentJobs}
   </>;
 }

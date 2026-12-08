@@ -222,8 +222,13 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
       (job.status === "running" || isPending(job) || (prepare && (job.status === "completed" || job.errorCode === "update_plan_changed"))));
   }
   return <>
-    <header className="page-heading"><div><h1>{t("Opdateringscenter", "Update Center")}</h1>
-      <p>{t("Administrer signerede udgaver og installation på værterne.", "Manage signed releases and installation on hosts.")}</p></div></header>
+    <header className="page-heading">
+      <div className="page-heading-identity">
+        <span className="page-heading-icon"><span className="symbol symbol-update" aria-hidden="true" /></span>
+        <div><h1>{t("Opdateringscenter", "Update Center")}</h1>
+          <p>{t("Administrer signerede udgaver og installation på værterne.", "Manage signed releases and installation on hosts.")}</p></div>
+      </div>
+    </header>
     <PageSections label={t("Opdateringsafsnit", "Update sections")} items={[
       { id: "update-source", label: t("Udgaver", "Releases") },
       { id: "update-downloads-heading", label: t("Downloadhistorik", "Download history") },
@@ -236,48 +241,52 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
       {label:t("Installeret version", "Installed version"), value:snapshot.installedVersion || "—", icon:"update"},
       {label:t("Fundet udgave", "Discovered release"), value:release?.manifest.version ?? "—", icon:"storage"},
       {label:t("Værter", "Hosts"), value:hosts.length, icon:"host"},
+      {label:t("Udgivelseskilde", "Release source"), value:snapshot.ready ? t("Klar", "Ready") : t("Kræver handling", "Needs attention"), icon:"pulse"},
     ]} />}
     {readError !== null && <p role="alert" className="error">{errorText(readError, t)}</p>}
     {actionError !== null && <p role="alert" className="error">{errorText(actionError, t)}</p>}
     <div className="update-layout">
-      <section className="surface page-section-target" tabIndex={-1} id="update-source" aria-label={t("Søg efter opdateringer", "Check for updates")}>
-        <div className="update-panel">
-          <dl className="update-summary">
-            <div><dt>{t("Installeret version", "Installed version")}</dt><dd>{snapshot?.installedVersion || "—"}</dd></div>
-            <div><dt>{t("Udgivelseskilde", "Release source")}</dt><dd>{snapshot?.repository || "—"}</dd></div>
-          </dl>
-          <form className="update-controls" onSubmit={event => { event.preventDefault(); void check(); }}>
-            <label><span id="update-channel-label">{t("Kanal", "Channel")}</span>
-              <select aria-labelledby="update-channel-label" value={channel} disabled={!!busy} onChange={event => {
-                setChannel(event.currentTarget.value as UpdateChannel);
-                setRelease(undefined);
-                setActionError(null);
-              }}>
-                {Object.entries(channels).map(([value, name]) => <option key={value} value={value}>{t(...name)}</option>)}
-              </select>
-            </label>
-            <button type="submit" className="primary" disabled={!snapshot?.ready || !!busy}>
-              {busy === "check" ? t("Søger efter opdateringer…", "Checking for updates…") : t("Søg efter opdateringer", "Check for updates")}
-            </button>
-          </form>
-          {snapshot?.issue && <p className="muted" role="status">{errorText(new RequestError(503, snapshot.issue), t)}</p>}
-          {release === null && <p className="muted" role="status">{t("Der er ingen nyere godkendt udgivelse i denne kanal.", "There is no newer approved release in this channel.")}</p>}
-        </div>
-      </section>
-      {release && <section className="surface">
-        <header className="section-heading"><h2>{t("Tilgængelig version", "Available version")} {release.manifest.version}</h2></header>
-        <div className="update-panel">
-          {release.releaseNotes && <p className="update-notes">{release.releaseNotes}</p>}
-          {packageSize !== undefined && <p className="muted">{new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(packageSize / 1024 ** 2)} MiB</p>}
-          <div className="update-controls">
-            <button type="button" className="primary" disabled={!snapshot?.ready || !!busy || !!pending} onClick={() =>
-              void change("/updates/download", { channel, manifestId: release.id, jobId: crypto.randomUUID() })}>
-              {t("Hent opdatering", "Download update")}
-            </button>
-            {currentJob && <span role="status">{stateText(currentJob.status, t)}</span>}
+      <div className="update-release-layout">
+        <section className="surface page-section-target" tabIndex={-1} id="update-source" aria-labelledby="update-source-heading">
+          <header className="section-heading"><h2 id="update-source-heading">{t("Udgivelseskilde", "Release source")}</h2></header>
+          <div className="update-panel">
+            <dl className="update-summary">
+              <div><dt>{t("Installeret version", "Installed version")}</dt><dd>{snapshot?.installedVersion || "—"}</dd></div>
+              <div><dt>{t("Udgivelseskilde", "Release source")}</dt><dd>{snapshot?.repository || "—"}</dd></div>
+            </dl>
+            <form className="update-controls" onSubmit={event => { event.preventDefault(); void check(); }}>
+              <label><span id="update-channel-label">{t("Kanal", "Channel")}</span>
+                <select aria-labelledby="update-channel-label" value={channel} disabled={!!busy} onChange={event => {
+                  setChannel(event.currentTarget.value as UpdateChannel);
+                  setRelease(undefined);
+                  setActionError(null);
+                }}>
+                  {Object.entries(channels).map(([value, name]) => <option key={value} value={value}>{t(...name)}</option>)}
+                </select>
+              </label>
+              <button type="submit" className="primary" disabled={!snapshot?.ready || !!busy}>
+                {busy === "check" ? t("Søger efter opdateringer…", "Checking for updates…") : t("Søg efter opdateringer", "Check for updates")}
+              </button>
+            </form>
+            {snapshot?.issue && <p className="muted" role="status">{errorText(new RequestError(503, snapshot.issue), t)}</p>}
+            {release === null && <p className="muted" role="status">{t("Der er ingen nyere godkendt udgivelse i denne kanal.", "There is no newer approved release in this channel.")}</p>}
           </div>
-        </div>
-      </section>}
+        </section>
+        {release && <section className="surface update-release">
+          <header className="section-heading"><h2>{t("Tilgængelig version", "Available version")} {release.manifest.version}</h2></header>
+          <div className="update-panel">
+            {release.releaseNotes && <p className="update-notes">{release.releaseNotes}</p>}
+            {packageSize !== undefined && <p className="muted">{new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(packageSize / 1024 ** 2)} MiB</p>}
+            <div className="update-controls">
+              <button type="button" className="primary" disabled={!snapshot?.ready || !!busy || !!pending} onClick={() =>
+                void change("/updates/download", { channel, manifestId: release.id, jobId: crypto.randomUUID() })}>
+                {t("Hent opdatering", "Download update")}
+              </button>
+              {currentJob && <span role="status">{stateText(currentJob.status, t)}</span>}
+            </div>
+          </div>
+        </section>}
+      </div>
       <section className="surface">
         <header className="section-heading"><h2 id="update-downloads-heading" className="page-section-target" tabIndex={-1}>{t("Downloadhistorik", "Download history")}</h2></header>
         {snapshot?.downloads.length ? <UpdateTable labelledBy="update-downloads-heading"

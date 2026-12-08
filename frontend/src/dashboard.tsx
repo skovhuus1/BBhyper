@@ -146,7 +146,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
   const location = siteCount === 1 ? hosts[0]?.datacenter : scopeName;
   const hardware = selectedHost?.capabilities.hostHardware;
   const hostPoint = selectedHost?.status === "reachable" ? histories[hostRecords[0]?.id]?.points.at(-1) : undefined;
-  const runtime = selectedHost?.capabilities.kvmDevice ? "KVM / QEMU" : selectedHost?.capabilities.qemu.available ? "QEMU" : undefined;
+  const runtime = selectedHost?.capabilities.kvmDevice ? "KVM / QEMU" : selectedHost?.capabilities.qemu?.available ? "QEMU" : undefined;
   const percent = (usage: Usage) => usage.total ? 100 * usage.used / usage.total : undefined;
 
   const [clock, setClock] = useState(() => new Date());
@@ -155,13 +155,14 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
     return () => clearInterval(timer);
   }, []);
 
-  return <div className="dashboard" data-host-inventory={hostDetails || undefined}>
+  return <div className="dashboard" data-host-inventory={hostDetails || undefined}
+    data-local-overview={Boolean(selectedHost && !hostDetails) || undefined}>
     <header className="dashboard-hero" data-host={Boolean(selectedHost)}>
       <div className="dashboard-identity">
         {selectedHost && <img className="dashboard-server" src="/bbhyper-host-server.png" alt="" /> }
         <div>
           {!selectedHost && location && <p>{location}</p>}
-          <h1>{selectedHost?.name ?? (datacenterOverview ? t("Datacenteroversigt", "Datacenter overview") : t("Driftsoversigt", "Operations dashboard"))}</h1>
+          <h1>{selectedHost && icon("host")}{selectedHost?.name ?? (datacenterOverview ? t("Datacenteroversigt", "Datacenter overview") : t("Driftsoversigt", "Operations dashboard"))}</h1>
           {selectedHost ? <div className="dashboard-host-status">
             {renderStatus(selectedHost.status)}
             {hardware?.model && <span>{hardware.model}</span>}
@@ -206,7 +207,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             <span>{label}<strong>{loaded ? value : "—"}</strong><small>{loaded ? note : t("Indlæser…", "Loading…")}</small></span>
           </button>)}
         </div>}
-        <div className="dashboard-pair">
+        <div className="dashboard-pair dashboard-usage">
           <section className="surface dash-panel">
             <h2>{icon("host")}{t("Ressourceforbrug", "Resource usage")}</h2>
             <div className="dashboard-rings">
@@ -242,11 +243,18 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             <h2>{icon("vm")}{hostDetails ? t("VM’er på værten", "VMs on this host") : t("Virtuelle maskiner", "Virtual machines")} <button type="button" className="dash-count" onClick={() => onFilter("vm")}>{virtualMachines.length}</button></h2>
             <div className="table-wrap">
               <table>
-                <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">Status</th><th scope="col">{t("Vært", "Host")}</th><th scope="col">RAM</th><th scope="col"><span className="sr-only">{t("Handlinger", "Actions")}</span></th></tr></thead>
+                <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">Status</th>
+                  <th scope="col">{hostDetails ? "vCPU" : t("Vært", "Host")}</th><th scope="col">RAM</th>
+                  {hostDetails && <th scope="col">{t("Lager", "Storage")}</th>}
+                  <th scope="col"><span className="sr-only">{t("Handlinger", "Actions")}</span></th>
+                </tr></thead>
                 <tbody>{virtualMachines.slice(0, 5).map(vm => <tr key={vm.id} onContextMenu={event => onVMMenu(event, vm)}>
                   <td><button type="button" aria-haspopup="dialog" className="dash-row-name" onClick={() => onVM(vm.id)}>{icon("vm")}{vm.name}</button></td>
-                  <td>{renderStatus(statusOf(vm))}</td><td>{hosts.find(host => host.id === vm.hostId)?.name ?? "—"}</td>
+                  <td>{renderStatus(statusOf(vm))}</td>
+                  <td>{hostDetails ? (!vm.stale ? vm.actualVcpus ?? vm.cpuCapacity ?? "—" : "—") :
+                    hosts.find(host => host.id === vm.hostId)?.name ?? "—"}</td>
                   <td>{!vm.stale && vm.totalMemory != null ? bytes(vm.totalMemory) : "—"}</td>
+                  {hostDetails && <td>{!vm.stale && vm.totalDisk != null ? bytes(vm.totalDisk) : "—"}</td>}
                   <td><button type="button" className="vm-menu-trigger" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + vm.name}
                     onClick={event => onVMMenu(event, vm, true)}>···</button></td>
                 </tr>)}</tbody>
@@ -254,6 +262,14 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             </div>
             {!virtualMachines.length && <p className="empty">{t("Ingen virtuelle maskiner.", "No virtual machines.")}</p>}
           </section>
+          {hostDetails && <section className="surface dash-panel">
+            <h2>{icon("storage")}{t("Lager", "Storage")}</h2>
+            <dl className="dashboard-datacenter">
+              <div><dt>{t("Brugt kapacitet", "Used capacity")}</dt><dd>{storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"}</dd></div>
+              <div><dt>{t("Forbrug", "Usage")}</dt><dd><Meter value={percent(storage)} channel="disk" /></dd></div>
+            </dl>
+            {hostLinks?.disks && <button className="secondary host-detail-link" type="button" onClick={hostLinks.disks}>{t("Åbn fysiske diske", "Open physical disks")}</button>}
+          </section>}
           {hostDetails && <section className="surface dash-panel">
             <h2>{icon("link")}{t("Netværk", "Network")}</h2>
             <dl className="dashboard-datacenter">
@@ -264,19 +280,17 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             {hostLinks?.network && <button className="secondary host-detail-link" type="button" onClick={hostLinks.network}>{t("Åbn netværk", "Open networking")}</button>}
           </section>}
         </div>
-        {recentJobs}
+        {!hostDetails && recentJobs}
       </div>
       <aside className="dashboard-side">
-        {hostDetails ? <section className="surface dash-panel">
+        {hostDetails ? <section className="surface dash-panel dashboard-health-panel">
           <h2>{icon("host")}{t("Hardware- og sundhedsstatus", "Hardware and health")}</h2>
           <dl className="dashboard-datacenter">
             <div><dt>{t("Systemmodel", "System model")}</dt><dd>{hardware?.model ?? "—"}</dd></div>
             <div><dt>{t("CPU-temperatur", "CPU temperature")}</dt><dd>{selectedHost?.status === "reachable" && hardware?.cpuTemperature != null ? number.format(hardware.cpuTemperature) + " °C" : "—"}</dd></div>
             <div><dt>{t("Hypervisor", "Hypervisor")}</dt><dd>{runtime ?? "—"}</dd></div>
             <div><dt>{t("Linux-kernel", "Linux kernel")}</dt><dd>{selectedHost?.kernel || "—"}</dd></div>
-            <div><dt>{t("Lager i brug", "Storage used")}</dt><dd>{storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"}</dd></div>
           </dl>
-          {hostLinks?.disks && <button className="secondary host-detail-link" type="button" onClick={hostLinks.disks}>{t("Åbn fysiske diske", "Open physical disks")}</button>}
         </section> : <section className="surface dash-panel">
           <h2>{icon("cluster")}{t("Datacenter", "Datacenter")}{location && <> · {location}</>}</h2>
           {!selectedHost && <div className="dashboard-topology">
@@ -299,6 +313,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
         </section>}
       </aside>
     </div>
+    {hostDetails && recentJobs}
     {!hostDetails && <footer className="dashboard-footer surface">
       <strong>{icon("pulse")}{t("Systemstatus", "System status")}</strong><span>{status}</span>
       {lastContact && <time dateTime={lastContact}>{t("Seneste kontakt", "Last contact")} · {new Date(lastContact).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}</time>}
@@ -309,7 +324,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
 export function Meter({ value, channel }: { value?: number; channel: string }) {
   const percentage = value == null ? undefined : Math.max(0, Math.min(100, Math.round(value)));
   return percentage == null ? <>—</> : <span className="dash-meter" data-channel={channel}>
-    {percentage} %<progress aria-label={channel} value={percentage} max={100} />
+    <span>{percentage} %</span><progress aria-label={channel} value={percentage} max={100} />
   </span>;
 }
 

@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Saml VM’er og containere i værtens inventartræ. Justér forsiden, værtspanelerne og VM-overblikket til fælles kolonner med centreret konsolpreview. Netværkstopologien åbner den valgte værts uplinks, og opdateringskilden vises ved siden af den fundne udgivelse på brede skærme.
+
 - Netværksoverblikket viser målt linkhastighed, duplex og trafik pr. fysisk adapter, når værten rapporterer værdierne.
 
 - Forsiden viser værtens banner, ressourceforbrug og seneste opgaver på installationer med én vært. Under **Værter** kan du vælge en vært og se dens rapporterede hardware og VM’er.

@@ -7,6 +7,12 @@ if [[ $(id -u) != 0 || $(uname -m) != x86_64 || $# != 2 ]]; then
     exit 2
 fi
 
+# APT can scan up to the open-file limit when /proc is unmounted in the build chroot.
+open_file_limit=$(ulimit -Sn)
+if [[ $open_file_limit == unlimited ]] || (( open_file_limit > 65536 )); then
+    ulimit -Sn 65536
+fi
+
 root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 appliance=$(realpath -- "$1")
 output=$(realpath -m -- "$2")

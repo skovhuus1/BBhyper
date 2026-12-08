@@ -23,6 +23,13 @@ func VMRestoreReady() bool {
 		runtimeFile(imageTool) == nil && runtimeFile(diskConverter) == nil
 }
 
+func VMRestoreDataStores(ctx context.Context) ([]backup.LocalBackupStorage, error) {
+	if !VMRestoreReady() || !mountedVMDataReady() {
+		return nil, nil
+	}
+	return backup.VMDataStoreChoices(ctx)
+}
+
 func DispatchBackupRestore(ctx context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 	if !input.Valid() {
 		return backup.RestoreStatus{}, ErrBackupJobConflict
@@ -74,7 +81,8 @@ func vmRestoreResult(ctx context.Context, id string, input backup.RestoreRequest
 func hostBackupRestoreOptions(id string, input backup.RestoreRequest) BackupRestoreOptions {
 	return BackupRestoreOptions{VMID: input.Destination(id), Name: input.Name,
 		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
-		ZFSPoolGUID: input.ZFSPoolGUID, ReplaceRevision: input.ReplaceRevision, ConfirmName: input.ConfirmName}
+		ZFSPoolGUID: input.ZFSPoolGUID, DataStorageID: input.DataStorageID,
+		ReplaceRevision: input.ReplaceRevision, ConfirmName: input.ConfirmName}
 }
 
 // Matching durable state lets a poll reconcile this exact request without the
@@ -161,6 +169,10 @@ func backupRestoreError(err error) string {
 		return "vm_network_missing"
 	case errors.Is(err, errRestoreNetworkMapping):
 		return "backup_restore_network_mapping"
+	case errors.Is(err, backup.ErrLocalBackupStorage):
+		return backup.RestoreDataStorageUnavailable
+	case errors.Is(err, errRestoreNoDataDisks):
+		return "backup_restore_no_data_disks"
 	case errors.Is(err, errRestoreVolumeSize):
 		return "backup_restore_zfs_size"
 	case errors.Is(err, storage.ErrVMVolumeCapacity):

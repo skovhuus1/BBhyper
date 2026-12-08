@@ -759,6 +759,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 - Verifikationsbevis — CI 46562070926 registrerede tab og genoprettelse af transportlinket mellem to Linux-netværksmiljøer.
 - Verifikationsbevis — En lokal Chrome-prøve af cfa2f36 viste status fra to HTTPS-testagenter og genoptog verifikation efter et simuleret rutesvigt.
 - Verifikationsbevis — Netværksoverblikket læser de fysiske adaptere via værtsagentens eksisterende mTLS-inventar og sammenholder bekræftede uplinks med VLAN og VM-inventar. Manglende adaptermålinger vises særskilt.
+- Verifikationsbevis — På gamer-PC’en kontrollerede Go-prøven Linux-værdier for hastighed, duplex og trafik. Chromium viste 2,5 Gbit/s og målte trafik ind og ud i en simuleret adaptervisning på dansk desktop og engelsk mobil. Efter nulstilling af tællerne viste panelet ingen hastighed for det berørte interval.
 
 **Acceptkriterier**
 

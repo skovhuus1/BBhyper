@@ -24,6 +24,11 @@ func (s *Server) getGuestUplinks(w http.ResponseWriter, r *http.Request) {
 		s.portGroupError(w, err)
 		return
 	}
+	if !user.Can("metrics.read") {
+		for i := range uplinks {
+			uplinks[i].Traffic = nil
+		}
+	}
 	writeJSON(w, http.StatusOK, uplinks)
 }
 

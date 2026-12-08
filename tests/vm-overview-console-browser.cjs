@@ -78,8 +78,10 @@ async function check(browser, language, width) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let screenshots = 0;
+  let uplinkReads = 0;
   const startingSessions = sessions;
   const t = (da, en) => language === "da" ? da : en;
+  await page.clock.install();
   await page.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
   await page.route(origin + "/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -97,9 +99,17 @@ async function check(browser, language, width) {
       screenshots++;
       return route.fulfill({ body: frame, contentType: "image/png" });
     }
-    if (path.endsWith("/network/uplinks")) return json([
-      { device: { interface: "eth0", mac: "02:00:00:00:00:10", mtu: 1500 }, linkUp: true, binding: { groups: [{ vlan: 20 }] } },
-    ]);
+    if (path.endsWith("/network/uplinks")) {
+      const sample = uplinkReads++;
+      const baseline = 2n ** 58n;
+      const receiveBytes = sample < 2 ? baseline + BigInt(sample) * 80_000_000n : 650n;
+      const sendBytes = sample < 2 ? baseline + BigInt(sample) * 10_000_000n : 850n;
+      return json([{
+        device: { interface: "eth0", mac: "02:00:00:00:00:10", index: 4, mtu: 1500 },
+        linkUp: true, binding: { groups: [{ vlan: 20 }] }, speedMbps: 2500, duplex: "full",
+        traffic: { sampledAtMillis: 1_700_000_000_000 + 20_000 * sample, receiveBytes: String(receiveBytes), sendBytes: String(sendBytes) },
+      }]);
+    }
     if (path.endsWith("/metrics")) return json({ points: [{ at: host.lastContact, cpuPercent: 12, memoryBytes: 2 ** 30,
       receiveBytesPerSecond: 4e6, sendBytesPerSecond: 2e6 }], stale: false });
     return json({});
@@ -155,10 +165,17 @@ async function check(browser, language, width) {
     await page.getByRole("row").filter({ hasText: "BBHyper lab host" }).getByText("44 °C", { exact: true }).waitFor();
     await capture("vaerter");
     await navigate(t("Gæstenetværk", "Guest networks"));
-    await page.getByRole("cell", { name: "02:00:00:00:00:10" }).waitFor();
+    const adapter = page.getByRole("row").filter({ hasText: "02:00:00:00:00:10" });
+    await adapter.getByRole("cell", { name: t("2,5 Gbit/s", "2.5 Gbit/s") }).waitFor();
+    await adapter.getByRole("cell", { name: t("Fuld", "Full"), exact: true }).waitFor();
+    await adapter.getByRole("cell", { name: "—", exact: true }).waitFor();
+    await page.clock.fastForward(21_000);
+    await adapter.getByRole("cell", { name: "32 Mbit/s / 4 Mbit/s" }).waitFor();
     await page.getByRole("heading", { name: t("Netværkstopologi", "Network topology") }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await capture("netvaerk");
+    await page.clock.fastForward(21_000);
+    await adapter.getByRole("cell", { name: "—", exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log("BBHYPER_DASHBOARD_HOST_NETWORK_CONSOLE_OK", language, width);
   } finally {

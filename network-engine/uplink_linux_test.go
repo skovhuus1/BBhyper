@@ -5,9 +5,44 @@ import (
 	"errors"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestObserveUplinkLink(t *testing.T) {
+	dir := t.TempDir()
+	stats := filepath.Join(dir, "statistics")
+	if err := os.Mkdir(stats, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("carrier", "1\n")
+	write("speed", "2500\n")
+	write("duplex", "full\n")
+	write("statistics/rx_bytes", "288230376151711745\n")
+	write("statistics/tx_bytes", "0\n")
+	var reported UplinkObservation
+	observeUplinkLink(dir, &reported)
+	if !reported.LinkUp || reported.SpeedMbps != 2500 || reported.Duplex != "full" ||
+		reported.Traffic == nil || reported.Traffic.ReceiveBytes != 288230376151711745 ||
+		reported.Traffic.SendBytes != 0 || reported.Traffic.SampledAtMillis <= 0 {
+		t.Fatalf("unexpected link reading: %+v", reported)
+	}
+	write("speed", "-1\n")
+	write("duplex", "unknown\n")
+	write("statistics/tx_bytes", "unavailable\n")
+	var unknown UplinkObservation
+	observeUplinkLink(dir, &unknown)
+	if !unknown.LinkUp || unknown.SpeedMbps != 0 || unknown.Duplex != "" || unknown.Traffic != nil {
+		t.Fatalf("unavailable values were reported: %+v", unknown)
+	}
+}
 
 func TestUplinkAuxiliaryIPv6Routes(t *testing.T) {
 	for _, route := range []string{"fe80::/64", "fe80::abcd", "ff00::/8"} {

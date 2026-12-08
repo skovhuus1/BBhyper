@@ -1137,9 +1137,20 @@ function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
   hosts: Host[]; resources: Resource[]; language: Language; t: Translate;
   openAlerts?: () => void; openExport?: () => void;
 }) {
+  const [selectedSite, setSelectedSite] = useState("");
+  const [selectedCluster, setSelectedCluster] = useState("");
   const [selectedHost, setSelectedHost] = useState("");
   const [selectedVM, setSelectedVM] = useState("");
-  const options = resources.filter(resource => resource.kind === "host" || resource.kind === "vm");
+  const measuredResources = resources.filter(resource => resource.kind === "host" || resource.kind === "vm");
+  const measuredHostIDs = new Set(measuredResources.map(resource => resource.hostId));
+  const measuredHosts = hosts.filter(host => measuredHostIDs.has(host.id));
+  const sites = new Map(measuredHosts.map(host => [host.datacenterId, host.datacenter]));
+  const siteID = sites.has(selectedSite) ? selectedSite : "";
+  const siteHosts = measuredHosts.filter(host => !siteID || host.datacenterId === siteID);
+  const clusters = new Map(siteHosts.flatMap(host => host.clusterId && host.cluster ? [[host.clusterId, host.cluster] as const] : []));
+  const clusterID = clusters.has(selectedCluster) ? selectedCluster : "";
+  const scopeHostIDs = new Set(siteHosts.filter(host => !clusterID || host.clusterId === clusterID).map(host => host.id));
+  const options = siteID || clusterID ? measuredResources.filter(resource => scopeHostIDs.has(resource.hostId)) : measuredResources;
   const hostID = options.some(item => item.hostId === selectedHost) ? selectedHost : options[0]?.hostId;
   const guests = options.filter(item => item.hostId === hostID && item.kind === "vm");
   const hostResource = options.find(item => item.hostId === hostID && item.kind === "host");
@@ -1158,6 +1169,19 @@ function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
     </header>
     {resource ? <Suspense fallback={<p role="status" className="empty">{t("Henter målinger…", "Loading measurements…")}</p>}>
       <MetricHistory resource={resource} language={language} t={t} overviewFilters={<div className="monitoring-picker">
+        {sites.size > 1 && <label>{t("Datacenter", "Datacenter")}
+          <select aria-label={t("Datacenter", "Datacenter")} value={siteID}
+            onChange={event => { setSelectedSite(event.currentTarget.value); setSelectedCluster(""); }}>
+            <option value="">{t("Alle datacentre", "All datacenters")}</option>
+            {[...sites].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>}
+        {clusters.size > 0 && <label>{t("Klynge", "Cluster")}
+          <select aria-label={t("Klynge", "Cluster")} value={clusterID} onChange={event => setSelectedCluster(event.currentTarget.value)}>
+            <option value="">{t("Alle klynger og værter", "All clusters and hosts")}</option>
+            {[...clusters].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>}
         <label>{t("Vært", "Host")}
           <select aria-label={t("Vært", "Host")} value={hostID}
             onChange={event => { setSelectedHost(event.currentTarget.value); setSelectedVM(""); }}>

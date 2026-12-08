@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Overvågning kan afgrænse værter og VM’er efter datacenter og klynge. Den valgte måleperiode bevares, når du skifter placering.
+
 ## 0.1.0-dev.151
 
 - GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.

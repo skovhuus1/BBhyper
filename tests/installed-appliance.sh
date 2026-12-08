@@ -863,12 +863,12 @@ for ((waited=0; waited<30; waited++)); do
     if grep -Fq '"internetSharing":true' "$temp/with-sharing"; then break; fi
     sleep 1
 done
-sharing_vlan=$(python3 - "$temp/with-sharing" <<'PY'
+sharing_vlan=$(python3 - "$temp/with-sharing" "$host" <<'PY'
 import json
 import sys
 
 with open(sys.argv[1]) as source:
-    host, = json.load(source)["hosts"]
+    host, = [item for item in json.load(source)["hosts"] if item["id"] == sys.argv[2]]
 group, = [item for item in host["capabilities"]["portGroups"] if item.get("internetSharing")]
 assert group["name"] == "Internet sharing (NAT)"
 assert 1 < group["vlan"] <= 4094

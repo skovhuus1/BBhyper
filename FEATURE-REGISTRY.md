@@ -687,12 +687,14 @@ Separate management-, storage-, migrations- og backupnetværk.
 
 Subnet, puljer og reservationer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/37)
+- Verifikationsbevis — En ny offlineinstalleret BBHyper-vært i QEMU på BB kørte NAT-tjenesten med ét virtuelt Ethernet-kort som uplink. Et separat Linux-netværksnamespace på gæsteswitchen fik IPv4 via DHCP, slog et offentligt navn op og hentede indhold over certifikatverificeret HTTPS. Værtens standardrute og NAT-gruppens generation blev bevaret efter genstart af tjenesten.
+- Verifikationsbevis — På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.
 
 **Acceptkriterier**
 

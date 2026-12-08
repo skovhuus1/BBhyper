@@ -22,10 +22,15 @@ import (
 )
 
 const (
-	guestfish          = "/usr/bin/guestfish"
-	guestRecoveryCache = "/var/cache/" + GuestRecoveryCacheDirectory
-	maxGuestListing    = 16 << 20
+	guestfish                 = "/usr/bin/guestfish"
+	guestRecoveryCache        = "/var/cache/" + GuestRecoveryCacheDirectory
+	maxGuestListing           = 16 << 20
+	guestRecoveryBootTimeout  = 75 * time.Second
+	guestRecoveryReady        = "BBHYPER_GUESTFS_READY"
+	guestRecoverySoftwareBoot = "software-boot-id"
 )
+
+var errGuestRecoveryBootTimeout = errors.New("guest filesystem appliance startup timed out")
 
 type guestRecoveryReader func([]string, func(io.Reader) error) error
 
@@ -269,6 +274,48 @@ func runGuestRecovery(ctx context.Context, socketDirectory string, operations []
 		return err
 	}
 	defer cache.Close()
+
+	// Each request can start a separate worker. Give acceleration another chance on reboot.
+	bootID, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if len(bootID) != 0 && guestRecoveryPrefersSoftware(cache, bootID) {
+		return runGuestRecoveryBackend(ctx, cache, socketDirectory, operations, consume, true)
+	}
+	err = runGuestRecoveryBackend(ctx, cache, socketDirectory, operations, consume, false)
+	if !errors.Is(err, errGuestRecoveryBootTimeout) || ctx.Err() != nil {
+		return err
+	}
+
+	err = runGuestRecoveryBackend(ctx, cache, socketDirectory, operations, consume, true)
+	if err == nil && len(bootID) != 0 {
+		rememberGuestRecoverySoftware(cache, bootID)
+	}
+	return err
+}
+
+func guestRecoveryPrefersSoftware(cache *os.File, bootID []byte) bool {
+	fd, err := unix.Openat(int(cache.Fd()), guestRecoverySoftwareBoot, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+	var marker [64]byte
+	size, err := unix.Read(fd, marker[:])
+	return err == nil && bytes.Equal(marker[:size], bootID)
+}
+
+func rememberGuestRecoverySoftware(cache *os.File, bootID []byte) {
+	fd, err := unix.Openat(int(cache.Fd()), guestRecoverySoftwareBoot,
+		unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return
+	}
+	defer unix.Close(fd)
+	_, _ = unix.Write(fd, bootID)
+}
+
+func runGuestRecoveryBackend(ctx context.Context, cache *os.File, socketDirectory string, operations []string,
+	consume func(io.Reader) error, software bool,
+) error {
 	args := []string{
 		"--unshare-user", "--disable-userns", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts",
 		"--die-with-parent", "--new-session", "--cap-drop", "ALL",
@@ -282,13 +329,26 @@ func runGuestRecovery(ctx context.Context, socketDirectory string, operations []
 		"--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/kvm", "/dev/kvm", "--tmpfs", "/tmp", "--symlink", "../tmp", "/var/tmp",
 		"--bind", "/proc/self/fd/3", "/cache",
 		"--ro-bind", socketDirectory, diskToolSocketDirectory,
-		"--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format=raw",
-		"-a", "nbd://?socket=" + diskToolSocketDirectory + "/" + backupViewSocket, "--", "run", ":",
 	}
-	processContext, cancel := context.WithCancel(ctx)
-	defer cancel()
-	command := exec.CommandContext(processContext, diskConverter, append(args, operations...)...)
-	command.ExtraFiles = []*os.File{cache}
+	bootTimeout := guestRecoveryBootTimeout
+	if software {
+		args = append(args, "--setenv", "LIBGUESTFS_BACKEND_SETTINGS", "force_tcg")
+		bootTimeout = 0
+	}
+	args = append(args, "--remount-ro", "/", "--", "/usr/bin/stdbuf", "-oL", guestfish, "--ro", "--format=raw",
+		"-a", "nbd://?socket="+diskToolSocketDirectory+"/"+backupViewSocket, "--", "run", ":",
+		"echo", guestRecoveryReady, ":")
+	return runGuestRecoveryCommand(ctx, diskConverter, append(args, operations...), []*os.File{cache}, bootTimeout, consume)
+}
+
+func runGuestRecoveryCommand(ctx context.Context, executable string, args []string, files []*os.File,
+	bootTimeout time.Duration, consume func(io.Reader) error,
+) error {
+	processContext, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	command := exec.CommandContext(processContext, executable, args...)
+	command.ExtraFiles = files
+	command.WaitDelay = 5 * time.Second
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
 	stdout, err := command.StdoutPipe()
@@ -298,9 +358,32 @@ func runGuestRecovery(ctx context.Context, socketDirectory string, operations []
 	if err := command.Start(); err != nil {
 		return err
 	}
-	readErr := consume(stdout)
+	stopClose := context.AfterFunc(processContext, func() { _ = stdout.Close() })
+	defer stopClose()
+
+	// A stalled appliance is safe to retry before forwarding any operation output.
+	var timer *time.Timer
+	if bootTimeout > 0 {
+		timer = time.AfterFunc(bootTimeout, func() { cancel(errGuestRecoveryBootTimeout) })
+	}
+	reader := bufio.NewReader(stdout)
+	ready, readErr := reader.ReadSlice('\n')
+	if timer != nil && !timer.Stop() {
+		cancel(errGuestRecoveryBootTimeout)
+	}
+	if cause := context.Cause(processContext); cause != nil {
+		_ = command.Wait()
+		return cause
+	}
+	if readErr == nil {
+		if string(ready) == guestRecoveryReady+"\n" {
+			readErr = consume(reader)
+		} else {
+			readErr = errors.New("guest filesystem appliance did not report readiness")
+		}
+	}
 	if readErr != nil {
-		cancel()
+		cancel(nil)
 	}
 	processErr := command.Wait()
 	if err := ctx.Err(); err != nil {

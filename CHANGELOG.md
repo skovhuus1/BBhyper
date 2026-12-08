@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Diskfilbrowseren og filgendannelse skifter til softwarevirtualisering, hvis hjælpe-VM’en hænger under opstart. Valget genbruges frem til næste værtsgenstart.
+
 ## 0.1.0-dev.150
 
 - Forsiden og værtsoversigten samler værtsstatus, ressourceforbrug, VM’er og seneste opgaver. Inventartræet grupperer VM’er og containere pr. vært.

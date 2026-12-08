@@ -2,6 +2,7 @@ package compute
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -19,6 +20,89 @@ import (
 
 	"virtualization-platform/backup-engine"
 )
+
+func TestGuestRecoveryCommandStartsBeforeReadingOperations(t *testing.T) {
+	t.Run("keeps operation output intact", func(t *testing.T) {
+		var output []byte
+		err := runGuestRecoveryCommand(t.Context(), "/bin/sh", []string{"-c",
+			"printf '%s\n' " + guestRecoveryReady + "; printf '\\000file\\377'"},
+			nil, 2*time.Second, func(stream io.Reader) error {
+				var err error
+				output, err = io.ReadAll(stream)
+				return err
+			})
+		if err != nil || !bytes.Equal(output, []byte{0, 'f', 'i', 'l', 'e', 255}) {
+			t.Fatalf("read binary operation output: %q, %v", output, err)
+		}
+	})
+	t.Run("startup timeout permits retry before output is read", func(t *testing.T) {
+		read := false
+		err := runGuestRecoveryCommand(t.Context(), "/bin/sh", []string{"-c", "exec sleep 30"}, nil,
+			40*time.Millisecond, func(io.Reader) error { read = true; return nil })
+		if !errors.Is(err, errGuestRecoveryBootTimeout) || read {
+			t.Fatalf("startup timeout: output read=%v, error=%v", read, err)
+		}
+	})
+	t.Run("startup timer stops once the appliance is ready", func(t *testing.T) {
+		err := runGuestRecoveryCommand(t.Context(), "/bin/sh", []string{"-c",
+			"printf '%s\n' " + guestRecoveryReady + "; sleep 1.2; printf ready"},
+			nil, time.Second, func(stream io.Reader) error {
+				output, err := io.ReadAll(stream)
+				if string(output) != "ready" {
+					t.Errorf("unexpected operation output %q", output)
+				}
+				return err
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("request cancellation does not permit retry", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := runGuestRecoveryCommand(ctx, "/bin/sh", []string{"-c", "exec sleep 30"}, nil,
+			2*time.Second, func(io.Reader) error { t.Error("read canceled operation output"); return nil })
+		if !errors.Is(err, context.Canceled) || errors.Is(err, errGuestRecoveryBootTimeout) {
+			t.Fatalf("request cancellation: %v", err)
+		}
+	})
+}
+
+func TestGuestRecoverySoftwarePreferenceExpiresOnReboot(t *testing.T) {
+	root := t.TempDir()
+	cache, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Close()
+
+	bootID := []byte("first-boot\n")
+	if guestRecoveryPrefersSoftware(cache, bootID) {
+		t.Fatal("a missing marker selected software")
+	}
+	rememberGuestRecoverySoftware(cache, bootID)
+	if !guestRecoveryPrefersSoftware(cache, bootID) || guestRecoveryPrefersSoftware(cache, []byte("second-boot\n")) {
+		t.Fatal("the preference must apply only to the same boot")
+	}
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, bootID, 0600); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, guestRecoverySoftwareBoot)
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, marker); err != nil {
+		t.Fatal(err)
+	}
+	if guestRecoveryPrefersSoftware(cache, bootID) {
+		t.Fatal("the preference followed a symlink")
+	}
+	rememberGuestRecoverySoftware(cache, []byte("second-boot\n"))
+	if data, err := os.ReadFile(target); err != nil || !bytes.Equal(data, bootID) {
+		t.Fatalf("the preference changed a linked file: %q, %v", data, err)
+	}
+}
 
 func TestNativeBackupFileRecovery(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_BACKUP_FILES") != "1" || os.Geteuid() != 0 {

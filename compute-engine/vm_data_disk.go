@@ -28,10 +28,11 @@ var (
 
 // VMDataDisk identifies a managed QCOW2 disk independently of its guest target.
 type VMDataDisk struct {
-	ID        string `json:"id"`
-	Slot      uint8  `json:"slot"`
-	SizeGiB   uint64 `json:"sizeGiB"`
-	StorageID string `json:"storageId,omitempty"`
+	ID                string `json:"id"`
+	Slot              uint8  `json:"slot"`
+	SizeGiB           uint64 `json:"sizeGiB"`
+	StorageID         string `json:"storageId,omitempty"`
+	StorageGeneration string `json:"storageGeneration,omitempty"`
 }
 
 // VMDataDisks keeps the definition comparable and gives each drive a stable
@@ -54,7 +55,8 @@ func (disks VMDataDisks) Valid(vmID string) bool {
 
 func (d VMDataDisk) Valid() bool {
 	return ValidID(d.ID) && d.Slot >= 1 && d.Slot <= MaxVMDataDiskSlots && ValidDiskGiB(d.SizeGiB) &&
-		(d.StorageID == "" || backup.ValidID(d.StorageID))
+		(d.StorageID == "" || backup.ValidID(d.StorageID)) &&
+		(d.StorageGeneration == "" || d.StorageID != "" && ValidMediaDigest(d.StorageGeneration))
 }
 
 func (d Definition) HasMountedDataDisks() bool {

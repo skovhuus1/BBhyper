@@ -203,7 +203,7 @@ async function check(browser, language, width) {
       });
       if (pathname === destinationBase + "/backup-restore-target") return reply({
         available: true, offsite: true, networkMapping: true, portGroups: [destinationNetwork],
-        canReplace: true, replacementVms: [{ id: replacementVMID, name: "Existing VM", revision: replacementRevision }],
+        canReplace: true, replacementVms: [{ id: replacementVMID, name: "Existing VM", revision: replacementRevision, mountedDataDisks: true }],
         zfsPools: [{ guid: "18446744073709551614", name: "recovery-zfs" }],
         dataStores: restoreDataStoreAvailable ? [{ id: restoreDataStorageID, name: "Recovery data store", freeBytes: 14 * 2 ** 30 }] : [],
       });
@@ -913,6 +913,9 @@ async function check(browser, language, width) {
     const replacementSelect = vmRestore.getByLabel(t("Destinations-VM", "Destination VM"), { exact: true });
     const firstRevision = replacementVMID + "/" + replacementRevision;
     await replacementSelect.selectOption(firstRevision);
+    await vmRestore.getByText(t("Datadiske beholder lagerplaceringen for deres SCSI-plads. Nye pladser bruger værtens lokale lager.",
+      "Data disks keep the storage assigned to their SCSI slot. New slots use local host storage."), {exact: true}).waitFor();
+    assert.equal(await vmRestore.getByRole("combobox", { name: t("Lager til datadiske", "Data disk storage") }).count(), 0);
     const confirmation = vmRestore.getByLabel(t("Bekræft VM-navn", "Confirm VM name"));
     await confirmation.fill("Wrong VM");
     assert.ok(await replaceSubmit.isDisabled());

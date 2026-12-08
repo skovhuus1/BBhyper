@@ -1171,7 +1171,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	t.Run("restore encrypted point on another host", func(t *testing.T) {
 		targetAgentID, targetRepositoryID, cloneID := compute.NewID(), compute.NewID(), compute.NewID()
 		existingID, replacementJobID := compute.NewID(), compute.NewID()
-		mountedVMID := compute.NewID()
+		mountedVMID, mountedReplacementID := compute.NewID(), compute.NewID()
+		var allowMountedReplacement atomic.Bool
 		targetStore := backup.LocalBackupStorage{ID: compute.NewID(), Name: "DR mounted store", FreeBytes: 16 << 30, CapacityBytes: 32 << 30}
 		var datastoreUnavailable atomic.Bool
 		var allowReplacement atomic.Bool
@@ -1187,7 +1188,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 				Hostname: "disaster-recovery", Version: "ci", Kernel: "6.12",
 				Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMRestore: true, VMRestoreOffsite: true,
 					VMRestoreNetworkMapping: true, VMRestoreReplacement: true, VMRestoreDataStores: []backup.LocalBackupStorage{targetStore},
-					PortGroups: []network.PortGroup{group}},
+					VMRestoreMountedReplace: allowMountedReplacement.Load(),
+					PortGroups:              []network.PortGroup{group}},
 				Resources: []agent.Resource{
 					{Kind: "host", ExternalID: targetAgentID, Name: "Recovery host", Node: "disaster-recovery", Status: "online"},
 					{Kind: "vm", ExternalID: existingID, Name: "Existing destination", Node: "disaster-recovery", Status: "stopped", ConfigurationRevision: vmRevision},
@@ -1217,6 +1219,16 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 				if input.VerificationRequest != targetSource {
 					return backup.RestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+				}
+				if input.VMID == mountedVMID {
+					if id != mountedReplacementID || input.ReplaceRevision != vmRevision || input.ConfirmName != "Mounted data destination" ||
+						input.DataStorageID != "" {
+						t.Errorf("mounted replacement dispatch did not match approval: %s %+v", id, input)
+						return backup.RestoreStatus{State: "failed", ErrorCode: "backup_restore_target_changed"}, nil
+					}
+					return backup.RestoreStatus{State: "completed", Receipt: &backup.RestoreReceipt{
+						RestoreRequest: input, VMID: mountedVMID, VMName: input.ConfirmName, RestoredAt: time.Now().UTC(), VirtualBytes: 512,
+					}}, nil
 				}
 				if input.VMID != "" {
 					replacementCalls.Add(1)
@@ -1347,6 +1359,35 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		if mountedUnsupported.Code != "backup_restore_target_unsupported" {
 			t.Fatalf("mounted data replacement returned %+v", mountedUnsupported)
 		}
+		allowMountedReplacement.Store(true)
+		postPath(targetBase+"/refresh", setupSession, nil, true, http.StatusNoContent)
+		must(json.Unmarshal(read(targetBase+"/backup-restore-target", setupSession, http.StatusOK), &destination))
+		if !slices.ContainsFunc(destination.ReplacementVMs, func(vm inventory.BackupReplacementVM) bool {
+			return vm.ID == mountedVMID && vm.MountedDataDisks
+		}) {
+			t.Fatalf("mount-aware agent did not expose the mounted replacement target: %+v", destination)
+		}
+		overwrite["id"] = mountedReplacementID
+		postPath(destinationURL, backupSession, overwrite, true, http.StatusForbidden)
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusAccepted)
+		for end := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			var history []jobs.Job
+			must(json.Unmarshal(read(destinationURL, backupSession, http.StatusOK), &history))
+			if i := slices.IndexFunc(history, func(job jobs.Job) bool {
+				return job.ID == mountedReplacementID && job.Status == "completed"
+			}); i >= 0 {
+				var receipt backup.RestoreReceipt
+				must(json.Unmarshal(history[i].Result, &receipt))
+				if receipt.VMID != mountedVMID {
+					t.Fatalf("mounted replacement returned the wrong VM: %+v", receipt)
+				}
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("mounted replacement did not complete: %+v", history)
+			}
+		}
+		overwrite["id"] = replacementJobID
 		overwrite["replaceVmId"], overwrite["confirmName"] = existingID, "Existing destination"
 		postPath(destinationURL, backupSession, overwrite, true, http.StatusForbidden)
 		postPath(destinationURL, otherSetupSession, overwrite, true, http.StatusNotFound)

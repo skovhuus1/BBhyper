@@ -159,6 +159,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.VMRestoreDataStores, _ = compute.VMRestoreDataStores(ctx)
 		}
 		result.Capabilities.VMRestoreReplacement = result.Capabilities.VMRestore
+		result.Capabilities.VMRestoreMountedReplace = compute.VMRestoreMountedReplaceReady()
 		result.Capabilities.VMRestoreNetworkMapping = result.Capabilities.VMRestore
 		result.Capabilities.VMRestoreOffsite = result.Capabilities.VMRestore && compute.VMRestoreOffsiteReady()
 		result.Capabilities.VMRestoreZFS = zfs.Datasets && result.Capabilities.VMRestore && compute.ZFSSystemDiskReady()

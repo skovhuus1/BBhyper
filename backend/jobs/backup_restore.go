@@ -106,7 +106,8 @@ func requireBackupReplacement(ctx context.Context, tx pgx.Tx, org, host string, 
 		COALESCE(r.observed_state->>'status'='stopped',false),
 		(COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='' OR h.capabilities @> '{"vmRestoreReplacementZfs":true}')
 		AND NOT r.observed_state @> '{"clustered":true}'
-		AND NOT jsonb_path_exists(r.observed_state, '$.dataDisks[*].storageId ? (@ != "")'),
+		AND (NOT jsonb_path_exists(r.observed_state, '$.dataDisks[*].storageId ? (@ != "")')
+			OR h.capabilities @> '{"vmRestoreMountedReplace":true}'),
 		r.observed_state @> '{"protection":{"delete":true}}',
 		COALESCE(r.observed_state->>'name',''), COALESCE(r.observed_state->>'configurationRevision','')
 		FROM host_connections h JOIN host_resources r ON r.host_id=h.id

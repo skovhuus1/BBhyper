@@ -106,6 +106,7 @@ type Capabilities struct {
 	VMRestoreNetworkMapping   bool                               `json:"vmRestoreNetworkMapping,omitempty"`
 	VMRestoreOffsite          bool                               `json:"vmRestoreOffsite,omitempty"`
 	VMRestoreReplacementZFS   bool                               `json:"vmRestoreReplacementZfs,omitempty"`
+	VMRestoreMountedReplace   bool                               `json:"vmRestoreMountedReplace,omitempty"`
 	VMRestoreReplacement      bool                               `json:"vmRestoreReplacement,omitempty"`
 	VMRestoreZFS              bool                               `json:"vmRestoreZfs,omitempty"`
 	VMRestoreDataStores       []backup.LocalBackupStorage        `json:"vmRestoreDataStores,omitempty"`
@@ -388,7 +389,8 @@ func (s Snapshot) Validate() error {
 	if (s.Capabilities.VMRestoreNetworkMapping || s.Capabilities.VMRestoreOffsite) && !s.Capabilities.VMRestore {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMRestoreReplacement && !s.Capabilities.VMRestore {
+	if (s.Capabilities.VMRestoreReplacement && !s.Capabilities.VMRestore) ||
+		(s.Capabilities.VMRestoreMountedReplace && !s.Capabilities.VMRestoreReplacement) {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMRestoreReplacementZFS && (!s.Capabilities.VMRestoreReplacement || !s.Capabilities.VMRestoreZFS) {

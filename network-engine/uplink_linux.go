@@ -402,6 +402,13 @@ func validateUplinkGroups(ctx context.Context, port string, groups []UplinkVLAN)
 		if err := CheckVMGroup(GroupsDir, group.VLAN, group.Generation); err != nil {
 			return errors.Join(ErrUplinkChanged, err)
 		}
+		configured, err := Group(GroupsDir, group.VLAN)
+		if err != nil {
+			return errors.Join(ErrUplinkChanged, err)
+		}
+		if configured.InternetSharing {
+			return ErrUplinkVLANInUse
+		}
 	}
 	if exists, err := switchExists(ctx); err != nil || !exists {
 		return err

@@ -5,6 +5,7 @@ import { useVMGuestAgent } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
 import { nicModelLabel } from "./vm-nic-model";
 import { VMAdditionalNetworkForm } from "./vm-additional-network";
+import { portGroupLabel } from "./vms";
 
 const maxAdditionalSlot = 15;
 const activeJobStatuses = ["queued", "running", "retrying"];
@@ -223,8 +224,8 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
           return <tr role="row" key={adapter.slot}>
             <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
             <NetworkCell label={labels.network}>
-              {group && <strong>{group.name}</strong>}
-              <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>
+              {group && <strong>{portGroupLabel(group, t)}</strong>}
+              {!group && <span>{adapter.vlan ? "VLAN " + adapter.vlan : "—"}</span>}
               {!group && reachable && !!adapter.vlan && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
               {reachable && adapter.mtu !== undefined && <small>MTU {adapter.mtu}</small>}
             </NetworkCell>

@@ -1011,7 +1011,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Fælles oprettelse og administration af dedikerede fysiske porte er implementeret. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.",
+      "testStatus": "Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.",
       "validationEvidence": [
         "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.",
         "CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.",
@@ -2385,7 +2385,7 @@
         "0.1.0-dev.120"
       ],
       "status": "In development",
-      "testStatus": "Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.",
+      "testStatus": "Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.",
       "validationEvidence": [
         "TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.",
         "GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.",
@@ -3027,7 +3027,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.",
+      "testStatus": "Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.",
       "validationEvidence": [
         "TestNotificationLifecycle leverede samme alarm til SMTP og signeret HTTPS-webhook i PGlite og verificerede cooldown, kvittering, vedligeholdelsesvinduer, retry og genoptagelse af køen.",
         "TestSMTPRequiresTLS accepterede implicit TLS og STARTTLS og afviste SMTP uden TLS. TestWebhookProfilesAndBoundary kontrollerede profiler for Slack, Discord og Teams mod en lokal HTTPS-modtager.",

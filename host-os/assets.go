@@ -54,6 +54,11 @@ var ManagedJoinUnits embed.FS
 //go:embed rootfs/etc/systemd/system/bbh-management-gateway.socket rootfs/etc/systemd/system/bbh-management-gateway@.service
 var ManagementGateway embed.FS
 
+// InternetSharingUnit is installed at boot by the signed compute binary.
+//
+//go:embed rootfs/etc/systemd/system/bbh-guest-internet.service
+var InternetSharingUnit []byte
+
 // PlatformMetadataUnits carries the automatic metadata backup runtime for upgraded hosts.
 //
 //go:embed rootfs/etc/systemd/system/bbh-platform-metadata.service rootfs/etc/systemd/system/bbh-platform-metadata.timer

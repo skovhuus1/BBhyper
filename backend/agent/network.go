@@ -16,7 +16,7 @@ type PortGroupChange struct {
 }
 
 func (change PortGroupChange) Valid() bool {
-	if change.VLAN < 2 || change.VLAN > network.MaxVLAN || change.Generation != "" || (change.Shared && change.Action != "") {
+	if change.VLAN < 2 || change.VLAN > network.MaxVLAN || change.Generation != "" || change.InternetSharing || (change.Shared && change.Action != "") {
 		return false
 	}
 	switch change.Action {
@@ -39,7 +39,7 @@ type PortGroupPlan struct {
 }
 
 func (plan PortGroupPlan) Valid() bool {
-	if !plan.PortGroup.Valid() || plan.VLAN == 1 || plan.Switch != network.Switch || plan.Generation != "" ||
+	if !plan.PortGroup.Valid() || plan.VLAN == 1 || plan.Switch != network.Switch || plan.Generation != "" || plan.InternetSharing ||
 		(plan.Shared && plan.Action != "") {
 		return false
 	}
@@ -74,6 +74,9 @@ func (l Linux) PlanPortGroup(ctx context.Context, _ string, change PortGroupChan
 		if err != nil {
 			return err
 		}
+		if current.InternetSharing {
+			return VMError{"port_group_in_use"}
+		}
 		active := current.Revision != "" && !current.Removed
 		plan = PortGroupPlan{PortGroup: change.PortGroup, Switch: network.Switch, Action: change.Action,
 			Shared: change.Shared, Revision: current.Revision}
@@ -107,6 +110,9 @@ func (l Linux) ApplyPortGroup(ctx context.Context, id string, plan PortGroupPlan
 		current, err := readPortGroup(plan.VLAN)
 		if err != nil {
 			return err
+		}
+		if current.InternetSharing {
+			return VMError{"port_group_in_use"}
 		}
 		next := network.GroupRecord{PortGroup: plan.PortGroup, Revision: network.GroupRevision(id), Removed: plan.Action == "remove"}
 		next.Generation = next.Revision

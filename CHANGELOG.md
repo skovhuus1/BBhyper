@@ -3,6 +3,10 @@
 ## Under udvikling
 
 - GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.
+- VM’er kan vælge **Internetdeling (NAT)** under **Netværk** og få IPv4, gateway og DNS via DHCP.
+- **Fysiske uplinks** viser de tilsluttede porte og har en tydelig handling til at vælge endnu en ledig, dedikeret port.
+- Alarmklokken viser antallet af ukvitterede alarmer. Notifikationscenteret åbner i topbjælken og lader brugere med alarmrettigheder kvittere direkte.
+- SFTP- og Rsync-mål henter serverens SSH-fingeraftryk ved forbindelsestest og viser det til godkendelse, før loginoplysninger sendes. Eksisterende backupmål har én handling til tilknytning via id.
 
 ## 0.1.0-dev.150
 

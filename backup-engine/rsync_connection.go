@@ -11,7 +11,8 @@ var ErrRsyncPublication = errors.New("the rsync destination cannot publish safel
 // Rsync uses the same SSH address, credential and fingerprint fields as SFTP.
 type RsyncConnectionRequest SFTPConnectionRequest
 
-func (request RsyncConnectionRequest) Valid() bool { return SFTPConnectionRequest(request).Valid() }
+func (request RsyncConnectionRequest) Valid() bool     { return SFTPConnectionRequest(request).Valid() }
+func (request RsyncConnectionRequest) ValidTest() bool { return SFTPConnectionRequest(request).ValidTest() }
 
 func (request *RsyncConnectionRequest) Clear() { request.Password, request.PrivateKey = "", "" }
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -205,6 +206,11 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.ISOMedia = listISOMedia()
 		if network.Available(ctx) {
 			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
+			if !network.InternetSharingReady() {
+				result.Capabilities.PortGroups = slices.DeleteFunc(result.Capabilities.PortGroups, func(group network.PortGroup) bool {
+					return group.InternetSharing
+				})
+			}
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement
 			result.Capabilities.SharedPortGroups = result.Capabilities.PortGroupLifecycle

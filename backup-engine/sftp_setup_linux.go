@@ -19,6 +19,9 @@ import (
 )
 
 func TestSFTPConnection(ctx context.Context, input SFTPConnectionRequest) (SFTPRepositoryCheck, error) {
+	if input.ProbeHostKey {
+		return probeBackupSSHHostKey(ctx, input)
+	}
 	work, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	remote, err := connectSFTPSetup(work, input)

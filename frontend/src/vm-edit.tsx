@@ -417,6 +417,10 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           t("Stop VM’en før du gemmer ændringerne.", "Stop the VM before saving changes.")}
       </p>}
       {networkOnly && networkBlocked && !repeat && <p className="field-note">{networkBlocked}</p>}
+      {networkOnly && pickedGroup?.internetSharing && <p className="field-note">
+        {t("Sæt gæsten til DHCP. Den får IPv4, gateway og DNS gennem værtens internetdeling.",
+          "Set the guest to DHCP. It receives IPv4, a gateway and DNS through host Internet sharing.")}
+      </p>}
       {groupChanged && !repeat && <p className="error" role="alert">{t(
         "Portgruppen er ændret. Annullér, og åbn netværksvalget igen.",
         "The port group changed. Cancel and reopen the network selector.")}</p>}

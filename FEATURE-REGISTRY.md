@@ -587,7 +587,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Fælles oprettelse og administration af dedikerede fysiske porte er implementeret. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.
+- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -1414,7 +1414,7 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.
+- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
@@ -1778,7 +1778,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 Alarmer via e-mail, webhooks og webinterface.
 
 - Implementering — In development
-- Test — Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.
+- Test — Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
 - Rolle — Infrastructure Operator

@@ -214,6 +214,11 @@ func TestNotificationLifecycle(t *testing.T) {
 	}
 	must(service.Acknowledge(ctx, actor, next[0].ID))
 	must(service.Acknowledge(ctx, actor, next[0].ID))
+	inbox, err := service.Inbox(ctx, org)
+	must(err)
+	if inbox.Total != 0 || inbox.Critical != 0 || len(inbox.Alerts) != 0 || len(list(org, false)) != 1 {
+		t.Fatalf("the acknowledged alert must leave the inbox and remain open: %+v", inbox)
+	}
 	assertEmpty(restarted)
 	if got := id("SELECT status FROM notification_deliveries WHERE alert_id=$1", next[0].ID); got != "skipped" {
 		t.Fatalf("acknowledged incident: %s", got)
@@ -246,6 +251,20 @@ func TestNotificationLifecycle(t *testing.T) {
 	exec("UPDATE jobs SET status='queued' WHERE id=$1", job)
 	if len(list(org, false)) != 0 || len(list(org, true)) != 3 {
 		t.Fatal("job recovery was not recorded")
+	}
+
+	exec(`INSERT INTO alerts (organization_id,subject_id,kind,severity,source_name)
+		SELECT $1,gen_random_uuid(),'job.failed',CASE WHEN n=1 THEN 'critical' ELSE 'warning' END,n::text
+		FROM generate_series(1,51) n`, foreign)
+	inbox, err = service.Inbox(ctx, foreign)
+	must(err)
+	if inbox.Total != 51 || inbox.Critical != 1 || len(inbox.Alerts) != 50 || inbox.Alerts[0].Severity != "critical" {
+		t.Fatalf("the inbox count and critical priority must include entries beyond one page: %+v", inbox)
+	}
+	inbox, err = service.Inbox(ctx, org)
+	must(err)
+	if inbox.Total != 0 {
+		t.Fatalf("another organization's alerts appeared in the inbox: %+v", inbox)
 	}
 
 	channel = id("INSERT INTO notification_channels (organization_id,kind,name,settings) VALUES ($1,'webhook','HA delivery fixture',$2) RETURNING id::text", org, []byte{1})

@@ -39,8 +39,23 @@ func testSFTPRepositorySetup(t *testing.T, ctx context.Context, server string, u
 	remotePath := filepath.Join(work, "remote")
 	must(os.Mkdir(remotePath, 0700))
 	host, port, fingerprint, privateKey := startSFTPFixture(t, ctx, server, remotePath)
+	probe := SFTPConnectionRequest{Host: host, Port: port, ProbeHostKey: true}
+	checkKey, err := TestSFTPConnection(ctx, probe)
+	must(err)
+	if checkKey.Ready || checkKey.HostFingerprint != fingerprint || checkKey.HostKeyAlgorithm != "ssh-ed25519" {
+		t.Fatalf("unexpected SSH key discovered by SFTP: %+v", checkKey)
+	}
+	rsyncKey, err := TestRsyncConnection(ctx, RsyncConnectionRequest(probe))
+	must(err)
+	if rsyncKey.Ready || rsyncKey.HostFingerprint != fingerprint {
+		t.Fatalf("unexpected SSH key discovered by Rsync: %+v", rsyncKey)
+	}
+	probe.Password = "fixture-password"
+	if _, err := TestSFTPConnection(ctx, probe); !errors.Is(err, ErrSFTPRepository) {
+		t.Fatalf("key discovery accepted credentials: %v", err)
+	}
 	identity := filepath.Join(work, "origin.age")
-	_, err := GenerateOffsiteRecoveryKey(identity)
+	_, err = GenerateOffsiteRecoveryKey(identity)
 	must(err)
 	recovery, err := os.ReadFile(identity)
 	must(err)

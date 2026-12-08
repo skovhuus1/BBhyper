@@ -52,6 +52,40 @@ type Alert struct {
 	Failed         int        `json:"failed"`
 }
 
+type InboxAlert struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Severity  string    `json:"severity"`
+	Source    string    `json:"source"`
+	FirstSeen time.Time `json:"firstSeen"`
+}
+
+type Inbox struct {
+	Alerts   []InboxAlert `json:"alerts"`
+	Total    int          `json:"total"`
+	Critical int          `json:"critical"`
+}
+
+func (s *Service) Inbox(ctx context.Context, org string) (Inbox, error) {
+	inbox := Inbox{Alerts: []InboxAlert{}}
+	rows, err := s.db.Query(ctx, `SELECT id::text,kind,severity,source_name,first_seen,
+		count(*) OVER (),count(*) FILTER (WHERE severity='critical') OVER ()
+		FROM alerts WHERE organization_id=$1 AND resolved_at IS NULL AND acknowledged_at IS NULL
+		ORDER BY (severity='critical') DESC,first_seen DESC,id DESC LIMIT 50`, org)
+	if err != nil {
+		return Inbox{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var alert InboxAlert
+		if err := rows.Scan(&alert.ID, &alert.Kind, &alert.Severity, &alert.Source, &alert.FirstSeen, &inbox.Total, &inbox.Critical); err != nil {
+			return Inbox{}, err
+		}
+		inbox.Alerts = append(inbox.Alerts, alert)
+	}
+	return inbox, rows.Err()
+}
+
 const activeMaintenance = `m.organization_id=a.organization_id AND m.cancelled_at IS NULL
 	AND m.starts_at<=now() AND m.ends_at>now() AND (m.host_id IS NULL OR m.host_id=a.host_id)`
 

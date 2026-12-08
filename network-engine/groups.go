@@ -27,15 +27,17 @@ const (
 )
 
 type PortGroup struct {
-	VLAN       uint16 `json:"vlan"`
-	Name       string `json:"name"`
-	Generation string `json:"generation,omitempty"`
+	VLAN            uint16 `json:"vlan"`
+	Name            string `json:"name"`
+	Generation      string `json:"generation,omitempty"`
+	InternetSharing bool   `json:"internetSharing,omitempty"`
 }
 
 func (g PortGroup) Valid() bool {
 	return g.VLAN > 0 && g.VLAN <= MaxVLAN && g.Name == strings.TrimSpace(g.Name) &&
 		len(g.Name) > 0 && len(g.Name) <= 80 && utf8.ValidString(g.Name) && strings.IndexFunc(g.Name, unicode.IsControl) == -1 &&
-		(g.Generation == "" || ValidRevision(g.Generation))
+		(g.Generation == "" || ValidRevision(g.Generation)) &&
+		(!g.InternetSharing || g.VLAN > 1 && g.Name == InternetSharingName)
 }
 
 type GroupRecord struct {

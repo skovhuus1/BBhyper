@@ -4,10 +4,12 @@ import { errorText, type Translate } from "./i18n";
 
 const maxVLANs = 64;
 
-export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: string; t: Translate; onQueued: (id: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
+export function GuestUplinks({ host, active, csrf, t, onQueued }: {
+  host: Host; active: boolean; csrf?: string; t: Translate; onQueued: (id: string) => void;
+}) {
   const [refresh, setRefresh] = useState(0);
   const [ports, setPorts] = useState<GuestUplink[]>();
+  const [adding, setAdding] = useState(false);
   const [interfaceName, setInterface] = useState("");
   const [selection, setSelection] = useState<number[]>([]);
   const [preview, setPreview] = useState<{ id: string; plan: GuestUplinkPreview }>();
@@ -21,7 +23,9 @@ export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: s
   const reachable = host.status === "reachable";
   const supported = host.capabilities.guestUplinkManagement === true;
   const port = ports?.find(item => item.device.interface === interfaceName);
-  const groups = (host.capabilities.portGroups ?? []).filter(group => group.vlan > 1);
+  const availablePorts = (ports ?? []).filter(item => !item.blocked && !item.binding);
+  const attachedPorts = (ports ?? []).filter(item => item.binding);
+  const groups = (host.capabilities.portGroups ?? []).filter(group => group.vlan > 1 && !group.internetSharing);
   const bindingVLANs = port?.binding?.groups.map(group => group.vlan) ?? [];
   const displayedVLANs = preview ? preview.plan.before?.groups.map(group => group.vlan) ?? [] : bindingVLANs;
   const sameSelection = selection.length === bindingVLANs.length && selection.every((vlan, index) => vlan === bindingVLANs[index]);
@@ -31,7 +35,7 @@ export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: s
   };
 
   useEffect(() => {
-    if (!expanded || !reachable || !supported) return;
+    if (!active || !reachable || !supported) return;
     const controller = new AbortController();
     void api<GuestUplink[]>(path, "GET", undefined, undefined, { signal: controller.signal }).then(items => {
       if (!controller.signal.aborted) setPorts(items);
@@ -39,7 +43,7 @@ export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: s
       if (!controller.signal.aborted) setFailure(error);
     });
     return () => controller.abort();
-  }, [expanded, reachable, supported, path, refresh]);
+  }, [active, reachable, supported, path, refresh]);
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (preview) previewDetails.current?.focus(); }, [preview]);
@@ -53,6 +57,7 @@ export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: s
   }
 
   function reload() {
+    setAdding(false);
     choosePort("");
     setPorts(undefined);
     setRefresh(previous => previous + 1);
@@ -94,26 +99,50 @@ export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: s
     if (preview || (selection.length > 0 && !sameSelection)) void send();
   }
 
-  return <details className="surface guest-uplinks" onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary className="section-heading">{t("Fysiske porte (uplinks)", "Physical ports (uplinks)")}</summary>
-    {expanded && (!reachable || !supported ? <p className="empty">{!reachable ? t("Værten er utilgængelig.", "The host is unreachable.") :
+  return <section className="surface guest-uplinks">
+    <h2 className="section-heading">{t("Fysiske porte (uplinks)", "Physical ports (uplinks)")}</h2>
+    {!reachable || !supported ? <p className="empty">{!reachable ? t("Værten er utilgængelig.", "The host is unreachable.") :
       t("Værten understøtter endnu ikke styring af fysiske gæsteporte.", "This host does not yet support guest uplink management.")}</p> :
       <form className="guest-uplink-form" onSubmit={submit}>
         {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
         {submitted && <p className="field-note" role="status">{t("Ændringen er sat i kø.", "The change is queued.")}</p>}
         {!ports && failure === null && <p className="field-note" role="status">{t("Henter fysiske porte…", "Loading physical ports…")}</p>}
         {ports?.length === 0 && <p className="field-note">{t("Værten rapporterer ingen fysiske Ethernet-porte.", "The host reports no physical Ethernet ports.")}</p>}
+        {!preview && attachedPorts.length > 0 && <div className="table-wrap">
+          <table aria-label={t("Tilsluttede uplinks", "Connected uplinks")}>
+            <thead><tr><th scope="col">{t("Port", "Port")}</th><th scope="col">{t("Portgrupper", "Port groups")}</th>
+              <th scope="col">{t("Kabelforbindelse", "Physical link")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
+            <tbody>{attachedPorts.map(item => <tr key={item.device.interface}>
+              <td>{item.device.interface}</td><td>{item.binding?.groups.map(group => label(group.vlan)).join(", ")}</td>
+              <td>{item.linkUp ? t("Oppe", "Up") : t("Nede", "Down")}</td>
+              <td><button className="secondary" type="button" disabled={busy} onClick={() => {
+                setAdding(false);
+                choosePort(item.device.interface);
+              }}>{t("Vis uplink", "Show uplink")} {item.device.interface}</button></td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
         {!preview && <div className="form-actions guest-uplink-picker">
-          {!!ports?.length && <label>{t("Fysisk port", "Physical port")}
+          {!!ports?.length && <label>{adding ? t("Ledig uplinkport", "Available uplink port") : t("Fysisk port", "Physical port")}
             <select ref={portPicker} value={interfaceName} onChange={event => choosePort(event.target.value)} disabled={busy}>
               <option value="">{t("Vælg en port", "Select a port")}</option>
-              {ports.map(item => <option value={item.device.interface} key={item.device.interface}>
+              {(adding ? availablePorts : ports).map(item => <option value={item.device.interface} key={item.device.interface}>
                 {item.device.interface} · {item.blocked ? t("Beskyttet", "Protected") : item.binding ? t("Tilsluttet gæsteswitch", "Attached to guest switch") : t("Ledig", "Available")}
               </option>)}
             </select>
           </label>}
+          {csrf && ports && <button className={adding ? "secondary" : "primary"} type="button"
+            disabled={busy || (!adding && !availablePorts.length)} onClick={() => {
+              choosePort("");
+              setAdding(!adding);
+              requestAnimationFrame(() => portPicker.current?.focus());
+            }}>{adding ? t("Annullér tilføjelse", "Cancel adding") : t("Tilføj uplink", "Add uplink")}</button>}
           {(ports || failure !== null) && <button className="secondary" type="button" disabled={busy} onClick={reload}>{t("Opdatér porte", "Refresh ports")}</button>}
         </div>}
+        {csrf && ports?.length && !availablePorts.length && !preview ? <p className="field-note">
+          {t("Tilføj et ledigt, dedikeret Ethernet-kort på værten for at oprette endnu et uplink.",
+            "Add a free, dedicated Ethernet interface to the host before connecting another uplink.")}
+        </p> : null}
         {port && <>
           <dl className="properties guest-uplink-properties" ref={previewDetails} tabIndex={preview ? -1 : undefined}
             aria-label={preview ? t("Forhåndsvisning af fysisk port", "Physical port preview") : undefined}>
@@ -150,6 +179,6 @@ export function GuestUplinks({ host, csrf, t, onQueued }: { host: Host; csrf?: s
             </div>
           </>}
         </>}
-      </form>)}
-  </details>;
+      </form>}
+  </section>;
 }

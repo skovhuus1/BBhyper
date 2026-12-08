@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, RequestError } from "./api";
 import { errorText, type Translate } from "./i18n";
 
-type ConnectionResult = { ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number };
+type ConnectionResult = {
+  ready: boolean; probeCleaned: boolean; objectLockEnabled?: boolean; availableBytes?: number;
+  hostFingerprint?: string; hostKeyAlgorithm?: string;
+};
 export type RemoteBackupKind = "s3" | "sftp" | "nfs" | "smb" | "webdav" | "ftps" | "rsync" | "bbhyper";
 type RepositoryKind = RemoteBackupKind | "local" | "external";
 type ExistingRepository = { id: string; kind: RemoteBackupKind };
@@ -19,7 +22,12 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
   const [tested, setTested] = useState<ConnectionResult>();
   const [pending, setPending] = useState<"test" | "register">();
   const [error, setError] = useState("");
+  const [useExistingID, setUseExistingID] = useState(false);
+  const [hostKey, setHostKey] = useState<{ fingerprint: string; algorithm?: string; host: string; port: number }>();
+  const existingFieldID = useId();
+  const confirmKey = useRef<HTMLButtonElement>(null);
   const isLocalStorage = kind === "local" || kind === "external";
+  const isSSH = kind === "sftp" || kind === "rsync";
   const fields = useRef<HTMLFieldSetElement>(null);
   const existingID = existing?.id;
 
@@ -27,16 +35,25 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
     if (existingID) fields.current?.querySelector<HTMLInputElement>("input")?.focus();
   }, [existingID]);
 
+  useEffect(() => {
+    if (hostKey && !pending && !tested) confirmKey.current?.focus();
+  }, [hostKey, pending, tested]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const register = submitter instanceof HTMLButtonElement && submitter.value === "register";
+    const approveKey = submitter instanceof HTMLButtonElement && submitter.value === "approve-key";
     if (register && !tested?.ready) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     const raw = (key: string) => String(values.get(key) ?? "");
     const value = (key: string) => raw(key).trim();
+    const sshHost = value("host");
+    const sshPort = Number(value("port"));
+    const matchingKey = hostKey?.host === sshHost && hostKey.port === sshPort ? hostKey : undefined;
+    const probe = isSSH && !register && !approveKey && !tested?.ready;
     let connection: Record<string, string | number | boolean>;
     let repositoryID = existingID ?? (value("repositoryId").toLowerCase() || id);
     if (!validRepositoryID.test(repositoryID)) {
@@ -51,8 +68,10 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
         break;
       case "sftp":
       case "rsync":
-        connection = { repositoryId: repositoryID, host: value("host"), port: Number(value("port")), user: raw("user"), remotePath: raw("remotePath"),
-          hostFingerprint: value("hostFingerprint"), password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
+        if (!probe && !matchingKey) return;
+        connection = probe ? { host: sshHost, port: sshPort, probeHostKey: true } :
+          { repositoryId: repositoryID, host: sshHost, port: sshPort, user: raw("user"), remotePath: raw("remotePath"),
+            hostFingerprint: matchingKey!.fingerprint, password: raw("password"), privateKey: raw("privateKey"), bandwidthKiBps: Number(value("bandwidthKiBps")) };
         break;
       case "nfs":
         connection = { repositoryId: repositoryID, host: value("host"), export: raw("export"), version: value("version"), security: value("security") };
@@ -101,6 +120,12 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
       if (register) {
         form.reset();
         onRegistered(repositoryID);
+      } else if (probe) {
+        if (!result.hostFingerprint) {
+          setError(t("Værten returnerede intet SSH-fingeraftryk. Kontrollér, at den er opdateret.", "The host returned no SSH fingerprint. Check that it is up to date."));
+          return;
+        }
+        setHostKey({ fingerprint: result.hostFingerprint, algorithm: result.hostKeyAlgorithm, host: sshHost, port: sshPort });
       } else {
         setTested(result);
       }
@@ -118,6 +143,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
     setError("");
     const name = (event.target as HTMLInputElement | HTMLTextAreaElement).name;
     if (name !== "recoveryIdentity" && name !== "repositoryName") setTested(undefined);
+    if (name === "kind" || name === "host" || name === "port") setHostKey(undefined);
   }}>
     <fieldset ref={fields} className="repository-setup-grid" disabled={!!pending}>
       {existing && <p className="repository-setup-wide field-note">
@@ -127,6 +153,7 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
       {!existing && <label className="repository-setup-wide">{t("Type af backupmål", "Repository type")}
         <select name="kind" value={kind} onChange={event => {
           setKind(event.target.value as RepositoryKind);
+          setUseExistingID(false);
           setId(crypto.randomUUID());
         }}>
           <option value="s3">S3 / MinIO</option>
@@ -141,14 +168,18 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
           <option value="ftps">FTPS</option>
         </select>
       </label>}
-      {!existing && !isLocalStorage && kind !== "bbhyper" && <details className="repository-setup-wide" key={kind}>
-        <summary>{t("Brug et eksisterende backupmål", "Use an existing backup repository")}</summary>
-        <label>{t("Backupmålets id", "Backup repository ID")}
-          <input name="repositoryId" pattern={repositoryIDPattern} maxLength={36} autoComplete="off" />
-          <small>{t("Indsæt id’et fra den vært, hvor målet allerede er registreret. Lad feltet stå tomt for et nyt mål.",
-            "Paste the ID from the host where the repository is already registered. Leave it empty for a new repository.")}</small>
-        </label>
-      </details>}
+      {!existing && !isLocalStorage && kind !== "bbhyper" && <div className="repository-setup-wide">
+        <button type="button" className="secondary" aria-expanded={useExistingID} aria-controls={existingFieldID}
+          onClick={() => { setUseExistingID(value => !value); setTested(undefined); }}>
+          {useExistingID ? t("Opret med et nyt id", "Create with a new ID") : t("Tilknyt med backupmål-id", "Connect by repository ID")}
+        </button>
+        <div id={existingFieldID} hidden={!useExistingID}>
+          {useExistingID && <label>{t("Backupmålets id", "Backup repository ID")}
+            <input name="repositoryId" pattern={repositoryIDPattern} maxLength={36} autoComplete="off" required />
+            <small>{t("Indsæt id’et fra den vært, hvor målet allerede er registreret.", "Paste the ID from the host where the repository is already registered.")}</small>
+          </label>}
+        </div>
+      </div>}
       {kind === "s3" && <S3SetupFields t={t} />}
       {(kind === "sftp" || kind === "rsync") && <SSHBackupSetupFields key={kind} t={t} rsync={kind === "rsync"} />}
       {kind === "nfs" && <NFSSetupFields t={t} />}
@@ -157,6 +188,12 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
       {kind === "webdav" && <WebDAVSetupFields t={t} />}
       {kind === "bbhyper" && <NativeRepositoryFields t={t} />}
       {kind === "ftps" && <FTPSSetupFields t={t} />}
+      {isSSH && hostKey && !tested?.ready && <div className="repository-setup-wide">
+        <p>{t("Serverens SSH-fingeraftryk", "Server SSH fingerprint")} · {hostKey.host}:{hostKey.port}</p>
+        <p><code>{hostKey.fingerprint}</code>{hostKey.algorithm && <> · {hostKey.algorithm}</>}</p>
+        <p className="field-note">{t("Sammenlign med fingeraftrykket på backupserveren, før du godkender forbindelsen.",
+          "Compare with the fingerprint on the backup server before approving the connection.")}</p>
+      </div>}
       {tested?.ready && <>
         <label>{t("Navn på backupmål", "Repository name")}<input name="repositoryName" required maxLength={80} /></label>
         {!isLocalStorage && <label>{t("Privat age-gendannelsesnøgle", "Private age recovery identity")}
@@ -172,9 +209,16 @@ export function RepositorySetup({ path, csrf, t, onRegistered, close, existing }
     </fieldset>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
-      <button type="submit" value="test" className={tested?.ready ? "secondary" : undefined} disabled={!!pending} formNoValidate={tested?.ready}>
+      {isSSH && hostKey && !tested?.ready ? <>
+        <button ref={confirmKey} type="submit" value="approve-key" disabled={!!pending}>
+          {pending === "test" ? t("Tester…", "Testing…") : t("Godkend fingeraftryk og test", "Approve fingerprint and test")}
+        </button>
+        <button type="button" className="secondary" disabled={!!pending} onClick={() => { setHostKey(undefined); setError(""); }}>
+          {t("Hent fingeraftryk igen", "Fetch fingerprint again")}
+        </button>
+      </> : <button type="submit" value="test" className={tested?.ready ? "secondary" : undefined} disabled={!!pending} formNoValidate={tested?.ready}>
         {pending === "test" ? t("Tester…", "Testing…") : t("Test forbindelse", "Test connection")}
-      </button>
+      </button>}
       {tested?.ready && <button type="submit" value="register" disabled={!!pending}>
         {pending === "register" ? t("Registrerer…", "Registering…") : t("Registrér backupmål", "Register repository")}
       </button>}
@@ -249,8 +293,6 @@ function SSHBackupSetupFields({ t, rsync }: { t: Translate; rsync: boolean }) {
     <label>{rsync ? t("SSH-brugernavn", "SSH username") : t("SFTP-brugernavn", "SFTP username")}
       <input name="user" required maxLength={255} autoComplete="off" /></label>
     <label>{t("Mappe på serveren", "Remote directory")}<input name="remotePath" required maxLength={2048} placeholder="/backup/bbhyper" /></label>
-    <label>{t("Serverens SSH-fingeraftryk", "Server SSH fingerprint")}
-      <input name="hostFingerprint" required maxLength={64} placeholder="SHA256:…" /></label>
     <label>{t("Båndbredde i KiB/s", "Bandwidth in KiB/s")}
       <input name="bandwidthKiBps" type="number" min={0} max={4294967295} step={1} defaultValue={0} />
       <small>{t("Brug 0 for ubegrænset båndbredde.", "Use 0 for unlimited bandwidth.")}</small>

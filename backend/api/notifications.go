@@ -36,6 +36,19 @@ func (s *Server) getAlerts(w http.ResponseWriter, r *http.Request) {
 	}{items, next})
 }
 
+func (s *Server) getAlertInbox(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, readAlerts)
+	if !ok {
+		return
+	}
+	inbox, err := s.notifications.Inbox(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.notificationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inbox)
+}
+
 func (s *Server) getMaintenance(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.authorize(w, r, readAlerts)
 	if !ok {
@@ -110,6 +123,7 @@ func (s *Server) notificationError(w http.ResponseWriter, err error) {
 
 func (s *Server) registerNotifications(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/alerts", s.getAlerts)
+	mux.HandleFunc("GET /api/v1/alerts/inbox", s.getAlertInbox)
 	mux.HandleFunc("GET /api/v1/alerts/maintenance", s.getMaintenance)
 	mux.HandleFunc("POST /api/v1/alerts/maintenance", s.addMaintenance)
 	mux.HandleFunc("GET /api/v1/alerts/channels", s.getNotificationChannels)

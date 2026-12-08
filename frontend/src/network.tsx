@@ -112,9 +112,9 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
             <thead><tr><th scope="col">{t("Portgruppe", "Port group")}</th><th scope="col">VLAN</th>
               {canEditExisting && <th scope="col">{t("Handlinger", "Actions")}</th>}</tr></thead>
             <tbody>{groups.map(group => <tr key={group.vlan}>
-              <td>{group.vlan === 1 ? t("Lokalt gæstenet", "Local guest network") : group.name}</td>
+              <td>{group.internetSharing ? t("Internetdeling (NAT)", "Internet sharing (NAT)") : group.vlan === 1 ? t("Lokalt gæstenet", "Local guest network") : group.name}</td>
               <td>{group.vlan}</td>
-              {canEditExisting && <td>{group.vlan > 1 && <div className="vm-heading-actions">
+              {canEditExisting && <td>{group.vlan > 1 && !group.internetSharing && <div className="vm-heading-actions">
                 <button className="secondary" type="button" disabled={busy || !writable}
                   aria-label={t("Omdøb ", "Rename ") + group.name} onClick={() => chooseAction("rename", group)}>{t("Omdøb", "Rename")}</button>
                 <button className="secondary" type="button" disabled={busy || !writable}
@@ -213,7 +213,8 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
       {host && <PageTabPanel id="network-uplinks" active={activeSection}>
         <div className="network-overview">
           <section className="surface">{hostPicker}</section>
-          <GuestUplinks key={host.id} host={host} csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
+          <GuestUplinks key={host.id} host={host} active={activeSection === "network-uplinks"}
+            csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
         </div>
       </PageTabPanel>}
       <PageTabPanel id="network-links" active={activeSection}>

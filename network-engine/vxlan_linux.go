@@ -26,6 +26,9 @@ func PreviewVXLAN(ctx context.Context, vlan uint16, desired *VXLAN) (VXLANPrevie
 		if err != nil {
 			return err
 		}
+		if group.InternetSharing {
+			return fmt.Errorf("%w: Internet sharing is local to this host", ErrVXLANRejected)
+		}
 		if err := CheckExistingSwitch(ctx); err != nil {
 			return err
 		}
@@ -62,6 +65,9 @@ func ApplyVXLAN(ctx context.Context, plan VXLANPlan) (VXLANPlan, error) {
 		}
 		if group.Generation != plan.Generation {
 			return fmt.Errorf("%w: the port group was replaced after preview", ErrVXLANRejected)
+		}
+		if group.InternetSharing {
+			return fmt.Errorf("%w: Internet sharing is local to this host", ErrVXLANRejected)
 		}
 		return withLock(ctx, ovsLockPath(), func() error {
 			return applyVXLAN(ctx, group, plan)

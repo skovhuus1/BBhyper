@@ -191,7 +191,7 @@ function EndpointFields({ label, value, otherHostId, onChange, hosts, addresses,
   addresses: boolean;
   t: Translate;
 }) {
-  const groups = hosts.find(host => host.id === value.hostId)?.capabilities.portGroups?.filter(group => group.vlan >= 2) ?? [];
+  const groups = hosts.find(host => host.id === value.hostId)?.capabilities.portGroups?.filter(group => group.vlan >= 2 && !group.internetSharing) ?? [];
   return <div className="vxlan-endpoint">
     <label>{t("Vært ", "Host ") + label}
       <select value={value.hostId} required onChange={event => onChange({ ...emptyEndpoint, hostId: event.target.value })}>

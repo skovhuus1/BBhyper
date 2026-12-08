@@ -18,6 +18,9 @@ import (
 )
 
 func TestRsyncConnection(ctx context.Context, request RsyncConnectionRequest) (RsyncRepositoryCheck, error) {
+	if request.ProbeHostKey {
+		return probeBackupSSHHostKey(ctx, SFTPConnectionRequest(request))
+	}
 	if !request.Valid() {
 		return RsyncRepositoryCheck{}, ErrRsyncRepository
 	}

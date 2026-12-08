@@ -20,7 +20,7 @@ func (s *Server) testRsyncConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host := r.PathValue("id")
-	if !agent.ValidID(host) || !input.Valid() {
+	if !agent.ValidID(host) || !input.ValidTest() {
 		writeError(w, http.StatusBadRequest, "invalid_backup_rsync_connection", "Provide a valid SSH server, directory, credentials and host-key fingerprint.")
 		return
 	}

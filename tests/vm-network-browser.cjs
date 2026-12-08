@@ -25,9 +25,17 @@ async function check(browser, language, width) {
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
-      recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true }, portGroups: [primary, secondary] } };
+      recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true },
+      guestUplinkManagement: true, portGroups: [primary, secondary] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
+  const uplinkPath = "/api/v1/hosts/host/network/uplinks";
+  const port = (index, options = {}) => ({
+    device: { interface: "eth" + index, mac: "52:54:00:d6:03:9" + index, index: index + 10, mtu: 1500 }, linkUp: true, ...options,
+  });
+  let uplinks = [port(0, { blocked: "uplink_protected" }),
+    port(1, { binding: { operation: "existing", groups: [{ vlan: 20, generation: primary.generation }] } }), port(2)];
+  let previewedUplink;
   const pointList = repositoryPath + "/lab-repository/points";
   const pointPath = pointList + "/lab-point";
   const offsitePointID = "396af6c5-67f5-4afa-a389-9a8175d1bedd";
@@ -74,6 +82,12 @@ async function check(browser, language, width) {
     { id: "fixture-admin", username: "fixture", active: true, roles: ["super-admin"] },
   ];
   let directoryAccess = "";
+  let canAcknowledge = true;
+  const inboxDate = "2026-12-01T10:00:00Z";
+  let inbox = [
+    { id: "fixture-alert-critical", kind: "host.unreachable", severity: "critical", source: "Lab host", firstSeen: inboxDate },
+    { id: "fixture-alert-warning", kind: "storage.capacity", severity: "warning", source: "Lab storage", firstSeen: inboxDate },
+  ];
   let visibleJobs = [];
   let longInventory = false;
   const snapshotBase = "/api/v1/hosts/host/snapshot-plans";
@@ -96,9 +110,34 @@ async function check(browser, language, width) {
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read", "network.portgroups.manage", "notifications.read",
+          ...(canAcknowledge ? ["notifications.ack"] : []),
           ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage"] : []),
           ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify", "backups.repositories.manage"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
+      if (pathname === "/api/v1/alerts/inbox") return reply({
+        alerts: inbox, total: inbox.length, critical: inbox.filter(item => item.severity === "critical").length,
+      });
+      if (pathname === "/api/v1/alerts/fixture-alert-critical/ack") {
+        assert.ok(canAcknowledge);
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        inbox = inbox.filter(item => item.id !== "fixture-alert-critical");
+        return route.fulfill({ status: 204 });
+      }
+      if (pathname === uplinkPath && request.method() === "GET") return reply(uplinks);
+      if (pathname === uplinkPath + "/preview") {
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const { id, ...change } = request.postDataJSON();
+        assert.deepEqual(change, { interface: "eth2", vlans: [42] });
+        const plan = { device: uplinks[2].device, after: { operation: id, groups: [{ vlan: 42, generation: secondary.generation }] }, previewToken: "fixture" };
+        previewedUplink = { id, ...plan };
+        return reply(plan);
+      }
+      if (pathname === uplinkPath) {
+        assert.deepEqual(request.postDataJSON(), previewedUplink);
+        uplinks[2] = { ...uplinks[2], binding: previewedUplink.after };
+        return reply({ id: previewedUplink.id }, 202);
+      }
       if (pathname === directoryPath && request.method() === "GET") {
         assert.ok(directoryAccess);
         const search = new URL(request.url()).searchParams.get("search");
@@ -219,6 +258,12 @@ async function check(browser, language, width) {
         assert.equal(request.method(), "POST");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const registering = pathname === destinationRepositoryPath + "/sftp";
+        const input = request.postDataJSON();
+        if (input.probeHostKey) {
+          assert.equal(registering, false);
+          assert.deepEqual(input, { host: "backup.example.test", port: 22, probeHostKey: true });
+          return reply({ ready: false, probeCleaned: false, hostFingerprint: "SHA256:" + "A".repeat(43), hostKeyAlgorithm: "ssh-ed25519" });
+        }
         assert.deepEqual(request.postDataJSON(), {
           repositoryId: sharedRepositoryID, host: "backup.example.test", port: 22, user: "recovery",
           remotePath: "/vault", hostFingerprint: "SHA256:" + "A".repeat(43), password: "fixture-password",
@@ -908,9 +953,10 @@ async function check(browser, language, width) {
       await hostField.fill("backup.example.test");
       await form.getByLabel(t("SFTP-brugernavn", "SFTP username")).fill("recovery");
       await form.getByLabel(t("Mappe på serveren", "Remote directory")).fill("/vault");
-      await form.getByLabel(t("Serverens SSH-fingeraftryk", "Server SSH fingerprint")).fill("SHA256:" + "A".repeat(43));
       await form.getByLabel(t("SFTP-adgangskode", "SFTP password")).fill("fixture-password");
       await form.getByRole("button", { name: t("Test forbindelse", "Test connection"), exact: true }).press("Enter");
+      await form.getByText("SHA256:" + "A".repeat(43), { exact: true }).waitFor();
+      await form.getByRole("button", { name: t("Godkend fingeraftryk og test", "Approve fingerprint and test"), exact: true }).press("Enter");
     };
     await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "host");
     await fillSFTP(vmRestore);
@@ -969,7 +1015,10 @@ async function check(browser, language, width) {
     assert.equal(await repositorySection.getByLabel(t("Backupmålets id", "Backup repository ID")).inputValue(), sharedRepositoryID);
     await repositorySection.getByRole("button", { name: t("Tilføj backupmål", "Add backup repository") }).press("Enter");
     await repositorySection.getByLabel(t("Type af backupmål", "Repository type")).selectOption("sftp");
-    await repositorySection.getByText(t("Brug et eksisterende backupmål", "Use an existing backup repository"), { exact: true }).press("Enter");
+    const connectByID = repositorySection.getByRole("button", { name: t("Tilknyt med backupmål-id", "Connect by repository ID"), exact: true });
+    assert.equal(await connectByID.count(), 1);
+    await connectByID.press("Enter");
+    assert.equal(await repositorySection.locator('input[name="repositoryId"]').count(), 1);
     await repositorySection.locator('input[name="repositoryId"]').fill(sharedRepositoryID.toUpperCase());
     await fillSFTP(repositorySection);
     await repositorySection.getByRole("button", { name: t("Registrér backupmål", "Register repository"), exact: true }).waitFor();
@@ -1142,7 +1191,39 @@ async function check(browser, language, width) {
     const uplinksTab = networkSections.getByRole("tab", { name: t("Fysiske uplinks", "Physical uplinks") });
     await uplinksTab.press("Enter");
     assert.equal(await uplinksTab.getAttribute("aria-selected"), "true");
-    await page.getByRole("tabpanel", { name: t("Fysiske uplinks", "Physical uplinks") }).waitFor();
+    const uplinkPanel = page.getByRole("tabpanel", { name: t("Fysiske uplinks", "Physical uplinks") });
+    await uplinkPanel.getByRole("button", { name: t("Vis uplink", "Show uplink") + " eth1" }).waitFor();
+    await uplinkPanel.getByRole("button", { name: t("Tilføj uplink", "Add uplink"), exact: true }).click();
+    const portPicker = uplinkPanel.getByLabel(t("Ledig uplinkport", "Available uplink port"));
+    assert.deepEqual(await portPicker.locator("option").evaluateAll(options => options.map(option => option.value)), ["", "eth2"]);
+    await portPicker.selectOption("eth2");
+    await uplinkPanel.getByRole("checkbox", { name: "Services (VLAN 42)" }).check();
+    await uplinkPanel.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).click();
+    await uplinkPanel.getByRole("button", { name: t("Godkend ændring", "Approve change"), exact: true }).click();
+    await uplinkPanel.getByRole("button", { name: t("Vis uplink", "Show uplink") + " eth2" }).waitFor();
+    console.log("BBHYPER_ADD_UPLINK_BROWSER_OK", language, width);
+
+    const bell = page.getByRole("button", { name: new RegExp("^" + t("Notifikationscenter", "Notification center")) });
+    const notificationPanel = page.getByRole("region", { name: t("Notifikationscenter", "Notification center") });
+    await bell.getByText("2", { exact: true }).waitFor();
+    assert.equal(await bell.locator("[data-critical]").getAttribute("data-critical"), "true");
+    await bell.press("Enter");
+    await notificationPanel.waitFor();
+    await notificationPanel.getByRole("button", { name: new RegExp("^" + t("Kvittér", "Acknowledge") + ".*Lab host") }).press("Enter");
+    await bell.getByText("1", { exact: true }).waitFor();
+    await notificationPanel.getByText(t("Kvitteret", "Acknowledged"), { exact: false }).waitFor();
+    assert.equal(await bell.locator("[data-critical]").getAttribute("data-critical"), "false");
+    await page.keyboard.press("Escape");
+    await notificationPanel.waitFor({ state: "hidden" });
+    assert.equal(await bell.evaluate(button => button === document.activeElement), true);
+    canAcknowledge = false;
+    await page.reload();
+    await bell.getByText("1", { exact: true }).waitFor();
+    await bell.click();
+    await notificationPanel.getByText("Lab storage", { exact: false }).waitFor();
+    assert.equal(await notificationPanel.getByRole("button", { name: new RegExp("^" + t("Kvittér", "Acknowledge")) }).count(), 0);
+    await notificationPanel.getByRole("button", { name: t("Luk", "Close"), exact: true }).click();
+    console.log("BBHYPER_NOTIFICATION_CENTER_OK", language, width);
 
     visibleJobs = [
       { id: "fixture-edit", hostId: host.id, kind: "vm.edit", request: { vmId: vm.externalId, name: vm.name },

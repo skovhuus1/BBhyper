@@ -34,7 +34,7 @@ func safeSFTPSetupError(err error, failure string) error {
 
 func backupSFTPTestHandler(agentID string, test func(context.Context, string, backup.SFTPConnectionRequest) (backup.SFTPRepositoryCheck, error)) http.HandlerFunc {
 	handler := boundedOperationHandler(agentID, make(chan struct{}, 2), "invalid_backup_sftp_connection", test,
-		func(id string, input backup.SFTPConnectionRequest) bool { return id == agentID && input.Valid() },
+		func(id string, input backup.SFTPConnectionRequest) bool { return id == agentID && input.ValidTest() },
 		28*time.Second, backup.SFTPConnectionRequestLimit)
 	return requireRepositorySetupController(handler, "backup_sftp_connection_unavailable")
 }
@@ -47,7 +47,7 @@ func backupSFTPRegistrationHandler(agentID string, register func(context.Context
 }
 
 func (c *Client) TestSFTPConnection(ctx context.Context, agentID string, input backup.SFTPConnectionRequest) (backup.SFTPRepositoryCheck, error) {
-	if !ValidID(agentID) || !input.Valid() {
+	if !ValidID(agentID) || !input.ValidTest() {
 		return backup.SFTPRepositoryCheck{}, ErrProtocol
 	}
 	return c.runSFTPSetup(ctx, agentID, "/v1/backup-repository-sftp-test/", input)

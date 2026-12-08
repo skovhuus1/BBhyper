@@ -34,7 +34,7 @@ func safeRsyncSetupError(err error, failure string) error {
 
 func backupRsyncTestHandler(agentID string, test func(context.Context, string, backup.RsyncConnectionRequest) (backup.RsyncRepositoryCheck, error)) http.HandlerFunc {
 	handler := boundedOperationHandler(agentID, make(chan struct{}, 2), "invalid_backup_rsync_connection", test,
-		func(id string, input backup.RsyncConnectionRequest) bool { return id == agentID && input.Valid() },
+		func(id string, input backup.RsyncConnectionRequest) bool { return id == agentID && input.ValidTest() },
 		28*time.Second, backup.RsyncConnectionRequestLimit)
 	return requireRepositorySetupController(handler, "backup_rsync_connection_unavailable")
 }
@@ -47,7 +47,7 @@ func backupRsyncRegistrationHandler(agentID string, register func(context.Contex
 }
 
 func (c *Client) TestRsyncConnection(ctx context.Context, agentID string, input backup.RsyncConnectionRequest) (backup.RsyncRepositoryCheck, error) {
-	if !ValidID(agentID) || !input.Valid() {
+	if !ValidID(agentID) || !input.ValidTest() {
 		return backup.RsyncRepositoryCheck{}, ErrProtocol
 	}
 	return c.runRsyncSetup(ctx, agentID, "/v1/backup-repository-rsync-test/", input)

@@ -25,21 +25,33 @@ type SFTPConnectionRequest struct {
 	Password        string `json:"password,omitempty"`
 	PrivateKey      string `json:"privateKey,omitempty"`
 	BandwidthKiBps  uint32 `json:"bandwidthKiBps,omitempty"`
+	ProbeHostKey    bool   `json:"probeHostKey,omitempty"`
 }
 
 func (request SFTPConnectionRequest) validLocation() bool {
 	fingerprint, ok := strings.CutPrefix(request.HostFingerprint, "SHA256:")
 	sum, err := base64.RawStdEncoding.Strict().DecodeString(fingerprint)
-	return ValidID(request.RepositoryID) && request.Port != 0 && request.Host != "" && len(request.Host) <= 253 &&
-		(net.ParseIP(request.Host) != nil || !strings.ContainsAny(request.Host, ":/[]%")) &&
-		strings.IndexFunc(request.Host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0 &&
+	return ValidID(request.RepositoryID) && request.validHost() &&
 		request.User != "" && len(request.User) <= 255 && strings.IndexFunc(request.User, unicode.IsControl) < 0 &&
 		path.IsAbs(request.RemotePath) && path.Clean(request.RemotePath) == request.RemotePath && len(request.RemotePath) <= 2048 &&
 		strings.IndexFunc(request.RemotePath, unicode.IsControl) < 0 && ok && err == nil && len(sum) == 32
 }
 
+func (request SFTPConnectionRequest) validHost() bool {
+	return request.Port != 0 && request.Host != "" && len(request.Host) <= 253 &&
+		(net.ParseIP(request.Host) != nil || !strings.ContainsAny(request.Host, ":/[]%")) &&
+		strings.IndexFunc(request.Host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
+}
+
+func (request SFTPConnectionRequest) ValidTest() bool {
+	if request.ProbeHostKey {
+		return request == (SFTPConnectionRequest{Host: request.Host, Port: request.Port, ProbeHostKey: true}) && request.validHost()
+	}
+	return request.Valid()
+}
+
 func (request SFTPConnectionRequest) Valid() bool {
-	if !request.validLocation() || (request.Password == "") == (request.PrivateKey == "") {
+	if request.ProbeHostKey || !request.validLocation() || (request.Password == "") == (request.PrivateKey == "") {
 		return false
 	}
 	return len(request.Password) <= 4096 && strings.IndexFunc(request.Password, unicode.IsControl) < 0 && len(request.PrivateKey) <= 64<<10
@@ -64,7 +76,9 @@ func (request *SFTPRegistrationRequest) Clear() {
 }
 
 type SFTPRepositoryCheck struct {
-	Ready          bool    `json:"ready"`
-	ProbeCleaned   bool    `json:"probeCleaned"`
-	AvailableBytes *uint64 `json:"availableBytes,omitempty"`
+	Ready            bool    `json:"ready"`
+	ProbeCleaned     bool    `json:"probeCleaned"`
+	AvailableBytes   *uint64 `json:"availableBytes,omitempty"`
+	HostFingerprint  string  `json:"hostFingerprint,omitempty"`
+	HostKeyAlgorithm string  `json:"hostKeyAlgorithm,omitempty"`
 }

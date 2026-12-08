@@ -231,7 +231,7 @@ export interface Host {
     vmCpuHotplug?: boolean;
     vmBackupTracking?: boolean;
     vmFilesystemSnapshots?: boolean;
-    portGroups?: { vlan: number; name: string; generation?: string }[];
+    portGroups?: { vlan: number; name: string; generation?: string; internetSharing?: boolean }[];
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
     guestUplinkManagement?: boolean;

@@ -730,7 +730,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   </section>;
 }
 
-export function portGroupLabel(group: { vlan: number; name: string }, t: Translate) {
+export function portGroupLabel(group: { vlan: number; name: string; internetSharing?: boolean }, t: Translate) {
+  if (group.internetSharing) return t("Internetdeling (NAT)", "Internet sharing (NAT)");
   const name = group.vlan === 1 ? t("Lokalt gæstenet", "Local guest network") : group.name;
   return name + " · VLAN " + group.vlan;
 }

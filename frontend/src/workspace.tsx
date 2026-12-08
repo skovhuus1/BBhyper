@@ -27,6 +27,7 @@ import { HostRestartAction } from "./host-restart";
 import { Dashboard, hostUptime, Meter, useHostHistory } from "./dashboard";
 import { VMConsolePreview } from "./vm-console-preview";
 import { PageSummary } from "./page-summary";
+import { NotificationCenter } from "./notification-center";
 
 const SerialConsole = lazy(() => import("./console"));
 const GraphicalConsole = lazy(() => import("./graphical-console"));
@@ -737,7 +738,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>}
       <div className="header-account">
-        {canReadAlerts && <button className="platform-icon" type="button" aria-label={t("Alarmer", "Alerts")} onClick={() => navigate("alerts")}>{glyph("alert")}</button>}
+        {canReadAlerts && <NotificationCenter csrf={user.permissions.includes("notifications.ack") ? csrf : undefined}
+          t={t} language={language} openAlerts={() => navigate("alerts")} />}
         {canSeeRequirements && <button className="platform-icon" type="button" aria-label={t("Kravregister", "Requirements")} onClick={() => navigate("requirements")}><span aria-hidden="true">?</span></button>}
         <details className="account">
           <summary aria-label={t("Konto", "Account")} title={accountName}>

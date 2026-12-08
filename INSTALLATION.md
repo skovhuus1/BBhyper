@@ -462,6 +462,8 @@ På en stoppet VM uden primært netværk åbner du fanen **Netværk**, vælger e
 
 Netkortets VLAN, MAC, IP og forbindelsesstatus står i oversigten. Åbn **Avancerede netværksindstillinger** for at finde værts-MTU, udgående grænse og trafikpolitik.
 
+Vælg **Internetdeling (NAT)** i VM’ens netværksfane, hvis gæsten skal bruge værtens udgående forbindelse. Start VM’en med IPv4 via DHCP. Internetdelingen har sin egen lokale portgruppe med DHCP og DNS. Den opretter ingen portviderestilling, og værtens managementkort beholder sin konfiguration. Friske installationer med VM-understøttelse har pakken `slirp4netns`. På en opgraderet vært kan pakken hentes fra det signerede lager til nodeafhængigheder. Genstart værten for at klargøre tjenesten efter installation af pakken.
+
 En netværksadministrator kan vælge en vært i **Gæstenetværk**, angive navn og VLAN og vælge **Forhåndsvis**. Efter bekræftelse kan du følge oprettelsen i **Opgaver**. En værtsadministrator kan også oprette en portgruppe fra BBHyper-værtens konsol.
 
 Brug **Omdøb** ved en eksisterende portgruppe for at ændre det viste navn. Ved **Fjern** kontrollerer værten både kørende og stoppede VM-definitioner samt aktive switchporte. En ændring på værten kan kræve en ny forhåndsvisning. Opret portgruppen igen med samme VLAN, hvis du vil tage segmentet i brug på ny. VM-opgaver til den tidligere gruppe skal bruge et nyt valg i guiden.
@@ -481,7 +483,7 @@ Oprettelsen bruger den eksisterende gæsteswitch og det eksisterende VLAN på hv
 
 ### Forbind gæstenetværk til en fysisk port
 
-Vælg værten i **Gæstenetværk** og fold **Fysiske porte (uplinks)** ud. Vælg en dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Den eksterne switchport skal være konfigureret til de samme taggede VLAN. BBHyper tillader VLAN 2–4094 og viser beskyttede porte, herunder porte i brug af værtens eget netværk.
+Vælg værten i **Gæstenetværk → Fysiske uplinks**. Tryk **Tilføj uplink**, og vælg en ledig, dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Listen over tilsluttede uplinks viser portgrupper og kabelforbindelse. Den eksterne switchport skal føre de samme taggede VLAN. BBHyper viser beskyttede porte, herunder porte i brug af værtens eget netværk.
 
 Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper før **Godkend ændring**. En ændring kan afbryde gæstetrafik på de berørte VLAN. Du kan følge opgaven i **Opgaver**. Hvis værtens bekræftelse mangler, skal du hente portene igen og kontrollere den observerede tilstand. Brug **Forhåndsvis frakobling** for at fjerne en eksisterende forbindelse.
 
@@ -1528,7 +1530,7 @@ sudo bbhyper-compute backup verify-offsite \
 
 Under **Gendan som ny VM** kan du vælge en anden registreret vært i samme organisation, også i et andet datacenter. Vælg et backup-lager, som destinationsværten kan læse den samme kopi fra. Destinationen kontrollerer gendannelsespunktets id og SHA-256 for manifestet. For en krypteret kopi skal destinationsværten have adgang til den registrerede backupdestination og en gendannelsesnøgle, der kan åbne arkivet. Afsæt plads på destinationsværten til både den midlertidigt dekrypterede backup og den færdige VM. BBHyper fjerner den midlertidige backup, når værten har gemt gendannelsesresultatet.
 
-Hvis det krypterede backupmål mangler på destinationen, vælg **Tilslut samme backupmål** under gendannelsen. Angiv forbindelsen til samme backupplacering og gendannelsesnøglen. Gendannelsespunktet og backupmålets id følger med, og panelet vælger målet efter registrering. Registrering kræver `backups.repositories.manage`. På en ny managementserver kan du under **Tilføj backupmål** vælge **Brug et eksisterende backupmål** og indsætte id’et fra den oprindelige registrering. For en BBHyper-backupnode står id’et i eksportens HTTPS-adresse.
+Hvis det krypterede backupmål mangler på destinationen, vælg **Tilslut samme backupmål** under gendannelsen. Angiv forbindelsen til samme backupplacering og gendannelsesnøglen. Gendannelsespunktet og backupmålets id følger med, og panelet vælger målet efter registrering. Registrering kræver `backups.repositories.manage`. På en ny managementserver kan du under **Tilføj backupmål** vælge **Tilknyt med backupmål-id** og indsætte id’et fra den oprindelige registrering. For en BBHyper-backupnode står id’et i eksportens HTTPS-adresse.
 
 #### Vælg lager til systemdisken ved gendannelse
 
@@ -1661,7 +1663,7 @@ Gem en privat JSON-profil, hvor id, serveradresse, mappe og fingeraftryk passer 
 sudo "$compute" backup sftp-register --file /etc/bbhyper/sftp/repository.json
 ```
 
-Fra webpanelet kan en superadministrator vælge **Backup og gendannelse → Tilføj backupmål → SFTP**. Angiv værtsnavn, port, brugernavn, den absolutte mappe på SFTP-serveren, det bekræftede SSH-fingeraftryk og enten adgangskode eller privat SSH-nøgle uden passphrase. Angiv eventuelt en båndbredde i KiB/s. Tryk **Test forbindelse** for at kontrollere login og verificere, at et prøveobjekt kan publiceres, læses og fjernes. Hvis serveren oplyser ledig plads, viser panelet resultatet. Navngiv derefter målet, angiv den private age-gendannelsesidentitet og tryk **Registrér backupmål**.
+Fra webpanelet kan en superadministrator vælge **Backup og gendannelse → Tilføj backupmål → SFTP**. Angiv værtsnavn, port, brugernavn, den absolutte mappe på SFTP-serveren og enten adgangskode eller privat SSH-nøgle uden passphrase. Angiv eventuelt en båndbredde i KiB/s. Tryk **Test forbindelse** for at hente serverens SSH-fingeraftryk fra backupværten. Sammenlign det med serverens fingeraftryk, og vælg **Godkend fingeraftryk og test** for at kontrollere login og verificere, at et prøveobjekt kan publiceres, læses og fjernes. Hvis serveren oplyser ledig plads, viser panelet resultatet. Navngiv derefter målet, angiv den private age-gendannelsesidentitet og tryk **Registrér backupmål**.
 
 Vælg det registrerede SFTP-mål under **Kopiér gendannelsespunkt** eller som backupplanens kopimål. Gem punkt-id og manifestets SHA-256 fra kopijobbets detaljer. Opbevar gendannelsesidentiteten separat fra SFTP-serveren.
 
@@ -1726,7 +1728,7 @@ Vælg **Test forbindelse**, angiv navn og privat age-gendannelsesidentitet, og v
 
 Brug en dedikeret, tom mappe på en Linux-server med OpenSSH, Rsync og almindelige Linux-filværktøjer. Kontoen skal kunne starte Rsync over SSH og have læse-, skrive- og hardlinkadgang til mappen. Serverens filsystem skal understøtte hardlinks og synkron lagring.
 
-Vælg **Backup og gendannelse → Tilføj backupmål → Rsync / SSH** som superadministrator. Angiv vært, port, mappe, brugernavn og serverens SHA-256-fingeraftryk. Brug en SSH-adgangskode eller en privat SSH-nøgle. Angiv eventuelt en grænse for overførselshastigheden.
+Vælg **Backup og gendannelse → Tilføj backupmål → Rsync / SSH** som superadministrator. Angiv vært, port, mappe og brugernavn. Brug en SSH-adgangskode eller en privat SSH-nøgle, og angiv eventuelt en grænse for overførselshastigheden. **Test forbindelse** henter serverens SHA-256-fingeraftryk. Kontrollér det og vælg **Godkend fingeraftryk og test**.
 
 Test forbindelsen, og gem derefter målets navn og private age-gendannelsesidentitet. Brug målet til kopiering, integritetskontrol og lokal gendannelse. Værten bruger lokal arbejdsplads til det krypterede arkiv under overførsel og verifikation. Gem gendannelsesnøglen separat fra serveren. [Rsync via SSH](https://download.samba.org/pub/rsync/rsync.1)
 

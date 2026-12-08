@@ -20,7 +20,7 @@ func (s *Server) testSFTPConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host := r.PathValue("id")
-	if !agent.ValidID(host) || !input.Valid() {
+	if !agent.ValidID(host) || !input.ValidTest() {
 		writeError(w, http.StatusBadRequest, "invalid_backup_sftp_connection", "Provide a valid SFTP host, path, host fingerprint and credentials.")
 		return
 	}

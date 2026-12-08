@@ -238,6 +238,9 @@ if [[ ${1:-} != --backup-certificate ]]; then
     if [[ ! -f $settings/backup-only && ! -f $settings/quorum-only ]] && ! /usr/lib/bbhyper/bbhyper-compute container prepare; then
         echo "BBHyper could not prepare its isolated LXC storage and identity ranges." >&2
     fi
+    if [[ ! -f $settings/backup-only && ! -f $settings/quorum-only ]] && ! /usr/lib/bbhyper/bbhyper-compute network internet install; then
+        echo "BBHyper could not prepare guest Internet sharing." >&2
+    fi
 fi
 
 address=$(management_address)

@@ -2,20 +2,18 @@
 
 ## Under udvikling
 
-- Tøm GitHub Actions-cachen efter hver bekræftet udgivelse, både ved publicering fra GitHub og ved lokal publicering.
-
-- Netværksadministrationen viser overblik, portgrupper, fysiske uplinks, VXLAN og topologi i hver sin fane. Skift vært direkte under fysiske uplinks.
-
 ## 0.1.0-dev.150
 
 - Forsiden og værtsoversigten samler værtsstatus, ressourceforbrug, VM’er og seneste opgaver. Inventartræet grupperer VM’er og containere pr. vært.
 - VM-overblikket viser et centreret billede af gæstens skærm med detaljer og ressourceforbrug ved siden af. Klik på billedet for at åbne den interaktive konsol med tilpasning og zoom.
-- Netværksadministrationen viser portgrupper, VLAN, VM-tilknytninger og fysiske uplinks. Topologien åbner de relevante indstillinger. Linkhastighed, duplex og trafik vises, når værten rapporterer målingerne.
+- Netværksadministrationen har særskilte faner til overblik, portgrupper, fysiske uplinks, VXLAN og topologi. Overblikket viser VLAN, VM-tilknytninger og de linkmålinger, værterne rapporterer. Topologien åbner den valgte værts uplinks, og en portgruppekladde bevares ved faneskift.
 - Opdateringscenteret viser udgivelsen ved siden af dens kilde på brede skærme. Ved en signeret nodeopdatering bevarer værten TLS-certifikatet og nøglen. Efter bekræftet installation rydder værten brugte opdateringsfiler op, bevarer den seneste gendannelsestransaktion og viser den opdaterede version i bootmenuen.
 - Under **Opgaver og hændelser** kan brugere med auditadgang søge i organisationens hændelser og se aktør, tidspunkt, mål og resultat. Auditloggen registrerer gennemførte, afviste og fejlede kontohandlinger.
 - Med ændringerne fra dev.149 kan du montere et verificeret backupfilsystem skrivebeskyttet og vælge systemdisken eller en datadisk. En aktiv montering kan findes igen efter genindlæsning og udløber efter 15 minutter.
 - Gendan system- og datadiske til administreret OpenZFS eller monteret lokalt lager, hvor gendannelsestypen understøtter det. Ved godkendt overskrivning af en stoppet VM klargør værten diskene før skiftet og kan genoptage et afbrudt skift.
 - GitHub kører QEMU-prøven og offlineinstallationen parallelt med de samme verificerede binærfiler. Udgivelsen afventer begge prøver.
+- ISO-byggeren sætter en lavere grænse for åbne filer i Docker, så APT kan afslutte oprydningen hurtigt, når `/proc` er afmonteret.
+- GitHub Actions-cachen tømmes efter hver bekræftet udgivelse, både ved publicering fra GitHub og ved lokal publicering.
 
 ## 0.1.0-dev.149
 

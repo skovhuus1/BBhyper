@@ -397,6 +397,8 @@ Kørsel [48105001608](https://github.com/skovhuus1/BBhyper/actions/runs/48105001
 
 I en disponibel Ubuntu 24.04-container på BB gennemførte det almindelige pakkespejl installationen. En særskilt prøve simulerede en timeout på første pakkehentning og gennemførte derefter installation af QEMU, xorriso og swtpm fra Ubuntus signerede arkiv over HTTPS.
 
+I ISO-byggerens Docker-image på BB blev `/proc` afmonteret i en disponibel container. Med Dockers standard på 1.073.741.816 åbne filer ramte `apt-get autoclean` prøvens timeout på fem sekunder. Med ISO-byggerens soft limit på 65.536 blev kommandoen færdig på under 0,1 sekund. Prøven bevarede den hårde grænse og en allerede lavere soft limit på 1.024.
+
 Kør samme rolleprøver som GitHub Actions på en Linux-buildvært med QEMU. Byg grafisk gæst og testbinærfilerne fra samme kilde som ISO’et. Brug MinIO-versionen og checksummen fra `.github/workflows/native-iso.yml`.
 
 ```bash

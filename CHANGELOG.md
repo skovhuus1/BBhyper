@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.
 - Diskfilbrowseren og filgendannelse skifter til softwarevirtualisering, hvis hjælpe-VM’en hænger under opstart. Valget genbruges frem til næste værtsgenstart.
 
 ## 0.1.0-dev.150

@@ -407,7 +407,7 @@ sudo bash tests/native-iso-installed-checks.sh BBHyper-amd64.iso \
 sudo bash tests/iso_raid_install_smoke.sh BBHyper-amd64.iso both
 ```
 
-Alt-i-én kører samtidig med de dedikerede installationer, hvis Linux har mindst fire tilgængelige CPU’er, 7 GiB ledig RAM og 12 GiB fri diskplads i `TMPDIR` eller `/tmp`. Ellers kører rollerne i rækkefølge. Virtualiseringsværten, backupværten og quorumværten kører efter hinanden. Hver installation bruger sin egen midlertidige arbejdsmappe og skriver sit resultat og sin tid. Alle fire resultater skal være godkendt, før GitHub Actions fortsætter til RAID-prøverne.
+Alt-i-én kører samtidig med de dedikerede installationer, hvis Linux har mindst fire tilgængelige CPU’er, 7 GiB ledig RAM og 12 GiB fri diskplads i `TMPDIR` eller `/tmp`. Ellers kører rollerne i rækkefølge. Virtualiseringsværten, backupværten og quorumværten kører efter hinanden. Hver installation bruger sin egen midlertidige arbejdsmappe og skriver sit resultat og sin tid. RAID-prøverne og opstarts- og gæsteprøverne kører samtidig med værtsprøverne på særskilte GitHub-runnere. Alle fire værtsroller, QEMU, opstarts- og gæsteprøverne samt RAID skal bestå, før `native-iso` frigiver det verificerede udgivelsesartefakt.
 
 En Linux-prøve på buildbærbaren BB med erstattede installationer verificerede to samtidige workers, sekventiel kørsel ved hver af de tre ressourcegrænser, fejl i hver rolle og afbrydelse af begge processer. Den nøjagtige ISO-prøve bruger de rigtige installationer og eksisterende kontrolpunkter.
 

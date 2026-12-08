@@ -9,12 +9,16 @@ const dist = resolve(process.argv[2] ?? "frontend/dist");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const from = "2026-12-07T10:10:00Z";
 const to = "2026-12-08T10:10:00Z";
-const host = { id: "host", name: "Lab host", capabilities: {}, status: "reachable", datacenterId: "lab", datacenter: "Lab" };
-const other = { ...host, id: "other", name: "Second host" };
+const host = { id: "host", name: "Lab host", capabilities: {}, status: "reachable", datacenterId: "lab", datacenter: "Lab",
+  clusterId: "production", cluster: "Production" };
+const other = { ...host, id: "other", name: "Recovery host", datacenterId: "remote", datacenter: "Remote",
+  clusterId: "recovery", cluster: "Recovery" };
+const standalone = { ...host, id: "standalone", name: "Standalone host", clusterId: null, cluster: null };
 const resources = [
   { id: "host-metrics", hostId: host.id, kind: "host", name: host.name, status: "reachable", totalMemory: 8 * 2 ** 30 },
   { id: "vm-metrics", hostId: host.id, kind: "vm", name: "Guest 1", status: "running" },
   { id: "other-metrics", hostId: other.id, kind: "host", name: other.name, status: "reachable" },
+  { id: "standalone-metrics", hostId: standalone.id, kind: "host", name: standalone.name, status: "reachable" },
 ];
 
 function history(id, stale) {
@@ -51,7 +55,7 @@ async function check(browser, origin, language, width) {
       const reply = json => route.fulfill({ json });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { id: "reader", username: "reader", permissions: ["inventory.read", "metrics.read"] } });
-      if (pathname === "/api/v1/inventory") return reply({ hosts: [host, other], resources });
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host, other, standalone], resources });
       const metrics = pathname.match(/^\/api\/v1\/inventory\/([^/]+)\/metrics$/);
       if (metrics) {
         calls.push([metrics[1], searchParams.get("period")]);
@@ -104,11 +108,27 @@ async function check(browser, origin, language, width) {
     assert.match(contents, /^at,cpuPercent,ioWaitPercent,memoryBytes,/);
     assert.match(contents, /2026-12-08T10:10:00\.000Z,63,,2147483648,/);
 
+    const datacenter = workspace.getByLabel("Datacenter", { exact: true });
+    const cluster = workspace.getByLabel(t("Klynge", "Cluster"), { exact: true });
+    const hostPicker = workspace.getByLabel(t("Vært", "Host"), { exact: true });
+    const vm = workspace.getByLabel(t("Virtuel maskine", "Virtual machine"), { exact: true });
+    const optionValues = control => control.locator("option").evaluateAll(options => options.map(option => option.value));
+    await datacenter.selectOption("lab");
+    assert.deepEqual(await optionValues(hostPicker), ["host", "standalone"]);
+    assert.deepEqual(await optionValues(cluster), ["", "production"]);
+    assert.equal(await vm.inputValue(), "vm-metrics");
+    await cluster.selectOption("production");
+    assert.deepEqual(await optionValues(hostPicker), ["host"]);
+
     stale = true;
-    await workspace.getByLabel(t("Vært", "Host"), { exact: true }).selectOption("other");
+    await datacenter.selectOption("remote");
+    assert.deepEqual(await optionValues(cluster), ["", "recovery"]);
+    assert.deepEqual(await optionValues(hostPicker), ["other"]);
+    assert.equal(await hostPicker.inputValue(), "other");
     await workspace.getByText(t("Forældede målinger", "Stale measurements"), { exact: true }).waitFor();
     assert.ok(calls.some(([resource, period]) => resource === "other-metrics" && period === "7d"));
-    assert.equal(await workspace.getByLabel(t("Virtuel maskine", "Virtual machine"), { exact: true }).isDisabled(), true);
+    assert.equal(await vm.isDisabled(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     assert.deepEqual(errors, []);
     console.log("BBHYPER_MONITORING_OVERVIEW_OK", language, width);
   } finally {

@@ -1775,6 +1775,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 - Verifikationsbevis — TestInstalledMetricHistory bestod på den offline-installerede KVM-vært i GitHub Actions 46572319636 på f2f80aa.
 - Verifikationsbevis — PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data.
 - Verifikationsbevis — Chromium på BB afprøvede fire grafer, tastaturbetjent tidsmarkør, valg af vært, VM og periode, forældelsesmarkering og CSV med de viste målinger. Prøven kørte på dansk desktop og engelsk mobil med simuleret management-API.
+- Verifikationsbevis — Den udvidede Chromium-prøve i begge sprog afgrænsede klynger og værter efter datacenter, beholdt den valgte VM hvor den stadig var tilgængelig og hentede historik for den nye vært med den bevarede måleperiode.
 
 **Acceptkriterier**
 

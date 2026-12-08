@@ -2,6 +2,7 @@
 
 ## Under udvikling
 
+- Overvågning kan afgrænse værter og VM’er efter datacenter og klynge. Den valgte måleperiode bevares, når du skifter placering.
 - Venstremenuen har faste genveje til værter, VM’er, gæstenetværk, overvågning og opgaver. Øvrige arbejdsområder ligger i foldbare undermenuer til infrastruktur, drift og administration. Inventartræet starter sammenfoldet på mobil.
 - VM’ens primære netkort viser det oversatte navn på Internetdeling (NAT) under Netværk.
 

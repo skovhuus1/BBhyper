@@ -612,6 +612,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.
 - Verifikationsbevis — En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.
 - Verifikationsbevis — Chromium på BB afprøvede tastaturbetjening af netværksfanerne, bevarede en portgruppekladde ved faneskift og åbnede de rigtige uplinks på to simulerede værter. Prøven kørte på dansk desktop og engelsk mobil.
+- Verifikationsbevis — Chromium på BB viste en eksisterende port og tilbød kun den ledige port ved tilføjelse. Dansk desktop og engelsk mobil forhåndsviste og godkendte VLAN-tilknytningen og viste begge bekræftede porte efter tilbagevenden fra opgaven. Management-API’et var simuleret.
 
 **Acceptkriterier**
 
@@ -1424,6 +1425,7 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Verifikationsbevis — GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.
 - Verifikationsbevis — En disponibel Debian 13-node oprettede backup via systemd, sammenlignede disken med QEMU og afviste en forældet revision. Genstart af opgaven efter fjernet kvittering genskabte samme resultat. Managementprøven med PGlite og mTLS afprøvede reservation mod VM-start samt genbrug af opgave-id.
 - Verifikationsbevis — TestNativeManagedSFTPBackup gemte og hentede et krypteret punkt via OpenSSH. Chrome-prøven viste registreret SFTP, valg af kopimål og hentning via punkt-id og SHA-256 med testdata.
+- Verifikationsbevis — TestNativeSFTPRepositorySetup på BB hentede SSH-serverens Ed25519-fingeraftryk for SFTP og Rsync, afviste loginoplysninger i første trin og afviste en anden nøgle ved login. Chromium afprøvede godkendelse af det hentede fingeraftryk og én tilknytningshandling på dansk desktop og engelsk mobil med simuleret API.
 - Verifikationsbevis — På Debian 13 afprøvede kørslen NFSv4.2-kopiering, lokal gendannelse og kapacitetsmåling mod Linux’ NFS-server på samme testvært. En særskilt NFSv4.1-prøve mod en undermappe bestod og afviste den lokale sti efter afmontering.
 - Verifikationsbevis — Samba og Linux CIFS på Debian 13 afviste forkert adgangskode. SMB 3.0, 3.02 og 3.1.1 bestod forbindelsesprøven med krypteret transport og afviste den lokale sti efter afmontering.
 - Verifikationsbevis — TestNativeManagedS3Backup verificerede HTTPS mod en isoleret MinIO-server med egen CA. Prøven dækkede betinget publicering, samtidige kopier, versioneret multipart-upload, afbrud og lokal gendannelse.
@@ -1789,6 +1791,7 @@ Alarmer via e-mail, webhooks og webinterface.
 - Verifikationsbevis — Compose bestod værts- og jobalarmforløbet på e51bf69 i GitHub Actions 46575039044. Leveringsprøven på PostgreSQL 17 bestod i kørsel 46575038885.
 - Verifikationsbevis — TestInventoryResourceAlerts kontrollerede VM-fejl, utilgængeligt lager, lagerkapacitet, CPU-tærskler og PSI. Testen beviste, at manglende signaler og en ændret opstartsidentitet ikke lukker en aktiv alarm.
 - Verifikationsbevis — Chrome-prøven viste VM-, lager- og hukommelsesalarmer fra testagenten og åbnede den berørte VM fra alarmen.
+- Verifikationsbevis — PostgreSQL 17 på BB kontrollerede organisationsisolering, kritisk prioritet, antallet over én side og tællerens ændring efter kvittering. Chromium afprøvede klokke, kvittering og læserolle på dansk desktop og engelsk mobil med simuleret API.
 
 **Acceptkriterier**
 

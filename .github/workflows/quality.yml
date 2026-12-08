@@ -172,6 +172,13 @@ jobs:
           (cd compute-engine && sudo env BBHYPER_TEST_ZFS_VM=1 BBHYPER_TEST_ARCHIVED_QCOW2=1 BBHYPER_TEST_MULTIPLE_NICS=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNative(ZFSVMColdCopies|RecoveryDisksFromImportedZFS|RegisterArchivedZFSVM|RegisterArchivedQCOW2VM)$' -test.timeout 7m)
           go test -c -o "$RUNNER_TEMP/agent-zfs-policy.test" ./backend/agent
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
+      - name: Klargør Ubuntu-runnerens Bubblewrap-profil til diskverifikation
+        run: |
+          profile=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          if [[ -r "$profile" && -r /sys/module/apparmor/parameters/enabled ]] &&
+            [[ $(< /sys/module/apparmor/parameters/enabled) == Y ]]; then
+            sudo apparmor_parser -r "$profile"
+          fi
       - name: Gendan og start en VM med datadiske på monteret lager
         run: |
           sudo modprobe loop

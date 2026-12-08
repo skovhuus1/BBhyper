@@ -59,7 +59,7 @@ func TestInstalledGraphicalConsole(t *testing.T) {
 	t.Logf("Graphical socket negotiated RFB at %dx%d", width, height)
 	checkGraphicalFramebuffer(t, stream, width, height)
 	t.Log("Graphical console returned a visible framebuffer")
-	previewURL := "https" + strings.TrimPrefix(base, "wss") + "/console-preview"
+	previewURL := base + "/console-preview"
 	httpClient := applianceHTTPClient(t, os.Getenv("BBHYPER_CI_CONSOLE_CERT"))
 	for _, trial := range []struct {
 		cookie string

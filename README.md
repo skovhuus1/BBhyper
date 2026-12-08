@@ -102,7 +102,7 @@ Med `bbhyper-release check` og `fetch` kan managementserveren finde en egnet sig
 
 `bbhyper-release install-node` installerer den godkendte pakke på en monteret systemdisk fra en nedlukket node. `recover-node` kan gendanne de berørte filer efter en afbrydelse, før den nye version er trådt i kraft. [Offlineinstallation og gendannelse](CONTRIBUTING.md#installér-en-godkendt-opdatering-på-en-nedlukket-node)
 
-Eksisterende TLS-certifikater og matchende private nøgler bevares ved genstart og nodeopdatering. Efter en registreret installation rydder værten forældede lokale opdateringspakker og transaktioner på samme kanal. Den seneste gendannelsestransaktion og klargjorte nyere opdateringer bevares. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
+Eksisterende TLS-certifikater og matchende private nøgler bevares ved genstart og nodeopdatering. Hvis en backupvært har et midlertidigt BBHyper-certifikat, der kun dækker 127.0.0.1, genbruger BBHyper nøglen og udsteder backupcertifikatet til værtens aktive adresse. Efter en registreret installation rydder værten forældede lokale opdateringspakker og transaktioner på samme kanal. Den seneste gendannelsestransaktion og klargjorte nyere opdateringer bevares. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 
 Opdateringscenteret gemmer den første bekræftede kontakt, når en opdateret vært svarer over mTLS med sin installationskvittering og den nye version. Historikken viser værten, versionsskiftet, kanalen og den kørende kernel. [Bekræft den installerede version](INSTALLATION.md#bekræft-den-installerede-version)
 

@@ -691,7 +691,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_network_hotplug_unsupported", "vm_network_hotplug_conflict", "vm_network_hotplug_inactive", "vm_network_hotplug_boot_order",
 			"vm_cpu_hotplug_unsupported", "vm_cpu_hotplug_conflict", "vm_cpu_hotplug_inactive", "vm_cpu_hotplug_capacity",
 			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_protected", "vm_delete_conflict", "vm_retired",
-			"vm_storage_move_in_progress", "vm_storage_move_release_unconfirmed", storageBalanceChanged:
+			"backup_restore_replacement_in_progress", "vm_storage_move_in_progress", "vm_storage_move_release_unconfirmed", storageBalanceChanged:
 			return input.Code, false
 		case "invalid_vm_disk_resize", "vm_disk_resize_conflict", "vm_disk_resize_size", "vm_disk_resize_running", "vm_disk_resize_unsupported":
 			return input.Code, false

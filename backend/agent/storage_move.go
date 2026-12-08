@@ -9,6 +9,9 @@ import (
 
 func ensureVMStorageMoveIdle(dir, id string) error {
 	err := compute.EnsureVMStorageMoveIdle(dir, id)
+	if errors.Is(err, compute.ErrVMBackupReplacementInProgress) {
+		return VMError{Code: "backup_restore_replacement_in_progress"}
+	}
 	if errors.Is(err, compute.ErrVMStorageMoveInProgress) {
 		return VMError{Code: "vm_storage_move_in_progress"}
 	}

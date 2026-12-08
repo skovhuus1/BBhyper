@@ -20,11 +20,16 @@ type liveStorageMove struct {
 
 func liveMoveName(id string) string { return ".live-storage-move-" + id + ".json" }
 
-// EnsureVMStorageMoveIdle is called under the definition lock before a start
-// or another mutation. Even an unreadable record fences the VM.
+// EnsureVMStorageMoveIdle fences starts and mutations while a storage change
+// or backup replacement is publishing. The caller holds the definition lock.
 func EnsureVMStorageMoveIdle(definitions, id string) error {
 	if !ValidID(id) {
 		return ErrStorageMoveConflict
+	}
+	if _, err := os.Lstat(filepath.Join(definitions, backupReplacementName(id))); err == nil {
+		return ErrVMBackupReplacementInProgress
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	_, err := os.Lstat(filepath.Join(definitions, liveMoveName(id)))
 	switch {

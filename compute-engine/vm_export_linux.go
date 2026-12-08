@@ -143,6 +143,9 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 }
 
 func stoppedExportVM(ctx context.Context, directory, id string) (Definition, error) {
+	if err := EnsureVMStorageMoveIdle(directory, id); err != nil {
+		return Definition{}, err
+	}
 	vm, err := Load(directory, id)
 	if err != nil {
 		return Definition{}, err

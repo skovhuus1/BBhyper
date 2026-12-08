@@ -1,0 +1,419 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+	"virtualization-platform/network-engine"
+)
+
+var (
+	errBackupTargetChanged   = errors.New("the approved VM revision changed")
+	errBackupTargetLayout    = errors.New("replacement requires a stopped standalone VM with managed local QCOW2 disks and no internal snapshots")
+	errBackupTargetProtected = errors.New("the target VM is protected from deletion")
+)
+
+// BackupReplacementTarget identifies the existing VM the administrator can approve.
+type BackupReplacementTarget struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Revision string `json:"revision"`
+}
+
+func ReadBackupReplacementTarget(ctx context.Context, id string) (BackupReplacementTarget, error) {
+	var target BackupReplacementTarget
+	err := WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
+		if err := EnsureVMStorageMoveIdle(DefinitionsDir, id); err != nil {
+			return err
+		}
+		vm, err := Load(DefinitionsDir, id)
+		if err != nil {
+			return err
+		}
+		if err := checkBackupReplacementTarget(ctx, vm, "/var/lib", PowerState); err != nil {
+			return err
+		}
+		target = BackupReplacementTarget{ID: id, Name: vm.Name, Revision: vm.Revision()}
+		return nil
+	})
+	return target, err
+}
+
+// ResumeBackupReplacement publishes an already verified staging tree without
+// reopening the backup repository. The original approval identifies the journal.
+func ResumeBackupReplacement(ctx context.Context, id, revision string) (Definition, error) {
+	if !ValidID(id) || !ValidMediaDigest(revision) {
+		return Definition{}, errBackupTargetChanged
+	}
+	private := "/var/lib/private"
+	if err := requirePrivateVMStateRoot(private); err != nil {
+		return Definition{}, err
+	}
+	var result Definition
+	err := WithDefinitionLock(ctx, private, true, func() error {
+		return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+			var journal backupReplacement
+			err := readPrivateJobRecord(DefinitionsDir, backupReplacementName(id), &journal)
+			if errors.Is(err, os.ErrNotExist) {
+				result, err = completedBackupReplacement(DefinitionsDir, private, id, revision)
+				return err
+			}
+			if err != nil {
+				return err
+			}
+			if journal.PreviousRevision != revision {
+				return errBackupTargetChanged
+			}
+			guest, stage := backupReplacementPaths(private, id)
+			result, err = finishBackupReplacement(ctx, id, DefinitionsDir, guest, stage, journal, PowerState)
+			return err
+		})
+	})
+	return result, err
+}
+
+func backupReplacementPaths(private, id string) (guest, stage string) {
+	return filepath.Join(private, "bbhyper-guest-"+id), filepath.Join(private, ".bbhyper-restore-replace-"+id)
+}
+
+func backupReplacementDirectoryID(path string) (uint64, error) {
+	var stat unix.Stat_t
+	if err := unix.Lstat(path, &stat); err != nil {
+		return 0, &os.PathError{Op: "lstat", Path: path, Err: err}
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || stat.Mode&0077 != 0 {
+		return 0, ErrVMStateLayout
+	}
+	return stat.Ino, nil
+}
+
+// A local state tree must stay within its parent mount, including when an
+// interrupted replacement cleans the old files after a host restart.
+func checkBackupReplacementMounts(path string) error {
+	var parent unix.Statx_t
+	if err := unix.Statx(unix.AT_FDCWD, filepath.Dir(path), unix.AT_SYMLINK_NOFOLLOW, unix.STATX_MNT_ID, &parent); err != nil {
+		return err
+	}
+	return filepath.WalkDir(path, func(child string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		var item unix.Statx_t
+		if err := unix.Statx(unix.AT_FDCWD, child, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_MNT_ID, &item); err != nil {
+			return err
+		}
+		if item.Mask&unix.STATX_MNT_ID == 0 || parent.Mask&unix.STATX_MNT_ID == 0 || item.Mnt_id != parent.Mnt_id {
+			return ErrVMStateLayout
+		}
+		return nil
+	})
+}
+
+// The definition and VM state are published separately. This journal fences
+// VM startup between those writes and identifies both sides of the exchange
+// after an interruption, including one immediately after rename.
+type backupReplacement struct {
+	Request          string
+	PreviousRevision string
+	RestoredRevision string
+	Previous         uint64
+	Restored         uint64
+}
+
+func backupReplacementName(id string) string { return ".backup-replace-" + id + ".json" }
+
+func completedBackupReplacementName(id string) string {
+	return ".backup-replaced-" + id + ".json"
+}
+
+func completedBackupReplacement(definitions, private, id, revision string) (Definition, error) {
+	var journal backupReplacement
+	if err := readPrivateJobRecord(definitions, completedBackupReplacementName(id), &journal); err != nil {
+		return Definition{}, err
+	}
+	current, err := Load(definitions, id)
+	if err != nil {
+		return Definition{}, err
+	}
+	if journal.PreviousRevision != revision || journal.Request != current.ImportedDisk.Request || !ValidMediaDigest(journal.Request) {
+		return Definition{}, errBackupTargetChanged
+	}
+	guest, _ := backupReplacementPaths(private, id)
+	return current, validateImportedDisk(guest, current)
+}
+
+func checkBackupReplacementTarget(ctx context.Context, vm Definition, state string, power func(context.Context, string) (string, error)) error {
+	switch {
+	case vm.Protection.Delete:
+		return errBackupTargetProtected
+	case vm.Clustered(), vm.ZFSVolume.Valid(), vm.UbuntuAutoinstall:
+		return errBackupTargetLayout
+	}
+	if err := requireBackupReplacementStopped(ctx, vm.ID, power, false); err != nil {
+		return err
+	}
+	layout, err := InspectVMState(state, vm.ID)
+	if err != nil {
+		return err
+	}
+	if layout.directoryPath != filepath.Join(state, "private", "bbhyper-guest-"+vm.ID) || !layout.Disk {
+		return errBackupTargetLayout
+	}
+	if err := checkBackupReplacementMounts(layout.directoryPath); err != nil {
+		return err
+	}
+	disks, err := openStoppedVMSource(ctx, vm, layout, nil)
+	if err != nil {
+		return err
+	}
+	defer disks.close()
+	if err := checkReplaceableBackupDisk(ctx, disks.disk, vm.SystemDiskBytes()); err != nil {
+		return err
+	}
+	for _, disk := range vm.DataDisks {
+		if disk == (VMDataDisk{}) {
+			continue
+		}
+		for _, file := range disks.files {
+			if file.name == disk.fileName() {
+				if err := checkReplaceableBackupDisk(ctx, diskConverterInput(file.file, file.info), disk.SizeGiB<<30); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
+	return nil
+}
+
+func checkReplaceableBackupDisk(ctx context.Context, disk openDiskImport, expected uint64) error {
+	image, err := inspectBackupQCOW2(ctx, disk)
+	if err != nil {
+		return err
+	}
+	if !image.supportsGrowth() || image.VirtualSize != expected {
+		return errBackupTargetLayout
+	}
+	return nil
+}
+
+func requireBackupReplacementStopped(ctx context.Context, id string, power func(context.Context, string) (string, error), recovery bool) error {
+	status, err := power(ctx, id)
+	if err != nil {
+		return err
+	}
+	if status != "stopped" && !(recovery && status == "failed") {
+		return ErrPowerState
+	}
+	return nil
+}
+
+func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, definitions, state, groups string,
+	power func(context.Context, string) (string, error), build func(string) (DiskConversion, error),
+) (Definition, error) {
+	private := filepath.Join(state, "private")
+	if err := requirePrivateVMStateRoot(private); err != nil {
+		return Definition{}, err
+	}
+	id := vm.ID
+	guest, stage := backupReplacementPaths(private, id)
+	journalName := backupReplacementName(id)
+	var result Definition
+	err := WithDefinitionLock(ctx, private, true, func() error {
+		var current Definition
+		var journal backupReplacement
+		err := WithDefinitionLock(ctx, definitions, true, func() error {
+			var err error
+			current, err = Load(definitions, id)
+			if err != nil {
+				return err
+			}
+			err = readPrivateJobRecord(definitions, journalName, &journal)
+			if err == nil {
+				if journal.Request != request || journal.PreviousRevision != approved {
+					return ErrVMBackupReplacementInProgress
+				}
+				return nil
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if current.ImportedDisk.Request == request {
+				if err := validateImportedDisk(guest, current); err != nil {
+					return err
+				}
+				result = current
+				return nil
+			}
+			if current.Revision() != approved {
+				return errBackupTargetChanged
+			}
+			if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {
+				return err
+			}
+			return checkBackupReplacementTarget(ctx, current, state, power)
+		})
+		if err != nil || result.ID != "" {
+			return err
+		}
+		if journal.Request != "" {
+			return WithDefinitionLock(ctx, definitions, true, func() error {
+				result, err = finishBackupReplacement(ctx, id, definitions, guest, stage, journal, power)
+				return err
+			})
+		}
+		vm.Name = current.Name
+		vm.Protection = current.Protection
+		vm.StartPolicy = current.StartPolicy
+		machine, err := stageImportedDisk(ctx, vm, request, stage, "", build)
+		if err != nil {
+			return err
+		}
+		publish := func() error {
+			return WithDefinitionLock(ctx, definitions, true, func() error {
+				current, err := Load(definitions, id)
+				if err != nil {
+					return err
+				}
+				if current.Revision() != approved {
+					return errBackupTargetChanged
+				}
+				if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {
+					return err
+				}
+				if err := checkBackupReplacementTarget(ctx, current, state, power); err != nil {
+					return err
+				}
+				oldID, err := backupReplacementDirectoryID(guest)
+				if err != nil {
+					return err
+				}
+				newID, err := backupReplacementDirectoryID(stage)
+				if err != nil {
+					return err
+				}
+				if oldID == newID {
+					return ErrVMStateLayout
+				}
+				journal = backupReplacement{Request: request, PreviousRevision: approved, RestoredRevision: machine.Revision(),
+					Previous: oldID, Restored: newID}
+				// Persist the staged directory name before arming recovery.
+				if err := SyncDefinitions(private); err != nil {
+					return err
+				}
+				if err := writePrivateJobRecord(definitions, journalName, journal); err != nil {
+					return err
+				}
+				result, err = finishBackupReplacement(ctx, id, definitions, guest, stage, journal, power)
+				return err
+			})
+		}
+		if vm.HasConnectedNetworkAdapters() {
+			err = network.WithGroupLock(ctx, groups, func() error {
+				if err := vm.CheckNetworkGroups(groups); err != nil {
+					return err
+				}
+				return publish()
+			})
+		} else {
+			err = publish()
+		}
+		// Once the journal exists, only recovery may remove either directory.
+		if err != nil {
+			if _, inspectErr := os.Lstat(filepath.Join(definitions, journalName)); errors.Is(inspectErr, os.ErrNotExist) {
+				err = errors.Join(err, os.RemoveAll(stage))
+			}
+		}
+		return err
+	})
+	return result, err
+}
+
+func finishBackupReplacement(ctx context.Context, id, definitions, guest, stage string, journal backupReplacement,
+	power func(context.Context, string) (string, error),
+) (Definition, error) {
+	if !ValidMediaDigest(journal.Request) || !ValidMediaDigest(journal.PreviousRevision) || !ValidMediaDigest(journal.RestoredRevision) ||
+		journal.Previous == 0 || journal.Restored == 0 || journal.Previous == journal.Restored {
+		return Definition{}, ErrVMStateLayout
+	}
+	if err := requireBackupReplacementStopped(ctx, id, power, true); err != nil {
+		return Definition{}, err
+	}
+	current, err := Load(definitions, id)
+	if err != nil {
+		return Definition{}, err
+	}
+	revision := current.Revision()
+	guestID, err := backupReplacementDirectoryID(guest)
+	if err != nil {
+		return Definition{}, err
+	}
+	stageID, stageErr := backupReplacementDirectoryID(stage)
+	committed := revision == journal.RestoredRevision
+	prepared := guest
+	switch {
+	case !committed && revision != journal.PreviousRevision:
+		return Definition{}, errBackupTargetChanged
+	case !committed && stageErr == nil && guestID == journal.Previous && stageID == journal.Restored:
+		prepared = stage
+	case guestID == journal.Restored && (stageID == journal.Previous || (committed && errors.Is(stageErr, os.ErrNotExist))):
+	default:
+		return Definition{}, errors.Join(ErrVMStateLayout, stageErr)
+	}
+	machine, err := readImportedDiskReceipt(prepared, id, journal.Request)
+	if err != nil || machine.Revision() != journal.RestoredRevision {
+		return Definition{}, errors.Join(ErrVMStateLayout, err)
+	}
+	if prepared == stage {
+		if err := checkBackupReplacementMounts(guest); err != nil {
+			return Definition{}, err
+		}
+		if err := checkBackupReplacementMounts(stage); err != nil {
+			return Definition{}, err
+		}
+		if err := unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, guest, unix.RENAME_EXCHANGE); err != nil {
+			// Linux did not exchange either path. Release the VM with its original state.
+			return Definition{}, errors.Join(fmt.Errorf("exchange guest state: %w", err), clearBackupReplacement(definitions, id))
+		}
+	}
+	private := filepath.Dir(guest)
+	if err := SyncDefinitions(private); err != nil {
+		return Definition{}, err
+	}
+	if !committed {
+		if err := writeDefinition(definitions, machine, true); err != nil {
+			return Definition{}, err
+		}
+	} else if err := SyncDefinitions(definitions); err != nil {
+		return Definition{}, err
+	}
+	if stageErr == nil {
+		if err := checkBackupReplacementMounts(stage); err != nil {
+			return Definition{}, err
+		}
+		if err := os.RemoveAll(stage); err != nil {
+			return Definition{}, err
+		}
+	}
+	if err := SyncDefinitions(private); err != nil {
+		return Definition{}, err
+	}
+	if err := os.Rename(filepath.Join(definitions, backupReplacementName(id)), filepath.Join(definitions, completedBackupReplacementName(id))); err != nil {
+		return Definition{}, err
+	}
+	return machine, SyncDefinitions(definitions)
+}
+
+func clearBackupReplacement(definitions, id string) error {
+	if err := os.Remove(filepath.Join(definitions, backupReplacementName(id))); err != nil {
+		return err
+	}
+	return SyncDefinitions(definitions)
+}

@@ -569,6 +569,10 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_restore_timeout": return t("Gendannelsen overskred tidsgrænsen.", "The restore exceeded its time limit.");
     case "backup_restore_unknown": return t("Værten har endnu ikke bekræftet gendannelsen.", "The host has not confirmed the restore.");
     case "backup_restore_failed": return t("Værten kunne ikke gendanne VM’en.", "The host could not restore the VM.");
+    case "backup_restore_data_storage_unavailable": return t("Lageret til datadiskene er utilgængeligt eller er blevet skiftet. Kontrollér monteringen, og vælg lageret igen.",
+      "The data disk storage is unavailable or has changed. Check the mount and select the storage again.");
+    case "backup_restore_no_data_disks": return t("Gendannelsespunktet indeholder ingen datadiske. Vælg værtens lokale lager for at fortsætte.",
+      "This recovery point contains no data disks. Select local host storage to continue.");
     case "backup_restore_zfs_size": return t("OpenZFS kræver en systemdisk i hele GiB. Vælg Lokal QCOW2 for denne backup.",
       "OpenZFS requires a system disk sized in whole GiB. Select Local QCOW2 for this backup.");
     case "invalid_backup_disk_restore": return t("Vælg en gyldig disk og et gendannelsespunkt.", "Select a valid disk and recovery point.");

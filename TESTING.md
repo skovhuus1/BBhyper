@@ -323,6 +323,10 @@ Efter udeladelse af værtskvitteringerne genlæste gendannelsesjobbet den krypte
 
 Kør `TestNativeRestoreVMWithMountedDataDisks` på en disponibel Linux-vært med BBHyper-binarier, systemd-enheder, QEMU og `BBHYPER_TEST_MOUNTED_DATA_DISKS=1`. Prøven vælger ext4-lageret fra værtskonsollen, sammenligner to datadiske med deres RAW-kilder og læser de samme SCSI-pladser i QEMU. Den tager også backup efter opstart, afviser et andet filsystem på den oprindelige sti og starter igen fra samme diske efter genmontering. Prøven gentager også fjernelse af de gendannede datadiske. Hele forløbet bestod på en disponibel KVM-vært installeret fra dev.148 på gamer-PC’en.
 
+Chromium valgte det monterede ext4-lager i webpanelet på en disponibel dev.148-vært med den nye managementserver, agent og computekode. Management gemte det valgte lager i opgaven og kvitteringen. QEMU sammenlignede systemdisken og datadisken med deres RAW-kilder, og gæsten svarede via serieporten efter opstart.
+
+`TestBackupCatalogOrganizationAccess` bruger PostgreSQL, Redis og to mTLS-testagenter til at bestille gendannelse fra lokal og krypteret backup. Den kontrollerer værts- og organisationsadgang, afviser et lager fra en anden vært og skjuler et lager, der forsvinder. Chromium med simuleret API afprøver lagervalg, værtskift og nyt valg efter en lagerkonflikt på dansk desktop og engelsk mobil.
+
 ### Godkendt overskrivning fra webpanelet
 
 `TestBackupCatalogOrganizationAccess` bruger PostgreSQL, Redis og to testagenter med mTLS på gamer-PC’en. Prøven binder overskrivningen til den valgte destinations-VM og revision, afviser manglende godkendelse, en forældet revision, andre organisationer og konti uden ret til at slette VM-diske. Den afviser parallel overskrivning af samme VM og genoptager en uafklaret opgave med samme id. Resultatet refererer til den oprindelige VM.

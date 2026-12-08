@@ -383,10 +383,11 @@ type BackupRestoreOptions struct {
 }
 
 var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
+var errRestoreNoDataDisks = errors.New("the selected recovery point contains no data disks")
 
 func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions) (Definition, error) {
 	if options.DataStorageID != "" && !mountedVMDataReady() {
-		return Definition{}, ErrVMDataDiskUnsupported
+		return Definition{}, backup.ErrLocalBackupStorage
 	}
 	if options.ZFSPoolGUID != "" && !ZFSSystemDiskReady() {
 		return Definition{}, storage.ErrZFSUnavailable
@@ -604,7 +605,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		vm.DataDisks[slot] = disk
 	}
 	if options.DataStorageID != "" && vm.DataDisks.mountedCount() == 0 {
-		return Definition{}, errors.New("the selected recovery point contains no data disks")
+		return Definition{}, errRestoreNoDataDisks
 	}
 	if name := strings.TrimSpace(options.Name); name != "" {
 		vm.Name = name

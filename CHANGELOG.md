@@ -2,7 +2,7 @@
 
 ## Under udvikling
 
-- Vælg et monteret lager til datadiskene, når du gendanner som ny VM fra værtskonsollen. BBHyper genkender lageret, når du monterer det igen. Lokal backup kan læse den private QCOW2-systemdisk efter en VM-opstart.
+- Vælg et monteret lager til datadiskene, når du gendanner som ny VM i webpanelet eller fra værtskonsollen. BBHyper genkender lageret, når du monterer det igen. Lokal backup kan læse den private QCOW2-systemdisk efter en VM-opstart.
 
 - Blokbaserede backups skriver systemdisken direkte til den valgte OpenZFS-pulje, når du gendanner som ny VM. Det sparer plads på værtens lokale lager.
 - Vælg en OpenZFS-pulje til systemdisken, når en lokal eller krypteret ekstern backup gendannes som en ny VM.

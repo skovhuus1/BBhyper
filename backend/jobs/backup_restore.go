@@ -44,11 +44,14 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 		if errors.Is(err, pgx.ErrNoRows) {
 			var available, occupied, networkMapping, offsite, zfs bool
 			var pools []storage.ZFSPool
+			var dataStores []backup.LocalBackupStorage
 			err = tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmRestore":true}',
 				EXISTS(SELECT 1 FROM host_resources WHERE host_id=$1 AND present AND kind='vm' AND external_id=$2),
 				capabilities @> '{"vmRestoreNetworkMapping":true}', capabilities @> '{"vmRestoreOffsite":true}',
-				capabilities @> '{"vmRestoreZfs":true}', COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb)
-				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).Scan(&available, &occupied, &networkMapping, &offsite, &zfs, &pools)
+				capabilities @> '{"vmRestoreZfs":true}', COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb),
+				COALESCE(capabilities->'vmRestoreDataStores','[]'::jsonb)
+				FROM host_connections WHERE id=$1 AND organization_id=$3`, host, id, actor.OrganizationID).
+				Scan(&available, &occupied, &networkMapping, &offsite, &zfs, &pools, &dataStores)
 			if err != nil {
 				return err
 			}
@@ -67,6 +70,11 @@ func (s *Service) SubmitBackupRestore(ctx context.Context, actor auth.User, host
 				return pool.GUID == input.ZFSPoolGUID && (storage.VMStorageConstraints{}).CheckPool(pool, 0) == ""
 			})) {
 				return agent.VMError{Code: storage.VMStoragePoolUnavailable}
+			}
+			if input.DataStorageID != "" && !slices.ContainsFunc(dataStores, func(datastore backup.LocalBackupStorage) bool {
+				return datastore.ID == input.DataStorageID && datastore.Valid()
+			}) {
+				return agent.VMError{Code: backup.RestoreDataStorageUnavailable}
 			}
 			network := agent.VMRequest{NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration}
 			if err := bindVMPortGroup(ctx, tx, host, id, RestoreBackup, &network); err != nil {
@@ -97,7 +105,8 @@ func requireBackupReplacement(ctx context.Context, tx pgx.Tx, org, host string, 
 	err := tx.QueryRow(ctx, `SELECT h.capabilities @> '{"vmRestoreReplacement":true}' AND r.observation_valid,
 		COALESCE(r.observed_state->>'status'='stopped',false),
 		(COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='' OR h.capabilities @> '{"vmRestoreReplacementZfs":true}')
-		AND NOT r.observed_state @> '{"clustered":true}',
+		AND NOT r.observed_state @> '{"clustered":true}'
+		AND NOT jsonb_path_exists(r.observed_state, '$.dataDisks[*].storageId ? (@ != "")'),
 		r.observed_state @> '{"protection":{"delete":true}}',
 		COALESCE(r.observed_state->>'name',''), COALESCE(r.observed_state->>'configurationRevision','')
 		FROM host_connections h JOIN host_resources r ON r.host_id=h.id

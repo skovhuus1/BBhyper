@@ -265,8 +265,15 @@ agent_token() {
     printf '\n'
 }
 
+is_backup_loopback_certificate() {
+    local cert=$1 details
+    details=$(LC_ALL=C openssl x509 -in "$cert" -noout -subject -issuer -nameopt RFC2253 -ext subjectAltName) || return 1
+    [[ $details == $'subject=CN=127.0.0.1\nissuer=CN=127.0.0.1\nX509v3 Subject Alternative Name: \n    IP Address:127.0.0.1' ]] &&
+        openssl verify -partial_chain -trusted "$cert" -check_ss_sig -no_check_time "$cert" >/dev/null 2>&1
+}
+
 ensure_tls() (
-    local dir=$1 ip=$2 usage=$3 temp private_public certificate_public lock
+    local dir=$1 ip=$2 usage=$3 replace_loopback=${4:-false} temp private_public certificate_public lock
     local cert="$dir/tls.crt" key="$dir/tls.key"
     local -a subject=(-sha256 -days 825 -subj "/CN=$ip" -addext "subjectAltName=IP:$ip"
         -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=$usage")
@@ -279,7 +286,9 @@ ensure_tls() (
             echo "BBHyper TLS certificate and private key do not match in $dir." >&2
             exit 1
         fi
-        exit 0
+        if [[ $replace_loopback != true ]] || ! is_backup_loopback_certificate "$cert"; then
+            exit 0
+        fi
     fi
 
     temp=$(mktemp -d "$dir/tls.XXXXXX") || exit 1
@@ -300,7 +309,7 @@ if [[ ${1:-} == --backup-certificate ]]; then
         exit 1
     fi
     install -d -m 0700 "$credentials/backup-node"
-    ensure_tls "$credentials/backup-node" "$address" serverAuth
+    ensure_tls "$credentials/backup-node" "$address" serverAuth true
     exit 0
 fi
 
@@ -309,7 +318,9 @@ write_once "$agent/token" agent_token
 install -d -m 0700 "$credentials/controller"
 if [[ ! -f $settings/quorum-only ]]; then
     install -d -m 0700 "$credentials/backup-node"
-    ensure_tls "$credentials/backup-node" "$address" serverAuth
+    if [[ $address != 127.* ]]; then
+        ensure_tls "$credentials/backup-node" "$address" serverAuth true
+    fi
 fi
 ensure_tls "$agent" 127.0.0.1 serverAuth
 ensure_tls "$credentials/controller" 127.0.0.1 clientAuth

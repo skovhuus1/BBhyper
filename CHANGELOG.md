@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - Venstremenuen har faste genveje til værter, VM’er, gæstenetværk, overvågning og opgaver. Øvrige arbejdsområder ligger i foldbare undermenuer til infrastruktur, drift og administration. Inventartræet starter sammenfoldet på mobil.
+- VM’ens primære netkort viser det oversatte navn på Internetdeling (NAT) under Netværk.
 
 ## 0.1.0-dev.151
 

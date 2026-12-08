@@ -1449,7 +1449,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   if (selectView && mode === "network") {
     return <VMWorkspacePanel title={t("Gæstenetværk", "Guest network")}>
       <VMNetworkDetails key={resource.hostId + "/" + resource.externalId}
-        vm={resource} host={host} network={networkLabel} networkName={portGroup?.name} t={t}
+        vm={resource} host={host} network={networkLabel} portGroup={portGroup} t={t}
         editConnection={networkEditAction}
         rateCSRF={networkRateCSRF} editCSRF={networkEditCSRF} onQueued={onNetworkQueued}
         jobID={networkJobID} openJob={openNetworkJob} onSettled={refreshInventory} />

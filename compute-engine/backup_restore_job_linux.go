@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 const backupRestoreUnit = "bbhyper-backup-restore@"
@@ -25,6 +26,9 @@ func VMRestoreReady() bool {
 func DispatchBackupRestore(ctx context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 	if !input.Valid() {
 		return backup.RestoreStatus{}, ErrBackupJobConflict
+	}
+	if input.ZFSPoolGUID != "" && !VMRestoreZFSReady() {
+		return backup.RestoreStatus{}, ErrBackupJobUnavailable
 	}
 	unit := backupRestoreUnit
 	if input.Offsite {
@@ -88,7 +92,8 @@ func restoreRegisteredBackup(ctx context.Context, id string, input backup.Restor
 		return Definition{}, ErrBackupJobConflict
 	}
 	return RestoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: id, Name: input.Name,
-		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks})
+		NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
+		ZFSPoolGUID: input.ZFSPoolGUID})
 }
 
 func backupRestoreError(err error) string {
@@ -112,6 +117,14 @@ func backupRestoreError(err error) string {
 		return "vm_network_missing"
 	case errors.Is(err, errRestoreNetworkMapping):
 		return "backup_restore_network_mapping"
+	case errors.Is(err, errRestoreVolumeSize):
+		return "backup_restore_zfs_size"
+	case errors.Is(err, storage.ErrVMVolumeCapacity):
+		return storage.VMStorageCapacity
+	case errors.Is(err, storage.ErrVMVolumeChanged), errors.Is(err, storage.ErrVMVolumeNotFound):
+		return "vm_zfs_volume_changed"
+	case errors.Is(err, storage.ErrZFSPoolNotFound), errors.Is(err, storage.ErrZFSUnavailable), errors.Is(err, storage.ErrZFSChangeBlocked):
+		return storage.VMStoragePoolUnavailable
 	case errors.Is(err, os.ErrNotExist):
 		return "backup_catalog_missing"
 	case errors.Is(err, ErrImportUnavailable):

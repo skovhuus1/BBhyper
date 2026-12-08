@@ -562,6 +562,8 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_restore_timeout": return t("Gendannelsen overskred tidsgrænsen.", "The restore exceeded its time limit.");
     case "backup_restore_unknown": return t("Værten har endnu ikke bekræftet gendannelsen.", "The host has not confirmed the restore.");
     case "backup_restore_failed": return t("Værten kunne ikke gendanne VM’en.", "The host could not restore the VM.");
+    case "backup_restore_zfs_size": return t("OpenZFS kræver en systemdisk i hele GiB. Vælg Lokal QCOW2 for denne backup.",
+      "OpenZFS requires a system disk sized in whole GiB. Select Local QCOW2 for this backup.");
     case "invalid_backup_disk_restore": return t("Vælg en gyldig disk og et gendannelsespunkt.", "Select a valid disk and recovery point.");
     case "backup_disk_restore_unavailable": return t("Diskgendannelse kræver, at værten er online og opdateret.", "Disk recovery requires an online, up-to-date host.");
     case "backup_file_preparation_unavailable": return t("Filgendannelse fra offsite kræver en online, opdateret vært.", "Off-site file recovery requires an online, up-to-date host.");

@@ -1,0 +1,117 @@
+package compute
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"virtualization-platform/storage-engine"
+)
+
+const restoreVolumeReceipt = ".bbhyper-zfs-restore.json"
+
+var errRestoreVolumeSize = errors.New("an OpenZFS restore requires a system disk sized in whole GiB")
+
+func VMRestoreZFSReady() bool {
+	return VMRestoreReady() && ZFSSystemDiskReady()
+}
+
+func stageRestoredVMVolume(ctx context.Context, vm Definition, request, stage, pool string, size uint64) (_ Definition, err error) {
+	vm.DiskGiB = size >> 30
+	if size != vm.DiskGiB<<30 || !ValidDiskGiB(vm.DiskGiB) {
+		return Definition{}, errRestoreVolumeSize
+	}
+	volume, err := storage.CreateVMRestoreVolume(ctx, vm.ID, pool, size, request)
+	if err != nil {
+		return Definition{}, err
+	}
+	vm.ZFSVolume = volume.Ref
+	if vm.Version == Version {
+		vm.Version = ZFSVolumeVersion
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, discardRestoreVolume(ctx, vm))
+		}
+	}()
+	if err := vm.Validate(); err != nil {
+		return Definition{}, err
+	}
+	path := filepath.Join(stage, "disk.qcow2")
+	if err := populateRestoreVolume(ctx, volume, vm.ID, path); err != nil {
+		return Definition{}, err
+	}
+	if err := os.Remove(path); err != nil {
+		return Definition{}, err
+	}
+	if err := writePrivateJobRecord(stage, restoreVolumeReceipt, vm); err != nil {
+		return Definition{}, err
+	}
+	return vm, SyncDefinitions(stage)
+}
+
+func populateRestoreVolume(ctx context.Context, volume storage.VMVolume, vmID, path string) error {
+	source, _, err := openImportDisk(path)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	disk, err := storage.OpenVMVolumeDevice(ctx, vmID, volume.Ref, volume.SizeBytes)
+	if err != nil {
+		return err
+	}
+	defer disk.Close()
+	if err := lockZFSSystemDisk(ctx, disk); err != nil {
+		return err
+	}
+	files := []*os.File{source, disk}
+	// Rewrite zero regions too, since an interrupted restore can leave old blocks.
+	if _, err := runDiskImport(ctx, files, "convert", "-n", "-S", "0", "-f", "qcow2", "-O", "raw", importSource, importTarget); err != nil {
+		return err
+	}
+	if err := disk.Sync(); err != nil {
+		return err
+	}
+	if _, err := runDiskImport(ctx, files, "compare", "-f", "qcow2", "-F", "raw", importSource, importTarget); err != nil {
+		return err
+	}
+	return storage.CheckVMVolumeDevice(disk, volume.SizeBytes)
+}
+
+func readVMProvisionReceipt(ctx context.Context, directory, id, request, pool string) (Definition, error) {
+	if pool == "" {
+		return readImportedDiskReceipt(directory, id, request)
+	}
+	if err := requirePrivateVMStateRoot(directory); err != nil {
+		return Definition{}, err
+	}
+	file, info, err := openImportDisk(filepath.Join(directory, restoreVolumeReceipt))
+	if err != nil {
+		return Definition{}, err
+	}
+	defer file.Close()
+	var vm Definition
+	decoder := json.NewDecoder(io.LimitReader(file, maxDefinitionBytes+1))
+	if info.Size > maxDefinitionBytes || info.Mode&0077 != 0 || decoder.Decode(&vm) != nil ||
+		decoder.Decode(new(any)) != io.EOF || vm.Validate() != nil || vm.ID != id || vm.ZFSVolume.PoolGUID != pool {
+		return Definition{}, ErrImportConflict
+	}
+	volume, err := storage.ReadVMVolume(ctx, id, vm.ZFSVolume)
+	if err != nil {
+		return Definition{}, err
+	}
+	if volume.RestoreIdentity != request || volume.ReadOnly || volume.SizeBytes != vm.SystemDiskBytes() {
+		return Definition{}, ErrImportConflict
+	}
+	return vm, nil
+}
+
+func discardRestoreVolume(ctx context.Context, vm Definition) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+	defer cancel()
+	return storage.DestroyVMVolume(cleanup, vm.ID, vm.ZFSVolume)
+}

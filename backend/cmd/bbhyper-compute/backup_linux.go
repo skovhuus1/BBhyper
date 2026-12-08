@@ -150,7 +150,7 @@ func runBackup(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 	path := flags.String("repository", "", "Absolute path to the private backup repository")
-	var id, vmID, name, expected, target, device, guestPath, repositoryID, diskID string
+	var id, vmID, name, expected, target, device, guestPath, repositoryID, diskID, pool string
 	var vlan uint
 	var adapterMappings []network.VMNetworkMapping
 	var check compute.RestoreCheckOptions
@@ -169,6 +169,7 @@ func runBackup(ctx context.Context, args []string) error {
 			flags.StringVar(&vmID, "vm-id", "", "New VM UUID to reuse when resuming")
 			flags.StringVar(&name, "name", "", "Name of the restored VM")
 			flags.UintVar(&vlan, "network-vlan", 0, "Destination port group VLAN (0 for disconnected)")
+			flags.StringVar(&pool, "zfs-pool-guid", "", "Destination OpenZFS pool GUID for the system disk")
 			flags.Func("network-adapter", "Destination for an additional adapter as slot:VLAN (0 for disconnected, repeatable)", func(value string) error {
 				slotText, vlanText, split := strings.Cut(value, ":")
 				slot, slotErr := strconv.ParseUint(slotText, 10, 8)
@@ -346,7 +347,7 @@ func runBackup(ctx context.Context, args []string) error {
 		return err
 	}
 	restored, err := compute.RestoreLocalVMBackup(ctx, point, compute.BackupRestoreOptions{
-		VMID: vmID, Name: name, NetworkVLAN: uint16(vlan), AdditionalNetworks: mappings,
+		VMID: vmID, Name: name, NetworkVLAN: uint16(vlan), AdditionalNetworks: mappings, ZFSPoolGUID: pool,
 	})
 	if err != nil {
 		return fmt.Errorf("restore VM %s: %w", vmID, err)

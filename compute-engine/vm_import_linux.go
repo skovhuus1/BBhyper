@@ -106,6 +106,10 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 }
 
 func provisionVMWithDisk(ctx context.Context, vm Definition, request, definitions, state, groups string, build func(string) (DiskConversion, error)) (Definition, error) {
+	return provisionVMWithPool(ctx, vm, request, definitions, state, groups, "", build)
+}
+
+func provisionVMWithPool(ctx context.Context, vm Definition, request, definitions, state, groups, pool string, build func(string) (DiskConversion, error)) (Definition, error) {
 	private := filepath.Join(state, "private")
 	if err := os.Mkdir(private, 0700); err == nil {
 		if err := SyncDefinitions(state); err != nil {
@@ -118,12 +122,12 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 		return Definition{}, err
 	}
 	var result Definition
-	err := WithDefinitionLock(ctx, private, true, func() error {
+	err := WithDefinitionLock(ctx, private, true, func() (err error) {
 		stage := filepath.Join(private, ".bbhyper-import-"+vm.ID)
 		guest := filepath.Join(private, "bbhyper-guest-"+vm.ID)
 		if err := WithDefinitionLock(ctx, definitions, true, func() error {
 			var err error
-			result, err = existingDiskImport(definitions, state, vm.ID, request)
+			result, err = existingVMProvision(ctx, definitions, state, vm.ID, request, pool)
 			return err
 		}); err != nil || result.ID != "" {
 			return err
@@ -133,21 +137,28 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 			return err
 		}
 		prepared := guest
+		publishedState := false
 		if !layout.Directory {
 			prepared = stage
-			if err := stageImportedDisk(vm, request, stage, build); err != nil {
-				return err
+			staged, stageErr := stageImportedDisk(ctx, vm, request, stage, pool, build)
+			if stageErr != nil {
+				return stageErr
 			}
 			defer os.RemoveAll(stage)
+			defer func() {
+				if staged.ZFSVolume.Valid() && !publishedState && result.ID == "" {
+					err = errors.Join(err, discardRestoreVolume(ctx, staged))
+				}
+			}()
 		}
 		publish := func() error {
 			return WithDefinitionLock(ctx, definitions, true, func() error {
-				current, err := existingDiskImport(definitions, state, vm.ID, request)
+				current, err := existingVMProvision(ctx, definitions, state, vm.ID, request, pool)
 				if err != nil || current.ID != "" {
 					result = current
 					return err
 				}
-				machine, err := readImportedDiskReceipt(prepared, vm.ID, request)
+				machine, err := readVMProvisionReceipt(ctx, prepared, vm.ID, request, pool)
 				if err != nil {
 					return err
 				}
@@ -162,6 +173,7 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 					if err := unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, guest, unix.RENAME_NOREPLACE); err != nil {
 						return err
 					}
+					publishedState = true
 				}
 				if err := SyncDefinitions(private); err != nil {
 					return err
@@ -184,6 +196,31 @@ func provisionVMWithDisk(ctx context.Context, vm Definition, request, definition
 		})
 	})
 	return result, err
+}
+
+func existingVMProvision(ctx context.Context, definitions, state, id, request, pool string) (Definition, error) {
+	if pool == "" {
+		return existingDiskImport(definitions, state, id, request)
+	}
+	retired, err := DefinitionRetired(definitions, id)
+	if err != nil {
+		return Definition{}, err
+	}
+	if retired {
+		return Definition{}, ErrVMRetired
+	}
+	existing, err := Load(definitions, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return Definition{}, nil
+	}
+	if err != nil {
+		return Definition{}, err
+	}
+	original, err := readVMProvisionReceipt(ctx, filepath.Join(state, "private", "bbhyper-guest-"+id), id, request, pool)
+	if err != nil || original.ZFSVolume != existing.ZFSVolume {
+		return Definition{}, errors.Join(ErrImportConflict, err)
+	}
+	return existing, SyncDefinitions(definitions)
 }
 
 func existingDiskImport(definitions, state, id, request string) (Definition, error) {
@@ -217,17 +254,17 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 	return existing, SyncDefinitions(definitions)
 }
 
-func stageImportedDisk(vm Definition, request, stage string, build func(string) (DiskConversion, error)) (err error) {
+func stageImportedDisk(ctx context.Context, vm Definition, request, stage, pool string, build func(string) (DiskConversion, error)) (_ Definition, err error) {
 	if err := requirePrivateVMStateRoot(stage); err == nil {
 		// The import lock excludes any live writer of this operation's staging directory.
 		if err := os.RemoveAll(stage); err != nil {
-			return err
+			return Definition{}, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return Definition{}, err
 	}
 	if err := os.Mkdir(stage, 0700); err != nil {
-		return err
+		return Definition{}, err
 	}
 	defer func() {
 		if err != nil {
@@ -236,25 +273,28 @@ func stageImportedDisk(vm Definition, request, stage string, build func(string) 
 	}()
 	disk, err := build(stage)
 	if err != nil {
-		return err
+		return Definition{}, err
+	}
+	if pool != "" {
+		return stageRestoredVMVolume(ctx, vm, request, stage, pool, disk.VirtualBytes)
 	}
 	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes, PackageFormat: disk.PackageFormat}
 	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
 	if err := vm.Validate(); err != nil {
-		return err
+		return Definition{}, err
 	}
 	file, err := os.OpenFile(filepath.Join(stage, importReceipt), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return Definition{}, err
 	}
 	defer file.Close()
 	if err := json.NewEncoder(file).Encode(vm); err != nil {
-		return err
+		return Definition{}, err
 	}
 	if err := file.Sync(); err != nil {
-		return err
+		return Definition{}, err
 	}
-	return SyncDefinitions(stage)
+	return vm, SyncDefinitions(stage)
 }
 
 func requirePrivateVMStateRoot(path string) error {

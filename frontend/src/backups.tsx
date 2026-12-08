@@ -1856,9 +1856,11 @@ function BackupCheckScheduleForm({ target, path, csrf, t, onCancel, onSave }: {
   </form>;
 }
 
-type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; portGroups: { vlan: number; name: string; generation: string }[] };
+type RestoreTarget = { available: boolean; networkMapping?: boolean; offsite?: boolean; portGroups: { vlan: number; name: string; generation: string }[];
+  zfsPools?: { guid: string; name: string }[] };
 type RestoreSelection = { vlan: number; generation: string };
 type RestoreSubmission = { id: string; manifestSha256: string; name: string; offsite?: boolean; networkVlan?: number; networkGeneration?: string;
+  zfsPoolGuid?: string;
   additionalNetworks?: { slot: number; vlan: number; generation?: string }[] };
 
 function restoreNetworkValue(selection?: RestoreSelection) {
@@ -1947,18 +1949,21 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
   const { jobs, setJobs, failure } = useBackupHistory<BackupRestoreJob>(path);
   const [name, setName] = useState("");
   const [primaryNetwork, setPrimaryNetwork] = useState<RestoreSelection>();
+  const [pool, setPool] = useState("");
   const [adapterSelections, setAdapterSelections] = useState<Record<number, RestoreSelection | undefined>>({});
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const request = useRef<RestoreSubmission | null>(null);
   const portGroups = target?.data?.portGroups ?? [];
+  const pools = target?.data?.zfsPools ?? [];
+  const stalePool = pool !== "" && !pools.some(candidate => candidate.guid === pool);
   const canMapAdapters = target?.data?.networkMapping === true;
   const groupForValue = (value: string) => portGroups.find(group => restoreNetworkValue(group) === value);
   const isStale = (selection?: RestoreSelection) => !!selection && !groupForValue(restoreNetworkValue(selection));
   const staleSelection = isStale(primaryNetwork) || sourceAdapters.some(({ slot }) => isStale(adapterSelections[slot]));
   const available = target?.data?.available && (!offsite || target.data.offsite === true);
   const valid = available && (sourceAdapters.length === 0 || canMapAdapters) &&
-    !staleSelection && new TextEncoder().encode(name.trim()).length <= 160;
+    !staleSelection && !stalePool && new TextEncoder().encode(name.trim()).length <= 160;
   const running = jobs?.some(job => job.request.manifestSha256 === digest && ["queued", "running", "retrying"].includes(job.status));
 
   function change() {
@@ -1970,6 +1975,7 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
     event.preventDefault();
     if (busy || !valid) return;
     const input = request.current ?? {id: crypto.randomUUID(), manifestSha256: digest, name: name.trim(), offsite: offsite || undefined,
+      zfsPoolGuid: pool || undefined,
       networkVlan: primaryNetwork?.vlan, networkGeneration: primaryNetwork?.generation,
       additionalNetworks: canMapAdapters && sourceAdapters.length ? sourceAdapters.map(({ slot }) => ({
         slot, vlan: adapterSelections[slot]?.vlan ?? 0, generation: adapterSelections[slot]?.generation,
@@ -1999,6 +2005,15 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
         <input aria-label={t("VM-navn", "VM name")} value={name} placeholder={originalName} maxLength={160} disabled={busy}
           onChange={event => { setName(event.target.value); change(); }} />
       </label>
+      {(pools.length > 0 || pool) && <label>{t("Lager til systemdisk", "System disk storage")}
+        <select value={pool} disabled={busy} onChange={event => { setPool(event.target.value); change(); }}>
+          <option value="">{t("Lokal QCOW2", "Local QCOW2")}</option>
+          {stalePool && <option value={pool} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
+          {pools.map(candidate => <option key={candidate.guid} value={candidate.guid}>OpenZFS · {candidate.name}</option>)}
+        </select>
+        {pool && <small>{t("Datadiske og firmwaretilstand gemmes på værtens lokale lager.",
+          "Data disks and firmware state are stored on the host’s local storage.")}</small>}
+      </label>}
       <label>{sourceAdapters.length ? t("Destinationsnetværk · VIF #0", "Destination network · VIF #0") : t("Destinationsnetværk", "Destination network")}
         <select aria-label={t("Destinationsnetværk", "Destination network")} value={restoreNetworkValue(primaryNetwork)} disabled={busy}
           onChange={event => { setPrimaryNetwork(groupForValue(event.target.value)); change(); }}>
@@ -2023,9 +2038,10 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
           "Update the host to restore a VM with additional network adapters.")}</p>}
       </fieldset>}
       {staleSelection && <p className="error" role="alert">{t("Vælg destinationsnetværket igen.", "Select the destination network again.")}</p>}
+      {stalePool && <p className="error" role="alert">{t("Vælg lager til systemdisken igen.", "Select the system disk storage again.")}</p>}
       <button type="submit" className="primary" disabled={!valid || busy || running || !jobs || failure !== null}>{t("Gendan VM", "Restore VM")}</button>
     </form>}
-    {canRestore && !target && <p className="empty" role="status">{t("Henter destinationsnetværk…", "Loading destination networks…")}</p>}
+    {canRestore && !target && <p className="empty" role="status">{t("Henter lager og netværk på destinationsværten…", "Loading storage and networks on the destination host…")}</p>}
     {target?.data && !available && <p className="empty">{offsite && target.data.available
       ? t("Opdatér destinationsværten for at gendanne en VM fra krypteret backup.", "Update the destination host to restore a VM from encrypted backup.")
       : t("Værten er ikke klar til gendannelse.", "The host is not ready to restore backups.")}</p>}
@@ -2040,7 +2056,8 @@ function BackupRestoreForm({ path, digest, target, offsite, originalName, source
         <th scope="row"><time dateTime={job.createdAt}>{date.format(new Date(job.createdAt))}</time></th>
         <td><span className="status" data-state={job.status}>{stateText(job.status === "queued" && job.phase ? job.phase : job.status, t)}</span></td>
         <td>{job.request.manifestSha256 !== digest ? t("Tidligere manifest", "Previous manifest") :
-          job.result ? <>{job.result.vmName} · <code>{job.result.vmId}</code></> :
+          job.result ? <>{job.result.vmName} · <code>{job.result.vmId}</code>
+            {job.result.zfsPoolGuid && <> · OpenZFS · {pools.find(candidate => candidate.guid === job.result?.zfsPoolGuid)?.name ?? job.result.zfsPoolGuid}</>}</> :
           job.errorCode ? errorText(new RequestError(409, job.errorCode), t) : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

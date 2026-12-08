@@ -59,6 +59,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 		NetworkVLAN        uint16                    `json:"networkVlan,omitempty"`
 		NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
 		AdditionalNetworks network.VMNetworkMappings `json:"additionalNetworks,omitempty"`
+		ZFSPoolGUID        string                    `json:"zfsPoolGuid,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
@@ -66,6 +67,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 	job, err := s.jobs.SubmitBackupRestore(r.Context(), user, r.PathValue("id"), input.ID, backup.RestoreRequest{
 		VerificationRequest: backup.VerificationRequest{RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256, Offsite: input.Offsite},
 		Name:                input.Name, NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
+		ZFSPoolGUID: input.ZFSPoolGUID,
 	})
 	var failure agent.VMError
 	switch {
@@ -78,7 +80,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, jobs.ErrConflict):
 		writeError(w, http.StatusConflict, "backup_restore_conflict", "This VM identifier or restore job identifier is already in use.")
 	case errors.As(err, &failure):
-		writeError(w, http.StatusConflict, failure.Code, "The selected host network is no longer current.")
+		writeError(w, http.StatusConflict, failure.Code, "The selected host network or system disk storage is unavailable or has changed.")
 	case err != nil:
 		s.internalError(w, "queue backup restore", err)
 	default:

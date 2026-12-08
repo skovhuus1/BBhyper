@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type backupSourceFile struct {
@@ -360,11 +361,15 @@ type BackupRestoreOptions struct {
 	NetworkVLAN        uint16
 	NetworkGeneration  string
 	AdditionalNetworks network.VMNetworkMappings
+	ZFSPoolGUID        string
 }
 
 var errRestoreNetworkMissing = errors.New("the selected restore network no longer exists")
 
 func RestoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions) (Definition, error) {
+	if options.ZFSPoolGUID != "" && !ZFSSystemDiskReady() {
+		return Definition{}, storage.ErrZFSUnavailable
+	}
 	return restoreLocalVMBackup(ctx, point, options, DefinitionsDir, "/var/lib", network.GroupsDir)
 }
 
@@ -451,11 +456,15 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	request, err := json.Marshal(struct {
 		VM     Definition
 		Backup string
-	}{vm, point.SHA256})
+		Pool   string `json:",omitempty"`
+	}{vm, point.SHA256, options.ZFSPoolGUID})
 	if err != nil {
 		return Definition{}, err
 	}
-	return provisionVMWithDisk(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups,
+	if options.ZFSPoolGUID != "" && point.Manifest.VirtualBytes%(1<<30) != 0 {
+		return Definition{}, errRestoreVolumeSize
+	}
+	return provisionVMWithPool(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups, options.ZFSPoolGUID,
 		func(stage string) (DiskConversion, error) {
 			if err := vm.CheckNetworkGroups(groups); errors.Is(err, os.ErrNotExist) {
 				return DiskConversion{}, errRestoreNetworkMissing

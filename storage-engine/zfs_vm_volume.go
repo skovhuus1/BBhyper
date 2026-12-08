@@ -223,6 +223,10 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 	if err != nil {
 		return VMVolume{}, err
 	}
+	return target.create(ctx, bytes, constraints, restore)
+}
+
+func (target vmVolumeTarget) create(ctx context.Context, bytes uint64, constraints *VMStorageConstraints, restore string) (VMVolume, error) {
 	created := false
 	volume, err := target.read(ctx, "")
 	if errors.Is(err, ErrVMVolumeNotFound) {
@@ -241,7 +245,7 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 		if err := target.checkPool(ctx); err != nil {
 			return VMVolume{}, err
 		}
-		args := []string{"create", "-b", strconv.Itoa(vmVolumeBlockSize), "-o", "volmode=dev", "-o", vmVolumeOwner + "=" + vmID}
+		args := []string{"create", "-b", strconv.Itoa(vmVolumeBlockSize), "-o", "volmode=dev", "-o", vmVolumeOwner + "=" + target.vmID}
 		if restore != "" {
 			args = append(args, "-o", vmVolumeRestore+"="+restore)
 		}
@@ -271,7 +275,7 @@ func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, co
 		if err := target.checkStoragePolicy(ctx, *constraints, available, 0); err != nil {
 			// A volume from a previous attempt may already contain VM data.
 			if created && (errors.Is(err, ErrVMVolumeCapacity) || errors.Is(err, ErrVMStoragePolicyMismatch)) {
-				if cleanup := DestroyVMVolume(ctx, vmID, volume.Ref); cleanup != nil {
+				if cleanup := target.destroy(ctx, volume.Ref.VolumeGUID); cleanup != nil {
 					return VMVolume{}, cleanup
 				}
 			}
@@ -358,9 +362,13 @@ func DestroyVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) error {
 	if err != nil {
 		return err
 	}
+	return target.destroy(ctx, ref.VolumeGUID)
+}
+
+func (target vmVolumeTarget) destroy(ctx context.Context, guid string) error {
 	const attempts = 11
 	for attempt := 1; ; attempt++ {
-		volume, err := target.read(ctx, ref.VolumeGUID)
+		volume, err := target.read(ctx, guid)
 		if errors.Is(err, ErrVMVolumeNotFound) {
 			return nil
 		}
@@ -371,7 +379,7 @@ func DestroyVMVolume(ctx context.Context, vmID string, ref VMVolumeRef) error {
 			return ErrZFSChangeBlocked
 		}
 		_, destroyErr := runZFSQuery(ctx, 30*time.Second, target.tool, "destroy", target.name)
-		_, confirmationErr := target.read(ctx, ref.VolumeGUID)
+		_, confirmationErr := target.read(ctx, guid)
 		if errors.Is(confirmationErr, ErrVMVolumeNotFound) {
 			return nil
 		}

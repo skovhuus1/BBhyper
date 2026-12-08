@@ -11,14 +11,19 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+type BackupReplacementVM struct {
+	BackupVM
+	ZFSPoolGUID string `json:"zfsPoolGuid,omitempty"`
+}
+
 type BackupRestoreTarget struct {
-	Available      bool                `json:"available"`
-	NetworkMapping bool                `json:"networkMapping,omitempty"`
-	Offsite        bool                `json:"offsite,omitempty"`
-	PortGroups     []network.PortGroup `json:"portGroups"`
-	ZFSPools       []storage.ZFSPool   `json:"zfsPools,omitempty"`
-	CanReplace     bool                `json:"canReplace,omitempty"`
-	ReplacementVMs []BackupVM          `json:"replacementVms,omitempty"`
+	Available      bool                  `json:"available"`
+	NetworkMapping bool                  `json:"networkMapping,omitempty"`
+	Offsite        bool                  `json:"offsite,omitempty"`
+	PortGroups     []network.PortGroup   `json:"portGroups"`
+	ZFSPools       []storage.ZFSPool     `json:"zfsPools,omitempty"`
+	CanReplace     bool                  `json:"canReplace,omitempty"`
+	ReplacementVMs []BackupReplacementVM `json:"replacementVms,omitempty"`
 }
 
 func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string, includeReplacement bool) (BackupRestoreTarget, error) {
@@ -51,19 +56,21 @@ func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string, inc
 		result.ZFSPools = nil
 	}
 	if result.CanReplace {
-		rows, err := s.db.Query(ctx, `SELECT external_id,trim(observed_state->>'name'),observed_state->>'configurationRevision'
+		rows, err := s.db.Query(ctx, `SELECT external_id,trim(observed_state->>'name'),observed_state->>'configurationRevision',
+			COALESCE(observed_state->>'systemDiskZfsPoolGuid','')
 			FROM host_resources WHERE host_id=$1 AND kind='vm' AND present AND observation_valid
 			AND observed_state->>'status'='stopped' AND NOT observed_state @> '{"clustered":true}'
 			AND NOT observed_state @> '{"protection":{"delete":true}}'
-			AND COALESCE(observed_state->>'systemDiskZfsPoolGuid','')=''
+			AND (COALESCE(observed_state->>'systemDiskZfsPoolGuid','')='' OR EXISTS (
+				SELECT 1 FROM host_connections h WHERE h.id=$1 AND h.capabilities @> '{"vmRestoreReplacementZfs":true}'))
 			AND observed_state->>'configurationRevision' ~ '^[0-9a-f]{64}$'
 			ORDER BY observed_state->>'name',external_id`, host)
 		if err != nil {
 			return result, err
 		}
-		result.ReplacementVMs, err = pgx.AppendRows(make([]BackupVM, 0), rows, func(row pgx.CollectableRow) (BackupVM, error) {
-			var vm BackupVM
-			err := row.Scan(&vm.ID, &vm.Name, &vm.Revision)
+		result.ReplacementVMs, err = pgx.AppendRows(make([]BackupReplacementVM, 0), rows, func(row pgx.CollectableRow) (BackupReplacementVM, error) {
+			var vm BackupReplacementVM
+			err := row.Scan(&vm.ID, &vm.Name, &vm.Revision, &vm.ZFSPoolGUID)
 			return vm, err
 		})
 		if err != nil {

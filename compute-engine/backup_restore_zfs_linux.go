@@ -55,16 +55,20 @@ func stageRestoredVMVolume(ctx context.Context, vm Definition, request, stage, p
 }
 
 func populateRestoreVolume(ctx context.Context, volume storage.VMVolume, vmID, path string) error {
-	source, _, err := openImportDisk(path)
-	if err != nil {
-		return err
-	}
-	defer source.Close()
 	disk, err := storage.OpenVMVolumeDevice(ctx, vmID, volume.Ref, volume.SizeBytes)
 	if err != nil {
 		return err
 	}
 	defer disk.Close()
+	return populateVerifiedRestoreVolume(ctx, disk, volume.SizeBytes, path)
+}
+
+func populateVerifiedRestoreVolume(ctx context.Context, disk *os.File, size uint64, path string) error {
+	source, _, err := openImportDisk(path)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
 	if err := lockZFSSystemDisk(ctx, disk); err != nil {
 		return err
 	}
@@ -79,13 +83,28 @@ func populateRestoreVolume(ctx context.Context, volume storage.VMVolume, vmID, p
 	if _, err := runDiskImport(ctx, files, "compare", "-f", "qcow2", "-F", "raw", importSource, importTarget); err != nil {
 		return err
 	}
-	return storage.CheckVMVolumeDevice(disk, volume.SizeBytes)
+	return storage.CheckVMVolumeDevice(disk, size)
 }
 
 func readVMProvisionReceipt(ctx context.Context, directory, id, request, pool string) (Definition, error) {
 	if pool == "" {
 		return readImportedDiskReceipt(directory, id, request)
 	}
+	vm, err := readRestoreVolumeDefinition(directory, id, pool)
+	if err != nil {
+		return Definition{}, err
+	}
+	volume, err := storage.ReadVMVolume(ctx, id, vm.ZFSVolume)
+	if err != nil {
+		return Definition{}, err
+	}
+	if volume.RestoreIdentity != request || volume.ReadOnly || volume.SizeBytes != vm.SystemDiskBytes() {
+		return Definition{}, ErrImportConflict
+	}
+	return vm, nil
+}
+
+func readRestoreVolumeDefinition(directory, id, pool string) (Definition, error) {
 	if err := requirePrivateVMStateRoot(directory); err != nil {
 		return Definition{}, err
 	}
@@ -98,13 +117,6 @@ func readVMProvisionReceipt(ctx context.Context, directory, id, request, pool st
 	decoder := json.NewDecoder(io.LimitReader(file, maxDefinitionBytes+1))
 	if info.Size > maxDefinitionBytes || info.Mode&0077 != 0 || decoder.Decode(&vm) != nil ||
 		decoder.Decode(new(any)) != io.EOF || vm.Validate() != nil || vm.ID != id || vm.ZFSVolume.PoolGUID != pool {
-		return Definition{}, ErrImportConflict
-	}
-	volume, err := storage.ReadVMVolume(ctx, id, vm.ZFSVolume)
-	if err != nil {
-		return Definition{}, err
-	}
-	if volume.RestoreIdentity != request || volume.ReadOnly || volume.SizeBytes != vm.SystemDiskBytes() {
 		return Definition{}, ErrImportConflict
 	}
 	return vm, nil

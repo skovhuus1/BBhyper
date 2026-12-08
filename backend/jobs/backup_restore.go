@@ -96,7 +96,8 @@ func requireBackupReplacement(ctx context.Context, tx pgx.Tx, org, host string, 
 	var name, revision string
 	err := tx.QueryRow(ctx, `SELECT h.capabilities @> '{"vmRestoreReplacement":true}' AND r.observation_valid,
 		COALESCE(r.observed_state->>'status'='stopped',false),
-		COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='' AND NOT r.observed_state @> '{"clustered":true}',
+		(COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='' OR h.capabilities @> '{"vmRestoreReplacementZfs":true}')
+		AND NOT r.observed_state @> '{"clustered":true}',
 		r.observed_state @> '{"protection":{"delete":true}}',
 		COALESCE(r.observed_state->>'name',''), COALESCE(r.observed_state->>'configurationRevision','')
 		FROM host_connections h JOIN host_resources r ON r.host_id=h.id

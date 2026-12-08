@@ -31,7 +31,23 @@ func OpenVMVolumeForRead(ctx context.Context, vmID string, ref VMVolumeRef, byte
 }
 
 func openVMVolumeDevice(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64, writable bool) (*os.File, error) {
-	volume, err := ReadVMVolume(ctx, vmID, ref)
+	return openVerifiedVMVolumeDevice(ctx, bytes, writable, func() (VMVolume, error) {
+		return ReadVMVolume(ctx, vmID, ref)
+	})
+}
+
+func OpenVMReplacementVolume(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64, identity string) (*os.File, error) {
+	_, stage, _, err := vmReplacementTargets(ctx, vmID, ref.PoolGUID)
+	if err != nil {
+		return nil, err
+	}
+	return openVerifiedVMVolumeDevice(ctx, bytes, true, func() (VMVolume, error) {
+		return stage.readReplacement(ctx, ref.VolumeGUID, identity)
+	})
+}
+
+func openVerifiedVMVolumeDevice(ctx context.Context, bytes uint64, writable bool, read func() (VMVolume, error)) (*os.File, error) {
+	volume, err := read()
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +97,7 @@ func openVMVolumeDevice(ctx context.Context, vmID string, ref VMVolumeRef, bytes
 		file.Close()
 		return nil, err
 	}
-	current, err := ReadVMVolume(ctx, vmID, ref)
+	current, err := read()
 	if err != nil || current.Dataset != volume.Dataset || current.SizeBytes != bytes || (writable && current.ReadOnly) {
 		file.Close()
 		return nil, ErrVMVolumeChanged

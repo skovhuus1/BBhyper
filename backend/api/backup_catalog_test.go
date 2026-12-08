@@ -1280,7 +1280,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		}
 		must(json.Unmarshal(read(targetBase+"/backup-restore-target", setupSession, http.StatusOK), &destination))
 		if !destination.CanReplace || !slices.Contains(destination.ReplacementVMs,
-			inventory.BackupVM{ID: existingID, Name: "Existing destination", Revision: vmRevision}) {
+			inventory.BackupReplacementVM{BackupVM: inventory.BackupVM{ID: existingID, Name: "Existing destination", Revision: vmRevision}}) {
 			t.Fatalf("replacement target was missing: %+v", destination)
 		}
 		overwrite := map[string]any{"id": replacementJobID, "manifestSha256": manifestDigest, "offsite": true,

@@ -254,7 +254,20 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 	return existing, SyncDefinitions(definitions)
 }
 
-func stageImportedDisk(ctx context.Context, vm Definition, request, stage, pool string, build func(string) (DiskConversion, error)) (_ Definition, err error) {
+func stageImportedDisk(ctx context.Context, vm Definition, request, stage, pool string, build func(string) (DiskConversion, error)) (Definition, error) {
+	return stageVMState(stage, func() (Definition, error) {
+		disk, err := build(stage)
+		if err != nil {
+			return Definition{}, err
+		}
+		if pool != "" {
+			return stageRestoredVMVolume(ctx, vm, request, stage, pool, disk.VirtualBytes)
+		}
+		return recordImportedDisk(vm, request, stage, disk)
+	})
+}
+
+func stageVMState(stage string, build func() (Definition, error)) (_ Definition, err error) {
 	if err := requirePrivateVMStateRoot(stage); err == nil {
 		// The import lock excludes any live writer of this operation's staging directory.
 		if err := os.RemoveAll(stage); err != nil {
@@ -271,13 +284,10 @@ func stageImportedDisk(ctx context.Context, vm Definition, request, stage, pool 
 			_ = os.RemoveAll(stage)
 		}
 	}()
-	disk, err := build(stage)
-	if err != nil {
-		return Definition{}, err
-	}
-	if pool != "" {
-		return stageRestoredVMVolume(ctx, vm, request, stage, pool, disk.VirtualBytes)
-	}
+	return build()
+}
+
+func recordImportedDisk(vm Definition, request, stage string, disk DiskConversion) (Definition, error) {
 	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes, PackageFormat: disk.PackageFormat}
 	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
 	if err := vm.Validate(); err != nil {

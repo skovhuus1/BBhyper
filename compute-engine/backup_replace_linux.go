@@ -13,19 +13,21 @@ import (
 
 	"golang.org/x/sys/unix"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 var (
 	errBackupTargetChanged   = errors.New("the approved VM revision changed")
-	errBackupTargetLayout    = errors.New("replacement requires a stopped standalone VM with managed local QCOW2 disks and no internal snapshots")
+	errBackupTargetLayout    = errors.New("replacement requires a stopped standalone VM with managed disks and no snapshots")
 	errBackupTargetProtected = errors.New("the target VM is protected from deletion")
 )
 
 // BackupReplacementTarget identifies the existing VM the administrator can approve.
 type BackupReplacementTarget struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Revision string `json:"revision"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Revision    string `json:"revision"`
+	ZFSPoolGUID string `json:"zfsPoolGuid,omitempty"`
 }
 
 func ReadBackupReplacementTarget(ctx context.Context, id string) (BackupReplacementTarget, error) {
@@ -41,7 +43,7 @@ func ReadBackupReplacementTarget(ctx context.Context, id string) (BackupReplacem
 		if err := checkBackupReplacementTarget(ctx, vm, "/var/lib", PowerState); err != nil {
 			return err
 		}
-		target = BackupReplacementTarget{ID: id, Name: vm.Name, Revision: vm.Revision()}
+		target = BackupReplacementTarget{ID: id, Name: vm.Name, Revision: vm.Revision(), ZFSPoolGUID: vm.ZFSVolume.PoolGUID}
 		return nil
 	})
 	return target, err
@@ -67,7 +69,7 @@ func resumeBackupReplacement(ctx context.Context, id, revision, expected string)
 			var journal backupReplacement
 			err := readPrivateJobRecord(DefinitionsDir, backupReplacementName(id), &journal)
 			if errors.Is(err, os.ErrNotExist) {
-				result, err = completedBackupReplacement(DefinitionsDir, private, id, revision, expected)
+				result, err = completedBackupReplacement(ctx, DefinitionsDir, private, id, revision, expected)
 				return err
 			}
 			if err != nil {
@@ -133,6 +135,8 @@ type backupReplacement struct {
 	RestoredRevision string
 	Previous         uint64
 	Restored         uint64
+	OldVolume        storage.VMVolumeRef `json:",omitzero"`
+	NewVolume        storage.VMVolumeRef `json:",omitzero"`
 }
 
 func backupReplacementName(id string) string { return ".backup-replace-" + id + ".json" }
@@ -141,7 +145,7 @@ func completedBackupReplacementName(id string) string {
 	return ".backup-replaced-" + id + ".json"
 }
 
-func completedBackupReplacement(definitions, private, id, revision, expected string) (Definition, error) {
+func completedBackupReplacement(ctx context.Context, definitions, private, id, revision, expected string) (Definition, error) {
 	var journal backupReplacement
 	if err := readPrivateJobRecord(definitions, completedBackupReplacementName(id), &journal); err != nil {
 		return Definition{}, err
@@ -153,18 +157,40 @@ func completedBackupReplacement(definitions, private, id, revision, expected str
 	if err != nil {
 		return Definition{}, err
 	}
-	if journal.PreviousRevision != revision || journal.Request != current.ImportedDisk.Request || !ValidMediaDigest(journal.Request) {
+	if journal.PreviousRevision != revision || !ValidMediaDigest(journal.Request) {
 		return Definition{}, errBackupTargetChanged
 	}
 	guest, _ := backupReplacementPaths(private, id)
-	return current, validateImportedDisk(guest, current)
+	if journal.NewVolume.Valid() {
+		if current.ZFSVolume != journal.NewVolume {
+			return Definition{}, errBackupTargetChanged
+		}
+		machine, err := readVMProvisionReceipt(ctx, guest, id, journal.Request, journal.NewVolume.PoolGUID)
+		if err != nil {
+			return Definition{}, err
+		}
+		if expected != "" {
+			return machine, nil
+		}
+		return current, nil
+	}
+	if current.ImportedDisk.Request != journal.Request {
+		return Definition{}, errBackupTargetChanged
+	}
+	if err := validateImportedDisk(guest, current); err != nil {
+		return Definition{}, err
+	}
+	if expected != "" {
+		return readImportedDiskReceipt(guest, id, journal.Request)
+	}
+	return current, nil
 }
 
 func checkBackupReplacementTarget(ctx context.Context, vm Definition, state string, power func(context.Context, string) (string, error)) error {
 	switch {
 	case vm.Protection.Delete:
 		return errBackupTargetProtected
-	case vm.Clustered(), vm.ZFSVolume.Valid(), vm.UbuntuAutoinstall:
+	case vm.Clustered(), vm.UbuntuAutoinstall:
 		return errBackupTargetLayout
 	}
 	if err := requireBackupReplacementStopped(ctx, vm.ID, power, false); err != nil {
@@ -174,19 +200,33 @@ func checkBackupReplacementTarget(ctx context.Context, vm Definition, state stri
 	if err != nil {
 		return err
 	}
-	if layout.directoryPath != filepath.Join(state, "private", "bbhyper-guest-"+vm.ID) || !layout.Disk {
+	if layout.Directory && layout.directoryPath != filepath.Join(state, "private", "bbhyper-guest-"+vm.ID) {
 		return errBackupTargetLayout
 	}
-	if err := checkBackupReplacementMounts(layout.directoryPath); err != nil {
-		return err
+	if vm.ZFSVolume.Valid() {
+		if !VMRestoreZFSReady() || layout.Disk {
+			return errBackupTargetLayout
+		}
+		if err := storage.CheckVMVolumeDeletion(ctx, vm.ID, vm.ZFSVolume, vm.SystemDiskBytes()); err != nil {
+			return err
+		}
+	} else if !layout.Disk {
+		return errBackupTargetLayout
+	}
+	if layout.Directory {
+		if err := checkBackupReplacementMounts(layout.directoryPath); err != nil {
+			return err
+		}
 	}
 	disks, err := openStoppedVMSource(ctx, vm, layout, nil)
 	if err != nil {
 		return err
 	}
 	defer disks.close()
-	if err := checkReplaceableBackupDisk(ctx, disks.disk, vm.SystemDiskBytes()); err != nil {
-		return err
+	if !vm.ZFSVolume.Valid() {
+		if err := checkReplaceableBackupDisk(ctx, disks.disk, vm.SystemDiskBytes()); err != nil {
+			return err
+		}
 	}
 	for _, disk := range vm.DataDisks {
 		if disk == (VMDataDisk{}) {
@@ -263,6 +303,12 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 				result = current
 				return nil
 			}
+			if current.ZFSVolume.Valid() {
+				result, err = completedBackupReplacement(ctx, definitions, private, id, approved, request)
+				if !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			}
 			if current.Revision() != approved || (confirmedName != "" && strings.TrimSpace(current.Name) != confirmedName) {
 				return errBackupTargetChanged
 			}
@@ -283,7 +329,12 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 		vm.Name = current.Name
 		vm.Protection = current.Protection
 		vm.StartPolicy = current.StartPolicy
-		machine, err := stageImportedDisk(ctx, vm, request, stage, "", build)
+		var machine Definition
+		if current.ZFSVolume.Valid() {
+			machine, err = stageBackupReplacementVolume(ctx, vm, current, request, stage, build)
+		} else {
+			machine, err = stageImportedDisk(ctx, vm, request, stage, "", build)
+		}
 		if err != nil {
 			return err
 		}
@@ -303,6 +354,12 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 					return err
 				}
 				oldID, err := backupReplacementDirectoryID(guest)
+				if errors.Is(err, os.ErrNotExist) && current.ZFSVolume.Valid() {
+					if err := os.Mkdir(guest, 0700); err != nil {
+						return err
+					}
+					oldID, err = backupReplacementDirectoryID(guest)
+				}
 				if err != nil {
 					return err
 				}
@@ -314,7 +371,7 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 					return ErrVMStateLayout
 				}
 				journal = backupReplacement{Request: request, PreviousRevision: approved, RestoredRevision: machine.Revision(),
-					Previous: oldID, Restored: newID}
+					Previous: oldID, Restored: newID, OldVolume: current.ZFSVolume, NewVolume: machine.ZFSVolume}
 				// Persist the staged directory name before arming recovery.
 				if err := SyncDefinitions(private); err != nil {
 					return err
@@ -340,6 +397,9 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 		if err != nil {
 			if _, inspectErr := os.Lstat(filepath.Join(definitions, journalName)); errors.Is(inspectErr, os.ErrNotExist) {
 				err = errors.Join(err, os.RemoveAll(stage))
+				if machine.ZFSVolume.Valid() {
+					err = errors.Join(err, discardPreparedReplacementVolume(ctx, machine, request))
+				}
 			}
 		}
 		return err
@@ -351,7 +411,9 @@ func finishBackupReplacement(ctx context.Context, id, definitions, guest, stage 
 	power func(context.Context, string) (string, error),
 ) (Definition, error) {
 	if !ValidMediaDigest(journal.Request) || !ValidMediaDigest(journal.PreviousRevision) || !ValidMediaDigest(journal.RestoredRevision) ||
-		journal.Previous == 0 || journal.Restored == 0 || journal.Previous == journal.Restored {
+		journal.Previous == 0 || journal.Restored == 0 || journal.Previous == journal.Restored ||
+		(journal.NewVolume != (storage.VMVolumeRef{}) || journal.OldVolume != (storage.VMVolumeRef{})) &&
+			(!journal.NewVolume.Valid() || !journal.OldVolume.Valid() || journal.NewVolume == journal.OldVolume) {
 		return Definition{}, ErrVMStateLayout
 	}
 	if err := requireBackupReplacementStopped(ctx, id, power, true); err != nil {
@@ -378,7 +440,15 @@ func finishBackupReplacement(ctx context.Context, id, definitions, guest, stage 
 	default:
 		return Definition{}, errors.Join(ErrVMStateLayout, stageErr)
 	}
-	machine, err := readImportedDiskReceipt(prepared, id, journal.Request)
+	var machine Definition
+	if journal.NewVolume.Valid() {
+		machine, err = readRestoreVolumeDefinition(prepared, id, journal.NewVolume.PoolGUID)
+		if err != nil || machine.ZFSVolume != journal.NewVolume {
+			return Definition{}, errors.Join(ErrVMStateLayout, err)
+		}
+	} else {
+		machine, err = readImportedDiskReceipt(prepared, id, journal.Request)
+	}
 	if err != nil || machine.Revision() != journal.RestoredRevision {
 		return Definition{}, errors.Join(ErrVMStateLayout, err)
 	}
@@ -389,7 +459,17 @@ func finishBackupReplacement(ctx context.Context, id, definitions, guest, stage 
 		if err := checkBackupReplacementMounts(stage); err != nil {
 			return Definition{}, err
 		}
+	}
+	if journal.NewVolume.Valid() {
+		if err := storage.PublishVMReplacementVolume(ctx, id, journal.OldVolume, journal.NewVolume, journal.Request, committed); err != nil {
+			return Definition{}, err
+		}
+	}
+	if prepared == stage {
 		if err := unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, guest, unix.RENAME_EXCHANGE); err != nil {
+			if journal.NewVolume.Valid() {
+				return Definition{}, fmt.Errorf("exchange guest state after volume cutover: %w", err)
+			}
 			// Linux did not exchange either path. Release the VM with its original state.
 			return Definition{}, errors.Join(fmt.Errorf("exchange guest state: %w", err), clearBackupReplacement(definitions, id))
 		}
@@ -404,6 +484,11 @@ func finishBackupReplacement(ctx context.Context, id, definitions, guest, stage 
 		}
 	} else if err := SyncDefinitions(definitions); err != nil {
 		return Definition{}, err
+	}
+	if journal.NewVolume.Valid() {
+		if err := storage.ReleaseReplacedVMVolume(ctx, id, journal.OldVolume, journal.NewVolume, journal.Request); err != nil {
+			return Definition{}, err
+		}
 	}
 	if stageErr == nil {
 		if err := checkBackupReplacementMounts(stage); err != nil {

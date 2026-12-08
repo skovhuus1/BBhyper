@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Sænk grænsen for åbne filer under ISO-bygning, så APT kan afslutte oprydningen hurtigt, når `/proc` er afmonteret i Docker.
+
 - Kør de native QEMU-prøver og ISO-installationen parallelt på GitHub med samme byggede binærfiler. Udgivelsen afventer begge prøver.
 
 - Åbn **Auditlog** for at søge i organisationens administrative hændelser og se aktør, tidspunkt, mål og resultat. Loggen registrerer også afviste og fejlede ændringer af lokale konti.

@@ -12,7 +12,7 @@ import (
 // AttachLocalVMDataDisk records the intended disk before QEMU can see it.
 // The caller holds the definition lock and serializes VM jobs with migration.
 func AttachLocalVMDataDisk(ctx context.Context, vm Definition, disk VMDataDisk, runtime string) (Definition, error) {
-	if !disk.Valid() || !vm.DataDiskController {
+	if !disk.Valid() || disk.StorageID != "" || !vm.DataDiskController {
 		return Definition{}, ErrVMDataDiskUnsupported
 	}
 	if err := vm.Validate(); err != nil {

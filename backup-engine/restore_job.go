@@ -7,6 +7,8 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+const RestoreDataStorageUnavailable = "backup_restore_data_storage_unavailable"
+
 type RestoreRequest struct {
 	VerificationRequest
 	Name               string                    `json:"name,omitempty"`
@@ -14,6 +16,7 @@ type RestoreRequest struct {
 	NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
 	AdditionalNetworks network.VMNetworkMappings `json:"additionalNetworks,omitempty"`
 	ZFSPoolGUID        string                    `json:"zfsPoolGuid,omitempty"`
+	DataStorageID      string                    `json:"dataStorageId,omitempty"`
 	VMID               string                    `json:"replaceVmId,omitempty"`
 	ReplaceRevision    string                    `json:"replaceRevision,omitempty"`
 	ConfirmName        string                    `json:"confirmName,omitempty"`
@@ -29,9 +32,10 @@ func (input RestoreRequest) Destination(jobID string) string {
 func (input RestoreRequest) Valid() bool {
 	replacementValid := input.VMID == "" && input.ReplaceRevision == "" && input.ConfirmName == "" ||
 		ValidID(input.VMID) && network.ValidRevision(input.ReplaceRevision) && validRepositoryName(input.ConfirmName) &&
-			input.Name == "" && input.ZFSPoolGUID == ""
+			input.Name == "" && input.ZFSPoolGUID == "" && input.DataStorageID == ""
 	return replacementValid && input.VerificationRequest.Valid() && (input.Name == "" || validRepositoryName(input.Name)) &&
 		(input.ZFSPoolGUID == "" || storage.ValidZFSGUID(input.ZFSPoolGUID)) &&
+		(input.DataStorageID == "" || ValidID(input.DataStorageID)) &&
 		input.AdditionalNetworks.Valid() &&
 		((input.NetworkVLAN == 0 && input.NetworkGeneration == "") ||
 			(input.NetworkVLAN > 0 && input.NetworkVLAN <= network.MaxVLAN && network.ValidRevision(input.NetworkGeneration)))
@@ -69,6 +73,7 @@ func RestoreFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_restore_failed",
 		"backup_restore_zfs_size", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed",
+		RestoreDataStorageUnavailable, "backup_restore_no_data_disks",
 		"backup_restore_conflict", "vm_disk_capacity", "vm_firmware_unavailable", "port_group_plan_changed", "vm_network_missing",
 		"backup_restore_network_mapping", "backup_restore_offsite_cleanup_failed",
 		"backup_restore_target_changed", "backup_restore_target_running", "backup_restore_target_protected",

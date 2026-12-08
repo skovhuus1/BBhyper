@@ -146,11 +146,22 @@ func convertOpenDiskAt(ctx context.Context, source openDiskImport, capacity uint
 	}
 	temp := os.NewFile(uintptr(tempFD), "unpublished conversion")
 	defer temp.Close()
+	var owner unix.Stat_t
+	credential := source.sandbox.credential
+	if credential != nil {
+		if err := unix.Fstat(tempFD, &owner); err != nil {
+			return DiskConversion{}, err
+		}
+		if err := temp.Chown(int(credential.Uid), -1); err != nil {
+			return DiskConversion{}, err
+		}
+	}
 	files = append(files, temp)
 	if _, err := source.sandbox.image(ctx, files, "convert", "-f", source.driver, "-O", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
-	output, err := inspectImportDisk(ctx, files, "qcow2", importTarget, importTarget)
+	outputSandbox := diskToolSandbox{credential: credential}
+	output, err := outputSandbox.inspectDisk(ctx, files, "qcow2", importTarget, importTarget, false)
 	if err != nil {
 		return DiskConversion{}, err
 	}
@@ -159,6 +170,11 @@ func convertOpenDiskAt(ctx context.Context, source openDiskImport, capacity uint
 	}
 	if _, err := source.sandbox.image(ctx, files, "compare", "-f", source.driver, "-F", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
+	}
+	if credential != nil {
+		if err := temp.Chown(int(owner.Uid), -1); err != nil {
+			return DiskConversion{}, err
+		}
 	}
 	var after unix.Stat_t
 	if err := unix.Fstat(int(source.file.Fd()), &after); err != nil {

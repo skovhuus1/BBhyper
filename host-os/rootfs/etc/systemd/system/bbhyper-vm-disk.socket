@@ -1,5 +1,5 @@
 [Unit]
-Description=BBHyper OpenZFS disk socket
+Description=BBHyper VM disk socket
 
 [Socket]
 ListenStream=/run/bbhyper-vm-disks/broker.sock

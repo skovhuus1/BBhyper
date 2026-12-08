@@ -202,13 +202,13 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	if _, err := attachLocalVMDataDisk(ctx, definitions, stateRoot, "", saved, disk, "stopped"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("replay recreated a missing disk: %v", err)
 	}
-	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, os.ErrNotExist) {
+	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0, nil); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a missing data disk must stop VM startup: %v", err)
 	}
 	if err := provisionDisk(ctx, path, disk.SizeGiB); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0); !errors.Is(err, ErrVMDataDiskConflict) {
+	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0, nil); !errors.Is(err, ErrVMDataDiskConflict) {
 		t.Fatalf("a replacement disk with the same filename must be refused: %v", err)
 	}
 	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux detected added vCPUs, RAM, a NIC and two disks in one boot and read both disks again after cold boot")
@@ -229,7 +229,7 @@ func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	args, files, err := prepareVMDataDiskLaunch(args, state, vm, 0)
+	args, files, err := prepareVMDataDiskLaunch(args, state, vm, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

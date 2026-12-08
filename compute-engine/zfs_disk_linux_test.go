@@ -42,14 +42,15 @@ func TestZFSSystemDiskTransfersWithoutAPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	if err := sendZFSSystemDisk(left, source); err != nil {
+	if err := sendVMDiskDescriptors(left, []*os.File{source}); err != nil {
 		t.Fatal(err)
 	}
-	received, err := receiveZFSSystemDisk(right)
+	files, err := receiveVMDiskDescriptors(right, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer received.Close()
+	defer closeVMDataDiskFiles(files)
+	received := files[0]
 	flags, err := unix.FcntlInt(received.Fd(), unix.F_GETFD, 0)
 	if err != nil || flags&unix.FD_CLOEXEC == 0 {
 		t.Fatalf("the received descriptor can leak to child processes: %d, %v", flags, err)
@@ -60,8 +61,8 @@ func TestZFSSystemDiskTransfersWithoutAPath(t *testing.T) {
 	if _, _, err := left.WriteMsgUnix([]byte{zfsDiskDescriptor}, unix.UnixRights(int(source.Fd()), int(source.Fd())), nil); err != nil {
 		t.Fatal(err)
 	}
-	if unexpected, err := receiveZFSSystemDisk(right); err == nil {
-		unexpected.Close()
+	if unexpected, err := receiveVMDiskDescriptors(right, 1); err == nil {
+		closeVMDataDiskFiles(unexpected)
 		t.Fatal("received an ambiguous package of descriptors")
 	}
 }
@@ -103,14 +104,15 @@ func TestNativeQEMURawDiskWithExternalISO(t *testing.T) {
 		t.Fatal(err)
 	}
 	broker, client := zfsTestSocket(t)
-	if err := sendZFSSystemDisk(broker, device); err != nil {
+	if err := sendVMDiskDescriptors(broker, []*os.File{device}); err != nil {
 		t.Fatal(err)
 	}
-	received, err := receiveZFSSystemDisk(client)
+	files, err := receiveVMDiskDescriptors(client, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer received.Close()
+	defer closeVMDataDiskFiles(files)
+	received := files[0]
 	if err := storage.CheckVMVolumeDevice(received, 1<<30); err != nil {
 		t.Fatal(err)
 	}

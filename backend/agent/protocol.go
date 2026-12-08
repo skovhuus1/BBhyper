@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/container-engine"
@@ -106,8 +107,10 @@ type Capabilities struct {
 	VMRestoreNetworkMapping   bool                               `json:"vmRestoreNetworkMapping,omitempty"`
 	VMRestoreOffsite          bool                               `json:"vmRestoreOffsite,omitempty"`
 	VMRestoreReplacementZFS   bool                               `json:"vmRestoreReplacementZfs,omitempty"`
+	VMRestoreMountedReplace   bool                               `json:"vmRestoreMountedReplace,omitempty"`
 	VMRestoreReplacement      bool                               `json:"vmRestoreReplacement,omitempty"`
 	VMRestoreZFS              bool                               `json:"vmRestoreZfs,omitempty"`
+	VMRestoreDataStores       []backup.LocalBackupStorage        `json:"vmRestoreDataStores,omitempty"`
 	BackupDiskRestore         bool                               `json:"backupDiskRestore,omitempty"`
 	BackupDiskRestoreStorage  bool                               `json:"backupDiskRestoreStorage,omitempty"`
 	BackupDiskRestoreOffsite  bool                               `json:"backupDiskRestoreOffsite,omitempty"`
@@ -387,7 +390,8 @@ func (s Snapshot) Validate() error {
 	if (s.Capabilities.VMRestoreNetworkMapping || s.Capabilities.VMRestoreOffsite) && !s.Capabilities.VMRestore {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMRestoreReplacement && !s.Capabilities.VMRestore {
+	if (s.Capabilities.VMRestoreReplacement && !s.Capabilities.VMRestore) ||
+		(s.Capabilities.VMRestoreMountedReplace && !s.Capabilities.VMRestoreReplacement) {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMRestoreReplacementZFS && (!s.Capabilities.VMRestoreReplacement || !s.Capabilities.VMRestoreZFS) {
@@ -395,6 +399,16 @@ func (s Snapshot) Validate() error {
 	}
 	if s.Capabilities.VMRestoreZFS && (!s.Capabilities.VMRestore || !s.Capabilities.ZFS.Datasets) {
 		return ErrProtocol
+	}
+	if len(s.Capabilities.VMRestoreDataStores) > 0 && !s.Capabilities.VMRestore {
+		return ErrProtocol
+	}
+	seenRestoreStores := make(map[string]bool, len(s.Capabilities.VMRestoreDataStores))
+	for _, datastore := range s.Capabilities.VMRestoreDataStores {
+		if !datastore.Valid() || seenRestoreStores[datastore.ID] {
+			return ErrProtocol
+		}
+		seenRestoreStores[datastore.ID] = true
 	}
 	if s.Capabilities.BackupDiskRestore && !s.Capabilities.VMDiskImport {
 		return ErrProtocol

@@ -79,6 +79,7 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 		NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
 		AdditionalNetworks network.VMNetworkMappings `json:"additionalNetworks,omitempty"`
 		ZFSPoolGUID        string                    `json:"zfsPoolGuid,omitempty"`
+		DataStorageID      string                    `json:"dataStorageId,omitempty"`
 		VMID               string                    `json:"replaceVmId,omitempty"`
 		ReplaceRevision    string                    `json:"replaceRevision,omitempty"`
 		ConfirmName        string                    `json:"confirmName,omitempty"`
@@ -89,7 +90,8 @@ func (s *Server) submitBackupRestore(w http.ResponseWriter, r *http.Request) {
 	job, err := s.jobs.SubmitBackupRestore(r.Context(), user, r.PathValue("id"), input.ID, backup.RestoreRequest{
 		VerificationRequest: backup.VerificationRequest{RepositoryID: r.PathValue("repository"), PointID: r.PathValue("point"), ManifestSHA256: input.ManifestSHA256, Offsite: input.Offsite},
 		Name:                input.Name, NetworkVLAN: input.NetworkVLAN, NetworkGeneration: input.NetworkGeneration, AdditionalNetworks: input.AdditionalNetworks,
-		ZFSPoolGUID: input.ZFSPoolGUID, VMID: input.VMID, ReplaceRevision: input.ReplaceRevision, ConfirmName: input.ConfirmName,
+		ZFSPoolGUID: input.ZFSPoolGUID, DataStorageID: input.DataStorageID,
+		VMID: input.VMID, ReplaceRevision: input.ReplaceRevision, ConfirmName: input.ConfirmName,
 	})
 	var failure agent.VMError
 	switch {

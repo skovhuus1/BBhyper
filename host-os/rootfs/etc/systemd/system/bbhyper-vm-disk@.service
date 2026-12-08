@@ -1,5 +1,5 @@
 [Unit]
-Description=BBHyper OpenZFS disk broker connection
+Description=BBHyper VM disk broker connection
 CollectMode=inactive-or-failed
 
 [Service]
@@ -10,6 +10,7 @@ StandardError=journal
 RuntimeMaxSec=20s
 ProtectHome=yes
 ProtectSystem=strict
+ReadWritePaths=-/mnt/bbhyper-backup-volumes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

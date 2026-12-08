@@ -8,6 +8,7 @@
 - Alarmklokken viser antallet af ukvitterede alarmer. Notifikationscenteret åbner i topbjælken og lader brugere med alarmrettigheder kvittere direkte.
 - SFTP- og Rsync-mål henter serverens SSH-fingeraftryk ved forbindelsestest og viser det til godkendelse, før loginoplysninger sendes. Eksisterende backupmål har én handling til tilknytning via id.
 - Overvågning har særskilte CPU-, RAM-, disk- og netværksgrafer med akser, synkroniseret tidsmarkør, værts- og VM-filtre, periodevalg og CSV-eksport.
+- Diskfilbrowseren og filgendannelse skifter til softwarevirtualisering, hvis hjælpe-VM’en hænger under opstart. Valget genbruges frem til næste værtsgenstart.
 
 ## 0.1.0-dev.150
 

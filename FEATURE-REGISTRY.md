@@ -1753,6 +1753,7 @@ HTML5-konsol med tastatur og mus.
 - Verifikationsbevis — CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.
 - Verifikationsbevis — CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist.
 - Verifikationsbevis — Gamer-PC’ens KVM-prøve startede en Linux-gæst, læste dens private VNC-håndtryk og kontrollerede, at QEMU returnerede synligt gæsteindhold som PNG. Den installerede HTTPS-prøve er udvidet med rettighedskontrol og hentning af PNG under en aktiv konsol.
+- Verifikationsbevis — Chromium på gamer-PC’en kontrollerede, at den direkte konsolhandling er synlig i den kompakte VM-menu ved højreklik på desktop og via trepunktsknappen på mobil. Prøven afprøvede separat undermenu, tilbagevalg og tastaturfokus.
 
 **Acceptkriterier**
 

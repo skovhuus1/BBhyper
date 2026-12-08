@@ -53,7 +53,8 @@ type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string
 type Change = (path: string, data?: object) => Promise<boolean>;
 type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "snapshots" | "history";
 type PowerRequest = { id: string; action: VMPowerAction };
-type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void };
+type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void; force?: boolean };
+type ResourceMenuChoices = { primary: ResourceMenuItem[]; power?: ResourceMenuItem[]; more: ResourceMenuItem[] };
 
 const all: Scope = { kind: "all" };
 const empty: Inventory = { hosts: [], resources: [] };
@@ -646,29 +647,35 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     return undefined;
   }
 
-  function vmMenuItems(vm: Resource): ResourceMenuItem[] {
+  function vmMenuItems(vm: Resource): ResourceMenuChoices {
     const item = (view: VMView, label: string, icon: string) => ({ id: view, label, icon, run: () => openVM(vm.id, view) });
-    const items: ResourceMenuItem[] = [item("details", t("Åbn VM", "Open VM"), "vm")];
+    const primary = [item("details", t("Åbn VM", "Open VM"), "vm")];
+    const power: ResourceMenuItem[] = [];
+    const more: ResourceMenuItem[] = [];
+    let forceStop: ResourceMenuItem | undefined;
     const host = byID.get(vm.hostId);
     if (canPowerVM && csrf && host?.status === "reachable" && host.capabilities.vmPower) {
       for (const action of powerActionsFor(vm)) {
-        items.push({ id: action, label: powerActionName(action, t), icon: "bolt",
-          run: () => openVM(vm.id, "power", { id: crypto.randomUUID(), action }) });
+        const command = { id: action, label: powerActionName(action, t), icon: "bolt",
+          force: action === "force-stop", run: () => openVM(vm.id, "power", { id: crypto.randomUUID(), action }) };
+        if (command.force && vm.status === "running" && !vm.paused) forceStop = command;
+        else power.push(command);
       }
     }
     if (canOpenConsole && host?.status === "reachable" && !vm.stale && (vm.status === "running" || vm.paused)) {
-      items.push(item("console", t("Åbn konsol", "Open console"), "remote"));
+      primary.push(item("console", t("Åbn konsol", "Open console"), "remote"));
     }
+    if (canReadMetrics) more.push(item("history", t("Statistik", "Stats"), "pulse"));
     if (canEditVM && host?.capabilities.vmEdit) {
-      items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
+      more.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
     }
     const diskMove = storageMoveMode(vm, host);
     if (diskMove) {
-      items.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
+      more.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
         t("Flyt systemdisk", "Move system disk"), "storage"));
     }
-    if (canReadMetrics) items.push(item("history", t("Statistik", "Stats"), "pulse"));
-    return items;
+    if (forceStop) more.push(forceStop);
+    return { primary, power, more };
   }
 
 
@@ -693,29 +700,32 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     }
   }
 
-  function hostMenuItems(host: Host): ResourceMenuItem[] {
+  function hostMenuItems(host: Host): ResourceMenuChoices {
     const hostScope: Scope = { kind: "host", id: host.id };
     const page = (view: View, label: string, icon: string) => ({ id: view, label, icon, run: () => navigate(view, hostScope) });
-    return [
+    const primary = [
       { id: "overview", label: t("Værtsstatus", "Host status"), icon: "host",
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
-      ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
-        run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
-      page("hosts", t("Værtstilslutning", "Host connections"), "link"),
-      page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
-      page("storage", t("Lager", "Storage"), "storage"),
       page("network", t("Gæstenetværk", "Guest networks"), "link"),
       ...(canReadDisks ? [page("disks", t("Fysiske diske", "Physical disks"), "storage")] : []),
     ];
+    const more = [
+      page("hosts", t("Værtstilslutning", "Host connections"), "link"),
+      page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
+      page("storage", t("Lager", "Storage"), "storage"),
+      ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
+        run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
+    ];
+    return { primary, more };
   }
 
   const menuName = menuVM?.name ?? menuHost?.name;
-  const contextMenu = resourceMenu && menuName && <ResourceContextMenu
+  const menuChoices = menuVM ? vmMenuItems(menuVM) : menuHost ? hostMenuItems(menuHost) : undefined;
+  const contextMenu = resourceMenu && menuName && menuChoices && <ResourceContextMenu
     key={resourceMenu.kind + "/" + resourceMenu.id + "/" + resourceMenu.x + "/" + resourceMenu.y}
-    name={menuName} x={resourceMenu.x} y={resourceMenu.y} close={closeResourceMenu}
-    choices={menuVM ? vmMenuItems(menuVM) : menuHost ? hostMenuItems(menuHost) : []} />;
+    name={menuName} x={resourceMenu.x} y={resourceMenu.y} close={closeResourceMenu} t={t} choices={menuChoices} />;
 
   return <div className="shell">
     <header className="global-bar platform-bar">
@@ -1178,18 +1188,19 @@ function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
   </>;
 }
 
-function ResourceContextMenu({ name, x, y, close, choices }: {
-  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; choices: ResourceMenuItem[];
+function ResourceContextMenu({ name, x, y, close, t, choices }: {
+  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; t: Translate; choices: ResourceMenuChoices;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const returnToMore = useRef(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const showMore = moreOpen && choices.more.length > 0;
+  const moreLabel = t("Flere handlinger", "More actions");
   useLayoutEffect(() => {
     const element = menu.current;
     if (!element) return;
     element.showPopover?.();
-    const margin = 8;
-    element.style.left = Math.max(margin, Math.min(x, innerWidth - element.offsetWidth - margin)) + "px";
-    element.style.top = Math.max(margin, Math.min(y, innerHeight - element.offsetHeight - margin)) + "px";
-    element.querySelector("button")?.focus();
     function dismiss(event: PointerEvent) {
       if (event.target instanceof Node && !element?.contains(event.target)) close();
     }
@@ -1201,20 +1212,63 @@ function ResourceContextMenu({ name, x, y, close, choices }: {
       document.removeEventListener("pointerdown", dismiss);
       window.removeEventListener("resize", resize);
     };
-  }, [x, y, close]);
-  return <div ref={menu} popover="manual" className="surface vm-context-menu" role="menu" aria-label={name}
+  }, [close]);
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const margin = 8;
+    element.style.left = Math.max(margin, Math.min(x, innerWidth - element.offsetWidth - margin)) + "px";
+    element.style.top = Math.max(margin, Math.min(y, innerHeight - element.offsetHeight - margin)) + "px";
+    const target = showMore || !returnToMore.current ? element.querySelector("button") : more.current;
+    target?.focus({ preventScroll: true });
+  }, [x, y, showMore]);
+
+  function showMain() {
+    returnToMore.current = true;
+    setMoreOpen(false);
+  }
+  const command = ({ id, label, icon, run, force }: ResourceMenuItem) =>
+    <button key={id} type="button" role="menuitem" tabIndex={-1} data-force={force || undefined} onClick={run}>{glyph(icon)}<span>{label}</span></button>;
+  return <div ref={menu} popover="manual" className="surface vm-context-menu" role="menu"
+    aria-label={showMore ? name + " · " + moreLabel : name}
     onKeyDown={event => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); return; }
+      if (event.key === "Escape" || (showMore && event.key === "ArrowLeft")) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (showMore) showMain();
+        else close(true);
+        return;
+      }
+      if (event.key === "ArrowRight" && more.current && document.activeElement === more.current) {
+        event.preventDefault();
+        setMoreOpen(true);
+        return;
+      }
       if (event.key === "Tab") { close(); return; }
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
       const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
       const active = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      const next = (active + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
+        (active + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
       buttons[next]?.focus();
     }}>
-    <p role="presentation">{name}</p>
-    {choices.map(({ id, label, icon, run }) => <button key={id} type="button" role="menuitem" onClick={run}>{glyph(icon)}{label}</button>)}
+    <p role="presentation" title={name}>{name}</p>
+    {showMore ? <>
+      <button type="button" role="menuitem" tabIndex={-1} className="vm-menu-back" onClick={showMain}>
+        <span className="vm-menu-chevron" aria-hidden="true">‹</span>{t("Tilbage", "Back")}
+      </button>
+      <div role="group" aria-label={moreLabel} className="vm-menu-group">{choices.more.map(command)}</div>
+    </> : <>
+      <div role="group" aria-label={t("Åbn", "Open")} className="vm-menu-group">{choices.primary.map(command)}</div>
+      {Boolean(choices.power?.length) && <div role="group" aria-label={t("Strømstyring", "Power")} className="vm-menu-group">
+        {choices.power?.map(command)}
+      </div>}
+      {choices.more.length > 0 && <button ref={more} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu"
+        className="vm-menu-more" onClick={() => setMoreOpen(true)}>
+        {glyph("list")}<span>{moreLabel}</span><span className="vm-menu-chevron" aria-hidden="true">›</span>
+      </button>}
+    </>}
   </div>;
 }
 

@@ -330,10 +330,29 @@
 .vm-menu-trigger { min-width: 1.65rem; min-height: 1.65rem; font-weight: 750; padding: 0 .3rem; border-radius: .26rem; }
 .vm-menu-trigger:hover { color: var(--selection-ink); background: var(--selection); }
 .host-row-actions { display: flex; align-items: center; gap: .35rem; }
-.vm-context-menu { position: fixed; inset: auto; margin: 0; color: var(--ink); z-index: 10; width: min(15.5rem, calc(100vw - 1rem)); max-height: min(22rem, 80vh); overflow: auto; padding: .34rem; box-shadow: 0 10px 24px #0006; }
-.vm-context-menu > p { font-size: .72rem; padding: .3rem .45rem; color: var(--muted); overflow-wrap: anywhere; }
-.vm-context-menu button { display: flex; gap: .52rem; align-items: center; width: 100%; padding: .45rem .48rem; text-align: left; border-radius: .3rem; }
-.vm-context-menu button:hover, .vm-context-menu button:focus-visible { background: var(--selection); }
+.vm-context-menu {
+  position: fixed; inset: auto; margin: 0; color: var(--ink); z-index: 10;
+  width: min(13.75rem, calc(100vw - 1rem)); max-height: min(21rem, calc(100dvh - 1rem));
+  overflow: auto; padding: .25rem; box-shadow: 0 10px 24px #0006;
+}
+.vm-context-menu > p {
+  margin: 0 0 .18rem; padding: .28rem .43rem .38rem; border-bottom: 1px solid var(--line);
+  color: var(--muted); font-size: .74rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vm-context-menu button {
+  display: flex; gap: .45rem; align-items: center; width: 100%; min-height: 1.8rem; padding: .25rem .42rem;
+  text-align: left; font-size: .8rem; line-height: 1.25; border-radius: .25rem;
+}
+.vm-context-menu button:is(:hover, :focus-visible) { color: var(--selection-ink); background: var(--selection); }
+.vm-context-menu button[data-force]:not(:is(:hover, :focus-visible)) { color: var(--negative); }
+.vm-context-menu .vm-menu-group + :is(.vm-menu-group, .vm-menu-more),
+.vm-context-menu .vm-menu-back + .vm-menu-group { border-top: 1px solid var(--line); margin-top: .18rem; padding-top: .18rem; }
+.vm-context-menu .vm-menu-more { border-radius: 0 0 .25rem .25rem; }
+.vm-menu-chevron { color: currentColor; flex: 0 0 1rem; text-align: center; font-size: 1.05rem; line-height: 1; }
+.vm-menu-more .vm-menu-chevron { margin-inline-start: auto; }
+@media (pointer: coarse) {
+  .vm-context-menu button { min-height: 2.5rem; }
+}
 
 @media (max-width: 74rem) {
   .dashboard-columns { grid-template-columns: minmax(0,1fr); }

@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- Højreklik og trepunktsmenu for VM’er og værter er mere kompakte. Konsol og primære strømhandlinger ligger i hovedmenuen, og mindre brugte valg ligger under **Flere handlinger**.
+
 ## 0.1.0-dev.151
 
 - GitHub Actions bygger ISO’et én gang og afprøver værtsinstallation, opstart og RAID parallelt på separate runnere. Alle prøver skal bestå før udgivelse.

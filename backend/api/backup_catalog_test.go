@@ -1160,6 +1160,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	}
 	t.Run("restore encrypted point on another host", func(t *testing.T) {
 		targetAgentID, targetRepositoryID, cloneID := compute.NewID(), compute.NewID(), compute.NewID()
+		existingID, replacementJobID := compute.NewID(), compute.NewID()
+		var allowReplacement atomic.Bool
+		var replacementCalls atomic.Int32
 		group := network.PortGroup{VLAN: 220, Name: "Destination site network", Generation: network.GroupRevision("restore-destination")}
 		var calls atomic.Int32
 		var restored atomic.Pointer[agent.Resource]
@@ -1170,8 +1173,11 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			snapshot := agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: targetAgentID,
 				Hostname: "disaster-recovery", Version: "ci", Kernel: "6.12",
 				Capabilities: agent.Capabilities{QEMU: agent.Runtime{Available: true}, VMCreate: true, VMRestore: true, VMRestoreOffsite: true,
-					VMRestoreNetworkMapping: true, PortGroups: []network.PortGroup{group}},
-				Resources: []agent.Resource{{Kind: "host", ExternalID: targetAgentID, Name: "Recovery host", Node: "disaster-recovery", Status: "online"}},
+					VMRestoreNetworkMapping: true, VMRestoreReplacement: true, PortGroups: []network.PortGroup{group}},
+				Resources: []agent.Resource{
+					{Kind: "host", ExternalID: targetAgentID, Name: "Recovery host", Node: "disaster-recovery", Status: "online"},
+					{Kind: "vm", ExternalID: existingID, Name: "Existing destination", Node: "disaster-recovery", Status: "stopped", ConfigurationRevision: vmRevision},
+				},
 			}
 			if vm := restored.Load(); vm != nil {
 				snapshot.Resources = append(snapshot.Resources, *vm)
@@ -1186,6 +1192,19 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			RestoreBackup: func(_ context.Context, id string, input backup.RestoreRequest) (backup.RestoreStatus, error) {
 				if input.VerificationRequest != targetSource {
 					return backup.RestoreStatus{State: "failed", ErrorCode: "backup_catalog_integrity"}, nil
+				}
+				if input.VMID != "" {
+					replacementCalls.Add(1)
+					if id != replacementJobID || input.VMID != existingID || input.ReplaceRevision != vmRevision || input.ConfirmName != "Existing destination" {
+						t.Errorf("replacement dispatch did not match approval: %s %+v", id, input)
+						return backup.RestoreStatus{State: "failed", ErrorCode: "backup_restore_target_changed"}, nil
+					}
+					if !allowReplacement.Load() {
+						return backup.RestoreStatus{State: "pending"}, nil
+					}
+					return backup.RestoreStatus{State: "completed", Receipt: &backup.RestoreReceipt{
+						RestoreRequest: input, VMID: existingID, VMName: input.ConfirmName, RestoredAt: time.Now().UTC(), VirtualBytes: 512,
+					}}, nil
 				}
 				items := input.AdditionalNetworks.Items()
 				if id != cloneID || input.NetworkVLAN != group.VLAN || input.NetworkGeneration != group.Generation ||
@@ -1255,6 +1274,72 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		must(db.QueryRow(ctx, "SELECT host_id::text FROM host_resources WHERE kind='vm' AND present AND external_id=$1", cloneID).Scan(&location))
 		if location != targetID {
 			t.Fatalf("recovered VM appeared on the wrong host: %s", location)
+		}
+		if destination.CanReplace || len(destination.ReplacementVMs) != 0 {
+			t.Fatalf("backup-only user may not select a VM for replacement: %+v", destination)
+		}
+		must(json.Unmarshal(read(targetBase+"/backup-restore-target", setupSession, http.StatusOK), &destination))
+		if !destination.CanReplace || !slices.Contains(destination.ReplacementVMs,
+			inventory.BackupVM{ID: existingID, Name: "Existing destination", Revision: vmRevision}) {
+			t.Fatalf("replacement target was missing: %+v", destination)
+		}
+		overwrite := map[string]any{"id": replacementJobID, "manifestSha256": manifestDigest, "offsite": true,
+			"replaceVmId": existingID, "replaceRevision": vmRevision}
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusBadRequest)
+		overwrite["confirmName"] = "Another VM"
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusConflict)
+		overwrite["confirmName"] = "Existing destination"
+		postPath(destinationURL, backupSession, overwrite, true, http.StatusForbidden)
+		postPath(destinationURL, otherSetupSession, overwrite, true, http.StatusNotFound)
+		overwrite["replaceRevision"] = strings.Repeat("3", 64)
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusConflict)
+		overwrite["replaceRevision"] = vmRevision
+		postPath(destinationURL, setupSession, overwrite, false, http.StatusForbidden)
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusAccepted)
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusAccepted)
+		overwrite["id"] = compute.NewID()
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusConflict)
+		for end := time.Now().Add(10 * time.Second); replacementCalls.Load() == 0; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no replacement dispatch")
+			}
+		}
+		_, err = db.Exec(ctx, "UPDATE jobs SET started_at=now()-interval '25 hours' WHERE id=$1", replacementJobID)
+		must(err)
+		waitReplacement := func(state string) jobs.Job {
+			t.Helper()
+			end := time.Now().Add(20 * time.Second)
+			var observedJob jobs.Job
+			for time.Now().Before(end) {
+				var history []jobs.Job
+				must(json.Unmarshal(read(destinationURL, setupSession, http.StatusOK), &history))
+				for _, item := range history {
+					if item.ID == replacementJobID {
+						observedJob = item
+						if item.Status == state {
+							return item
+						}
+					}
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			t.Fatalf("replacement did not reach %s: status=%s error=%s phase=%s calls=%d", state, observedJob.Status, observedJob.ErrorCode, observedJob.Phase, replacementCalls.Load())
+			return jobs.Job{}
+		}
+		issues := waitReplacement("recovery_required")
+		if issues.ErrorCode != "backup_restore_replacement_unconfirmed" {
+			t.Fatalf("uncertain replacement did not retain its job: %+v", issues)
+		}
+		resume := "/api/v1/jobs/" + replacementJobID + "/resume-backup-replacement"
+		postPath(resume, backupSession, map[string]any{}, true, http.StatusForbidden)
+		postPath(destinationURL, setupSession, overwrite, true, http.StatusConflict)
+		allowReplacement.Store(true)
+		postPath(resume, setupSession, map[string]any{}, true, http.StatusAccepted)
+		done := waitReplacement("completed")
+		var receipt backup.RestoreReceipt
+		must(json.Unmarshal(done.Result, &receipt))
+		if done.ID == receipt.VMID || receipt.VMID != existingID || receipt.VMName != "Existing destination" {
+			t.Fatalf("the replacement did not retain its target identity: %+v", receipt)
 		}
 	})
 	t.Run("restore disk through management", func(t *testing.T) {

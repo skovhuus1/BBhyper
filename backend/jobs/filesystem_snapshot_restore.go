@@ -29,7 +29,7 @@ func (s *Service) SubmitFilesystemSnapshotRestore(ctx context.Context, actor aut
 	}
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		allowed, err := filesystemSnapshotAuthorized(ctx, tx, actor.OrganizationID, actor.ID, RestoreBackupPermission)
+		allowed, err := organizationPermission(ctx, tx, actor.OrganizationID, actor.ID, RestoreBackupPermission)
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func (s *Service) authorizeFilesystemRestoreDispatch(ctx context.Context, job Jo
 	record, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
-		allowed, err := filesystemSnapshotAuthorized(record, tx, job.OrganizationID, job.ActorID, RestoreBackupPermission)
+		allowed, err := organizationPermission(record, tx, job.OrganizationID, job.ActorID, RestoreBackupPermission)
 		if err != nil {
 			return err
 		}
@@ -209,7 +209,7 @@ func (s *Service) authorizeFilesystemRestoreDispatch(ctx context.Context, job Jo
 }
 
 func (s *Service) ResumeFilesystemSnapshotRestore(ctx context.Context, actor auth.User, id string) error {
-	allowed, err := filesystemSnapshotAuthorized(ctx, s.db, actor.OrganizationID, actor.ID, RestoreBackupPermission)
+	allowed, err := organizationPermission(ctx, s.db, actor.OrganizationID, actor.ID, RestoreBackupPermission)
 	if err != nil {
 		return err
 	}

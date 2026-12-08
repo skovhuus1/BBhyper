@@ -61,7 +61,7 @@ func (s *Service) startFilesystemSnapshotPlan(ctx context.Context) (bool, error)
 			return err
 		}
 		processed = true
-		allowed, err := filesystemSnapshotAuthorized(ctx, tx, actor.OrganizationID, actor.ID, CreateBackupPermission)
+		allowed, err := organizationPermission(ctx, tx, actor.OrganizationID, actor.ID, CreateBackupPermission)
 		if err != nil {
 			return err
 		}
@@ -143,7 +143,7 @@ func (s *Service) runFilesystemSnapshot(ctx context.Context, job Job) (*compute.
 	if s.filesystemSnapshot == nil {
 		return nil, agent.VMError{Code: "snapshot_guest_unavailable"}
 	}
-	allowed, err := filesystemSnapshotAuthorized(ctx, s.db, job.OrganizationID, job.ActorID, CreateBackupPermission)
+	allowed, err := organizationPermission(ctx, s.db, job.OrganizationID, job.ActorID, CreateBackupPermission)
 	if err != nil {
 		return nil, err
 	}

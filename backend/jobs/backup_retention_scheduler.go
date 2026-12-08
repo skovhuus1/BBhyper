@@ -66,7 +66,7 @@ func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview 
 	if err != nil {
 		return false, err
 	}
-	allowed, err := filesystemSnapshotAuthorized(ctx, s.db, claim.actor.OrganizationID, claim.actor.ID, RetainBackupsPermission)
+	allowed, err := organizationPermission(ctx, s.db, claim.actor.OrganizationID, claim.actor.ID, RetainBackupsPermission)
 	if err != nil {
 		return true, err
 	}
@@ -119,7 +119,7 @@ func (s *Service) finishBackupRetentionClaim(ctx context.Context, claim retentio
 		if err != nil {
 			return err
 		}
-		allowed, err := filesystemSnapshotAuthorized(ctx, tx, claim.actor.OrganizationID, claim.actor.ID, RetainBackupsPermission)
+		allowed, err := organizationPermission(ctx, tx, claim.actor.OrganizationID, claim.actor.ID, RetainBackupsPermission)
 		if err != nil {
 			return err
 		}
@@ -219,7 +219,7 @@ func (s *Service) advanceBackupRetentionRun(ctx context.Context) (bool, error) {
 			status = "failed"
 		case "completed":
 			if reclaim && !collecting {
-				allowed, err := filesystemSnapshotAuthorized(ctx, tx, actor.OrganizationID, actor.ID, RetainBackupsPermission)
+				allowed, err := organizationPermission(ctx, tx, actor.OrganizationID, actor.ID, RetainBackupsPermission)
 				if err != nil {
 					return err
 				}

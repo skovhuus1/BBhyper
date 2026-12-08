@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 	"virtualization-platform/network-engine"
@@ -49,6 +50,10 @@ func ReadBackupReplacementTarget(ctx context.Context, id string) (BackupReplacem
 // ResumeBackupReplacement publishes an already verified staging tree without
 // reopening the backup repository. The original approval identifies the journal.
 func ResumeBackupReplacement(ctx context.Context, id, revision string) (Definition, error) {
+	return resumeBackupReplacement(ctx, id, revision, "")
+}
+
+func resumeBackupReplacement(ctx context.Context, id, revision, expected string) (Definition, error) {
 	if !ValidID(id) || !ValidMediaDigest(revision) {
 		return Definition{}, errBackupTargetChanged
 	}
@@ -62,11 +67,14 @@ func ResumeBackupReplacement(ctx context.Context, id, revision string) (Definiti
 			var journal backupReplacement
 			err := readPrivateJobRecord(DefinitionsDir, backupReplacementName(id), &journal)
 			if errors.Is(err, os.ErrNotExist) {
-				result, err = completedBackupReplacement(DefinitionsDir, private, id, revision)
+				result, err = completedBackupReplacement(DefinitionsDir, private, id, revision, expected)
 				return err
 			}
 			if err != nil {
 				return err
+			}
+			if expected != "" && journal.Request != expected {
+				return ErrVMBackupReplacementInProgress
 			}
 			if journal.PreviousRevision != revision {
 				return errBackupTargetChanged
@@ -133,10 +141,13 @@ func completedBackupReplacementName(id string) string {
 	return ".backup-replaced-" + id + ".json"
 }
 
-func completedBackupReplacement(definitions, private, id, revision string) (Definition, error) {
+func completedBackupReplacement(definitions, private, id, revision, expected string) (Definition, error) {
 	var journal backupReplacement
 	if err := readPrivateJobRecord(definitions, completedBackupReplacementName(id), &journal); err != nil {
 		return Definition{}, err
+	}
+	if expected != "" && journal.Request != expected {
+		return Definition{}, os.ErrNotExist
 	}
 	current, err := Load(definitions, id)
 	if err != nil {
@@ -215,7 +226,7 @@ func requireBackupReplacementStopped(ctx context.Context, id string, power func(
 	return nil
 }
 
-func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, definitions, state, groups string,
+func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, confirmedName, definitions, state, groups string,
 	power func(context.Context, string) (string, error), build func(string) (DiskConversion, error),
 ) (Definition, error) {
 	private := filepath.Join(state, "private")
@@ -252,7 +263,7 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 				result = current
 				return nil
 			}
-			if current.Revision() != approved {
+			if current.Revision() != approved || (confirmedName != "" && strings.TrimSpace(current.Name) != confirmedName) {
 				return errBackupTargetChanged
 			}
 			if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {

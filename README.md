@@ -298,7 +298,7 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 Under **Lager → VM-diske til gendannelse** kan en administrator finde BBHyper-diske uden aktiv VM-konfiguration og se deres tidligere VM-id. Søgningen bevarer kildefiler og puljeindstillinger. Vælg **Gendan som ny VM** i panelet eller brug `bbhyper-compute recovery-import` på værten for at kopiere systemdisken til en ny, stoppet VM med frakoblet netværk. [Find VM-diske til gendannelse](INSTALLATION.md#find-vm-diske-til-gendannelse) · [Gendan en systemdisk som en ny VM](INSTALLATION.md#gendan-en-systemdisk-som-en-ny-vm)
 
-**Overskriv en eksisterende VM fra værtskonsollen** med et verificeret lokalt gendannelsespunkt og godkendelse af destinations-VM’ens aktuelle revision. En stoppet VM med lokale QCOW2-diske beholder sit id og navn. Værten klargør diskene, før den skifter konfigurationen, og kan færdiggøre et afbrudt skift. [Overskriv en eksisterende VM](INSTALLATION.md#overskriv-en-eksisterende-vm-fra-værtskonsollen)
+**Overskriv en eksisterende VM** fra gendannelsesguiden ved at vælge destinations-VM’en og bekræfte dens navn. En stoppet VM med lokale QCOW2-diske beholder sit id og navn. Værten klargør diskene, før den skifter konfigurationen. Et afbrudt skift kan genoptages fra opgaven eller værtskonsollen. [Overskriv fra webpanelet](INSTALLATION.md#overskriv-en-eksisterende-vm-fra-webpanelet) · [Overskriv fra værtskonsollen](INSTALLATION.md#overskriv-en-eksisterende-vm-fra-værtskonsollen)
 
 **Udvid systemdisk** giver lager- og superadministratorer adgang til at øge en kørende VM’s lokale QCOW2-disk. Værtsagenten verificerer kapaciteten hos QEMU, før opgaven afsluttes. [Udvid en systemdisk](INSTALLATION.md#udvid-en-systemdisk)
 

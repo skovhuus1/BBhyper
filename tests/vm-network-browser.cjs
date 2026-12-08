@@ -47,6 +47,9 @@ async function check(browser, language, width) {
   let restoredStorageJob;
   let verifiedOffsite;
   let restoredOffsite;
+  const replacementVMID = "0c7d7b00-5b63-46e7-9daf-3623f46b76f2";
+  let replacementRevision = gen("6");
+  let replacementAtDestination;
   let restoredAtDestination;
   let preparedOffsiteFiles;
   let expiredOffsiteFiles = false;
@@ -193,6 +196,7 @@ async function check(browser, language, width) {
       { id: "dr-host", name: "Recovery host", datacenter: "Disaster recovery", vmRestoreAvailable: true }]);
       if (pathname === destinationBase + "/backup-restore-target") return reply({
         available: true, offsite: true, networkMapping: true, portGroups: [destinationNetwork],
+        canReplace: true, replacementVms: [{ id: replacementVMID, name: "Existing VM", revision: replacementRevision }],
         zfsPools: [{ guid: "18446744073709551614", name: "recovery-zfs" }],
       });
       if (pathname === destinationRepositoryPath) return reply({
@@ -216,9 +220,21 @@ async function check(browser, language, width) {
         return reply({ ready: true, probeCleaned: true });
       }
       if (pathname === destinationRestorePath) {
-        if (request.method() === "GET") return reply([restoredAtDestination].filter(Boolean));
+        if (request.method() === "GET") return reply([replacementAtDestination, restoredAtDestination].filter(Boolean));
         const { id, ...input } = request.postDataJSON();
         assert.equal(request.headers()["x-csrf-token"], "fixture");
+        if (input.replaceVmId) {
+          assert.deepEqual(input, { manifestSha256: gen("b"), replaceVmId: replacementVMID, replaceRevision: replacementRevision,
+            confirmName: "Existing VM", offsite: true, networkVlan: 220, networkGeneration: gen("e"),
+            additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
+          if (replacementRevision === gen("6")) {
+            replacementRevision = gen("7");
+            return reply({ code: "backup_restore_target_changed" }, 409);
+          }
+          replacementAtDestination = { id, kind: "backup.restore", status: "recovery_required", createdAt: new Date().toISOString(),
+            request: { ...input, repositoryId: sharedRepositoryID, pointId: offsitePointID }, errorCode: "backup_restore_replacement_unconfirmed" };
+          return reply(replacementAtDestination, 202);
+        }
         assert.deepEqual(input, { manifestSha256: gen("b"), name: "Recovered VM", offsite: true, networkVlan: 220,
           zfsPoolGuid: "18446744073709551614", networkGeneration: gen("e"),
           additionalNetworks: [{ slot: 1, vlan: 220, generation: gen("e") }, { slot: 3, vlan: 0 }] });
@@ -226,6 +242,13 @@ async function check(browser, language, width) {
           request: { ...input, repositoryId: sharedRepositoryID, pointId: offsitePointID },
           result: { vmId: id, vmName: "Recovered VM", zfsPoolGuid: input.zfsPoolGuid } };
         return reply(restoredAtDestination, 202);
+      }
+      if (replacementAtDestination && pathname === "/api/v1/jobs/" + replacementAtDestination.id + "/resume-backup-replacement") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        replacementAtDestination = { ...replacementAtDestination, status: "completed", errorCode: undefined,
+          result: { vmId: replacementVMID, vmName: "Existing VM" } };
+        return reply({ status: "queued" }, 202);
       }
       if (pathname === "/api/v1/hosts/host/backup-disk-restore-targets") return reply([
         { id: diskRestoreStorageID, name: "CI USB", freeBytes: 4 * 2 ** 30, capacityBytes: 8 * 2 ** 30, externalDrive: true }
@@ -824,7 +847,7 @@ async function check(browser, language, width) {
     await prepareFiles.waitFor();
     assert.ok(await prepareFiles.isEnabled());
     console.log(`BBHYPER_OFFSITE_FILE_RECOVERY_PANEL_OK ${language} ${width}px`);
-    const vmRestore = page.getByRole("region", { name: t("Gendan som ny VM", "Restore as new VM") });
+    const vmRestore = page.getByRole("region", { name: new RegExp(t("^(Gendan som ny VM|Gendan virtuel maskine)$", "^(Restore as new VM|Restore virtual machine)$")) });
     await vmRestore.getByLabel(t("Destinationsvært", "Destination host"), { exact: true }).selectOption("dr-host");
     const destinationRepository = vmRestore.getByLabel(t("Backup-lager på destinationsværten", "Backup repository on destination host"));
     await vmRestore.getByRole("button", { name: t("Tilslut samme backupmål", "Connect the same backup repository") }).press("Enter");
@@ -859,6 +882,25 @@ async function check(browser, language, width) {
     await vmRestore.getByRole("cell", { name: /Recovered VM.*OpenZFS.*recovery-zfs/ }).waitFor();
     assert.ok(restoredAtDestination);
     console.log(`BBHYPER_CROSS_HOST_RESTORE_PANEL_OK ${language} ${width}px`);
+    await vmRestore.getByLabel(t("Gendannelsestype", "Restore type")).selectOption("replace");
+    const replaceSubmit = vmRestore.getByRole("button", { name: t("Overskriv og gendan", "Replace and restore") });
+    assert.ok(await replaceSubmit.isDisabled());
+    const replacementSelect = vmRestore.getByLabel(t("Destinations-VM", "Destination VM"), { exact: true });
+    const firstRevision = replacementVMID + "/" + replacementRevision;
+    await replacementSelect.selectOption(firstRevision);
+    const confirmation = vmRestore.getByLabel(t("Bekræft VM-navn", "Confirm VM name"));
+    await confirmation.fill("Wrong VM");
+    assert.ok(await replaceSubmit.isDisabled());
+    await confirmation.fill("Existing VM");
+    await replaceSubmit.click();
+    await vmRestore.getByText(t("Vælg destinations-VM’en igen.", "Select the destination VM again.")).waitFor();
+    assert.ok(await replaceSubmit.isDisabled());
+    await replacementSelect.selectOption(replacementVMID + "/" + replacementRevision);
+    await confirmation.fill("Existing VM");
+    await replaceSubmit.click();
+    await vmRestore.getByRole("button", { name: t("Genoptag gendannelse", "Resume restore") }).click();
+    await vmRestore.getByRole("cell", { name: /Existing VM/ }).waitFor();
+    console.log("BBHYPER_APPROVED_REPLACEMENT_PANEL_OK", language, width);
     const repositorySection = page.getByRole("region", { name: t("Backupmål", "Backup repositories"), exact: true });
     await repositorySection.getByText(t("Backupmålets id", "Backup repository ID"), { exact: true }).press("Enter");
     assert.equal(await repositorySection.getByLabel(t("Backupmålets id", "Backup repository ID")).inputValue(), sharedRepositoryID);

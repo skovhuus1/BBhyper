@@ -114,11 +114,11 @@ func TestBackupReplacementRecoversPublication(t *testing.T) {
 			if err := EnsureVMStorageMoveIdle(definitions, target.ID); err != nil {
 				t.Fatalf("successful replacement left the VM fenced: %v", err)
 			}
-			replay, err := completedBackupReplacement(definitions, private, target.ID, target.Revision())
+			replay, err := completedBackupReplacement(definitions, private, target.ID, target.Revision(), request)
 			if err != nil || replay.Revision() != replacement.Revision() {
 				t.Fatalf("offline receipt after cleanup: %+v, %v", replay, err)
 			}
-			if _, err := completedBackupReplacement(definitions, private, target.ID, replacement.Revision()); !errors.Is(err, errBackupTargetChanged) {
+			if _, err := completedBackupReplacement(definitions, private, target.ID, replacement.Revision(), request); !errors.Is(err, errBackupTargetChanged) {
 				t.Fatalf("a different approval reused the offline receipt: %v", err)
 			}
 		})

@@ -28,6 +28,9 @@ func RunBackupVMRestoreFetch(ctx context.Context, id string) error {
 				return err
 			}
 		}
+		if backupRestoreWorkArmed(id, input) {
+			return nil
+		}
 		work := filepath.Join(backupVMRestoreDownloads, id)
 		if err := stageVerifiedOffsiteBackup(ctx, work, input.VerificationRequest); err != nil {
 			if ctx.Err() != nil {
@@ -54,7 +57,10 @@ func completeOffsiteVMRestore(ctx context.Context, id string, input backup.Resto
 		status, err = readOffsiteVMRestoreResult(job, offsiteVMRestoreConverted, id, input)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			status = vmRestoreResult(ctx, id, input)
+			status, err = vmRestoreResult(ctx, id, input)
+			if err != nil {
+				return err
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}

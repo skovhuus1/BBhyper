@@ -38,8 +38,7 @@ func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
 			continue
 		}
 		entry := UplinkObservation{Device: device}
-		carrier, _ := os.ReadFile(filepath.Join("/sys/class/net", iface.Name, "carrier"))
-		entry.LinkUp = strings.TrimSpace(string(carrier)) == "1"
+		observeUplinkLink(filepath.Join("/sys/class/net", iface.Name), &entry)
 		entry.Binding, err = readUplink(ctx, device)
 		if err == nil {
 			err = verifyDedicatedInterface(ctx, iface, entry.Binding != nil)
@@ -55,6 +54,37 @@ func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
 		uplinks = append(uplinks, entry)
 	}
 	return uplinks, nil
+}
+
+func observeUplinkLink(directory string, entry *UplinkObservation) {
+	carrier, _ := os.ReadFile(filepath.Join(directory, "carrier"))
+	entry.LinkUp = strings.TrimSpace(string(carrier)) == "1"
+	if entry.LinkUp {
+		speed, _ := readUplinkCounter(directory, "speed", 32)
+		entry.SpeedMbps = uint32(speed)
+		raw, _ := os.ReadFile(filepath.Join(directory, "duplex"))
+		if duplex := strings.TrimSpace(string(raw)); duplex == "full" || duplex == "half" {
+			entry.Duplex = duplex
+		}
+	}
+	statistics := filepath.Join(directory, "statistics")
+	received, hasReceived := readUplinkCounter(statistics, "rx_bytes", 64)
+	sent, hasSent := readUplinkCounter(statistics, "tx_bytes", 64)
+	if hasReceived && hasSent {
+		entry.Traffic = &UplinkTrafficSample{SampledAtMillis: time.Now().UnixMilli(), ReceiveBytes: received, SendBytes: sent}
+	}
+}
+
+func readUplinkCounter(directory, name string, width int) (uint64, bool) {
+	raw, err := os.ReadFile(filepath.Join(directory, name))
+	if err != nil {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, width)
+	if err != nil {
+		return 0, false
+	}
+	return value, true
 }
 
 func PreviewUplink(ctx context.Context, operation string, change UplinkChange) (UplinkPlan, error) {

@@ -125,8 +125,17 @@ func (plan UplinkPlan) Matches(operation string, change UplinkChange) bool {
 }
 
 type UplinkObservation struct {
-	Device  UplinkDevice   `json:"device"`
-	Binding *UplinkBinding `json:"binding,omitempty"`
-	LinkUp  bool           `json:"linkUp"`
-	Blocked string         `json:"blocked,omitempty"`
+	Device    UplinkDevice         `json:"device"`
+	Binding   *UplinkBinding       `json:"binding,omitempty"`
+	LinkUp    bool                 `json:"linkUp"`
+	Blocked   string               `json:"blocked,omitempty"`
+	SpeedMbps uint32               `json:"speedMbps,omitempty"`
+	Duplex    string               `json:"duplex,omitempty"`
+	Traffic   *UplinkTrafficSample `json:"traffic,omitempty"`
+}
+
+type UplinkTrafficSample struct {
+	SampledAtMillis int64  `json:"sampledAtMillis"`
+	ReceiveBytes    uint64 `json:"receiveBytes,string"`
+	SendBytes       uint64 `json:"sendBytes,string"`
 }

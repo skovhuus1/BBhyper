@@ -687,6 +687,9 @@ export interface GuestUplink {
   linkUp: boolean;
   blocked?: string;
   binding?: UplinkBinding;
+  speedMbps?: number;
+  duplex?: "full" | "half";
+  traffic?: { sampledAtMillis: number; receiveBytes: string; sendBytes: string };
 }
 
 export interface GuestUplinkPlan {

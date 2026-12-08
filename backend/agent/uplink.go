@@ -69,7 +69,9 @@ func (c *Client) GuestUplinks(ctx context.Context, agentID, id string) ([]networ
 	seen := make(map[string]bool, len(result))
 	for _, entry := range result {
 		if !entry.Device.Valid() || seen[entry.Device.Interface] || (entry.Binding != nil && !entry.Binding.Valid()) ||
-			(entry.Blocked != "" && entry.Blocked != "uplink_protected" && entry.Blocked != "uplink_unsupported") {
+			(entry.Blocked != "" && entry.Blocked != "uplink_protected" && entry.Blocked != "uplink_unsupported") ||
+			(entry.Duplex != "" && entry.Duplex != "full" && entry.Duplex != "half") ||
+			(entry.Traffic != nil && entry.Traffic.SampledAtMillis <= 0) {
 			return nil, ErrProtocol
 		}
 		seen[entry.Device.Interface] = true

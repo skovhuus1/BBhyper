@@ -2,6 +2,8 @@
 
 ## Under udvikling
 
+- Netværksoverblikket viser målt linkhastighed, duplex og trafik pr. fysisk adapter, når værten rapporterer værdierne.
+
 - Forsiden viser værtens banner, ressourceforbrug og seneste opgaver på installationer med én vært. Under **Værter** kan du vælge en vært og se dens rapporterede hardware og VM’er.
 - VM-overblikket viser et billede af den kørende gæsts skærm. Den interaktive konsol centrerer billedet ved tilpasning og zoom.
 - Netværksadministrationen viser værternes portgrupper, VLAN, VM-tilknytninger og fysiske uplinks med de netværksmålinger, der er tilgængelige.

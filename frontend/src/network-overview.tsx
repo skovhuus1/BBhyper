@@ -5,6 +5,20 @@ import type { Language, Translate } from "./i18n";
 import { useHostHistory } from "./dashboard";
 
 type ObservedPorts = { hostId: string; ports: GuestUplink[] | null };
+type TrafficSample = NonNullable<GuestUplink["traffic"]>;
+
+function uplinkIdentity(hostId: string, { device }: GuestUplink) {
+  return [hostId, device.interface, device.index, device.mac].join("/");
+}
+
+function measuredTraffic(current?: TrafficSample, previous?: TrafficSample) {
+  if (!current || !previous || current.sampledAtMillis <= previous.sampledAtMillis) return;
+  const received = BigInt(current.receiveBytes) - BigInt(previous.receiveBytes);
+  const sent = BigInt(current.sendBytes) - BigInt(previous.sendBytes);
+  if (received < 0n || sent < 0n) return;
+  const seconds = (current.sampledAtMillis - previous.sampledAtMillis) / 1000;
+  return { receiveBytesPerSecond: Number(received) / seconds, sendBytesPerSecond: Number(sent) / seconds };
+}
 
 export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, openUplinks }: {
   hosts: Host[]; resources: Resource[]; canReadMetrics: boolean; locale: Language; t: Translate;
@@ -12,7 +26,7 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
 }) {
   const hostKey = hosts.filter(host => host.status === "reachable" && host.capabilities.guestUplinkManagement)
     .map(host => host.id).sort().join(",");
-  const [inventory, setInventory] = useState<{ key: string; hosts: ObservedPorts[] }>();
+  const [inventory, setInventory] = useState<{ key: string; hosts: ObservedPorts[]; previous: ObservedPorts[] }>();
   useEffect(() => {
     if (!hostKey) return;
     const controller = new AbortController();
@@ -28,7 +42,9 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
         }
       }));
       if (!controller.signal.aborted) {
-        setInventory({ key: hostKey, hosts: results });
+        setInventory(previous => ({
+          key: hostKey, hosts: results, previous: previous?.key === hostKey ? previous.hosts : [],
+        }));
         timer = setTimeout(read, 20_000);
       }
     }
@@ -38,6 +54,9 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
 
   const observed = inventory?.key === hostKey ? inventory.hosts : [];
   const ports = observed.flatMap(host => (host.ports ?? []).map(port => ({ ...port, hostId: host.hostId })));
+  const previous = inventory?.key === hostKey ? inventory.previous : [];
+  const previousTraffic = new Map(previous.flatMap(({ hostId, ports }) =>
+    (ports ?? []).map(port => [uplinkIdentity(hostId, port), port.traffic] as const)));
   const groups = hosts.flatMap(host => (host.capabilities.portGroups ?? []).map(group => ({ ...group, host })));
   const distinctVLANs = new Set(groups.map(group => group.vlan));
   const hasPorts = observed.some(host => host.ports !== null);
@@ -90,13 +109,23 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, o
           <h2>{t("Fysiske netværksadaptere", "Physical network adapters")}</h2>
           {ports.length > 0 ? <div className="table-wrap"><table>
             <thead><tr><th scope="col">{t("Vært", "Host")}</th><th scope="col">Interface</th><th scope="col">MAC</th>
-              <th scope="col">MTU</th><th scope="col">VLAN</th><th scope="col">Status</th></tr></thead>
-            <tbody>{ports.map(port => <tr key={port.hostId + "/" + port.device.interface}>
-              <td><button className="dash-row-name" type="button" onClick={() => openUplinks(port.hostId)}>{hosts.find(host => host.id === port.hostId)?.name}</button></td>
-              <td>{port.device.interface}</td><td className="mono">{port.device.mac}</td><td>{port.device.mtu}</td>
-              <td>{port.binding?.groups.map(group => group.vlan).join(", ") ?? "—"}</td>
-              <td>{port.linkUp ? t("Oppe", "Up") : t("Nede", "Down")}{port.blocked && " · " + t("Beskyttet", "Protected")}</td>
-            </tr>)}</tbody>
+              <th scope="col">MTU</th><th scope="col">VLAN</th><th scope="col">{t("Hastighed", "Speed")}</th>
+              <th scope="col">Duplex</th>
+              {canReadMetrics && <th scope="col">{t("Trafik (ind / ud)", "Traffic (in / out)")}</th>}
+              <th scope="col">Status</th></tr></thead>
+            <tbody>{ports.map(port => {
+              const identity = uplinkIdentity(port.hostId, port);
+              const traffic = canReadMetrics ? measuredTraffic(port.traffic, previousTraffic.get(identity)) : undefined;
+              return <tr key={identity}>
+                <td><button className="dash-row-name" type="button" onClick={() => openUplinks(port.hostId)}>{hosts.find(host => host.id === port.hostId)?.name}</button></td>
+                <td>{port.device.interface}</td><td className="mono">{port.device.mac}</td><td>{port.device.mtu}</td>
+                <td>{port.binding?.groups.map(group => group.vlan).join(", ") ?? "—"}</td>
+                <td>{port.speedMbps ? rate(port.speedMbps * 125_000) : "—"}</td>
+                <td>{port.duplex === "full" ? t("Fuld", "Full") : port.duplex === "half" ? t("Halv", "Half") : "—"}</td>
+                {canReadMetrics && <td>{traffic ? rate(traffic.receiveBytesPerSecond) + " / " + rate(traffic.sendBytesPerSecond) : "—"}</td>}
+                <td>{port.linkUp ? t("Oppe", "Up") : t("Nede", "Down")}{port.blocked && " · " + t("Beskyttet", "Protected")}</td>
+              </tr>;
+            })}</tbody>
           </table></div> : <p className="empty">{hasPorts ? t("Ingen fysiske netværksadaptere fundet.", "No physical network adapters were found.") :
             t("Ingen måling fra de fysiske adaptere.", "No readings from physical adapters.")}</p>}
         </section>

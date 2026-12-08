@@ -461,13 +461,18 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	if err != nil {
 		return Definition{}, err
 	}
+	checkNetwork := func() error {
+		err := vm.CheckNetworkGroups(groups)
+		if errors.Is(err, os.ErrNotExist) {
+			return errRestoreNetworkMissing
+		}
+		return err
+	}
 	build := func(stage string) (DiskConversion, error) {
-		if err := vm.CheckNetworkGroups(groups); errors.Is(err, os.ErrNotExist) {
-			return DiskConversion{}, errRestoreNetworkMissing
-		} else if err != nil {
+		if err := checkNetwork(); err != nil {
 			return DiskConversion{}, err
 		}
-		return restoreBackupFiles(ctx, point, vm, stage)
+		return restoreBackupFiles(ctx, point, vm, stage, true)
 	}
 	if options.ReplaceRevision != "" {
 		request, err := backupReplacementIdentity(options, point.SHA256)
@@ -485,10 +490,30 @@ func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options Back
 	if err != nil {
 		return Definition{}, err
 	}
-	if options.ZFSPoolGUID != "" && point.Manifest.VirtualBytes%(1<<30) != 0 {
+	identity := fmt.Sprintf("%x", sha256.Sum256(request))
+	pool := options.ZFSPoolGUID
+	if pool == "" {
+		return provisionVMWithDisk(ctx, vm, identity, definitions, state, groups, build)
+	}
+	if point.Manifest.VirtualBytes%(1<<30) != 0 {
 		return Definition{}, errRestoreVolumeSize
 	}
-	return provisionVMWithPool(ctx, vm, fmt.Sprintf("%x", sha256.Sum256(request)), definitions, state, groups, options.ZFSPoolGUID, build)
+	systemDisk, _, err := point.Manifest.DiskFile("")
+	if err != nil {
+		return Definition{}, err
+	}
+	direct := systemDisk.Name == backup.DiskIndexName
+	return provisionVMState(ctx, vm, identity, definitions, state, groups, pool, func(stage string) (Definition, error) {
+		return stageVMState(stage, func() (Definition, error) {
+			if err := checkNetwork(); err != nil {
+				return Definition{}, err
+			}
+			if _, err := restoreBackupFiles(ctx, point, vm, stage, !direct); err != nil {
+				return Definition{}, err
+			}
+			return stageRestoredVMVolume(ctx, point, vm, identity, stage, pool, direct)
+		})
+	})
 }
 
 func backupReplacementIdentity(options BackupRestoreOptions, manifest string) (string, error) {
@@ -587,7 +612,7 @@ func restoredDataDiskID(vmID, sourceID string) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
 }
 
-func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string) (DiskConversion, error) {
+func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string, restoreSystem bool) (DiskConversion, error) {
 	var original Definition
 	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil ||
 		!backupDataDisksMatch(original.DataDisks, point.Manifest.Files) {
@@ -617,6 +642,9 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 	var result DiskConversion
 	for _, entry := range point.Manifest.Files {
 		if entry.Name == backup.DiskName || entry.Name == backup.DiskIndexName {
+			if !restoreSystem {
+				continue
+			}
 			result, err = restoreBackupDisk(ctx, point, entry, point.Manifest.VirtualBytes, backupDiskOutput{path: filepath.Join(stage, backup.DiskName)})
 			if err != nil {
 				return DiskConversion{}, err

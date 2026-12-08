@@ -93,6 +93,21 @@ func TestChunkedDiskBackup(t *testing.T) {
 		t.Fatal("materialized disk is writable")
 	}
 
+	destination, err := os.CreateTemp(t.TempDir(), "existing-raw-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer destination.Close()
+	if _, err := destination.Write(bytes.Repeat([]byte{0xff}, len(current))); err != nil {
+		t.Fatal(err)
+	}
+	if err := restored.RestoreChunkedDisk(ctx, destination); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := destination.ReadAt(data, 0); err != nil || !bytes.Equal(data, current) {
+		t.Fatalf("direct restore retained old bytes or changed the final block: %v", err)
+	}
+
 	// A damaged inherited object must invalidate an incremental result. The
 	// incomplete index must not block a full scan in the same writer stage.
 	index, _, err := restored.openDiskIndex(ctx)
@@ -110,6 +125,9 @@ func TestChunkedDiskBackup(t *testing.T) {
 	}
 	if err := restored.Verify(ctx); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("verify missing chunk returned %v", err)
+	}
+	if err := restored.RestoreChunkedDisk(ctx, destination); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("direct restore accepted a missing chunk: %v", err)
 	}
 	stage, err := repository.Begin(chunkTestFailed)
 	if err != nil {

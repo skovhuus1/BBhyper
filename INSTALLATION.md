@@ -1509,7 +1509,7 @@ Hvis det krypterede backupmål mangler på destinationen, vælg **Tilslut samme 
 
 #### Vælg lager til systemdisken ved gendannelse
 
-Vælg destinationsværten under **Gendan som ny VM**. Når værten understøtter gendannelse til OpenZFS, viser **Lager til systemdisk** de online, skrivbare puljer. Standardvalget er **Lokal QCOW2**. En OpenZFS-systemdisk skal have en kapacitet i hele GiB. Datadiske, EFI og TPM placeres på destinationsværtens lokale lager. Afsæt også lokal plads til den verificerede systemdisk, mens den kopieres til OpenZFS.
+Vælg destinationsværten under **Gendan som ny VM**. Når værten understøtter gendannelse til OpenZFS, viser **Lager til systemdisk** de online, skrivbare puljer. Standardvalget er **Lokal QCOW2**. En OpenZFS-systemdisk skal have en kapacitet i hele GiB. Datadiske, EFI og TPM placeres på destinationsværtens lokale lager. Ved en blokbaseret backup gendanner BBHyper systemdisken direkte til OpenZFS og verificerer indholdet på volumenet. Ved en backup med en samlet QCOW2-systemdisk skal værten også have lokal plads til den midlertidige systemdisk.
 
 Et genforsøg bruger den valgte puljes GUID. Hvis puljen forsvinder, afvises gendannelsen til den pulje. BBHyper binder det klargjorte volumen til gendannelsesjobbet og verificerer diskens indhold før registrering af den nye VM. Fra værtskonsollen kan du tilføje `--zfs-pool-guid <puljens GUID>` til `bbhyper-compute backup restore` for en lokal backup.
 

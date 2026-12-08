@@ -393,6 +393,31 @@ func (p *Point) copyDiskChunks(ctx context.Context, stage *Stage) error {
 	})
 }
 
+// RestoreChunkedDisk writes and verifies the entire raw disk on an already
+// prepared destination. An interrupted attempt can leave old blocks, so zero
+// chunks are written as well. The caller publishes the destination on success.
+func (p *Point) RestoreChunkedDisk(ctx context.Context, disk *os.File) error {
+	if err := p.readDiskChunks(ctx, func(offset int64, data []byte) error {
+		_, err := disk.WriteAt(data, offset)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := disk.Sync(); err != nil {
+		return err
+	}
+	actual := make([]byte, DiskChunkBytes)
+	return p.walkDiskIndex(ctx, func(offset int64, length int, id chunkID) error {
+		if _, err := disk.ReadAt(actual[:length], offset); err != nil {
+			return err
+		}
+		if sha256.Sum256(actual[:length]) != id {
+			return ErrIntegrity
+		}
+		return nil
+	})
+}
+
 // MaterializeChunkedDisk reconstructs a checked, sparse raw disk in an
 // unnamed file on the chosen filesystem. The caller owns the returned
 // read-only descriptor.

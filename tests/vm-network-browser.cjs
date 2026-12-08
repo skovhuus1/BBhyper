@@ -558,8 +558,13 @@ async function check(browser, language, width) {
       assert.equal(await navigation.getAttribute("aria-expanded"), "false");
       assert.equal(await navigation.evaluate(button => button === document.activeElement), true);
     }
-    const openNavigation = async target => {
+    const openNavigation = async (target, group) => {
       if (width < 700 && await navigation.getAttribute("aria-expanded") === "false") await navigation.click();
+      if (group) {
+        const nav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
+        const summary = nav.locator("summary").filter({ hasText: group });
+        if (!await summary.evaluate(element => element.parentElement.open)) await summary.click();
+      }
       await target.click();
     };
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
@@ -766,8 +771,8 @@ async function check(browser, language, width) {
       .getByRole("button", { name: t("Lager", "Storage"), exact: true });
     const recoveryPage = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
       .getByRole("button", { name: t("Gendannelsescenter", "Recovery Center"), exact: true });
-    if (language === "da") await openNavigation(storagePage);
-    else await openNavigation(recoveryPage);
+    if (language === "da") await openNavigation(storagePage, t("Infrastruktur", "Infrastructure"));
+    else await openNavigation(recoveryPage, t("Drift", "Operations"));
     const recovery = page.getByRole("region", { name: t("VM-diske til gendannelse", "VM disks for recovery") });
     const scan = recovery.getByRole("button", { name: t("Find VM-diske", "Find VM disks"), exact: true });
     assert.equal(recoveryReads, 0);
@@ -840,7 +845,7 @@ async function check(browser, language, width) {
     const backupNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") })
       .getByRole("button", { name: t("Backup og gendannelse", "Backup and recovery"), exact: true });
     const openPoint = async () => {
-      await openNavigation(backupNav);
+      await openNavigation(backupNav, t("Drift", "Operations"));
       await page.getByRole("button", { name: "Lab backup", exact: true }).click();
       await page.getByRole("button", { name: t("Åbn punkt", "Open recovery point"), exact: true }).press("Enter");
     };
@@ -907,7 +912,7 @@ async function check(browser, language, width) {
     await page.locator('input[name="disk-file"]').waitFor();
     assert.equal(await page.locator('input[name="disk-file"]').inputValue(), restoredDiskJob.result.diskName);
 
-    await openNavigation(backupNav);
+    await openNavigation(backupNav, t("Drift", "Operations"));
     await page.getByRole("button", { name: "Lab SFTP", exact: true }).click();
     const offsite = page.getByRole("region", { name: t("SFTP-gendannelsespunkt", "SFTP recovery point") });
     await offsite.getByLabel(t("Gendannelsespunktets id", "Recovery point ID")).fill(offsitePointID);
@@ -1107,7 +1112,7 @@ async function check(browser, language, width) {
 
     canCreateRecovery = false;
     await page.reload();
-    await openNavigation(storagePage);
+    await openNavigation(storagePage, t("Infrastruktur", "Infrastructure"));
     await scan.click();
     await recovery.getByText("4 GiB", { exact: true }).waitFor();
     assert.equal(await recover.count(), 0);
@@ -1115,7 +1120,7 @@ async function check(browser, language, width) {
     assert.equal(await browse.count(), 1);
     canReadRecoveryDisks = false;
     await page.reload();
-    await openNavigation(storagePage);
+    await openNavigation(storagePage, t("Infrastruktur", "Infrastructure"));
     await page.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
     assert.equal(await recovery.count(), 0);
     await openPoint();
@@ -1145,15 +1150,16 @@ async function check(browser, language, width) {
     assert.equal(await inventoryVM.count(), 0);
     await vmSearch.fill(host.name);
     await inventoryVM.waitFor();
-    const accountNav = workspaceNav.getByRole("button", { name: t("Brugere og rettigheder", "Users and permissions"), exact: true });
+    const accountNav = workspaceNav.getByRole("button", { name: t("Brugere og rettigheder", "Users and permissions"), exact: true, includeHidden: true });
     assert.equal(await accountNav.count(), 0);
+    assert.equal(await workspaceNav.locator("summary").filter({ hasText: t("Administration", "Administration") }).count(), 0);
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/inventar-" + width + ".jpeg", type: "jpeg", quality: 81});
     }
 
     directoryAccess = "manage";
     await page.reload();
-    await openNavigation(accountNav);
+    await openNavigation(accountNav, t("Administration", "Administration"));
     const createUser = page.getByRole("button", { name: t("Opret bruger", "Create user"), exact: true });
     await createUser.click();
     const createForm = page.getByRole("region", { name: t("Opret bruger", "Create user") });
@@ -1177,7 +1183,7 @@ async function check(browser, language, width) {
     }
     directoryAccess = "read";
     await page.reload();
-    await openNavigation(accountNav);
+    await openNavigation(accountNav, t("Administration", "Administration"));
     await userList.getByRole("button", { name: "test-operator" }).click();
     assert.equal(await createUser.count(), 0);
     assert.equal(await details.getByRole("button", { name: t("Skift rolle", "Change role") }).count(), 0);

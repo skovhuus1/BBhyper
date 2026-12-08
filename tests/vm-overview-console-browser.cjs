@@ -14,7 +14,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const host = { id: "local", name: "bbhyper", status: "reachable", datacenterId: "dc", datacenter: "Lab",
   lastContact: "2026-12-08T06:00:00Z", version: "0.1.0", kernel: "6.12", capabilities: {
     kvmDevice: true, qemu: { available: true }, lxc: { available: false }, guestUplinkManagement: true,
-    portGroupManagement: true, vmPower: true, vmEdit: true,
+    portGroupManagement: true,
     hostHardware: { model: "BBHyper lab host", uptimeSeconds: 86400, cpuTemperature: 44 },
     portGroups: [{ vlan: 20, name: "Servers" }],
   } };
@@ -75,7 +75,7 @@ function replyToVNC(request, socket) {
 }
 
 async function check(browser, language, width) {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 700 });
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let screenshots = 0;
@@ -90,7 +90,7 @@ async function check(browser, language, width) {
     const path = new URL(route.request().url()).pathname;
     const json = value => route.fulfill({ json: value });
     if (path === "/api/v1/session") return json({ csrfToken: "fixture", user: { username: "qa", permissions: [
-      "inventory.read", "vms.console", "vms.power", "vms.edit", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import", "network.portgroups.manage",
+      "inventory.read", "vms.console", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import", "network.portgroups.manage",
     ] } });
     if (path === "/api/v1/inventory") return json({ hosts: visibleHosts, resources });
     if (path === "/api/v1/jobs") return json([{
@@ -132,12 +132,20 @@ async function check(browser, language, width) {
     await mkdir(process.env.BBHYPER_DESIGN_CAPTURE, { recursive: true });
     await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/" + name + "-" + width + ".png"});
   }
-  async function navigate(label) {
+  const nav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
+  async function openNavigation() {
     if (width < 700) {
       const picker = page.getByRole("button", { name: "Navigation", exact: true });
       if (await picker.getAttribute("aria-expanded") === "false") await picker.click();
     }
-    await page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") }).getByRole("button", { name: label, exact: true }).click();
+  }
+  async function navigate(label, group) {
+    await openNavigation();
+    if (group) {
+      const summary = nav.locator("summary").filter({ hasText: group });
+      if (!await summary.evaluate(element => element.parentElement.open)) await summary.press("Enter");
+    }
+    await nav.getByRole("button", { name: label, exact: true }).click();
   }
   try {
     await page.goto(origin);
@@ -146,39 +154,33 @@ async function check(browser, language, width) {
     await page.getByRole("heading", { name: t("Seneste opgaver", "Recent jobs") }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await capture("forside");
+    await openNavigation();
+    const infrastructure = nav.locator("summary").filter({ hasText: t("Infrastruktur", "Infrastructure") });
+    const operations = nav.locator("summary").filter({ hasText: t("Drift", "Operations") });
+    const storageLink = nav.getByRole("button", { name: t("Lager", "Storage"), exact: true });
+    assert.equal(await nav.getByRole("button", { name: t("Virtuelle maskiner", "Virtual machines"), exact: true }).isVisible(), true);
+    assert.equal(await storageLink.isVisible(), false);
+    assert.equal(await operations.evaluate(element => element.parentElement.open), false);
+    await capture("venstremenu");
+    await infrastructure.press("Enter");
+    assert.equal(await storageLink.isVisible(), true);
+    await infrastructure.press("Space");
+    assert.equal(await storageLink.isVisible(), false);
+    await infrastructure.press("Enter");
+    await operations.press("Enter");
+    assert.equal(await storageLink.isVisible(), false);
+    await operations.press("Space");
+    const updateLabel = t("Opdateringer", "Updates");
+    await page.locator(".dashboard-quick").getByRole("button", { name: updateLabel, exact: true }).click();
+    await openNavigation();
+    assert.equal(await operations.evaluate(element => element.parentElement.open), true);
+    assert.equal(await nav.getByRole("button", { name: updateLabel, exact: true }).getAttribute("aria-current"), "page");
+    await operations.press("Space");
+    assert.equal(await operations.evaluate(element => element.parentElement.open), false);
+    await page.getByRole("navigation", { name: t("Forside", "Home"), exact: true })
+      .getByRole("button", { name: t("Oversigt", "Overview"), exact: true }).click();
 
-    const guest = page.locator("main").getByRole("button", { name: "QA guest", exact: true }).last();
-    const vmMenuTrigger = width < 700 ? page.locator("main").getByRole("button", { name: t("Handlinger for ", "Actions for ") + "QA guest" }).last() : guest;
-    await vmMenuTrigger.click({ button: width < 700 ? "left" : "right" });
-    const vmMenu = page.getByRole("menu", { name: "QA guest", exact: true });
-    const moreLabel = t("Flere handlinger", "More actions");
-    const more = vmMenu.getByRole("menuitem", { name: moreLabel });
-    const primaryActions = await vmMenu.getByRole("menuitem").allTextContents();
-    assert.deepEqual(primaryActions.map(label => label.replace(/›$/, "")), [
-      t("Åbn VM", "Open VM"), t("Åbn konsol", "Open console"), t("Luk gæsten ned", "Shut down guest"),
-      t("Genstart (hård)", "Reset VM"), t("Sæt på pause", "Pause VM"), moreLabel,
-    ]);
-    const withinViewport = menu => menu.evaluate(element => {
-      const { top, right, bottom, left } = element.getBoundingClientRect();
-      return top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth;
-    });
-    assert.equal(await withinViewport(vmMenu), true);
-    await capture("vm-menu");
-    if (width < 700) await more.click();
-    else await more.press("ArrowRight");
-    const vmMore = page.getByRole("menu", { name: "QA guest · " + moreLabel, exact: true });
-    await vmMore.getByRole("menuitem", { name: t("Statistik", "Stats") }).waitFor();
-    assert.equal(await vmMore.getByRole("menuitem").last().textContent(), t("Gennemtving stop", "Force stop"));
-    assert.equal(await vmMore.getByRole("menuitem", { name: t("Redigér konfiguration", "Edit configuration") }).count(), 1);
-    assert.equal(await withinViewport(vmMore), true);
-    await capture("vm-undermenu");
-    if (width < 700) await vmMore.getByRole("menuitem", { name: t("Tilbage", "Back") }).click();
-    else await page.keyboard.press("ArrowLeft");
-    assert.equal(await more.evaluate(element => document.activeElement === element), true);
-    await more.press("Escape");
-    await vmMenu.waitFor({ state: "hidden" });
-    assert.equal(await vmMenuTrigger.evaluate(element => document.activeElement === element), true);
-    await guest.click();
+    await page.getByRole("button", { name: "QA guest", exact: true }).last().click();
     const dialog = page.getByRole("dialog", { name: "QA guest" });
     await dialog.getByRole("img", { name: t("Aktuelt billede af gæstens skærm", "Current guest display") }).waitFor();
     await page.waitForFunction(() => document.querySelector(".vm-console-preview img")?.naturalWidth > 0);
@@ -223,17 +225,6 @@ async function check(browser, language, width) {
     }
     await page.getByRole("row").filter({ hasText: "BBHyper lab host" }).getByText("44 °C", { exact: true }).waitFor();
     await capture("vaerter");
-    const hostsTableRow = page.getByRole("row").filter({ hasText: "BBHyper lab host" });
-    const hostButton = hostsTableRow.getByRole("button", { name: t("Handlinger for ", "Actions for ") + host.name });
-    await hostButton.click();
-    const hostMenu = page.getByRole("menu", { name: host.name, exact: true });
-    await hostMenu.getByRole("menuitem", { name: t("Værtsstatus", "Host status") }).waitFor();
-    await hostMenu.getByRole("menuitem", { name: moreLabel }).click();
-    const hostMore = page.getByRole("menu", { name: host.name + " · " + moreLabel, exact: true });
-    await hostMore.getByRole("menuitem", { name: t("Klyngequorum", "Cluster quorum") }).waitFor();
-    await hostMore.getByRole("menuitem", { name: t("Tilbage", "Back") }).click();
-    await hostMenu.getByRole("menuitem", { name: moreLabel }).press("Escape");
-    await hostMenu.waitFor({ state: "hidden" });
     await navigate(t("Gæstenetværk", "Guest networks"));
     const networkTitle = await page.getByRole("heading", { name: t("Netværksadministration", "Network administration") }).boundingBox();
     const createGroup = page.locator(".network-heading").getByRole("button", { name: t("Opret portgruppe", "Create port group"), exact: true });
@@ -280,7 +271,7 @@ async function check(browser, language, width) {
     await localTab.press("Home");
     assert.equal(await tabs.getByRole("tab", { name: t("Overblik", "Overview"), exact: true }).getAttribute("aria-selected"), "true");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-    await navigate(t("Opdateringer", "Updates"));
+    await navigate(updateLabel, t("Drift", "Operations"));
     await page.getByRole("button", { name: t("Søg efter opdateringer", "Check for updates"), exact: true }).click();
     const release = page.getByRole("heading", { name: t("Tilgængelig version", "Available version") + " 0.1.1" }).locator("../..");
     await release.waitFor();

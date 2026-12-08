@@ -2,7 +2,7 @@
 
 ## Under udvikling
 
-- Højreklik og trepunktsmenu for VM’er og værter er mere kompakte. Konsol og primære strømhandlinger ligger i hovedmenuen, og mindre brugte valg ligger under **Flere handlinger**.
+- Venstremenuen har faste genveje til værter, VM’er, gæstenetværk, overvågning og opgaver. Øvrige arbejdsområder ligger i foldbare undermenuer til infrastruktur, drift og administration.
 
 ## 0.1.0-dev.151
 

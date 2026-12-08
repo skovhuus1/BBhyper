@@ -54,9 +54,23 @@
 .platform-title { margin-right: auto; }
 .shell .rail { overflow: auto; scroll-padding-block-end: 2.65rem; background: var(--rail); }
 :root[data-theme="dark"] .shell .rail { background: linear-gradient(157deg, #0d2032, #0b1c2a 64%, #091828); }
-.rail-overview { padding: .5rem .55rem; }
-.workspaces { padding: .55rem; border: 0; }
-.rail-inventory { overflow: visible; flex: none; max-height: none; padding: 0 0 .45rem; }
+.rail-overview { padding: .4rem .5rem; }
+.workspaces { padding: .35rem .5rem .65rem; border: 0; }
+.rail :is(.rail-overview, .workspaces) .nav-item { width: 100%; min-height: 2rem; padding: .28rem .52rem; gap: .5rem; font-size: .84rem; }
+.workspace-group { min-width: 0; border-top: 1px solid var(--line); margin-top: .16rem; padding-top: .16rem; }
+.workspace-group > summary { cursor: pointer; list-style: none; }
+.workspace-group > summary::-webkit-details-marker { display: none; }
+.workspace-group > summary::after {
+  content: ""; width: .38rem; height: .38rem; border: solid var(--muted); border-width: 0 1px 1px 0;
+  margin-inline-start: auto; margin-inline-end: .12rem; transform: rotate(45deg); flex: 0 0 auto;
+}
+.workspace-group[open] > summary::after { transform: rotate(225deg); }
+.workspace-group[data-current] > summary { color: var(--selection-ink); background: var(--soft); }
+.workspace-group-items {
+  display: grid; gap: .1rem; margin: .1rem 0 .16rem .87rem; padding-inline-start: .35rem;
+  border-inline-start: 1px solid var(--line);
+}
+.rail-inventory { overflow: visible; flex: none; max-height: none; padding: 0 0 .35rem; }
 .rail-inventory h2 {
   margin: 0 0 .32rem;
   color: var(--ink);
@@ -68,7 +82,7 @@
   display: flex;
   align-items: center;
   gap: .65rem;
-  padding: .55rem .95rem;
+  padding: .43rem .85rem;
   width: 100%;
   border-block: 1px solid var(--line);
   background: var(--band);
@@ -328,7 +342,7 @@
   .platform-navigation-toggle { display: grid; }
   .platform-navigation-toggle .symbol { width: 1.15rem; height: 1.15rem; }
   .shell .app-body { display: block; }
-  .shell .rail { position: static; max-height: none; }
+  .shell .rail { position: static; max-height: min(33rem, 68dvh); }
   .shell .rail:not([data-expanded="true"]) { display: none; }
   .shell .workspaces { display: grid; }
   .access-layout { grid-template-columns: minmax(0, 1fr); gap: 1.65rem; width: min(29rem, calc(100% - 2rem)); }
@@ -337,6 +351,9 @@
   .access-panel { order: -1; }
   .access-bar .brand-mark { width: 1.65rem; }
   .access-bar .header-button { padding-inline: .45rem; }
+}
+@media (pointer: coarse) {
+  .rail :is(.rail-overview, .workspaces) .nav-item { min-height: 2.5rem; }
 }
 
 @media (max-width: 35rem) {

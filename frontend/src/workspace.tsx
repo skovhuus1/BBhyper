@@ -53,8 +53,7 @@ type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string
 type Change = (path: string, data?: object) => Promise<boolean>;
 type VMView = "details" | "power" | "console" | "configuration" | "network" | "storage" | "snapshots" | "history";
 type PowerRequest = { id: string; action: VMPowerAction };
-type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void; force?: boolean };
-type ResourceMenuChoices = { primary: ResourceMenuItem[]; power?: ResourceMenuItem[]; more: ResourceMenuItem[] };
+type ResourceMenuItem = { id: string; label: string; icon: string; run: () => void };
 
 const all: Scope = { kind: "all" };
 const empty: Inventory = { hosts: [], resources: [] };
@@ -647,35 +646,29 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     return undefined;
   }
 
-  function vmMenuItems(vm: Resource): ResourceMenuChoices {
+  function vmMenuItems(vm: Resource): ResourceMenuItem[] {
     const item = (view: VMView, label: string, icon: string) => ({ id: view, label, icon, run: () => openVM(vm.id, view) });
-    const primary = [item("details", t("Åbn VM", "Open VM"), "vm")];
-    const power: ResourceMenuItem[] = [];
-    const more: ResourceMenuItem[] = [];
-    let forceStop: ResourceMenuItem | undefined;
+    const items: ResourceMenuItem[] = [item("details", t("Åbn VM", "Open VM"), "vm")];
     const host = byID.get(vm.hostId);
     if (canPowerVM && csrf && host?.status === "reachable" && host.capabilities.vmPower) {
       for (const action of powerActionsFor(vm)) {
-        const command = { id: action, label: powerActionName(action, t), icon: "bolt",
-          force: action === "force-stop", run: () => openVM(vm.id, "power", { id: crypto.randomUUID(), action }) };
-        if (command.force && vm.status === "running" && !vm.paused) forceStop = command;
-        else power.push(command);
+        items.push({ id: action, label: powerActionName(action, t), icon: "bolt",
+          run: () => openVM(vm.id, "power", { id: crypto.randomUUID(), action }) });
       }
     }
     if (canOpenConsole && host?.status === "reachable" && !vm.stale && (vm.status === "running" || vm.paused)) {
-      primary.push(item("console", t("Åbn konsol", "Open console"), "remote"));
+      items.push(item("console", t("Åbn konsol", "Open console"), "remote"));
     }
-    if (canReadMetrics) more.push(item("history", t("Statistik", "Stats"), "pulse"));
     if (canEditVM && host?.capabilities.vmEdit) {
-      more.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
+      items.push(item("configuration", t("Redigér konfiguration", "Edit configuration"), "list"));
     }
     const diskMove = storageMoveMode(vm, host);
     if (diskMove) {
-      more.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
+      items.push(item("storage", diskMove === "live" ? t("Flyt systemdisk under drift", "Move system disk live") :
         t("Flyt systemdisk", "Move system disk"), "storage"));
     }
-    if (forceStop) more.push(forceStop);
-    return { primary, power, more };
+    if (canReadMetrics) items.push(item("history", t("Statistik", "Stats"), "pulse"));
+    return items;
   }
 
 
@@ -700,32 +693,29 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     }
   }
 
-  function hostMenuItems(host: Host): ResourceMenuChoices {
+  function hostMenuItems(host: Host): ResourceMenuItem[] {
     const hostScope: Scope = { kind: "host", id: host.id };
     const page = (view: View, label: string, icon: string) => ({ id: view, label, icon, run: () => navigate(view, hostScope) });
-    const primary = [
+    return [
       { id: "overview", label: t("Værtsstatus", "Host status"), icon: "host",
         run: () => { closeResourceMenu(); chooseScope(hostScope, roots.get(host.id)?.id); } },
       ...(openHostConsole && host.capabilities.hostConsole ? [{ id: "console", label: t("Åbn værtskonsol", "Open host console"),
         icon: "remote", run: () => openHostConsole(host) }] : []),
-      page("network", t("Gæstenetværk", "Guest networks"), "link"),
-      ...(canReadDisks ? [page("disks", t("Fysiske diske", "Physical disks"), "storage")] : []),
-    ];
-    const more = [
+      ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
+        run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
       page("hosts", t("Værtstilslutning", "Host connections"), "link"),
       page("quorum", t("Klyngequorum", "Cluster quorum"), "cluster"),
       page("storage", t("Lager", "Storage"), "storage"),
-      ...(supportCSRF && !supportDownload ? [{ id: "support", label: supportLabel, icon: "list",
-        run: () => { closeResourceMenu(true); void downloadDiagnostics(host); } }] : []),
+      page("network", t("Gæstenetværk", "Guest networks"), "link"),
+      ...(canReadDisks ? [page("disks", t("Fysiske diske", "Physical disks"), "storage")] : []),
     ];
-    return { primary, more };
   }
 
   const menuName = menuVM?.name ?? menuHost?.name;
-  const menuChoices = menuVM ? vmMenuItems(menuVM) : menuHost ? hostMenuItems(menuHost) : undefined;
-  const contextMenu = resourceMenu && menuName && menuChoices && <ResourceContextMenu
+  const contextMenu = resourceMenu && menuName && <ResourceContextMenu
     key={resourceMenu.kind + "/" + resourceMenu.id + "/" + resourceMenu.x + "/" + resourceMenu.y}
-    name={menuName} x={resourceMenu.x} y={resourceMenu.y} close={closeResourceMenu} t={t} choices={menuChoices} />;
+    name={menuName} x={resourceMenu.x} y={resourceMenu.y} close={closeResourceMenu}
+    choices={menuVM ? vmMenuItems(menuVM) : menuHost ? hostMenuItems(menuHost) : []} />;
 
   return <div className="shell">
     <header className="global-bar platform-bar">
@@ -794,25 +784,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </nav>
         </div>}
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
-          <div className="nav-group">
-          <h2>{t("Infrastruktur", "Infrastructure")}</h2>
           {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("host")}{t("Værter", "Hosts")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
-          {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
-          {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
-          </div>
-          <div className="nav-group">
-          <h2>{t("Drift", "Operations")}</h2>
-          {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
-          {canOpenRecovery && <button className="nav-item" aria-current={activeView === "recovery" ? "page" : undefined} onClick={() => navigate("recovery")}>{glyph("list")}{t("Gendannelsescenter", "Recovery Center")}</button>}
-          {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
           {canReadMetrics && canRead && <button className="nav-item" aria-current={activeView === "monitor" ? "page" : undefined}
             onClick={() => navigate("monitor", scope)}>{glyph("pulse")}{t("Overvågning", "Monitoring")}</button>}
-          {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
           {(canReadJobs || canReadAudit) && <button className="nav-item"
             aria-current={showingJobs || activeView === "audit" ? "page" : undefined} onClick={() => {
               if (jobID && view === "jobs") closeJob();
@@ -822,14 +798,30 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               canReadJobs ? pageLabels.jobs : pageLabels.audit}
             {canReadJobs && <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>}
           </button>}
-          {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
-          </div>
-          <div className="nav-group">
-          <h2>{t("Administration", "Administration")}</h2>
-          {canReadAccounts && <button className="nav-item" aria-current={activeView === "accounts" ? "page" : undefined}
-            onClick={() => navigate("accounts")}>{glyph("host")}{t("Brugere og rettigheder", "Users and permissions")}</button>}
-          {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
-          </div>
+          {(canRead || canReadDisks || canImport || canDeleteISO) && <WorkspaceGroup title={t("Infrastruktur", "Infrastructure")} icon="cluster"
+            active={activeView === "overview" && kind === "container" ? "containers" :
+              ["storage", "disks", "media", "quorum"].includes(activeView) ? activeView : undefined}>
+            {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
+            {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
+            {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
+            {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
+            {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
+          </WorkspaceGroup>}
+          {(canReadBackups || canOpenRecovery || canReadAlerts || canManageMetricTokens || canManageUpdates) &&
+            <WorkspaceGroup title={t("Drift", "Operations")} icon="bolt"
+              active={["backups", "recovery", "alerts", "metrics", "updates"].includes(activeView) ? activeView : undefined}>
+              {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
+              {canOpenRecovery && <button className="nav-item" aria-current={activeView === "recovery" ? "page" : undefined} onClick={() => navigate("recovery")}>{glyph("list")}{t("Gendannelsescenter", "Recovery Center")}</button>}
+              {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
+              {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
+              {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
+            </WorkspaceGroup>}
+          {(canReadAccounts || canSeeRequirements) && <WorkspaceGroup title={t("Administration", "Administration")} icon="host"
+            active={["accounts", "requirements"].includes(activeView) ? activeView : undefined}>
+            {canReadAccounts && <button className="nav-item" aria-current={activeView === "accounts" ? "page" : undefined}
+              onClick={() => navigate("accounts")}>{glyph("host")}{t("Brugere og rettigheder", "Users and permissions")}</button>}
+            {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
+          </WorkspaceGroup>}
         </nav>
         {canRead && <div className="rail-foot" role="status">
           <i className="connection-dot" data-state={reachable === inventory.hosts.length && reachable > 0 ? "reachable" : "unknown"} aria-hidden="true" />
@@ -1188,19 +1180,18 @@ function Monitoring({ hosts, resources, language, t, openAlerts, openExport }: {
   </>;
 }
 
-function ResourceContextMenu({ name, x, y, close, t, choices }: {
-  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; t: Translate; choices: ResourceMenuChoices;
+function ResourceContextMenu({ name, x, y, close, choices }: {
+  name: string; x: number; y: number; close: (restoreFocus?: boolean) => void; choices: ResourceMenuItem[];
 }) {
   const menu = useRef<HTMLDivElement>(null);
-  const more = useRef<HTMLButtonElement>(null);
-  const returnToMore = useRef(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const showMore = moreOpen && choices.more.length > 0;
-  const moreLabel = t("Flere handlinger", "More actions");
   useLayoutEffect(() => {
     const element = menu.current;
     if (!element) return;
     element.showPopover?.();
+    const margin = 8;
+    element.style.left = Math.max(margin, Math.min(x, innerWidth - element.offsetWidth - margin)) + "px";
+    element.style.top = Math.max(margin, Math.min(y, innerHeight - element.offsetHeight - margin)) + "px";
+    element.querySelector("button")?.focus();
     function dismiss(event: PointerEvent) {
       if (event.target instanceof Node && !element?.contains(event.target)) close();
     }
@@ -1212,63 +1203,20 @@ function ResourceContextMenu({ name, x, y, close, t, choices }: {
       document.removeEventListener("pointerdown", dismiss);
       window.removeEventListener("resize", resize);
     };
-  }, [close]);
-  useLayoutEffect(() => {
-    const element = menu.current;
-    if (!element) return;
-    const margin = 8;
-    element.style.left = Math.max(margin, Math.min(x, innerWidth - element.offsetWidth - margin)) + "px";
-    element.style.top = Math.max(margin, Math.min(y, innerHeight - element.offsetHeight - margin)) + "px";
-    const target = showMore || !returnToMore.current ? element.querySelector("button") : more.current;
-    target?.focus({ preventScroll: true });
-  }, [x, y, showMore]);
-
-  function showMain() {
-    returnToMore.current = true;
-    setMoreOpen(false);
-  }
-  const command = ({ id, label, icon, run, force }: ResourceMenuItem) =>
-    <button key={id} type="button" role="menuitem" tabIndex={-1} data-force={force || undefined} onClick={run}>{glyph(icon)}<span>{label}</span></button>;
-  return <div ref={menu} popover="manual" className="surface vm-context-menu" role="menu"
-    aria-label={showMore ? name + " · " + moreLabel : name}
+  }, [x, y, close]);
+  return <div ref={menu} popover="manual" className="surface vm-context-menu" role="menu" aria-label={name}
     onKeyDown={event => {
-      if (event.key === "Escape" || (showMore && event.key === "ArrowLeft")) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (showMore) showMain();
-        else close(true);
-        return;
-      }
-      if (event.key === "ArrowRight" && more.current && document.activeElement === more.current) {
-        event.preventDefault();
-        setMoreOpen(true);
-        return;
-      }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); return; }
       if (event.key === "Tab") { close(); return; }
-      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
       const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
       const active = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
-        (active + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      const next = (active + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
       buttons[next]?.focus();
     }}>
-    <p role="presentation" title={name}>{name}</p>
-    {showMore ? <>
-      <button type="button" role="menuitem" tabIndex={-1} className="vm-menu-back" onClick={showMain}>
-        <span className="vm-menu-chevron" aria-hidden="true">‹</span>{t("Tilbage", "Back")}
-      </button>
-      <div role="group" aria-label={moreLabel} className="vm-menu-group">{choices.more.map(command)}</div>
-    </> : <>
-      <div role="group" aria-label={t("Åbn", "Open")} className="vm-menu-group">{choices.primary.map(command)}</div>
-      {Boolean(choices.power?.length) && <div role="group" aria-label={t("Strømstyring", "Power")} className="vm-menu-group">
-        {choices.power?.map(command)}
-      </div>}
-      {choices.more.length > 0 && <button ref={more} type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu"
-        className="vm-menu-more" onClick={() => setMoreOpen(true)}>
-        {glyph("list")}<span>{moreLabel}</span><span className="vm-menu-chevron" aria-hidden="true">›</span>
-      </button>}
-    </>}
+    <p role="presentation">{name}</p>
+    {choices.map(({ id, label, icon, run }) => <button key={id} type="button" role="menuitem" onClick={run}>{glyph(icon)}{label}</button>)}
   </div>;
 }
 
@@ -1349,6 +1297,17 @@ function VMWindow({ title, placement, children, t, onClose, onMenu, view, status
     <div className="vm-window-content" id="vm-tab-content" role="tabpanel" aria-labelledby={"vm-tab-" + active}
       onContextMenu={active === "console" ? undefined : contextMenu}>{children}</div>
   </dialog>;
+}
+
+function WorkspaceGroup({ title, icon, active, children }: { title: string; icon: string; active?: string; children: ReactNode }) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (active && disclosure.current) disclosure.current.open = true;
+  }, [active]);
+  return <details ref={disclosure} name="bbhyper-workspace-groups" className="workspace-group" data-current={active ? true : undefined}>
+    <summary className="nav-item">{glyph(icon)}<span>{title}</span></summary>
+    <div className="workspace-group-items">{children}</div>
+  </details>;
 }
 
 function TreeBranch({ title, icon, initialOpen = false, active, onSelect, onMenu, children, t }: {

@@ -15,6 +15,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
 - Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.
 - Verifikationsbevis — På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.
+- Verifikationsbevis — Chromium på gamer-PC’en afprøvede den kompakte venstremenu, foldning med tastatur og automatisk åbning af den aktive undermenu på dansk desktop og engelsk mobil mod simuleret API.
 
 **Acceptkriterier**
 
@@ -1753,7 +1754,6 @@ HTML5-konsol med tastatur og mus.
 - Verifikationsbevis — CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.
 - Verifikationsbevis — CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist.
 - Verifikationsbevis — Gamer-PC’ens KVM-prøve startede en Linux-gæst, læste dens private VNC-håndtryk og kontrollerede, at QEMU returnerede synligt gæsteindhold som PNG. Den installerede HTTPS-prøve er udvidet med rettighedskontrol og hentning af PNG under en aktiv konsol.
-- Verifikationsbevis — Chromium på gamer-PC’en kontrollerede, at den direkte konsolhandling er synlig i den kompakte VM-menu ved højreklik på desktop og via trepunktsknappen på mobil. Prøven afprøvede separat undermenu, tilbagevalg og tastaturfokus.
 
 **Acceptkriterier**
 

@@ -30,9 +30,12 @@ sha256sum --status -c "$work/mismatch"
 
 backup="$work/backup"
 install -d -m 0700 "$backup"
-ensure_tls "$backup" 127.0.0.1 serverAuth
+ensure_tls "$backup" 127.0.0.1 serverAuth true
 sha256sum "$backup/tls.key" > "$work/backup-key"
 is_backup_loopback_certificate "$backup/tls.crt"
+sha256sum "$backup/tls.crt" > "$work/loopback-certificate"
+ensure_tls "$backup" 127.0.0.1 serverAuth true
+sha256sum --status -c "$work/loopback-certificate"
 ensure_tls "$backup" 192.0.2.27 serverAuth true
 sha256sum --status -c "$work/backup-key"
 openssl x509 -in "$backup/tls.crt" -noout -checkip 192.0.2.27

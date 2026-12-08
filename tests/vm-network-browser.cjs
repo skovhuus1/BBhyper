@@ -545,6 +545,7 @@ async function check(browser, language, width) {
     page.on("pageerror", error => errors.push(error.stack ?? error.message));
     await page.goto(origin);
     const navigation = page.getByRole("button", { name: t("Navigation", "Navigation"), exact: true });
+    const inventoryToggle = page.getByRole("button", { name: t("Inventar", "Inventory"), exact: true });
     const placement = page.getByRole("navigation", { name: t("Placering", "Location") });
     await placement.getByText(t("Alle datacentre", "All datacenters")).waitFor();
     await page.getByRole("heading", { name: t("Seneste opgaver", "Recent jobs") }).waitFor();
@@ -552,6 +553,8 @@ async function check(browser, language, width) {
     if (width < 700) {
       assert.equal(await navigation.getAttribute("aria-expanded"), "false");
       await navigation.press("Enter");
+      assert.equal(await inventoryToggle.getAttribute("aria-expanded"), "false");
+      await inventoryToggle.press("Enter");
       const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
       await tree.waitFor();
       await tree.getByRole("button", { name: t("Alle datacentre", "All datacenters") }).press("Escape");
@@ -560,7 +563,9 @@ async function check(browser, language, width) {
     }
     const openNavigation = async (target, group) => {
       if (width < 700 && await navigation.getAttribute("aria-expanded") === "false") await navigation.click();
-      if (group) {
+      if (group === "inventory") {
+        if (await inventoryToggle.getAttribute("aria-expanded") === "false") await inventoryToggle.click();
+      } else if (group) {
         const nav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
         const summary = nav.locator("summary").filter({ hasText: group });
         if (!await summary.evaluate(element => element.parentElement.open)) await summary.click();
@@ -1136,7 +1141,7 @@ async function check(browser, language, width) {
     await page.reload();
     const workspaceNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
     const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
-    await openNavigation(tree.getByRole("button", {name: t("Alle datacentre", "All datacenters"), exact: true}));
+    await openNavigation(tree.getByRole("button", {name: t("Alle datacentre", "All datacenters"), exact: true}), "inventory");
     await page.getByRole("heading", { name: t("Infrastrukturtopologi", "Infrastructure topology") }).waitFor();
     await page.getByRole("button", { name: t("Se vært ", "View host ") + host.name, exact: true }).click();
     await page.getByRole("heading", { name: host.name, level: 1, exact: true }).waitFor();
@@ -1251,7 +1256,7 @@ async function check(browser, language, width) {
     }
     longInventory = true;
     await page.reload();
-    await openNavigation(tree.getByRole("button", { name: "Tree guest 13", exact: true }));
+    await openNavigation(tree.getByRole("button", { name: "Tree guest 13", exact: true }), "inventory");
     await page.getByRole("dialog", { name: "Tree guest 13" }).waitFor();
     console.log("BBHYPER_DESIGN_INVENTORY_ACCOUNTS_OK", language, width);
     assert.deepEqual(errors, []);

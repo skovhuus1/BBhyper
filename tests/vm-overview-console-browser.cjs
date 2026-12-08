@@ -155,6 +155,8 @@ async function check(browser, language, width) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await capture("forside");
     await openNavigation();
+    const inventory = page.getByRole("button", { name: t("Inventar", "Inventory"), exact: true });
+    assert.equal(await inventory.getAttribute("aria-expanded"), width < 700 ? "false" : "true");
     const infrastructure = nav.locator("summary").filter({ hasText: t("Infrastruktur", "Infrastructure") });
     const operations = nav.locator("summary").filter({ hasText: t("Drift", "Operations") });
     const storageLink = nav.getByRole("button", { name: t("Lager", "Storage"), exact: true });

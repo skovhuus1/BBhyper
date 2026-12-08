@@ -210,7 +210,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const mobileMenuButton = useRef<HTMLButtonElement>(null);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const inventoryTree = useId();
-  const [inventoryOpen, setInventoryOpen] = useState(true);
+  const [inventoryOpen, setInventoryOpen] = useState(() => !window.matchMedia("(max-width: 52rem)").matches);
   const [hostDetailID, setHostDetailID] = useState<string>();
   const refreshInventory = useCallback(() => {
     void api<Inventory>("/inventory").then(setData, setFailure);

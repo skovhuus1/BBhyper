@@ -747,6 +747,8 @@
 .audit-table .workspace-link { text-align: start; padding-inline: 0; }
 @container (max-width: 39rem) {
   .audit-table tbody tr { gap: .3rem; }
+  .audit-table tbody tr[data-selected="true"] { box-shadow: inset 3px 0 var(--selection-ink); background: var(--selection); }
+  .audit-table tbody tr[data-selected="true"] td:first-child { box-shadow: none; }
   .audit-table td { grid-template-columns: minmax(5rem, 27%) minmax(0, 1fr); align-items: baseline; }
   .audit-table td > :is(button, .status) { justify-self: start; }
 }

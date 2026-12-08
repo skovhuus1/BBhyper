@@ -28,6 +28,7 @@ swtpm
 qemu-utils
 bubblewrap
 guestfish
+guestmount
 libguestfs-xfs
 redis-server
 smartmontools

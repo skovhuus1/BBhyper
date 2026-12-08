@@ -84,6 +84,25 @@ func TestNativeBackupFileRecovery(t *testing.T) {
 		t.Fatalf("file recovery changed the backup: %v", err)
 	}
 	if compute := os.Getenv("BBHYPER_TEST_BACKUP_COMPUTE"); compute != "" {
+		if os.Getenv("BBHYPER_TEST_BACKUP_MOUNT") == "1" {
+			t.Run("mount read-only", func(t *testing.T) {
+				repositoryPath := filepath.Join(work, "repository")
+				checkNativeBackupMount(t, compute, repositoryPath, point, "", device, filepath.Join("documents", name), data, "documents/link")
+				repo, err := backup.OpenRepository(repositoryPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer repo.Close()
+				chunked := writeChunkedRecoveryPoint(t, repo, point.Manifest.VMID, raw)
+				history, err := repo.OpenPoint(chunked.Manifest.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer history.Close()
+				checkNativeBackupMount(t, compute, repositoryPath, history, "", device, filepath.Join("documents", name), data, "documents/link")
+				t.Log("BBHYPER_QCOW2_AND_CHUNKED_BACKUP_MOUNTED_READ_ONLY")
+			})
+		}
 		command := exec.CommandContext(ctx, compute, "backup", "restore-file", "--repository", filepath.Join(work, "repository"),
 			"--id", point.Manifest.ID, "--expect-manifest", point.SHA256,
 			"--device", device, "--path", "/documents/empty", "--target", filepath.Join(work, "empty.bin"))

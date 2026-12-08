@@ -311,6 +311,12 @@ Det publicerede dev.148-image blev installeret offline på to disponible KVM-væ
 
 Prøven dækker SFTP på disponible virtualiserede værter. [Gendannelseskravet](https://github.com/skovhuus1/BBhyper/issues/65)
 
+### Montér backupdiske skrivebeskyttet
+
+På gamer-PC’en kørte `TestNativeBackupFileRecovery` og `TestNativeBackupDataDiskFileRecovery` den byggede `bbhyper-compute backup mount-read-only` på Debian 13 med QEMU, libguestfs og FUSE. Prøven læste ext4 fra både en QCOW2-systemdisk, en blokbaseret systemdisk og en valgt datadisk. Værten afviste et forkert manifest, skrivning og åbning af et symbolsk link. Efter SIGTERM var monteringen og dens private mappe fjernet, og punktets integritetskontrol bestod igen.
+
+Gentag prøven på en disponibel Linux-vært med `BBHYPER_TEST_BACKUP_FILES=1`, `BBHYPER_TEST_BACKUP_MOUNT=1` og `BBHYPER_TEST_BACKUP_COMPUTE` sat til den byggede kommandos absolutte sti. GitHub-jobbet **Gendannelse af filer fra backup** bruger samme CLI-prøver og Debian-pakkerne `guestfish` og `guestmount`.
+
 ### Gendan systemdisken til OpenZFS
 
 Prøven på gamer-PC’en brugte to disponible Debian 13/KVM-værter installeret fra dev.148 med den nye management-, agent- og computekode samt det byggede webpanel. Chromium valgte en OpenZFS-pulje på destinationsværten og bestilte gendannelse fra en krypteret OpenSSH SFTP-kopi. Management afviste en pulje, der manglede i værtens inventar. QEMU sammenlignede den nye systemdisks OpenZFS-volumen og den lokale QCOW2-datadisk med kilden. Gæsten startede fra volumenet og svarede via serieporten.

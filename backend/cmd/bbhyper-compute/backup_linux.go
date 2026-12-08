@@ -18,7 +18,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -196,7 +196,7 @@ func runBackup(ctx context.Context, args []string) error {
 	case "create":
 		flags.StringVar(&id, "id", "", "Recovery point UUID to reuse when resuming")
 		flags.StringVar(&vmID, "vm-id", "", "Source VM UUID")
-	case "verify", "restore", "restore-disk", "filesystems", "browse", "restore-file", "restore-test", "test-results":
+	case "verify", "restore", "restore-disk", "filesystems", "mount-read-only", "browse", "restore-file", "restore-test", "test-results":
 		flags.StringVar(&id, "id", "", "Recovery point UUID")
 		flags.StringVar(&expected, "expect-manifest", "", "Recorded recovery point SHA-256")
 		if command == "restore" {
@@ -219,8 +219,12 @@ func runBackup(ctx context.Context, args []string) error {
 			})
 		}
 		switch command {
-		case "filesystems":
+		case "filesystems", "mount-read-only":
 			flags.StringVar(&repositoryID, "repository-id", "", "Registered local backup repository UUID")
+			flags.StringVar(&diskID, "disk-id", "", "Backed-up data disk UUID (omit for the system disk)")
+			if command == "mount-read-only" {
+				flags.StringVar(&device, "device", "", "Guest device from the filesystems command for this disk")
+			}
 		case "restore-test":
 			flags.DurationVar(&check.Timeout, "timeout", 3*time.Minute, "Time allowed for guest boot and the optional application check")
 			flags.StringVar(&check.Application, "check-program", "", "Optional program on the test guest, executed via the QEMU guest agent")
@@ -260,6 +264,9 @@ func runBackup(ctx context.Context, args []string) error {
 	}
 	if repositoryID != "" && (!backup.ValidID(repositoryID) || !backup.ValidID(id) || expected == "") {
 		return errors.New("provide a registered repository UUID, a point UUID and --expect-manifest")
+	}
+	if command == "mount-read-only" && (expected == "" || device == "") {
+		return errors.New("mount-read-only requires --expect-manifest and --device")
 	}
 	if command == "init" {
 		return backup.Initialize(*path)
@@ -333,11 +340,21 @@ func runBackup(ctx context.Context, args []string) error {
 		}
 		return err
 	case "filesystems":
-		filesystems, err := compute.ListBackupFilesystems(ctx, point)
+		filesystems, err := compute.ListBackupDiskFilesystems(ctx, point, diskID)
 		if err != nil {
 			return err
 		}
 		return output.Encode(filesystems)
+	case "mount-read-only":
+		return compute.MountBackupDiskReadOnly(ctx, point, diskID, device, func(path string) error {
+			return output.Encode(struct {
+				RecoveryPointID string `json:"recoveryPointId"`
+				ManifestSHA256  string `json:"manifestSha256"`
+				DiskID          string `json:"diskId,omitempty"`
+				Device          string `json:"device"`
+				Mountpoint      string `json:"mountpoint"`
+			}{RecoveryPointID: id, ManifestSHA256: point.SHA256, DiskID: diskID, Device: device, Mountpoint: path})
+		})
 	case "browse":
 		entries, err := compute.ListBackupDirectory(ctx, point, device, guestPath)
 		if err != nil {

@@ -138,6 +138,16 @@ func TestNativeBackupDataDiskFileRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sealed.Close()
+	if compute := os.Getenv("BBHYPER_TEST_BACKUP_COMPUTE"); compute != "" && os.Getenv("BBHYPER_TEST_BACKUP_MOUNT") == "1" {
+		t.Run("mount selected data disk read-only", func(t *testing.T) {
+			devices, err := ListBackupDiskFilesystems(t.Context(), sealed, second.ID)
+			if err != nil || len(devices) != 1 || devices[0].Type != "ext4" {
+				t.Fatalf("discover selected data disk: %+v, %v", devices, err)
+			}
+			checkNativeBackupMount(t, compute, repositoryPath, sealed, second.ID, devices[0].Device, "proof.bin", records[2].content, "")
+			t.Log("BBHYPER_SELECTED_DATA_DISK_MOUNTED_READ_ONLY")
+		})
+	}
 	t.Run("restore whole data disk", func(t *testing.T) {
 		target := filepath.Join(t.TempDir(), "data-disk.qcow2")
 		cancelled, cancel := context.WithCancel(t.Context())

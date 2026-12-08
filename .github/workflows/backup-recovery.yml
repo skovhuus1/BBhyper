@@ -62,12 +62,12 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/backup-catalog.test,dst=/backup-catalog.test,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/bbhyper-compute,dst=/bbhyper-compute,readonly" \
             --mount "type=bind,src=$PWD/tests/build-restore-check-guest.sh,dst=/build-restore-check-guest.sh,readonly" \
-            --env DEBIAN_FRONTEND=noninteractive --env BBHYPER_TEST_BACKUP_FILES=1 \
+            --env DEBIAN_FRONTEND=noninteractive --env BBHYPER_TEST_BACKUP_FILES=1 --env BBHYPER_TEST_BACKUP_MOUNT=1 \
             --env BBHYPER_TEST_BACKUP_COMPUTE=/bbhyper-compute \
             debian:13-slim bash -euc '
               apt-get update -qq
               apt-get install -y --no-install-recommends \
-                bubblewrap guestfish libguestfs-xfs linux-image-amd64 \
+                bubblewrap guestfish guestmount libguestfs-xfs linux-image-amd64 \
                 busybox-static cpio grub-pc-bin openssh-sftp-server qemu-guest-agent xorriso xz-utils zstd > /tmp/apt.log 2>&1 || {
                   tail -80 /tmp/apt.log
                   exit 1

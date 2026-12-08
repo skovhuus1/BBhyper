@@ -2,18 +2,16 @@
 
 ## Under udvikling
 
-- Kør de native QEMU-prøver og ISO-installationen parallelt på GitHub med samme byggede binærfiler. Udgivelsen afventer begge prøver.
+## 0.1.0-dev.150
 
-- Åbn **Auditlog** for at søge i organisationens administrative hændelser og se aktør, tidspunkt, mål og resultat. Loggen registrerer også afviste og fejlede ændringer af lokale konti.
-
-- Saml VM’er og containere i værtens inventartræ. Justér forsiden, værtspanelerne og VM-overblikket til fælles kolonner med centreret konsolpreview. Netværkstopologien åbner den valgte værts uplinks, og opdateringskilden vises ved siden af den fundne udgivelse på brede skærme.
-
-- Netværksoverblikket viser målt linkhastighed, duplex og trafik pr. fysisk adapter, når værten rapporterer værdierne.
-
-- Forsiden viser værtens banner, ressourceforbrug og seneste opgaver på installationer med én vært. Under **Værter** kan du vælge en vært og se dens rapporterede hardware og VM’er.
-- VM-overblikket viser et billede af den kørende gæsts skærm. Den interaktive konsol centrerer billedet ved tilpasning og zoom.
-- Netværksadministrationen viser værternes portgrupper, VLAN, VM-tilknytninger og fysiske uplinks med de netværksmålinger, der er tilgængelige.
-- En node bevarer sit eksisterende TLS-certifikat og den matchende private nøgle ved opdatering. Efter en bekræftet installation rydder værten gamle lokale opdateringsfiler og bevarer den seneste gendannelsestransaktion.
+- Forsiden og værtsoversigten samler værtsstatus, ressourceforbrug, VM’er og seneste opgaver. Inventartræet grupperer VM’er og containere pr. vært.
+- VM-overblikket viser et centreret billede af gæstens skærm med detaljer og ressourceforbrug ved siden af. Klik på billedet for at åbne den interaktive konsol med tilpasning og zoom.
+- Netværksadministrationen viser portgrupper, VLAN, VM-tilknytninger og fysiske uplinks. Topologien åbner de relevante indstillinger. Linkhastighed, duplex og trafik vises, når værten rapporterer målingerne.
+- Opdateringscenteret viser udgivelsen ved siden af dens kilde på brede skærme. Ved en signeret nodeopdatering bevarer værten TLS-certifikatet og nøglen. Efter bekræftet installation rydder værten brugte opdateringsfiler op, bevarer den seneste gendannelsestransaktion og viser den opdaterede version i bootmenuen.
+- Under **Opgaver og hændelser** kan brugere med auditadgang søge i organisationens hændelser og se aktør, tidspunkt, mål og resultat. Auditloggen registrerer gennemførte, afviste og fejlede kontohandlinger.
+- Med ændringerne fra dev.149 kan du montere et verificeret backupfilsystem skrivebeskyttet og vælge systemdisken eller en datadisk. En aktiv montering kan findes igen efter genindlæsning og udløber efter 15 minutter.
+- Gendan system- og datadiske til administreret OpenZFS eller monteret lokalt lager, hvor gendannelsestypen understøtter det. Ved godkendt overskrivning af en stoppet VM klargør værten diskene før skiftet og kan genoptage et afbrudt skift.
+- GitHub kører QEMU-prøven og offlineinstallationen parallelt med de samme verificerede binærfiler. Udgivelsen afventer begge prøver.
 
 ## 0.1.0-dev.149
 

@@ -50,20 +50,20 @@ func (c *Client) TestSFTPConnection(ctx context.Context, agentID string, input b
 	if !ValidID(agentID) || !input.ValidTest() {
 		return backup.SFTPRepositoryCheck{}, ErrProtocol
 	}
-	return c.runSFTPSetup(ctx, agentID, "/v1/backup-repository-sftp-test/", input)
+	return c.runSFTPSetup(ctx, agentID, "/v1/backup-repository-sftp-test/", input, input.ProbeHostKey)
 }
 
 func (c *Client) RegisterSFTPRepository(ctx context.Context, agentID string, input backup.SFTPRegistrationRequest) (backup.SFTPRepositoryCheck, error) {
 	if !ValidID(agentID) || !input.Valid() {
 		return backup.SFTPRepositoryCheck{}, ErrProtocol
 	}
-	return c.runSFTPSetup(ctx, agentID, "/v1/backup-repository-sftp-register/", input)
+	return c.runSFTPSetup(ctx, agentID, "/v1/backup-repository-sftp-register/", input, false)
 }
 
-func (c *Client) runSFTPSetup(ctx context.Context, agentID, path string, input any) (backup.SFTPRepositoryCheck, error) {
+func (c *Client) runSFTPSetup(ctx context.Context, agentID, path string, input any, probe bool) (backup.SFTPRepositoryCheck, error) {
 	var result backup.SFTPRepositoryCheck
 	err := c.jsonOperation(ctx, agentID, path+agentID, input, &result)
-	if err == nil && !result.Ready {
+	if err == nil && ((probe && !result.ValidHostKeyProbe()) || (!probe && !result.Ready)) {
 		return backup.SFTPRepositoryCheck{}, ErrProtocol
 	}
 	return result, err

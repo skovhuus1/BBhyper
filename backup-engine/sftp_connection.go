@@ -29,12 +29,16 @@ type SFTPConnectionRequest struct {
 }
 
 func (request SFTPConnectionRequest) validLocation() bool {
-	fingerprint, ok := strings.CutPrefix(request.HostFingerprint, "SHA256:")
-	sum, err := base64.RawStdEncoding.Strict().DecodeString(fingerprint)
 	return ValidID(request.RepositoryID) && request.validHost() &&
 		request.User != "" && len(request.User) <= 255 && strings.IndexFunc(request.User, unicode.IsControl) < 0 &&
 		path.IsAbs(request.RemotePath) && path.Clean(request.RemotePath) == request.RemotePath && len(request.RemotePath) <= 2048 &&
-		strings.IndexFunc(request.RemotePath, unicode.IsControl) < 0 && ok && err == nil && len(sum) == 32
+		strings.IndexFunc(request.RemotePath, unicode.IsControl) < 0 && validBackupSSHFingerprint(request.HostFingerprint)
+}
+
+func validBackupSSHFingerprint(value string) bool {
+	fingerprint, ok := strings.CutPrefix(value, "SHA256:")
+	sum, err := base64.RawStdEncoding.Strict().DecodeString(fingerprint)
+	return ok && err == nil && len(sum) == 32
 }
 
 func (request SFTPConnectionRequest) validHost() bool {
@@ -81,4 +85,12 @@ type SFTPRepositoryCheck struct {
 	AvailableBytes   *uint64 `json:"availableBytes,omitempty"`
 	HostFingerprint  string  `json:"hostFingerprint,omitempty"`
 	HostKeyAlgorithm string  `json:"hostKeyAlgorithm,omitempty"`
+}
+
+func (check SFTPRepositoryCheck) ValidHostKeyProbe() bool {
+	return !check.Ready && !check.ProbeCleaned && check.AvailableBytes == nil &&
+		validBackupSSHFingerprint(check.HostFingerprint) && check.HostKeyAlgorithm != "" &&
+		len(check.HostKeyAlgorithm) <= 255 && strings.IndexFunc(check.HostKeyAlgorithm, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}) < 0
 }

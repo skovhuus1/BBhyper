@@ -4,6 +4,7 @@
 |---|---|---|
 | Kravregister | `python3 scripts/sync-feature-registry.py --check` | Specifikationens hash, krav 001–100 og genereret oversigt |
 | Go | `go test ./...` | Blandt andet TLS, agenttoken, VM-definitioner, sessioner og krypterede credentials |
+| SSH-fingeraftryk for backupmål | `go test ./backend/agent -run TestSSHBackupSetupSeparatesFingerprintAndWriteChecks` | Rsync og SFTP returnerer fingeraftryk og nøglealgoritme før login. Klienten afviser ugyldige fingeraftryk og kræver en gennemført forbindelsestest før registrering. |
 | Web | `npm run build` i `frontend` | TypeScript og versionsbuild |
 | Lokale brugere og rettigheder | `TestLocalAccountDirectory` med `BBHYPER_TEST_BACKUP_DB` | Den isolerede PostgreSQL-prøve kontrollerer oprettelse, søgning, CSRF, organisationsadskillelse, rolleskift i en aktiv session, deaktivering, genaktivering og revisionsspor. |
 | Auditlog og organisationsadgang | `TestLocalAccountDirectory` med PostgreSQL 17 og `node tests/audit-browser.cjs frontend/dist` med Chromium | Kontrollerer gennemført, afvist og fejlet kontohandling, aktør, mål, tidspunkt, adgangsgrænser og sortering ved ens tidsstempler. Browserprøven bruger simuleret API og afprøver filter, næste side og tastaturfokus på dansk desktop og engelsk mobil. |

@@ -50,20 +50,20 @@ func (c *Client) TestRsyncConnection(ctx context.Context, agentID string, input 
 	if !ValidID(agentID) || !input.ValidTest() {
 		return backup.RsyncRepositoryCheck{}, ErrProtocol
 	}
-	return c.runRsyncSetup(ctx, agentID, "/v1/backup-repository-rsync-test/", input)
+	return c.runRsyncSetup(ctx, agentID, "/v1/backup-repository-rsync-test/", input, input.ProbeHostKey)
 }
 
 func (c *Client) RegisterRsyncRepository(ctx context.Context, agentID string, input backup.RsyncRegistrationRequest) (backup.RsyncRepositoryCheck, error) {
 	if !ValidID(agentID) || !input.Valid() {
 		return backup.RsyncRepositoryCheck{}, ErrProtocol
 	}
-	return c.runRsyncSetup(ctx, agentID, "/v1/backup-repository-rsync-register/", input)
+	return c.runRsyncSetup(ctx, agentID, "/v1/backup-repository-rsync-register/", input, false)
 }
 
-func (c *Client) runRsyncSetup(ctx context.Context, agentID, path string, input any) (backup.RsyncRepositoryCheck, error) {
+func (c *Client) runRsyncSetup(ctx context.Context, agentID, path string, input any, probe bool) (backup.RsyncRepositoryCheck, error) {
 	var result backup.RsyncRepositoryCheck
 	err := c.jsonOperation(ctx, agentID, path+agentID, input, &result)
-	if err == nil && (!result.Ready || !result.ProbeCleaned) {
+	if err == nil && ((probe && !result.ValidHostKeyProbe()) || (!probe && (!result.Ready || !result.ProbeCleaned))) {
 		return backup.RsyncRepositoryCheck{}, ErrProtocol
 	}
 	return result, err

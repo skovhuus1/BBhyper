@@ -1004,6 +1004,58 @@ grep -q "\"isoSha256\": \"$digest\"" "/etc/bbhyper/vms/$catalog_vm.json"
 if [[ $start == true ]]; then
     port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name find Port "external_ids:bbhyper-vm=$catalog_vm")
     test "$(ovs-vsctl --timeout=3 get Port "$port" tag)" = 203
+
+    analyzer_vm=$(< /proc/sys/kernel/random/uuid)
+    mirror_id=$(< /proc/sys/kernel/random/uuid)
+    mirrors_url="$origin/api/v1/hosts/$host/network/mirrors"
+    printf '{"id":"%s","name":"CI mirror analyzer","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"networkVlan":203}' \
+        "$analyzer_vm" > "$temp/mirror-vm"
+    create "$temp/mirror-vm" > "$temp/mirror-vm-accepted"
+    wait_job "$analyzer_vm" "$temp/mirror-vm-job"
+    for ((waited=0; waited<45; waited++)); do
+        request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/mirror-inventory"
+        if python3 - "$temp/mirror-inventory" "$catalog_vm" "$analyzer_vm" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    live = {row["externalId"] for row in json.load(source)["resources"]
+            if row["kind"] == "vm" and row["status"] == "running" and not row.get("stale")}
+sys.exit(not set(sys.argv[2:]).issubset(live))
+PY
+        then break; fi
+        sleep 1
+    done
+    test "$waited" -lt 45
+    mirror_request=$(printf '{"id":"%s","sourceVM":"%s","sourceSlot":0,"analyzerVM":"%s","analyzerSlot":0}' \
+        "$mirror_id" "$catalog_vm" "$analyzer_vm")
+    network_request --data-binary "$mirror_request" "$mirrors_url/preview" > "$temp/mirror-plan"
+    sed 's/"sourceVlan":203/"sourceVlan":204/' "$temp/mirror-plan" > "$temp/mirror-tampered"
+    test "$(network_request --no-fail -o "$temp/mirror-rejected" -w '%{http_code}' \
+        --data-binary "@$temp/mirror-tampered" "$mirrors_url")" = 409
+    grep -Fq '"code":"port_mirror_preview_required"' "$temp/mirror-rejected"
+    network_request --data-binary "@$temp/mirror-plan" "$mirrors_url"
+    network_request --data-binary "@$temp/mirror-plan" "$mirrors_url"
+    test "$(ovs-vsctl --timeout=3 get Mirror "bbh-mirror-$mirror_id" select_vlan)" = '[203]'
+    network_request "$mirrors_url" | grep -Fq "\"id\":\"$mirror_id\""
+    network_request --data-binary '{}' "$mirrors_url/$mirror_id/stop"
+    test "$(network_request "$mirrors_url")" = '[]'
+    test "$(network_request --no-fail -o "$temp/mirror-replay-stopped" -w '%{http_code}' \
+        --data-binary "@$temp/mirror-plan" "$mirrors_url")" = 409
+    grep -Fq '"code":"port_mirror_stopped"' "$temp/mirror-replay-stopped"
+    test "$(runuser -u postgres -- psql --no-password --dbname=bbhyper -Atc \
+        "SELECT count(DISTINCT action) FROM audit_logs WHERE subject_id='$mirror_id' AND result='confirmed' AND action IN ('network.mirror.start','network.mirror.stop')")" = 2
+    test "$(runuser -u postgres -- psql --no-password --dbname=bbhyper -Atc \
+        "SELECT count(*) FROM audit_logs WHERE subject_id='$mirror_id' AND action='network.mirror.start' AND result='denied'")" = 1
+
+    power_job "$analyzer_vm" force-stop stopped
+    analyzer_revision=$(request -b "$cookiejar" "$origin/api/v1/inventory" | python3 -c \
+        'import json,sys; print(next(r["configurationRevision"] for r in json.load(sys.stdin)["resources"] if r["externalId"] == sys.argv[1]))' "$analyzer_vm")
+    delete_analyzer=$(< /proc/sys/kernel/random/uuid)
+    network_request -X DELETE --data-binary "$(printf '{"id":"%s","revision":"%s","confirmName":"CI mirror analyzer","diskPolicy":"delete"}' \
+        "$delete_analyzer" "$analyzer_revision")" "$origin/api/v1/vms/$analyzer_vm" > "$temp/mirror-vm-delete"
+    wait_job "$delete_analyzer" "$temp/mirror-vm-deleted"
+    echo BBHYPER_PORT_MIRROR_MANAGEMENT_OK
 fi
 
 apply_network_change() {

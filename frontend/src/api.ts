@@ -243,6 +243,7 @@ export interface Host {
     defaultLANVlan?: number;
     defaultLANLinkUp?: boolean;
     sharedPortGroups?: boolean;
+    portMirroring?: boolean;
     vxlanManagement?: boolean;
     vxlanMonitoring?: boolean;
     isoMedia?: string[];
@@ -325,6 +326,20 @@ export interface Resource {
   bootOrder?: VMBootOrder;
   protection?: VMProtection;
 }
+
+export interface PortMirrorPlan {
+  id: string;
+  sourceVM: string;
+  sourceSlot: number;
+  analyzerVM: string;
+  analyzerSlot: number;
+  sourcePort: string;
+  analyzerPort: string;
+  sourceVlan: number;
+  analyzerVlan: number;
+}
+
+export type PortMirrorPreview = PortMirrorPlan & { previewToken: string };
 
 export interface VMAdditionalNetworkAdapter {
   slot: number;

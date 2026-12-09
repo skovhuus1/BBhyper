@@ -1009,6 +1009,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "network" && canRead ? <GuestNetworks key={networkSetup?.vmID} hosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
             language={language} canManage={canManagePortGroups} canManageGateway={canManage}
+            canMirror={user.permissions.includes("network.mirrors.manage")}
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob}
             recentJobs={canReadJobs && <RecentJobs hosts={hosts} global={scope.kind === "all"} kindPrefix="network." language={language} t={t}
               onSelect={showJob} onAll={() => navigate("jobs", scope)} />} /> :

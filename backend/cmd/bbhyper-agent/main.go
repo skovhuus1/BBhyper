@@ -176,7 +176,12 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		UpdateReceiver:          receiver,
 		VXLAN:                   agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN},
 		Uplinks: agent.UplinkOperations{Read: provider.ReadGuestUplinks, Preview: provider.PlanGuestUplink,
-			Apply: provider.ApplyGuestUplink}}
+			Apply: provider.ApplyGuestUplink},
+		PortMirrors: agent.PortMirrorOperations{
+			List: provider.ListPortMirrors, Preview: provider.PreviewPortMirror,
+			Apply: provider.ApplyPortMirror, Stop: provider.StopPortMirror,
+		},
+	}
 	newHandler := func(token string, control *tls.Config) (http.Handler, *tls.Config, error) {
 		if !guestRuntime {
 			nodeOperations := agent.NativeOperations{

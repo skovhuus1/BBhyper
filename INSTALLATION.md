@@ -496,6 +496,12 @@ Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper f�
 
 BBHyper aktiverer porten efter godkendelse. Ved agentens opstart aktiveres den igen, hvis port og portgrupper stadig matcher den gemte konfiguration, og porten stadig er dedikeret til gæstenetværket. **Kabelforbindelse** viser den aktuelle fysiske linkstatus.
 
+### Portspegling til en analysemaskine
+
+Åbn **Gæstenetværk → Portspegling** som netværksadministrator. Vælg et tilsluttet netkort på kilde-VM’en og et netkort på en anden kørende VM på samme vært. Forhåndsvis begge kort og VLAN, og vælg **Start spejling**.
+
+Open vSwitch kopierer indgående og udgående trafik fra det valgte kildekort. **Stop spejling** genåbner analyseporten for normal trafik. Frakobling af et af de to kort fjerner spejlingen. Start og stop registreres i auditloggen.
+
 ### Forbind to værter med VXLAN
 
 Opret en portgruppe på hver vært. Vælg et fælles VNI mellem 1 og 16777215 og et dedikeret, betroet transportnet med unicast-adresser. Brug UDP-port 4789 mellem de to endepunkter. Gæster med MTU 1500 kræver en transportvej med mindst 1550 byte over IPv4 eller 1570 byte over IPv6.

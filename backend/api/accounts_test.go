@@ -98,6 +98,11 @@ func TestLocalAccountDirectory(t *testing.T) {
 	call(http.MethodGet, directory, "", nil, false, http.StatusUnauthorized)
 	call(http.MethodPost, directory, auditToken, input, true, http.StatusForbidden)
 	call(http.MethodPost, directory, adminToken, input, false, http.StatusForbidden)
+	const mirrors = "/api/v1/hosts/invalid-host/network/mirrors"
+	call(http.MethodGet, mirrors, "", nil, false, http.StatusUnauthorized)
+	call(http.MethodGet, mirrors, readOnlyToken, nil, false, http.StatusForbidden)
+	call(http.MethodPost, mirrors+"/preview", auditToken, nil, true, http.StatusForbidden)
+	call(http.MethodGet, mirrors, adminToken, nil, false, http.StatusBadRequest)
 
 	var created struct{ ID string }
 	must(json.Unmarshal(call(http.MethodPost, directory, adminToken, input, true, http.StatusCreated), &created))
@@ -128,7 +133,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 	call(http.MethodPatch, path, adminToken, auth.ChangeAccountInput{RoleID: "network-admin"}, true, http.StatusNoContent)
 	account, err := authentication.CurrentUser(ctx, token)
 	must(err)
-	if !account.Can("network.portgroups.manage") {
+	if !account.Can("network.portgroups.manage") || !account.Can("network.mirrors.manage") {
 		t.Fatal("an existing session did not acquire the new role permissions")
 	}
 	call(http.MethodPatch, path, adminToken, disable, true, http.StatusNoContent)

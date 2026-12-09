@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,8 +22,6 @@ const (
 	portKey   = "external_ids:bbhyper-vm"
 	switchID  = "guest-v1"
 )
-
-var vmID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 func Available(ctx context.Context) bool {
 	info, err := os.Stat(tunDevice)
@@ -422,11 +419,12 @@ func releasePort(ctx context.Context, id string, protected bool) (result error) 
 }
 
 func removeOVSPort(ctx context.Context, id, tap string) error {
-	owner, err := ovs(ctx, "--if-exists", "get", "Port", tap, portKey)
-	if err != nil || owner == "" {
+	details, err := ovs(ctx, "--if-exists", "get", "Port", tap, portKey, "_uuid")
+	if err != nil || details == "" {
 		return err
 	}
-	if owner != id && owner != strconv.Quote(id) {
+	fields := ovsValues(details)
+	if len(fields) != 2 || fields[0] != id || !vmID.MatchString(fields[1]) {
 		return errors.New("the virtual switch port name is already in use")
 	}
 	bridge, err := ovs(ctx, "port-to-br", tap)
@@ -439,7 +437,14 @@ func removeOVSPort(ctx context.Context, id, tap string) error {
 	if err := checkSwitch(ctx); err != nil {
 		return err
 	}
-	_, err = ovs(ctx, "--if-exists", "del-port", Switch, tap)
+	commands, err := guestPortMirrorRemovalCommands(ctx, fields[1])
+	if err != nil {
+		return err
+	}
+	_, err = ovs(ctx, append(commands, "--", "--if-exists", "del-port", Switch, tap)...)
+	if err == nil && len(commands) != 0 {
+		err = discardMirrorForwardingCache(ctx)
+	}
 	return err
 }
 

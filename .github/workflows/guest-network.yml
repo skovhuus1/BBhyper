@@ -68,6 +68,10 @@ jobs:
         run: |
           sudo env BBHYPER_TEST_GUEST_UPLINK=1 "$RUNNER_TEMP/bbhyper-network-policy.test" \
             -test.v -test.run '^TestNativeGuestUplink$' -test.timeout 60s
+      - name: Kontrollér portspejling og isolation af analyseporten
+        run: |
+          sudo env BBHYPER_TEST_GUEST_MIRROR=1 "$RUNNER_TEMP/bbhyper-network-policy.test" \
+            -test.v -test.run '^TestNativeGuestPortMirror$' -test.timeout 60s
       - name: Kontrollér VLAN-trafik, isolation og genstart
         run: |
           sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 BBHYPER_TEST_NIC_MODELS=1 BBHYPER_TEST_MULTIPLE_NICS=1 BBHYPER_TEST_HOTPLUG=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \

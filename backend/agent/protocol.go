@@ -75,6 +75,7 @@ type Capabilities struct {
 	GuestLANUplink        bool                `json:"guestLANUplink,omitempty"`
 	DefaultLANVLAN        uint16              `json:"defaultLANVlan,omitempty"`
 	DefaultLANLinkUp      bool                `json:"defaultLANLinkUp,omitempty"`
+	PortMirroring         bool                `json:"portMirroring,omitempty"`
 	VXLANManagement       bool                `json:"vxlanManagement,omitempty"`
 	VXLANMonitoring       bool                `json:"vxlanMonitoring,omitempty"`
 	ISOMedia              []string            `json:"isoMedia,omitempty"`
@@ -405,6 +406,7 @@ func (s Snapshot) Validate() error {
 		(s.Capabilities.VXLANManagement && !s.Capabilities.PortGroupLifecycle) ||
 		(s.Capabilities.PortGroupLifecycle && !s.Capabilities.PortGroupManagement) ||
 		(s.Capabilities.SharedPortGroups && !s.Capabilities.PortGroupLifecycle) ||
+		(s.Capabilities.PortMirroring && !s.Capabilities.PortGroupManagement) ||
 		(s.Capabilities.GuestUplinkManagement && !s.Capabilities.PortGroupLifecycle) ||
 		(s.Capabilities.GuestLANUplink && !s.Capabilities.GuestUplinkManagement) ||
 		(s.Capabilities.PortGroupManagement && len(s.Capabilities.PortGroups) == 0) || len(s.Capabilities.PortGroups) > network.MaxVLAN ||

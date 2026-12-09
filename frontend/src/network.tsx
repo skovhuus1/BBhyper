@@ -6,14 +6,16 @@ import { errorText, type Language, type Translate } from "./i18n";
 import { NetworkOverview } from "./network-overview";
 import { ManagementGateway } from "./management-gateway";
 import { SharedPortGroups } from "./shared-port-groups";
+import { PortMirroring } from "./port-mirroring";
 import { VXLANConnections } from "./vxlan";
 
-export function GuestNetworks({ hosts, resources, canManage, canManageGateway, canReadMetrics, csrf, language, t, onQueued, recentJobs, initialHostID = "", onReturn }: {
+export function GuestNetworks({ hosts, resources, canManage, canManageGateway, canMirror, canReadMetrics, csrf, language, t, onQueued, recentJobs, initialHostID = "", onReturn }: {
   hosts: Host[];
   resources: Resource[];
   canReadMetrics: boolean;
   language: Language;
   canManage: boolean;
+  canMirror?: boolean;
   canManageGateway?: boolean;
   csrf?: string;
   t: Translate;
@@ -41,6 +43,7 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
     ...(host ? [{ id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs"), icon: "link" }] : []),
     ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups"), icon: "cluster" }] : []),
     ...(host ? [{ id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks"), icon: "host" }] : []),
+    ...(host && canMirror ? [{ id: "network-mirrors", label: t("Portspegling", "Port mirroring"), icon: "link" }] : []),
     { id: "network-links", label: t("VXLAN", "VXLAN"), icon: "link" },
     ...(host ? [{ id: "network-topology", label: t("Topologi", "Topology"), icon: "cluster" }] : []),
     ...(host && canManageGateway ? [{ id: "network-management", label: t("Management-gateway", "Management gateway"), icon: "host" }] : []),
@@ -215,6 +218,12 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
           <section className="surface">{hostPicker}</section>
           <GuestUplinks key={host.id} host={host} active={activeSection === "network-uplinks"}
             csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
+        </div>
+      </PageTabPanel>}
+      {host && canMirror && <PageTabPanel id="network-mirrors" active={activeSection}>
+        <div className="network-overview">
+          <section className="surface">{hostPicker}</section>
+          <PortMirroring key={host.id} host={host} resources={resources} active={activeSection === "network-mirrors"} csrf={csrf} t={t} />
         </div>
       </PageTabPanel>}
       <PageTabPanel id="network-links" active={activeSection}>

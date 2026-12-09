@@ -56,6 +56,8 @@ Værtsstatus og netværkssiden viser MAC-adressen for interfacet med den valgte 
 
 Som superadministrator kan du oprette en webkonto med brugernavn, en adgangskode på mindst otte tegn og en organisationsrolle. Vælg en konto for at skifte dens organisationsrolle eller deaktivere den. Deaktivering afslutter kontoens aktive websessioner. En genaktiveret konto skal logge ind på ny. Panelet registrerer ændringerne i revisionsloggen.
 
+Åbn **Roller → Opret rolle**, giv rollen et navn, og vælg rettighederne i listen. Tildel rollen fra brugerens kontodetaljer. Når du ændrer rollen, bruger API’et de nye rettigheder ved næste anmodning, også fra en aktiv session. En bruger med delegeret brugeradministration kan kun administrere konti og tildele roller inden for sine egne rettigheder. Standardroller administreres af BBHyper. Før du sletter en brugerdefineret rolle, skal den fjernes fra de konti, der bruger den.
+
 ### SSH i webpanelet
 
 OpenSSH starter på port 22 på en ny installation. Log ind med den lokale sudo-konto fra installationsguiden og kontrollér værtsnøglens fingeraftryk med `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` via den lokale konsol. Hver installation genererer sine egne værtsnøgler ved opstart. [Debians OpenSSH-manual](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html)
@@ -677,6 +679,8 @@ En registreret managementserver kan kalde værtsagentens interne `PUT /v1/filesy
 Vælg **Backup og gendannelse → Snapshotplaner → Gendan VM** ved den ønskede VM. Vælg en generation fra listen og indtast navnet på den nye VM. Listen viser bekræftede generationer, som værtsagenten stadig kan finde på kildedisken. Stop kilde-VM’en, vælg **Opdatér generationer** og klik **Gendan som ny VM**. Når opgaven er accepteret, kan du følge den i **Opgaver** med `tasks.read`. Du kan også vælge generationen igen på snapshotplanen og følge eller genoptage dens seneste gendannelse der.
 
 Du kan også åbne den enkelte VM og vælge **Snapshots**. Fanen viser VM’ens plan og de generationer, som værten stadig har. Vælg en generation for at se dato, id og tidligere gendannelser. Stop kilde-VM’en for at aktivere **Gendan som ny VM**. Planen kan oprettes eller redigeres i fanen med `backups.create`, når værten understøtter VM’en. Læseadgang kræver `backups.read`, og gendannelse kræver `backups.restore`.
+
+Vælg **Opret snapshot** i samme fane for at tage en generation med det samme. VM’en skal køre med QEMU Guest Agent og én lokal QCOW2-disk. Manuelle generationer har deres egen opbevaring og berøres ikke af snapshotplanens retention. Snapshots vises med placering på VM’ens systemdisk. Under **Backupplaceringer** kan du vælge et registreret backupmål og se VM’ens backuppunkter på det lokale eller eksterne lager.
 
 API-klienter med `backups.read` kan hente kildens tilstand, revisions-id og de tilgængelige generationer på `GET /api/v1/hosts/{vært}/snapshot-plans/{vm}/generations`. Opslaget kræver en værtsagent, der understøtter kataloget.
 

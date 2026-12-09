@@ -4,14 +4,15 @@ import { errorText, type Language, type Translate } from "./i18n";
 import { PageSummary } from "./page-summary";
 
 type Account = { id: string; username?: string; email?: string; roles: string[]; active: boolean; lastLogin?: string };
-type Role = { id: string; name: string; permissions: string[] };
-type Directory = { accounts: Account[]; roles: Role[]; total: number };
+type Role = { id: string; name: string; permissions: string[]; custom?: boolean; revision?: number };
+type Directory = { accounts: Account[]; roles: Role[]; total: number; assignablePermissions?: string[] };
 
 const pageSize = 25;
 const directoryPath = "/identity/users";
+const rolesPath = "/identity/roles";
 
-export default function Accounts({ self, canManage, csrf, language, t }: {
-  self?: string; canManage: boolean; csrf?: string; language: Language; t: Translate;
+export default function Accounts({ self, permissions: actorPermissions, csrf, language, t }: {
+  self?: string; permissions: string[]; csrf?: string; language: Language; t: Translate;
 }) {
   const [view, setView] = useState<"users" | "roles">("users");
   const [search, setSearch] = useState("");
@@ -27,12 +28,17 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
   const [create, setCreate] = useState(false);
   const [editRole, setEditRole] = useState(false);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [roleEditor, setRoleEditor] = useState<Role>();
+  const [confirmDeleteRole, setConfirmDeleteRole] = useState(false);
+  const canManage = actorPermissions.includes("users.manage");
+  const canManageRoles = actorPermissions.includes("roles.manage") && Boolean(csrf);
   const query = search.trim();
   const data = reading?.search === query && reading.offset === offset ? reading.directory : undefined;
   const roles = reading?.directory.roles ?? [];
   const selected = data?.accounts.find(account => account.id === selectedID);
   const selectedRole = roles.find(role => role.id === selectedRoleID) ?? roles[0];
   const canEdit = canManage && !!csrf && selected && self !== selected.id;
+  const assignableRoles = roles.filter(role => role.permissions.every(permission => actorPermissions.includes(permission)));
   const date = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
   useEffect(() => {
@@ -59,19 +65,48 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
     setMutationError(null);
   }
 
-  async function mutate(method: "POST" | "PATCH", path: string, input: object, message: string, onSuccess: () => void) {
-    if (!csrf || !canManage || busy) return;
+  async function mutate<T>(method: "POST" | "PATCH" | "DELETE", path: string, input: object, message: string,
+    onSuccess: (result: T) => void, allowed = canManage) {
+    if (!csrf || !allowed || busy) return;
     setBusy(true);
     setMutationError(null);
     setNotice("");
     try {
-      await api(path, method, input, csrf);
-      onSuccess();
+      onSuccess(await api<T>(path, method, input, csrf));
       setRevision(value => value + 1);
       setNotice(message);
     } catch (error) {
       setMutationError(error);
     } finally { setBusy(false); }
+  }
+
+  function openRoleEditor(role: Role = {id: "", name: "", permissions: []}) {
+    setRoleEditor(role);
+    setConfirmDeleteRole(false);
+    setMutationError(null);
+    setNotice("");
+  }
+
+  function saveCustomRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!roleEditor) return;
+    const form = new FormData(event.currentTarget);
+    const {id, revision} = roleEditor;
+    void mutate<Role>(id ? "PATCH" : "POST", id ? rolesPath + "/" + id : rolesPath,
+      {name: form.get("name"), permissions: form.getAll("permission"), revision},
+      t("Rollen er gemt.", "The role was saved."), role => {
+        setSelectedRoleID(role.id);
+        setRoleEditor(undefined);
+      }, canManageRoles);
+  }
+
+  function deleteCustomRole() {
+    if (!selectedRole?.custom) return;
+    void mutate("DELETE", rolesPath + "/" + selectedRole.id, {revision: selectedRole.revision},
+      t("Rollen er slettet.", "The role was deleted."), () => {
+        setSelectedRoleID("");
+        setConfirmDeleteRole(false);
+      }, canManageRoles);
   }
 
   function createAccount(event: FormEvent<HTMLFormElement>) {
@@ -110,8 +145,12 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
       <div><h1>{t("Brugere og rettigheder", "Users and permissions")}</h1>
         <p>{t("Lokale brugere, tildelte organisationsroller og adgang.", "Local users, assigned organization roles and access.")}</p></div>
       {canManage && csrf && view === "users" && <button className="primary" type="button" aria-expanded={create}
-        disabled={busy || !roles.length} onClick={() => { setCreate(!create); setMutationError(null); }}>
+        disabled={busy || !assignableRoles.length} onClick={() => { setCreate(!create); setMutationError(null); }}>
         {t("Opret bruger", "Create user")}
+      </button>}
+      {canManageRoles && view === "roles" && <button className="primary" type="button" aria-expanded={roleEditor?.id === ""}
+        disabled={busy || !reading?.directory.assignablePermissions?.length} onClick={() => openRoleEditor()}>
+        {t("Opret rolle", "Create role")}
       </button>}
     </header>
     <div className="platform-context media-context" role="group" aria-label={t("Adgangsvisninger", "Access views")}>
@@ -133,7 +172,7 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
           <label>{t("Adgangskode", "Password")}<input name="password" type="password" required minLength={8} maxLength={512} autoComplete="new-password" disabled={busy} /></label>
           <label>{t("Organisationsrolle", "Organization role")}<select name="roleId" required defaultValue="" disabled={busy}>
             <option value="" disabled>{t("Vælg en rolle", "Choose a role")}</option>
-            {roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+            {assignableRoles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
           </select></label>
           <div className="vm-heading-actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => setCreate(false)}>{t("Annullér", "Cancel")}</button>
@@ -184,7 +223,7 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
               {editRole ? <form className="update-controls" onSubmit={setRole}>
                 <label>{t("Organisationsrolle", "Organization role")}<select name="roleId" required disabled={busy} defaultValue={selected.roles.length === 1 ? selected.roles[0] : ""}>
                   <option value="" disabled>{t("Vælg en rolle", "Choose a role")}</option>
-                  {roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+                  {assignableRoles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
                 </select></label>
                 <button className="secondary" type="button" disabled={busy} onClick={() => setEditRole(false)}>{t("Annullér", "Cancel")}</button>
                 <button className="primary" type="submit" disabled={busy}>{t("Gem rolle", "Save role")}</button>
@@ -213,14 +252,64 @@ export default function Accounts({ self, canManage, csrf, language, t }: {
           <thead><tr><th scope="col">{t("Rolle", "Role")}</th><th scope="col">{t("Rettigheder", "Permissions")}</th></tr></thead>
           <tbody>{roles.map(role => <tr key={role.id} data-selected={selectedRole?.id === role.id}>
             <th scope="row"><button type="button" className="resource-link workspace-link" aria-pressed={selectedRole?.id === role.id}
-              onClick={() => setSelectedRoleID(role.id)}>{role.name}</button></th><td>{role.permissions.length}</td>
+              disabled={busy} onClick={() => {
+                setSelectedRoleID(role.id);
+                setRoleEditor(undefined);
+                setConfirmDeleteRole(false);
+                setMutationError(null);
+              }}>{role.name}</button></th><td>{role.permissions.length}</td>
           </tr>)}</tbody>
         </table></div>
       </section>
-      {selectedRole && <aside className="surface" aria-label={t("Rolledetaljer", "Role details")}>
+      {roleEditor && canManageRoles ? <aside className="surface" aria-label={t("Rediger rolle", "Edit role")}>
+        <header className="section-heading"><h2>{roleEditor.id ? t("Rediger rolle", "Edit role") : t("Opret rolle", "Create role")}</h2></header>
+        <RoleEditor key={roleEditor.id || "new"} role={roleEditor} catalog={reading?.directory.assignablePermissions ?? []}
+          t={t} busy={busy} submit={saveCustomRole} cancel={() => {
+            setRoleEditor(undefined);
+            setMutationError(null);
+            setRevision(value => value + 1);
+          }} />
+      </aside> : selectedRole && <aside className="surface" aria-label={t("Rolledetaljer", "Role details")}>
         <header className="section-heading"><h2>{selectedRole.name}</h2></header>
-        <ul className="account-permissions">{selectedRole.permissions.map(permission => <li key={permission}><code>{permission}</code></li>)}</ul>
+        {selectedRole.permissions.length > 0
+          ? <ul className="account-permissions">{selectedRole.permissions.map(permission => <li key={permission}><code>{permission}</code></li>)}</ul>
+          : <p className="empty">{t("Ingen rettigheder er valgt.", "No permissions are selected.")}</p>}
+        {canManageRoles && selectedRole.custom && <div className="account-actions">
+          {confirmDeleteRole ? <>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmDeleteRole(false)}>{t("Annullér", "Cancel")}</button>
+            <button type="button" className="secondary" disabled={busy} onClick={deleteCustomRole}>{t("Bekræft sletning af rollen", "Confirm role deletion")}</button>
+          </> : <>
+            <button type="button" className="secondary" disabled={busy} onClick={() => openRoleEditor(selectedRole)}>{t("Rediger rolle", "Edit role")}</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmDeleteRole(true)}>{t("Slet rolle", "Delete role")}</button>
+          </>}
+        </div>}
       </aside>}
     </div>}
   </>;
+}
+
+function RoleEditor({ role, catalog, busy, submit, cancel, t }: {
+  role: Role; catalog: string[]; busy: boolean; submit: (event: FormEvent<HTMLFormElement>) => void;
+  cancel: () => void; t: Translate;
+}) {
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  return <form className="fields role-editor" onSubmit={submit}>
+    <label>{t("Rollenavn", "Role name")}<input name="name" defaultValue={role.name} required maxLength={120} disabled={busy} /></label>
+    <label>{t("Find en rettighed", "Find a permission")}<input type="search" value={filter}
+      onChange={event => setFilter(event.currentTarget.value)} /></label>
+    <fieldset className="role-permissions" disabled={busy}>
+      <legend>{t("Rettigheder", "Permissions")}</legend>
+      {catalog.map(permission => <label key={permission} hidden={!permission.includes(query)}>
+        <input type="checkbox" name="permission" value={permission} defaultChecked={role.permissions.includes(permission)} />
+        <code>{permission}</code>
+      </label>)}
+      {query && !catalog.some(permission => permission.includes(query)) &&
+        <p className="empty">{t("Ingen rettigheder matcher søgningen.", "No permissions match the search.")}</p>}
+    </fieldset>
+    <div className="vm-heading-actions">
+      <button type="button" className="secondary" disabled={busy} onClick={cancel}>{t("Annullér", "Cancel")}</button>
+      <button type="submit" className="primary" disabled={busy}>{t("Gem rolle", "Save role")}</button>
+    </div>
+  </form>;
 }

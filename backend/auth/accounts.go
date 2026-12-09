@@ -35,12 +35,15 @@ type DirectoryRole struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
+	Custom      bool     `json:"custom,omitempty"`
+	Revision    int      `json:"revision,omitempty"`
 }
 
 type AccountDirectory struct {
-	Accounts []DirectoryAccount `json:"accounts"`
-	Roles    []DirectoryRole    `json:"roles"`
-	Total    int                `json:"total"`
+	Accounts              []DirectoryAccount `json:"accounts"`
+	Roles                 []DirectoryRole    `json:"roles"`
+	AssignablePermissions []string           `json:"assignablePermissions,omitempty"`
+	Total                 int                `json:"total"`
 }
 
 type CreateAccountInput struct {
@@ -88,16 +91,22 @@ func (s *Service) LocalAccounts(ctx context.Context, organization, filter string
 			return err
 		}
 		rows, err = tx.Query(ctx, `SELECT r.id,r.name,ARRAY(SELECT rp.permission_id
-			FROM role_permissions rp WHERE rp.role_id=r.id ORDER BY rp.permission_id) FROM roles r ORDER BY r.name`)
+			FROM role_permissions rp WHERE rp.role_id=r.id ORDER BY rp.permission_id),
+			r.organization_id IS NOT NULL,r.revision FROM roles r
+			WHERE r.organization_id IS NULL OR r.organization_id=$1 ORDER BY lower(r.name),r.id`, organization)
 		if err != nil {
 			return err
 		}
 		out.Roles, err = pgx.AppendRows(out.Roles, rows, func(row pgx.CollectableRow) (DirectoryRole, error) {
 			var role DirectoryRole
-			err := row.Scan(&role.ID, &role.Name, &role.Permissions)
+			err := row.Scan(&role.ID, &role.Name, &role.Permissions, &role.Custom, &role.Revision)
 			return role, err
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT ARRAY(SELECT id FROM permissions WHERE id<>$1 ORDER BY id)`, ManageRolesPermission).
+			Scan(&out.AssignablePermissions)
 	})
 	return out, err
 }
@@ -112,7 +121,7 @@ func (s *Service) CreateLocalAccount(ctx context.Context, actor User, input Crea
 		return "", ErrInput
 	}
 	var id string
-	err = s.withAccountAdministration(ctx, actor, func(tx pgx.Tx) error {
+	err = s.withAdministration(ctx, actor, ManageUsersPermission, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO users (organization_id,username,password_hash)
 			VALUES ($1,$2,$3) RETURNING id::text`, actor.OrganizationID, username, hash).Scan(&id); err != nil {
 			var pg *pgconn.PgError
@@ -121,7 +130,7 @@ func (s *Service) CreateLocalAccount(ctx context.Context, actor User, input Crea
 			}
 			return err
 		}
-		if err := replaceOrganizationRole(ctx, tx, actor.OrganizationID, id, input.RoleID); err != nil {
+		if err := replaceOrganizationRole(ctx, tx, actor, id, input.RoleID); err != nil {
 			return err
 		}
 		return accountAudit(ctx, tx, actor, id, "auth.user.create")
@@ -138,7 +147,7 @@ func (s *Service) ChangeLocalAccount(ctx context.Context, actor User, target str
 		return ErrAccountSelf
 	}
 
-	return s.withAccountAdministration(ctx, actor, func(tx pgx.Tx) error {
+	return s.withAdministration(ctx, actor, ManageUsersPermission, func(tx pgx.Tx) error {
 		var accountID string
 		err := tx.QueryRow(ctx, `SELECT id::text FROM users
 			WHERE id=$1 AND organization_id=$2 FOR UPDATE`, uuid, actor.OrganizationID).Scan(&accountID)
@@ -149,10 +158,13 @@ func (s *Service) ChangeLocalAccount(ctx context.Context, actor User, target str
 			return err
 		}
 		if input.RoleID != "" {
-			if err := replaceOrganizationRole(ctx, tx, actor.OrganizationID, accountID, input.RoleID); err != nil {
+			if err := replaceOrganizationRole(ctx, tx, actor, accountID, input.RoleID); err != nil {
 				return err
 			}
 			return accountAudit(ctx, tx, actor, accountID, "auth.user.role")
+		}
+		if err := requireDelegablePermissions(ctx, tx, actor, accountID, ""); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET disabled_at=CASE WHEN $2 THEN NULL
 			ELSE COALESCE(disabled_at,now()) END WHERE id=$1`, accountID, *input.Active); err != nil {
@@ -169,7 +181,7 @@ func (s *Service) ChangeLocalAccount(ctx context.Context, actor User, target str
 	})
 }
 
-func (s *Service) withAccountAdministration(ctx context.Context, actor User, mutate func(pgx.Tx) error) error {
+func (s *Service) withAdministration(ctx context.Context, actor User, permission string, mutate func(pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Serialize changes in each organization before rechecking the acting account.
 		var org string
@@ -180,7 +192,7 @@ func (s *Service) withAccountAdministration(ctx context.Context, actor User, mut
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN role_assignments ra ON ra.user_id=u.id
 			JOIN role_permissions rp ON rp.role_id=ra.role_id
 			WHERE u.id=$1 AND u.organization_id=$2 AND u.disabled_at IS NULL
-			AND ra.scope_kind='organization' AND ra.scope_id=$2 AND rp.permission_id=$3)`, actor.ID, org, ManageUsersPermission).Scan(&allowed); err != nil {
+			AND ra.scope_kind='organization' AND ra.scope_id=$2 AND rp.permission_id=$3)`, actor.ID, org, permission).Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {
@@ -190,13 +202,38 @@ func (s *Service) withAccountAdministration(ctx context.Context, actor User, mut
 	})
 }
 
-func replaceOrganizationRole(ctx context.Context, tx pgx.Tx, org, id, role string) error {
+func requireDelegablePermissions(ctx context.Context, tx pgx.Tx, actor User, target, role string) error {
+	var allowed bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+		SELECT rp.permission_id FROM role_permissions rp WHERE rp.role_id=$4 OR rp.role_id IN (
+			SELECT ra.role_id FROM role_assignments ra WHERE ra.user_id=$3::uuid
+			AND ra.scope_kind='organization' AND ra.scope_id=$2
+		)
+		EXCEPT
+		SELECT rp.permission_id FROM role_assignments ra JOIN role_permissions rp ON rp.role_id=ra.role_id
+		WHERE ra.user_id=$1 AND ra.scope_kind='organization' AND ra.scope_id=$2
+	)`, actor.ID, actor.OrganizationID, target, role).Scan(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrAccountDenied
+	}
+	return nil
+}
+
+func replaceOrganizationRole(ctx context.Context, tx pgx.Tx, actor User, id, role string) error {
+	org := actor.OrganizationID
 	var valid bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM roles WHERE id=$1)", role).Scan(&valid); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM roles WHERE id=$1 AND (organization_id IS NULL OR organization_id=$2))",
+		role, org).Scan(&valid); err != nil {
 		return err
 	}
 	if !valid {
 		return ErrInput
+	}
+	if err := requireDelegablePermissions(ctx, tx, actor, id, role); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM role_assignments
 		WHERE user_id=$1 AND scope_kind='organization' AND scope_id=$2 AND role_id<>$3`, id, org, role); err != nil {

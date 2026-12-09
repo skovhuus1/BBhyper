@@ -1185,6 +1185,7 @@ Automatiske snapshots med retention.
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
 - Verifikationsbevis — Chromium viste VM’ens bevarede snapshotgenerationer på dansk desktop og engelsk mobil mod et simuleret API. Prøven bevarede valget ved genopslag, viste kravet om en stoppet kilde og sendte den valgte generation og dens bekræftede kilderevision. En rolle med læseadgang kunne se generationen uden skrivehandlinger.
+- Verifikationsbevis — PostgreSQL-prøven på buildbærbaren kontrollerede genbrug af opgave-id, rettigheder og separat opbevaring for manuelle snapshots. Chromium prøvede oprettelse fra VM-fanen og viste placeringen af lokale snapshots og eksterne backuppunkter mod et simuleret API.
 - Verifikationsbevis — TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.
 - Verifikationsbevis — Prøven kontrollerede, at kold backup og VMDK-eksport fortsat kopierer den aktive diskvisning, mens det interne snapshot bevares.
 - Verifikationsbevis — På buildbærbaren tog en installeret BBHyper-vært med den ændrede compute-binær snapshotet fra den dokumenterede værtskommando. Samme UUID blev genbrugt, og offline-aflæsning bekræftede forskellen mellem snapshot og aktiv disk.
@@ -1631,13 +1632,15 @@ OpenID Connect, TOTP og WebAuthn.
 Granulære adgangsrettigheder.
 
 - Implementering — In development
-- Test — Afgrænset adgangs- og sessionstest bestået.
+- Test — Adgangstest for organisationsroller og tilbagekaldelse i aktive sessioner bestået.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Organisationer, ressourcetræ og versioneret rettighedsmodel
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/83)
 - Verifikationsbevis — CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.
 - Verifikationsbevis — TestLocalAccountDirectory afprøvede brugeroprettelse, rolleændring, organisationsadskillelse, CSRF, revisionslog og tilbagekaldelse af sessioner i PostgreSQL på buildmaskinen.
+- Verifikationsbevis — En brugerdefineret rolle gav adgang til netværks-API’et. Efter at administratoren fjernede rettigheden, afviste API’et den samme aktive session med HTTP 403. Prøven afviste ændring på tværs af organisationer, tildeling af en privilegeret rolle uden tilsvarende rettigheder, forældet revision og sletning af en tildelt rolle.
+- Verifikationsbevis — Chromium oprettede, ændrede og slettede en brugerdefineret rolle på dansk desktop og engelsk mobil mod simuleret management. En læser kunne åbne rolleafsnittet uden skrivehandlinger.
 
 **Acceptkriterier**
 

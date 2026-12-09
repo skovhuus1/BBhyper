@@ -76,7 +76,7 @@ func (s *Service) startFilesystemSnapshotPlan(ctx context.Context) (bool, error)
 		if next.IsZero() {
 			return pauseFilesystemSnapshotPlan(ctx, tx, input.PlanID, "invalid_snapshot_plan")
 		}
-		jobID, outcome, err := queueFilesystemSnapshot(ctx, tx, actor, host, input)
+		jobID, outcome, err := queueFilesystemSnapshot(ctx, tx, actor, host, compute.NewID(), input)
 		if err != nil {
 			return err
 		}
@@ -99,11 +99,12 @@ func pauseFilesystemSnapshotPlan(ctx context.Context, tx pgx.Tx, id, reason stri
 	return err
 }
 
-func queueFilesystemSnapshot(ctx context.Context, tx pgx.Tx, actor auth.User, host string, input compute.FilesystemSnapshotRequest) (string, string, error) {
+func queueFilesystemSnapshot(ctx context.Context, tx pgx.Tx, actor auth.User, host, id string, input compute.FilesystemSnapshotRequest) (string, string, error) {
 	var available, observed, guestAgent, localDisk, running bool
 	err := tx.QueryRow(ctx, `SELECT h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshots":true}',r.observation_valid,
 		COALESCE(r.observed_state @> '{"guestAgentEnabled":true}',false),
-		COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='',
+		COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='' AND
+			COALESCE(r.observed_state->'dataDisks','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb),
 		COALESCE(r.observed_state->>'status'='running' AND NOT (r.observed_state @> '{"paused":true}'),false),
 		COALESCE(r.observed_state->>'configurationRevision','')
 		FROM host_connections h JOIN host_resources r ON r.host_id=h.id
@@ -124,7 +125,6 @@ func queueFilesystemSnapshot(ctx context.Context, tx pgx.Tx, actor auth.User, ho
 	if !running {
 		return "", "snapshot_vm_waiting", nil
 	}
-	id := compute.NewID()
 	err = pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
 		_, err := enqueueVMChange(ctx, savepoint, actor, host, id, input.VMID, FilesystemSnapshot, input)
 		return err

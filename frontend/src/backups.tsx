@@ -1,6 +1,6 @@
 import { PageSections, PageSummary } from "./page-summary";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupFilePreparationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotRestoreJob, type Resource, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupFilePreparationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotJob, type FilesystemSnapshotRestoreJob, type Resource, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { stateText } from "./vms";
 import { RepositorySetup, type RemoteBackupKind } from "./backup-repository-setup";
@@ -1220,6 +1220,10 @@ function SnapshotPlans({ host, canManage, canRestore, csrf, revision, date, open
     </div>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {sources?.failure !== undefined && <p className="error" role="alert">{errorText(sources.failure, t)}</p>}
+    {canManage && host.snapshotsAvailable && sources?.data?.length === 0 && <p className="empty">
+      {t("Ingen VM’er kan planlægges. Kontroller, at VM’en har QEMU Guest Agent og én lokal QCOW2-disk.",
+        "No eligible VMs. Check that the VM has QEMU Guest Agent and one local QCOW2 disk.")}
+    </p>}
     {resumeError !== null && <p className="error" role="alert">{errorText(resumeError, t)}</p>}
     {!plans && failure === null && <p className="empty" role="status">{t("Henter snapshotplaner…", "Loading snapshot schedules…")}</p>}
     {plans?.length === 0 && <p className="empty">{t("Ingen registrerede snapshotplaner.", "No snapshot schedules registered.")}</p>}
@@ -1263,7 +1267,7 @@ function SnapshotPlans({ host, canManage, canRestore, csrf, revision, date, open
         setSelectedID("");
         setUpdates(value => value + 1);
       }} />}
-    {restoring && <SnapshotRestoreForm key={restoring.id} hostID={host.id} plan={restoring} csrf={csrf}
+    {restoring && <SnapshotRestoreForm key={restoring.id} hostID={host.id} vmId={restoring.vmId} vmName={restoring.vmName} csrf={csrf}
       date={date} t={t} openJob={openJob} onClose={() => setRestoring(undefined)} />}
   </section>;
 }
@@ -1274,18 +1278,20 @@ export function VMSnapshotWorkspace({ vm, language, t, scheduleCSRF, restoreCSRF
 }) {
   const [updates, setUpdates] = useState(0);
   const [editor, setEditor] = useState<SnapshotPlanTarget>();
+  const [snapshotRevision, setSnapshotRevision] = useState(0);
   const path = "/hosts/" + vm.hostId + "/snapshot-plans";
   const { jobs: plans, setJobs: setPlans, failure } = useBackupHistory<SnapshotPlan>(path, updates);
   const plan = plans?.find(item => item.vmId === vm.externalId);
   const lastJobId = plan?.lastJobId;
-  const sources = useBackupRead<PlanVM[]>(scheduleCSRF && plans && !plan ? "/hosts/" + vm.hostId + "/snapshot-sources" : "", updates);
+  const sources = useBackupRead<PlanVM[]>(scheduleCSRF ? "/hosts/" + vm.hostId + "/snapshot-sources" : "", updates);
+  const eligible = sources?.data?.some(item => item.id === vm.externalId) ?? false;
   const date = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
   return <div className="vm-snapshot-workspace">
     <section className="surface" aria-label={t("Snapshotplan", "Snapshot schedule")}>
       <header className="section-heading">
         <h3>{t("Snapshotplan", "Snapshot schedule")}</h3>
-        {scheduleCSRF && !editor && (plan || sources?.data?.some(item => item.id === vm.externalId)) &&
+        {scheduleCSRF && !editor && (plan || eligible) &&
           <button type="button" className="secondary" disabled={failure !== null}
             onClick={() => setEditor({ vmId: vm.externalId, name: vm.name, existing: plan })}>
             {plan ? t("Redigér plan", "Edit schedule") : t("Opret snapshotplan", "Create snapshot schedule")}
@@ -1295,6 +1301,14 @@ export function VMSnapshotWorkspace({ vm, language, t, scheduleCSRF, restoreCSRF
       {sources?.failure !== undefined && <p className="error" role="alert">{errorText(sources.failure, t)}</p>}
       {!plans && failure === null && <p className="empty" role="status">{t("Henter snapshotplan…", "Loading snapshot schedule…")}</p>}
       {plans && !plan && !editor && <p className="empty">{t("Denne VM har ingen snapshotplan.", "This VM has no snapshot schedule.")}</p>}
+      {scheduleCSRF && sources?.data && !eligible && <p className="empty">
+        {!vm.guestAgentEnabled ? t("Aktivér QEMU Guest Agent under Indstillinger, og start agenten i gæsten.",
+          "Enable QEMU Guest Agent under Settings and start it inside the guest.") :
+          vm.systemDiskZfsPoolGuid || vm.dataDisks?.length ? t("Snapshotplaner kræver én lokal QCOW2-disk.",
+            "Snapshot schedules require one local QCOW2 disk.") :
+            t("Værten rapporterer endnu ingen snapshotunderstøttelse for denne VM.",
+              "The host has not reported snapshot support for this VM yet.")}
+      </p>}
       {plan && !editor && <dl className="properties snapshot-plan-facts">
         <dt>{t("Tidsplan", "Schedule")}</dt><dd><code>{plan.cron}</code> UTC</dd>
         <dt>{t("Bevares", "Retained")}</dt><dd>{plan.keep}</dd>
@@ -1312,23 +1326,130 @@ export function VMSnapshotWorkspace({ vm, language, t, scheduleCSRF, restoreCSRF
           setEditor(undefined);
         }} />}
     </section>
-    {plan && <SnapshotRestoreForm key={plan.id} hostID={vm.hostId} plan={plan} csrf={restoreCSRF}
-      date={date} t={t} openJob={openJob} workspace />}
+    <SnapshotRestoreForm key={vm.externalId} hostID={vm.hostId} vmId={vm.externalId} vmName={vm.name} csrf={restoreCSRF}
+      date={date} t={t} openJob={openJob} workspace snapshotRevision={snapshotRevision}
+      captureAction={scheduleCSRF && <ManualSnapshot vm={vm} t={t} csrf={scheduleCSRF} eligible={eligible}
+        onCompleted={() => setSnapshotRevision(value => value + 1)} openJob={openJob} />} />
+    <VMSnapshotBackupLocations key={vm.hostId + "/" + vm.externalId} vm={vm} date={date} t={t} />
+  </div>;
+}
+
+function VMSnapshotBackupLocations({ vm, date, t }: {vm: Resource; date: Intl.DateTimeFormat; t: Translate}) {
+  const [open, setOpen] = useState(false);
+  const [repositoryID, setRepositoryID] = useState("");
+  const [offset, setOffset] = useState(0);
+  const base = "/hosts/" + encodeURIComponent(vm.hostId) + "/backup-repositories";
+  const result = useBackupRead<Catalog>(open ? base : "", 0);
+  const repositories = result?.data?.repositories ?? [];
+  const selected = repositories.find(repository => repository.id === repositoryID);
+  const points = useBackupRead<Catalog>(open && selected?.available ? base + "/" +
+    encodeURIComponent(selected.id) + "/points?offset=" + offset : "", 0);
+  const matches = points?.data?.points?.filter(point => point.vmId === vm.externalId) ?? [];
+  const location = (repository: Repository) => repository.kind ? t("Eksternt backupmål", "Remote backup repository") :
+    repository.externalDrive ? t("Ekstern disk", "External disk") : t("Lokalt backupmål", "Local backup repository");
+
+  return <details className="surface" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="section-heading">{t("Backupplaceringer", "Backup locations")}</summary>
+    {open && <div className="vm-workspace-panel-body">
+      {!result && <p role="status">{t("Henter backupmål…", "Loading backup repositories…")}</p>}
+      {result?.failure != null && <p className="error" role="alert">{errorText(result.failure, t)}</p>}
+      {repositories.length > 0 && <label>{t("Backupmål", "Backup repository")}
+        <select value={selected?.id ?? ""} onChange={event => { setRepositoryID(event.target.value); setOffset(0); }}>
+          <option value="">{t("Vælg backupmål", "Choose a backup repository")}</option>
+          {repositories.map(repository => <option key={repository.id} value={repository.id}>
+            {repository.name} · {location(repository)}
+          </option>)}
+        </select>
+      </label>}
+      {result?.data && repositories.length === 0 && <p>{t("Værten har ingen registrerede backupmål.", "The host has no registered backup repositories.")}</p>}
+      {selected && !selected.available && <p>{t("Backupmålet er utilgængeligt.", "The backup repository is unavailable.")}</p>}
+      {selected?.available && !points && <p role="status">{t("Henter backuppunkter…", "Loading backup points…")}</p>}
+      {points?.failure != null && <p className="error" role="alert">{errorText(points.failure, t)}</p>}
+      {points?.data && selected && <>
+        {matches.length > 0 ? <ul>
+          {matches.map(point => <li key={point.id}>
+            {point.createdAt ? date.format(new Date(point.createdAt)) : point.id} · {location(selected)}
+          </li>)}
+        </ul> : <p>{t("Ingen backuppunkter for denne VM på siden.", "No backup points for this VM on this page.")}</p>}
+        <Pagination offset={offset} next={points.data.nextOffset} onOffset={setOffset} t={t} />
+      </>}
+    </div>}
+  </details>;
+}
+
+function ManualSnapshot({ vm, csrf, eligible, t, openJob, onCompleted }: {
+  vm: Resource; csrf: string; eligible: boolean; t: Translate;
+  openJob?: (id: string) => void; onCompleted: () => void;
+}) {
+  const attempt = useRef<string>(undefined);
+  const [job, setJob] = useState<FilesystemSnapshotJob>();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const active = job?.status === "queued" || job?.status === "running" || job?.status === "retrying";
+  const complete = useRef(onCompleted);
+  complete.current = onCompleted;
+  const canPoll = !!openJob;
+
+  useEffect(() => {
+    if (!active || !job?.id || !canPoll) return;
+    const id = job.id;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const current = await api<FilesystemSnapshotJob>("/jobs/" + encodeURIComponent(id), "GET", undefined, undefined, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setJob(current);
+        if (current.status === "completed") complete.current();
+        if (current.status === "queued" || current.status === "running" || current.status === "retrying") timer = setTimeout(read, 3200);
+      } catch {
+        if (!controller.signal.aborted) timer = setTimeout(read, 6000);
+      }
+    }
+    timer = setTimeout(read, 1300);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [active, job?.id, canPoll]);
+
+  async function create() {
+    if (busy || (active && canPoll) || !eligible || vm.status !== "running" || vm.paused) return;
+    const id = attempt.current ?? crypto.randomUUID();
+    attempt.current = id;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const current = await api<FilesystemSnapshotJob>("/hosts/" + encodeURIComponent(vm.hostId) +
+        "/vms/" + encodeURIComponent(vm.externalId) + "/snapshots", "POST", { id }, csrf);
+      attempt.current = undefined;
+      setJob(current);
+      if (current.status === "completed") complete.current();
+    } catch (error) {
+      setFailure(error);
+    } finally { setBusy(false); }
+  }
+
+  return <div className="snapshot-capture">
+    <button className="primary" type="button" disabled={busy || (active && canPoll) || !eligible || vm.status !== "running" || vm.paused}
+      onClick={() => void create()}>{busy ? t("Bestiller…", "Submitting…") : t("Opret snapshot", "Create snapshot")}</button>
+    {job && <span className="status" role="status" data-state={job.status}>{stateText(job.status, t)}</span>}
+    {job && openJob && <button className="workspace-link" type="button" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
+    {failure != null && <span className="error" role="alert">{errorText(failure, t)}</span>}
+    {job?.errorCode && <span className="error" role="alert">{errorText(new RequestError(409, job.errorCode), t)}</span>}
   </div>;
 }
 
 type SnapshotGenerations = {
   sourceRevision: string; sourceState: string; restoreCapable: boolean;
-  generations: { id: string; name: string; finishedAt: string }[];
+  generations: { id: string; name: string; finishedAt: string; location?: "local"; manual?: boolean }[];
 };
 
-function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose, workspace }: {
-  hostID: string; plan: SnapshotPlan; csrf?: string; date: Intl.DateTimeFormat; t: Translate;
-  openJob?: (id: string) => void; onClose?: () => void; workspace?: boolean;
+function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onClose, workspace, snapshotRevision = 0, captureAction }: {
+  hostID: string; vmId: string; vmName?: string; csrf?: string; date: Intl.DateTimeFormat; t: Translate;
+  openJob?: (id: string) => void; onClose?: () => void; workspace?: boolean; snapshotRevision?: number; captureAction?: ReactNode;
 }) {
   const base = "/hosts/" + hostID;
   const [revision, setRevision] = useState(0);
-  const reading = useBackupRead<SnapshotGenerations>(base + "/snapshot-plans/" + plan.vmId + "/generations", revision);
+  const reading = useBackupRead<SnapshotGenerations>(base + (workspace ? "/vms/" + vmId + "/snapshots" :
+    "/snapshot-plans/" + vmId + "/generations"), revision + snapshotRevision, true);
   const catalog = reading?.data;
   const [generationID, setGeneration] = useState("");
   const [name, setName] = useState("");
@@ -1388,6 +1509,7 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose, wo
         {t("Opdatér generationer", "Refresh generations")}
       </button>
     </header>
+    {captureAction}
     {reading?.failure !== undefined && <p className="error" role="alert">{errorText(reading.failure, t)}</p>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {!reading && <p className="empty" role="status">{t("Henter generationer fra værten…", "Loading generations from the host…")}</p>}
@@ -1397,7 +1519,9 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose, wo
         {catalog.generations.map(item => <li key={item.id}>
           <button type="button" className="snapshot-generation" aria-pressed={generation?.id === item.id}
             disabled={busy || Boolean(accepted)} onClick={() => { setGeneration(item.id); setFailure(null); }}>
-            <strong>{item.name}</strong><time dateTime={item.finishedAt}>{date.format(new Date(item.finishedAt))}</time>
+            <strong>{item.manual ? t("Manuelt snapshot", "Manual snapshot") : item.name}</strong>
+            <time dateTime={item.finishedAt}>{date.format(new Date(item.finishedAt))}</time>
+            {item.location === "local" && <span>{t("Lokalt på værten", "Local to the host")}</span>}
           </button>
         </li>)}
       </ol>
@@ -1406,6 +1530,7 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose, wo
           <h4>{generation.name}</h4>
           <dl className="properties">
             <dt>{t("Oprettet", "Created")}</dt><dd><time dateTime={generation.finishedAt}>{date.format(new Date(generation.finishedAt))}</time></dd>
+            {generation.location === "local" && <><dt>{t("Placering", "Location")}</dt><dd>{t("På VM’ens systemdisk", "On the VM system disk")}</dd></>}
             <dt>{t("Generation", "Generation")}</dt><dd className="mono">{generation.id}</dd>
           </dl>
           {csrf && !accepted && <>
@@ -1423,7 +1548,7 @@ function SnapshotRestoreForm({ hostID, plan, csrf, date, t, openJob, onClose, wo
 
   return <section className="snapshot-restore" aria-label={t("Gendan VM fra snapshot", "Restore VM from snapshot")}>
     <header className="section-heading"><h3>{t("Gendan VM fra snapshot", "Restore VM from snapshot")}</h3>
-      <span>{plan.vmName || plan.vmId}</span>
+      <span>{vmName || vmId}</span>
     </header>
     {reading?.failure !== undefined && !accepted && <p className="error" role="alert">{errorText(reading.failure, t)}</p>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}

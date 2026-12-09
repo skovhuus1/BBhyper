@@ -218,6 +218,40 @@ func TestLocalAccountDirectory(t *testing.T) {
 		if row.ID == second.Entries[0].ID {
 			t.Fatal("the same audit event occurred on both pages")
 		}
+
+		const rolesPath = "/api/v1/identity/roles"
+		roleInput := auth.SaveCustomRoleInput{Name: "Delegated network", Permissions: []string{"users.manage", "network.mirrors.manage"}}
+		call(http.MethodPost, rolesPath, auditToken, roleInput, true, http.StatusForbidden)
+		call(http.MethodPost, rolesPath, adminToken, roleInput, false, http.StatusForbidden)
+		call(http.MethodPost, rolesPath, adminToken, auth.SaveCustomRoleInput{
+			Name: "Elevation", Permissions: []string{auth.ManageRolesPermission},
+		}, true, http.StatusBadRequest)
+		var custom auth.DirectoryRole
+		must(json.Unmarshal(call(http.MethodPost, rolesPath, adminToken, roleInput, true, http.StatusCreated), &custom))
+		if !custom.Custom || custom.Revision != 1 || len(custom.Permissions) != 2 {
+			t.Fatalf("invalid custom role: %+v", custom)
+		}
+		call(http.MethodPost, rolesPath, adminToken, roleInput, true, http.StatusConflict)
+		roleIDPath := rolesPath + "/" + custom.ID
+		revisionInput := map[string]int{"revision": custom.Revision}
+		call(http.MethodDelete, roleIDPath, foreignToken, revisionInput, true, http.StatusNotFound)
+		call(http.MethodPatch, directory+"/"+foreign, adminToken, auth.ChangeAccountInput{RoleID: custom.ID}, true, http.StatusNotFound)
+		call(http.MethodPatch, path, adminToken, auth.ChangeAccountInput{RoleID: custom.ID}, true, http.StatusNoContent)
+		memberSession, err := authentication.Login(ctx, newUsername, password)
+		must(err)
+		call(http.MethodGet, mirrors, memberSession, nil, false, http.StatusBadRequest)
+		call(http.MethodDelete, roleIDPath, adminToken, revisionInput, true, http.StatusConflict)
+		call(http.MethodPost, directory, memberSession, auth.CreateAccountInput{
+			Username: "escalation-" + admin[:8], Password: password, RoleID: "super-admin",
+		}, true, http.StatusForbidden)
+		call(http.MethodPatch, directory+"/"+admin, memberSession, disable, true, http.StatusForbidden)
+		roleInput.Permissions = []string{}
+		roleInput.Revision = custom.Revision
+		must(json.Unmarshal(call(http.MethodPatch, roleIDPath, adminToken, roleInput, true, http.StatusOK), &custom))
+		call(http.MethodPatch, roleIDPath, adminToken, roleInput, true, http.StatusConflict)
+		call(http.MethodGet, mirrors, memberSession, nil, false, http.StatusForbidden)
+		call(http.MethodPatch, path, adminToken, auth.ChangeAccountInput{RoleID: "read-only"}, true, http.StatusNoContent)
+		call(http.MethodDelete, roleIDPath, adminToken, map[string]int{"revision": custom.Revision}, true, http.StatusNoContent)
 	}
 	if result := readAudit("?before="+first.Next, foreignToken); len(result.Entries) != 0 {
 		t.Fatal("the audit cursor exposed entries to another organization")

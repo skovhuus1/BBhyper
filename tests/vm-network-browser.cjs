@@ -78,6 +78,7 @@ async function check(browser, language, width, internetSharing = false) {
   let snapshotReadFailure = true;
   let snapshotRestore;
   const directoryPath = "/api/v1/identity/users";
+  const customRolePath = "/api/v1/identity/roles";
   const directoryRoles = [
     { id: "super-admin", name: "Super Administrator", permissions: ["users.read", "users.manage"] },
     { id: "auditor", name: "Auditor", permissions: ["users.read"] },
@@ -104,10 +105,11 @@ async function check(browser, language, width, internetSharing = false) {
   let visibleJobs = [];
   let longInventory = false;
   const snapshotBase = "/api/v1/hosts/host/snapshot-plans";
+  const vmSnapshotPath = "/api/v1/hosts/host/vms/" + vm.externalId + "/snapshots";
   const revisionForSnapshot = gen("f");
   const snapshots = [
-    { id: "446dd06b-a9e1-4d0b-a4f3-a8260231dcdc", name: "Latest generation", finishedAt: "2026-11-29T11:00:00Z" },
-    { id: "5a3f8977-cf33-43f4-96be-c437866fa41a", name: "Retained generation", finishedAt: "2026-11-29T10:00:00Z" },
+    { id: "446dd06b-a9e1-4d0b-a4f3-a8260231dcdc", name: "Latest generation", finishedAt: "2026-11-29T11:00:00Z", location: "local" },
+    { id: "5a3f8977-cf33-43f4-96be-c437866fa41a", name: "Retained generation", finishedAt: "2026-11-29T10:00:00Z", location: "local" },
   ];
   const wizardJobID = "619ee7b5-48a5-40c5-b084-0b59b4db3cae";
   const recoveryRequests = [];
@@ -125,7 +127,7 @@ async function check(browser, language, width, internetSharing = false) {
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read", "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
-          ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage"] : []),
+          ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage", "roles.manage"] : []),
           ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify", "backups.repositories.manage"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
       if (pathname === "/api/v1/alerts/inbox") return reply({
         alerts: inbox, total: inbox.length, critical: inbox.filter(item => item.severity === "critical").length,
@@ -185,7 +187,29 @@ async function check(browser, language, width, internetSharing = false) {
         assert.ok(directoryAccess);
         const search = new URL(request.url()).searchParams.get("search");
         const accounts = directoryAccounts.filter(account => account.username.includes(search ?? ""));
-        return reply({ accounts, roles: directoryRoles, total: accounts.length });
+        return reply({ accounts, roles: directoryRoles, total: accounts.length, assignablePermissions: ["inventory.read", "users.read"] });
+      }
+      if (pathname === customRolePath || pathname === customRolePath + "/custom-role") {
+        assert.equal(directoryAccess, "manage");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const input = request.postDataJSON();
+        if (request.method() === "POST") {
+          assert.deepEqual(input, { name: "Lab inventory", permissions: ["inventory.read"] });
+          const createdRole = { ...input, custom: true, id: "custom-role", revision: 1 };
+          directoryRoles.push(createdRole);
+          return reply(createdRole, 201);
+        }
+        const index = directoryRoles.findIndex(role => role.id === "custom-role");
+        assert.ok(index >= 0);
+        if (request.method() === "PATCH") {
+          assert.deepEqual(input, { name: "Lab inventory", permissions: [], revision: 1 });
+          directoryRoles[index] = { ...directoryRoles[index], ...input, revision: 2 };
+          return reply(directoryRoles[index]);
+        }
+        assert.equal(request.method(), "DELETE");
+        assert.deepEqual(input, { revision: 2 });
+        directoryRoles.splice(index, 1);
+        return route.fulfill({ status: 204 });
       }
       if (pathname === directoryPath || pathname.startsWith(directoryPath + "/")) {
         assert.equal(directoryAccess, "manage");
@@ -487,7 +511,7 @@ async function check(browser, language, width, internetSharing = false) {
       if (pathname === pointPath + "/test-results") return reply({ reports: [] });
       if (pathname === snapshotBase) return reply([{ id: gen("5"), vmId: vm.externalId, vmName: vm.name,
         revision: gen("8"), enabled: true, cron: "0 2 * * *", keep: 2, nextRunAt: "2026-11-30T02:00:00Z" }]);
-      if (pathname === snapshotBase + "/" + vm.externalId + "/generations") {
+      if (pathname === vmSnapshotPath && request.method() === "GET") {
         if (snapshotReadFailure) {
           snapshotReadFailure = false;
           return reply({ error: { code: "snapshot_restore_unavailable" } }, 409);
@@ -1221,6 +1245,7 @@ async function check(browser, language, width, internetSharing = false) {
     await refreshGenerations.press("Enter");
     const selectedGeneration = generations.getByRole("button", { name: /Retained generation/ });
     await selectedGeneration.press("Enter");
+    await selectedGeneration.getByText(t("Lokalt på værten", "Local to the host"), { exact: true }).waitFor();
     await generations.getByText(t("Stop kilde-VM’en før gendannelse.", "Stop the source VM before restoring."), {exact: true}).waitFor();
     assert.equal(await restoreSnapshot.count(), 0);
     snapshotSourceState = "stopped";
@@ -1313,6 +1338,24 @@ async function check(browser, language, width, internetSharing = false) {
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/brugere-" + width + ".jpeg", type: "jpeg", quality: 81});
     }
+    await page.getByRole("button", { name: t("Roller", "Roles"), exact: true }).click();
+    const createRole = page.getByRole("button", { name: t("Opret rolle", "Create role"), exact: true });
+    await createRole.click();
+    const roleEditor = page.getByRole("complementary", { name: t("Rediger rolle", "Edit role") });
+    await roleEditor.getByLabel(t("Rollenavn", "Role name")).fill("Lab inventory");
+    const readInventory = roleEditor.getByRole("checkbox", { name: "inventory.read", exact: true });
+    await readInventory.check();
+    await roleEditor.getByRole("button", { name: t("Gem rolle", "Save role") }).click();
+    await page.getByRole("button", { name: "Lab inventory", exact: true }).click();
+    const roleDetails = page.getByRole("complementary", { name: t("Rolledetaljer", "Role details") });
+    await roleDetails.getByText("inventory.read", {exact: true}).waitFor();
+    await roleDetails.getByRole("button", { name: t("Rediger rolle", "Edit role") }).click();
+    await readInventory.uncheck();
+    await roleEditor.getByRole("button", { name: t("Gem rolle", "Save role") }).click();
+    await roleDetails.getByText(t("Ingen rettigheder er valgt.", "No permissions are selected.")).waitFor();
+    await roleDetails.getByRole("button", { name: t("Slet rolle", "Delete role"), exact: true }).click();
+    await roleDetails.getByRole("button", { name: t("Bekræft sletning af rollen", "Confirm role deletion") }).click();
+    await page.getByRole("button", { name: "Lab inventory", exact: true }).waitFor({ state: "detached" });
     directoryAccess = "read";
     await page.reload();
     await openNavigation(accountNav, t("Administration", "Administration"));
@@ -1320,6 +1363,7 @@ async function check(browser, language, width, internetSharing = false) {
     assert.equal(await createUser.count(), 0);
     assert.equal(await details.getByRole("button", { name: t("Skift rolle", "Change role") }).count(), 0);
     await page.getByRole("button", { name: t("Roller", "Roles"), exact: true }).click();
+    assert.equal(await createRole.count(), 0);
     await page.getByRole("button", { name: "Auditor", exact: true }).click();
     await page.getByRole("complementary", { name: t("Rolledetaljer", "Role details") }).getByText("users.read", {exact: true}).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
@@ -1364,7 +1408,7 @@ async function check(browser, language, width, internetSharing = false) {
       assert.equal(await analyzer.getByRole("option", { name: /Traffic source/ }).count(), 0);
       await analyzer.selectOption(mirrorAnalyzer.externalId + "/2");
       await mirror.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).press("Enter");
-      await mirror.getByText("Traffic analyzer · VIF #2 · VLAN 42", { exact: true }).waitFor();
+      await mirror.locator("dd").getByText("Traffic analyzer · VIF #2 · VLAN 42", { exact: true }).waitFor();
       await mirror.getByRole("button", { name: t("Start spejling", "Start mirror"), exact: true }).press("Enter");
       const mirrorRow = mirror.getByRole("row").filter({ hasText: "Traffic analyzer · VIF #2" });
       await mirrorRow.waitFor();

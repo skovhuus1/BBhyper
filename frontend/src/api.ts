@@ -1260,18 +1260,6 @@ export interface MultipathPathJob extends JobBase {
 export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | SharedPortGroupJob | GuestUplinkJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupDiskRestoreJob | BackupFilePreparationJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
-export interface Feature {
-  id: string;
-  name: string;
-  requirement: string;
-  status: string;
-  testStatus: string;
-  dependencies: string[];
-  compatibility: string;
-  acceptanceCriteria: string[];
-  deliveryTrack: string;
-}
-
 export interface RecoveryDisk {
   vmId: string;
   diskId?: string;

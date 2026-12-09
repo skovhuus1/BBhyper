@@ -658,7 +658,13 @@ export function errorText(error: unknown, t: Translate) {
     case "local_account_conflict": return t("Brugernavnet findes allerede.", "The username already exists.");
     case "local_account_not_found": return t("Brugeren blev ikke fundet.", "The user was not found.");
     case "local_account_self": return t("Du kan ikke ændre din egen rolle eller deaktivere din konto her.", "You cannot change your own role or disable your account here.");
-    case "local_account_denied": return t("Du har ikke adgang til at ændre brugere.", "You do not have permission to change users.");
+    case "local_account_denied": return t("Du kan kun administrere brugere og roller med rettigheder, du selv har.", "You can only manage users and roles with permissions you hold.");
+    case "invalid_custom_role": return t("Kontrollér rollens navn og rettigheder.", "Check the role name and permissions.");
+    case "custom_role_not_found": return t("Rollen findes ikke længere.", "The role no longer exists.");
+    case "custom_role_exists": return t("Der findes allerede en rolle med det navn.", "A role with that name already exists.");
+    case "custom_role_changed": return t("En anden har ændret rollen. Åbn rollen igen for at hente den seneste version.", "Someone changed the role. Reopen it to get the latest version.");
+    case "custom_role_in_use": return t("Giv de berørte brugere en anden rolle, før du sletter denne rolle.", "Assign another role to the affected users before deleting this role.");
+    case "custom_role_denied": return t("Du har ikke adgang til at ændre roller.", "You do not have permission to change roles.");
     case "snapshot_restore_source_running": return t("Stop kilde-VM’en før gendannelse.", "Stop the source VM before restoring.");
     case "snapshot_restore_source_changed": return t("Kilde-VM’en er ændret. Indlæs dens aktuelle indstillinger igen.", "The source VM has changed. Reload its current settings.");
     case "snapshot_restore_source_missing": return t("Kilde-VM’en blev ikke fundet på værten.", "The source VM was not found on the host.");

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,8 @@ type FilesystemSnapshotGeneration struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	FinishedAt time.Time `json:"finishedAt"`
+	Location   string    `json:"location"`
+	Manual     bool      `json:"manual,omitempty"`
 }
 
 type FilesystemSnapshotGenerations struct {
@@ -39,11 +42,49 @@ func (s *Service) FilesystemSnapshotGenerations(ctx context.Context, org, host, 
 	if err != nil {
 		return FilesystemSnapshotGenerations{}, err
 	}
+	return s.readFilesystemSnapshotGenerations(interval, org, host, query)
+}
+
+func (s *Service) VMFilesystemSnapshots(ctx context.Context, org, host, vm string) (FilesystemSnapshotGenerations, error) {
+	if !agent.ValidID(host) || !agent.ValidID(vm) {
+		return FilesystemSnapshotGenerations{}, ErrInvalid
+	}
+	interval, stop := context.WithTimeout(ctx, 25*time.Second)
+	defer stop()
+	var plan string
+	err := s.db.QueryRow(interval, `SELECT id::text FROM filesystem_snapshot_plans
+		WHERE organization_id=$1 AND host_id=$2 AND vm_id=$3`, org, host, vm).Scan(&plan)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return FilesystemSnapshotGenerations{}, err
+	}
+	manual, err := s.readFilesystemSnapshotGenerations(interval, org, host,
+		compute.FilesystemSnapshotCatalogQuery{VMID: vm, PlanID: vm})
+	if err != nil || plan == "" || plan == vm {
+		return manual, err
+	}
+	scheduled, err := s.readFilesystemSnapshotGenerations(interval, org, host,
+		compute.FilesystemSnapshotCatalogQuery{VMID: vm, PlanID: plan})
+	if err != nil {
+		return FilesystemSnapshotGenerations{}, err
+	}
+	// Both readings must describe the same VM state to authorize a restore.
+	if manual.SourceRevision != scheduled.SourceRevision || manual.SourceState != scheduled.SourceState {
+		return FilesystemSnapshotGenerations{}, agent.VMError{Code: "snapshot_restore_source_changed"}
+	}
+	manual.RestoreCapable = manual.RestoreCapable || scheduled.RestoreCapable
+	manual.Generations = append(manual.Generations, scheduled.Generations...)
+	sort.SliceStable(manual.Generations, func(i, j int) bool {
+		return manual.Generations[i].FinishedAt.After(manual.Generations[j].FinishedAt)
+	})
+	return manual, nil
+}
+
+func (s *Service) readFilesystemSnapshotGenerations(ctx context.Context, org, host string, query compute.FilesystemSnapshotCatalogQuery) (FilesystemSnapshotGenerations, error) {
 	unavailable := agent.VMError{Code: "snapshot_restore_unavailable"}
 	if s.snapshotCatalog == nil {
 		return FilesystemSnapshotGenerations{}, unavailable
 	}
-	catalog, err := s.snapshotCatalog(interval, org, host, query)
+	catalog, err := s.snapshotCatalog(ctx, org, host, query)
 	if err != nil {
 		var response *agent.HTTPError
 		if errors.As(err, &response) && response.Status == http.StatusNotFound {
@@ -59,11 +100,11 @@ func (s *Service) FilesystemSnapshotGenerations(ctx context.Context, org, host, 
 	if len(catalog.Generations) == 0 {
 		return result, nil
 	}
-	rows, err := s.db.Query(interval, `SELECT j.id::text,j.request,j.result,j.finished_at FROM jobs j
+	rows, err := s.db.Query(ctx, `SELECT j.id::text,j.request,j.result,j.finished_at FROM jobs j
 		JOIN unnest($6::text[]) WITH ORDINALITY AS retained(id,position) ON j.id=retained.id::uuid
 		WHERE j.organization_id=$1 AND j.host_id=$2 AND j.kind=$3 AND j.status='completed' AND j.finished_at IS NOT NULL
 		AND j.request->>'vmId'=$4 AND j.request->>'planId'=$5 ORDER BY retained.position`,
-		org, host, FilesystemSnapshot, vm, query.PlanID, catalog.Generations)
+		org, host, FilesystemSnapshot, query.VMID, query.PlanID, catalog.Generations)
 	if err != nil {
 		return FilesystemSnapshotGenerations{}, err
 	}
@@ -79,6 +120,8 @@ func (s *Service) FilesystemSnapshotGenerations(ctx context.Context, org, host, 
 			return FilesystemSnapshotGenerations{}, err
 		}
 		item.Name = capture.Snapshot
+		item.Location = "local"
+		item.Manual = capture.PlanID == capture.VMID && capture.Keep == compute.MaxFilesystemSnapshotGenerations
 		result.Generations = append(result.Generations, item)
 	}
 	return result, rows.Err()

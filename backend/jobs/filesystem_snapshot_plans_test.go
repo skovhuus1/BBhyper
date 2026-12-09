@@ -304,4 +304,45 @@ func TestFilesystemSnapshotPlans(t *testing.T) {
 	if disabled := load(); disabled.Enabled || disabled.LastOutcome != "authorization_revoked" {
 		t.Fatalf("disabled owner still had an active snapshot plan: %+v", disabled)
 	}
+	_, err = db.Exec(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", adminUser.ID)
+	must(err)
+	manualID := compute.NewID()
+	if _, err := service.SubmitManualFilesystemSnapshot(ctx, reader, host, vm, manualID); !errors.Is(err, ErrFilesystemSnapshotPermission) {
+		t.Fatalf("read-only role could create a manual snapshot: %v", err)
+	}
+	manual, err := service.SubmitManualFilesystemSnapshot(ctx, adminUser, host, vm, manualID)
+	must(err)
+	repeat, err := service.SubmitManualFilesystemSnapshot(ctx, adminUser, host, vm, manualID)
+	must(err)
+	if manual.ID != manualID || repeat.ID != manual.ID || manual.Status != "queued" || load().LastJobID != second.LastJobID {
+		t.Fatalf("manual submission changed the schedule or duplicated the job: %+v %+v", manual, repeat)
+	}
+	expected := compute.FilesystemSnapshotRequest{VMID: vm, PlanID: vm, Revision: revision, Keep: compute.MaxFilesystemSnapshotGenerations}
+	service.filesystemSnapshot = func(_ context.Context, org, node, id string, request compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error) {
+		if org != adminUser.OrganizationID || node != host || id != manualID || request != expected {
+			t.Fatalf("manual job was not dispatched with its own retention group: %+v", request)
+		}
+		return compute.FilesystemSnapshotStatus{State: "completed", Receipt: &compute.FilesystemSnapshotReceipt{
+			FilesystemSnapshotRequest: request, OperationID: id, Snapshot: "bbh-" + id,
+		}}, nil
+	}
+	execute(manualID)
+	service.snapshotCatalog = func(_ context.Context, org, node string, query compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error) {
+		if org != adminUser.OrganizationID || node != host || query.VMID != vm {
+			t.Fatalf("wrong host or VM for snapshot catalog: %+v", query)
+		}
+		id := first.LastJobID
+		if query.PlanID == vm {
+			id = manualID
+		}
+		return compute.FilesystemSnapshotCatalog{FilesystemSnapshotCatalogQuery: query,
+			SourceRevision: revision, SourceState: "running", RestoreCapable: true, Generations: []string{id}}, nil
+	}
+	catalog, err := service.VMFilesystemSnapshots(ctx, adminUser.OrganizationID, host, vm)
+	must(err)
+	if len(catalog.Generations) != 2 || catalog.Generations[0].ID != manualID ||
+		!catalog.Generations[0].Manual || catalog.Generations[0].Location != "local" ||
+		catalog.Generations[1].ID != first.LastJobID || catalog.Generations[1].Manual {
+		t.Fatalf("manual and scheduled generations were not reported separately: %+v", catalog)
+	}
 }

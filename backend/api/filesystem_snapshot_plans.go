@@ -75,6 +75,51 @@ func (s *Server) resumeFilesystemSnapshot(w http.ResponseWriter, r *http.Request
 	}
 }
 
+func (s *Server) createVMFilesystemSnapshot(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.CreateBackupPermission)
+	if !ok {
+		return
+	}
+	var input struct {
+		ID string `json:"id"`
+	}
+	if !decodeBody(w, r, &input, 1024) {
+		return
+	}
+	job, err := s.jobs.SubmitManualFilesystemSnapshot(r.Context(), user, r.PathValue("id"), r.PathValue("vm"), input.ID)
+	var failure agent.VMError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusAccepted, job)
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_snapshot_rotation", "Provide a valid host, virtual machine and operation ID.")
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, "snapshot_job_changed", "Reload the current snapshot job status.")
+	case errors.As(err, &failure):
+		writeError(w, http.StatusConflict, failure.Code, "The virtual machine cannot take a snapshot right now.")
+	default:
+		s.writeFilesystemSnapshotPlanError(w, err)
+	}
+}
+
+func (s *Server) getVMFilesystemSnapshots(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, backupReadPermission)
+	if !ok {
+		return
+	}
+	result, err := s.jobs.VMFilesystemSnapshots(r.Context(), user.OrganizationID, r.PathValue("id"), r.PathValue("vm"))
+	var failure agent.VMError
+	if errors.As(err, &failure) {
+		writeError(w, http.StatusConflict, failure.Code, "The host could not read snapshots for this virtual machine.")
+		return
+	}
+	if err != nil {
+		s.writeFilesystemSnapshotPlanError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) writeFilesystemSnapshotPlanError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):

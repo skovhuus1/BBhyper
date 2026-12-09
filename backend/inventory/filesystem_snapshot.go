@@ -13,6 +13,7 @@ func (s *Service) FilesystemSnapshotSources(ctx context.Context, organization, h
 		WHERE h.organization_id=$1 AND h.id=$2 AND h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshots":true}'
 			AND r.kind='vm' AND r.present AND r.observation_valid AND r.observed_state @> '{"guestAgentEnabled":true}'
 			AND COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')=''
+			AND COALESCE(r.observed_state->'dataDisks','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb)
 			AND r.observed_state->>'configurationRevision' ~ '^[0-9a-f]{64}$'
 		ORDER BY r.observed_state->>'name',r.external_id`, organization, host)
 	if err != nil {

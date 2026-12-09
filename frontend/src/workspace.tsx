@@ -1,5 +1,5 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { api, downloadHostSupportBundle, type Host, type Feature, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
+import { api, downloadHostSupportBundle, type Host, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
@@ -46,7 +46,7 @@ const AuditLog = lazy(() => import("./audit-log"));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "requirements" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
+type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
 type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
@@ -173,9 +173,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [vmState, setVMState] = useState("");
   const [vmHostFilter, setVMHostFilter] = useState("");
   const canManageUpdates = user.permissions.includes("updates.manage");
-  const canSeeRequirements = user.permissions.includes("features.read");
   const canReadAccounts = user.permissions.includes("users.read");
-  const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : canReadAudit ? "audit" : canReadAccounts ? "accounts" : "requirements");
+  const [view, setView] = useState<View>(canRead ? "overview" : canReadBackups ? "backups" : canInspectNodes ? "hosts" : canReadDisks ? "disks" : canReadJobs ? "jobs" : canReadAudit ? "audit" : canReadAccounts ? "accounts" : "overview");
   const [data, setData] = useState<Inventory | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [supportDownload, setSupportDownload] = useState<string>();
@@ -513,7 +512,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
     recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"), audit: t("Auditlog", "Audit log"),
-    requirements: t("Kravregister", "Requirements"), metrics: t("Målingseksport", "Metrics export"),
+    metrics: t("Målingseksport", "Metrics export"),
     accounts: t("Brugere og rettigheder", "Users and permissions"), monitor: t("Overvågning", "Monitoring"), alerts: t("Alarmer", "Alerts"), updates: t("Opdateringscenter", "Update Center"),
   };
   const pathHost = scope.kind === "cluster" ? clusters.get(scope.id)?.hosts[0] : scopeHost;
@@ -740,7 +739,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       <div className="header-account">
         {canReadAlerts && <NotificationCenter csrf={user.permissions.includes("notifications.ack") ? csrf : undefined}
           t={t} language={language} openAlerts={() => navigate("alerts")} />}
-        {canSeeRequirements && <button className="platform-icon" type="button" aria-label={t("Kravregister", "Requirements")} onClick={() => navigate("requirements")}><span aria-hidden="true">?</span></button>}
         <details className="account">
           <summary aria-label={t("Konto", "Account")} title={accountName}>
             <span className="avatar" aria-hidden="true">{accountName.slice(0, 2).toUpperCase()}</span>
@@ -816,11 +814,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
               {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
             </WorkspaceGroup>}
-          {(canReadAccounts || canSeeRequirements) && <WorkspaceGroup title={t("Administration", "Administration")} icon="host"
-            active={["accounts", "requirements"].includes(activeView) ? activeView : undefined}>
+          {canReadAccounts && <WorkspaceGroup title={t("Administration", "Administration")} icon="host"
+            active={activeView === "accounts" ? activeView : undefined}>
             {canReadAccounts && <button className="nav-item" aria-current={activeView === "accounts" ? "page" : undefined}
               onClick={() => navigate("accounts")}>{glyph("host")}{t("Brugere og rettigheder", "Users and permissions")}</button>}
-            {canSeeRequirements && <button className="nav-item" aria-current={activeView === "requirements" ? "page" : undefined} onClick={() => navigate("requirements")}>{glyph("list")}{t("Kravregister", "Requirements")}</button>}
           </WorkspaceGroup>}
         </nav>
         {canRead && <div className="rail-foot" role="status">
@@ -1064,9 +1061,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <AuditLog language={language} t={t} />
           </Suspense> :
           view === "accounts" && canReadAccounts ? <Suspense fallback={<p className="empty" role="status">{t("Henter brugere…", "Loading users…")}</p>}>
-            <LocalAccounts self={user.id} csrf={csrf} canManage={user.permissions.includes("users.manage")} language={language} t={t} />
+            <LocalAccounts self={user.id} csrf={csrf} permissions={user.permissions} language={language} t={t} />
           </Suspense> :
-          canSeeRequirements ? <Requirements t={t} /> : <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
+          <p>{t("Din rolle har ingen arbejdsområder.", "Your role has no workspaces.")}</p>}
         </Activity>}
         {showingJobs && canReadJobs && <Jobs hosts={inventory.hosts} resources={inventory.resources} id={jobID} language={language} t={t}
             onSelect={showJob} onBack={closeJob} backButton={jobBack}
@@ -1781,37 +1778,5 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
       </table></div>
       {!hosts.length && <p className="empty">{loaded ? t("Ingen værter er tilsluttet.", "No hosts are connected.") : t("Indlæser værter…", "Loading hosts…")}</p>}
     </section>}
-  </>;
-}
-
-function Requirements({ t }: { t: Translate }) {
-  const [entries, setEntries] = useState<Feature[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [query, setQuery] = useState("");
-  useEffect(() => {
-    let active = true;
-    api<{features: Feature[]}>("/features").then(value => { if (active) setEntries(value.features); })
-      .catch(failure => { if (active) setError(failure); });
-    return () => { active = false; };
-  }, []);
-  const filtered = entries?.filter(feature => [feature.id, feature.name, feature.status].some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
-  return <>
-    <header className="page-heading"><div><p className="breadcrumb">{t("Produktkrav", "Product requirements")}</p><h1>{t("Kravregister", "Requirements")}</h1></div></header>
-    {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
-    <section className="surface">
-      <div className="filters"><label>{t("Søg i kravregistret", "Search requirements")}<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label></div>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th scope="col">ID</th><th scope="col">{t("Krav", "Requirement")}</th><th scope="col">Status</th><th scope="col">Test</th></tr></thead>
-          <tbody>{filtered?.map(feature => <tr key={feature.id}><td className="mono">{feature.id}</td>
-            <td><details><summary>{feature.name}</summary><p>{feature.requirement}</p><small>{feature.compatibility}</small>
-              <ul>{feature.acceptanceCriteria.map(criterion => <li key={criterion}>{criterion}</li>)}</ul>
-              <small>{feature.dependencies.join(" · ")}</small></details></td>
-            <td>{feature.status}{feature.deliveryTrack === "R&D" && <small>R&amp;D</small>}</td><td>{feature.testStatus}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-      {!filtered?.length && <p className="empty">{entries ? t("Ingen matchende krav.", "No matching requirements.") : t("Kravregistret er endnu ikke indlæst.", "Requirements are not yet loaded.")}</p>}
-    </section>
   </>;
 }

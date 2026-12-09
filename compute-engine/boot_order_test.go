@@ -7,6 +7,23 @@ import (
 	"testing"
 )
 
+func TestWindowsCompatibleVMArguments(t *testing.T) {
+	dir := t.TempDir()
+	vm := Definition{Version: Version, ID: NewID(), Name: "Windows Server", VCPUs: 2, MemoryMiB: 4096, DiskGiB: 64}
+	disk, monitor, iso := filepath.Join(dir, "system.qcow2"), filepath.Join(dir, "qmp.sock"), filepath.Join(dir, "boot.iso")
+	legacy, err := qemuArguments(vm, disk, monitor, iso, "kvm")
+	if err != nil || !slices.Contains(legacy, "qemu64,vmx=off,svm=off") ||
+		!slices.ContainsFunc(legacy, func(value string) bool { return strings.HasPrefix(value, "virtio-blk-pci,") }) {
+		t.Fatalf("the legacy configuration changed: %v, %v", legacy, err)
+	}
+	vm.DiskBus, vm.ModernCPU = DiskBusSATA, true
+	modern, err := qemuArguments(vm, disk, monitor, iso, "kvm")
+	if err != nil || !slices.Contains(modern, "qemu64,vmx=off,svm=off,+sse4.2,+popcnt,enforce") ||
+		!slices.ContainsFunc(modern, func(value string) bool { return strings.HasPrefix(value, "ide-hd,bus=ide.0,") }) {
+		t.Fatalf("the selected Windows-compatible hardware was not applied: %v, %v", modern, err)
+	}
+}
+
 func TestVMBootOrderArguments(t *testing.T) {
 	for _, test := range []struct {
 		name               string

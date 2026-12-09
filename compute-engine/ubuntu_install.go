@@ -218,7 +218,7 @@ func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCre
 		"-extract", "/casper/vmlinuz", kernel, "-extract", "/casper/initrd", initrd).Run(); err != nil {
 		return fmt.Errorf("extract the Ubuntu installer from the verified ISO: %w", err)
 	}
-	seed, err := ubuntuSeed(ctx, preparation, d.ID, credential)
+	seed, err := ubuntuSeed(ctx, preparation, d, credential)
 	if err != nil {
 		return err
 	}
@@ -327,16 +327,16 @@ func collectUbuntuReceipt(input io.Reader, state, receipt, proof string) error {
 	return errors.New("guest did not send the expected Ubuntu installation receipt")
 }
 
-func ubuntuSeed(ctx context.Context, preparation, id string, credential ubuntuCredentialData) (string, error) {
+func ubuntuSeed(ctx context.Context, preparation string, d Definition, credential ubuntuCredentialData) (string, error) {
 	input := filepath.Join(preparation, "seed")
 	if err := os.Mkdir(input, 0700); err != nil {
 		return "", err
 	}
-	metadata, err := json.Marshal(map[string]string{"instance-id": id, "local-hostname": credential.Profile.Hostname})
+	metadata, err := json.Marshal(map[string]string{"instance-id": d.ID, "local-hostname": credential.Profile.Hostname})
 	if err != nil {
 		return "", err
 	}
-	userData, err := ubuntuCloudConfig(credential)
+	userData, err := ubuntuCloudConfig(credential, d.DiskBus)
 	if err != nil {
 		return "", err
 	}
@@ -354,11 +354,15 @@ func ubuntuSeed(ctx context.Context, preparation, id string, credential ubuntuCr
 	return image, nil
 }
 
-func ubuntuCloudConfig(credential ubuntuCredentialData) ([]byte, error) {
+func ubuntuCloudConfig(credential ubuntuCredentialData, diskBus string) ([]byte, error) {
 	profile := credential.Profile
 	password := profile.PasswordHash
 	if password == "" {
 		password = "!"
+	}
+	systemDisk := "/dev/vda"
+	if diskBus == DiskBusSATA {
+		systemDisk = "/dev/sda"
 	}
 	install := map[string]any{
 		"version": 1,
@@ -370,7 +374,7 @@ func ubuntuCloudConfig(credential ubuntuCredentialData) ([]byte, error) {
 		},
 		"timezone": profile.Timezone,
 		"storage": map[string]any{
-			"layout": map[string]any{"name": "direct", "match": map[string]string{"path": "/dev/vda"}},
+			"layout": map[string]any{"name": "direct", "match": map[string]string{"path": systemDisk}},
 		},
 		"refresh-installer": map[string]bool{"update": false},
 		"apt":               map[string]any{"geoip": false, "fallback": "offline-install"},

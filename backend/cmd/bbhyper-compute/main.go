@@ -403,6 +403,8 @@ func run(ctx context.Context, args []string) error {
 		flags.UintVar(&definition.VCPUs, "vcpus", 2, "Number of virtual CPUs")
 		flags.Uint64Var(&definition.MemoryMiB, "ram", 2048, "VM RAM in MiB")
 		flags.Uint64Var(&definition.DiskGiB, "disk", 20, "Virtual disk capacity in GiB")
+		flags.StringVar(&definition.DiskBus, "disk-bus", "", "System disk controller: virtio (default) or sata")
+		flags.BoolVar(&definition.ModernCPU, "modern-cpu", false, "Expose SSE4.2 and POPCNT for modern guests")
 		flags.StringVar(&definition.ISO, "iso", "", "ISO filename in "+compute.MediaDir)
 		flags.StringVar(&definition.ISOSHA256, "iso-sha256", "", "Verified SHA256 of the installation ISO")
 		flags.BoolVar(&definition.GuestAgentEnabled, "guest-agent", false, "Attach the private QEMU Guest Agent channel")

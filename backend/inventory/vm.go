@@ -17,6 +17,9 @@ func (s *Service) CreateVM(ctx context.Context, organizationID, hostID, id strin
 		return agent.VMResult{}, err
 	}
 	defer client.Close()
+	if request.DiskBus == compute.DiskBusVirtIO {
+		request.DiskBus = ""
+	}
 	result, err := client.CreateVM(ctx, expectedID, id, request)
 	if err != nil {
 		return agent.VMResult{}, err

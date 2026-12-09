@@ -72,6 +72,7 @@ type Definition struct {
 	Protection                VMProtection                `json:"protection,omitzero"`
 	GuestAgentEnabled         bool                        `json:"guestAgentEnabled,omitempty"`
 	NestedVirtualization      bool                        `json:"nestedVirtualization,omitempty"`
+	ModernCPU                 bool                        `json:"modernCPU,omitempty"`
 	DiskBus                   string                      `json:"diskBus,omitempty"`
 	ImportedDisk              ImportedDisk                `json:"importedDisk,omitzero"`
 	ZFSVolume                 storage.VMVolumeRef         `json:"zfsVolume,omitzero"`

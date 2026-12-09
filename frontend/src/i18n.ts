@@ -446,6 +446,8 @@ export function errorText(error: unknown, t: Translate) {
     case "vm_memory_target_unconfirmed": return t("RAM-målet er gemt, men værten kunne ikke anvende det på den kørende VM.",
       "The RAM target is saved, but the host could not apply it to the running VM.");
     case "vm_firmware_unavailable": return t("Værten understøtter ikke de valgte firmwareindstillinger.", "The host does not support the selected firmware settings.");
+    case "vm_sata_unavailable": return t("Opdatér værten for at oprette en VM med en SATA-systemdisk.", "Update the host to create a VM with a SATA system disk.");
+    case "vm_modern_cpu_unavailable": return t("Værten kan ikke give VM’en SSE4.2 og POPCNT.", "This host cannot expose SSE4.2 and POPCNT to the VM.");
     case "vm_guest_agent_unsupported": return t("Værten understøtter endnu ikke gæsteagenten.", "The host does not yet support the guest agent.");
     case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");
     case "vm_import_unavailable": return t("VM-import er utilgængelig på den valgte vært.", "VM import is unavailable on the selected host.");

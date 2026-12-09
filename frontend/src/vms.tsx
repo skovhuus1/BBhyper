@@ -15,6 +15,7 @@ import { nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 
 const QuorumProvision = lazy(() => import("./quorum-provision"));
+const windowsISOName = /(?:^|\/)(?:windows[-_](?:server|10|11)[-_]|win1[01]_)/i;
 
 import { policyAllowsPool } from "./storage-policies";
 
@@ -31,6 +32,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
 }) {
   const memoryLabelID = useId();
   const networkLabelID = useId();
+  const systemDiskBusLabelID = useId();
   const [hostID, setHostID] = useState(exportSource?.hostID ?? restoredDisk?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [step, setStep] = useState(0);
@@ -63,6 +65,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [importNetworkSelections, setImportNetworkSelections] = useState<Record<number, string>>({});
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
+  const [systemDiskBus, setSystemDiskBus] = useState<VMRequest["diskBus"]>();
+  const [modernCPU, setModernCPU] = useState<boolean>();
   const [checkingDisk, setCheckingDisk] = useState(false);
   const [resources, setResources] = useState({vcpus: "2", memoryMiB: "2048", diskGiB: "20"});
   const overrides = useRef(new Set<keyof typeof resources>());
@@ -107,6 +111,12 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const urlAvailable = Boolean(host?.capabilities.isoUrl && canImport);
   const useURL = iso === "url:";
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
+  const windowsMedia = selectedImage?.family === "windows" ||
+    windowsISOName.test(externalISO?.path ?? peerISO?.file.path ?? iso);
+  const sataSupported = Boolean(host?.capabilities.vmCreateSATA);
+  const newDiskBus = systemDiskBus ?? (windowsMedia && sataSupported ? "sata" : "virtio");
+  const modernCPUSupported = Boolean(host?.capabilities.vmModernCPU);
+  const useModernCPU = modernCPU ?? (windowsMedia && modernCPUSupported);
   const availableFirmware = host?.capabilities.guestFirmware;
   const uefi = guestFirmware.mode === "uefi";
   const customFirmware = uefi || guestFirmware.tpm2;
@@ -148,19 +158,20 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     return () => { active = false; clearTimeout(timer); };
   }, [catalogAvailable]);
 
-  function chooseISO(value: string) {
+  function chooseISO(value: string, mediaName = value) {
     setShowDownloadOptions(false);
     setExternalISO(undefined);
     setPeerISO(undefined);
     setISO(value);
     setKeepISO(false);
     setAutoinstall(false);
-    const image = images.find(item => value === "catalog:" + item.id);
-    if (!image) return;
+    const recommended = images.find(item => value === "catalog:" + item.id)?.resources ??
+      (windowsISOName.test(mediaName) ? { vcpus: 2, memoryMiB: 4096, diskGiB: 64 } : undefined);
+    if (!recommended) return;
     setResources(previous => ({
-      vcpus: overrides.current.has("vcpus") ? previous.vcpus : String(image.resources.vcpus),
-      memoryMiB: overrides.current.has("memoryMiB") ? previous.memoryMiB : String(image.resources.memoryMiB),
-      diskGiB: overrides.current.has("diskGiB") ? previous.diskGiB : String(image.resources.diskGiB),
+      vcpus: overrides.current.has("vcpus") ? previous.vcpus : String(recommended.vcpus),
+      memoryMiB: overrides.current.has("memoryMiB") ? previous.memoryMiB : String(recommended.memoryMiB),
+      diskGiB: overrides.current.has("diskGiB") ? previous.diskGiB : String(recommended.diskGiB),
     }));
   }
 
@@ -305,6 +316,14 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       setError(new RequestError(409, "iso_url_unavailable"));
       return;
     }
+    if (!pending.current && !importing && newDiskBus === "sata" && !sataSupported) {
+      setError(new RequestError(409, "vm_sata_unavailable"));
+      return;
+    }
+    if (!pending.current && !importing && useModernCPU && !modernCPUSupported) {
+      setError(new RequestError(409, "vm_modern_cpu_unavailable"));
+      return;
+    }
     if (!pending.current && ((uefi && !availableFirmware?.uefi) ||
       (guestFirmware.secureBoot && !availableFirmware?.secureBoot) || (guestFirmware.tpm2 && !availableFirmware?.tpm2))) {
       setError(new RequestError(409, "vm_firmware_unavailable"));
@@ -350,6 +369,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         nestedVirtualization: form.has("nestedVirtualization") || undefined,
         memoryBalloonMinimumMiB: minimum || undefined,
         diskGiB: Number(form.get("disk")),
+        diskBus: newDiskBus === "sata" ? "sata" : undefined,
+        modernCPU: useModernCPU || undefined,
         zfsPoolGuid: zfsPoolGuid || undefined,
         storagePolicyId: storagePolicyId || undefined,
         storagePolicyRevision: selectedStoragePolicy?.revision,
@@ -426,6 +447,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           setDiskName("");
           setDiskSource(undefined);
           setDiskBus("sata");
+          setSystemDiskBus(undefined);
+          setModernCPU(undefined);
         }}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {destinations.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
@@ -485,11 +508,11 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
             (host.capabilities.isoShared && source.capabilities.isoShared || host.capabilities.isoPeer && host.capabilities.isoImport && source.capabilities.isoPeer))}
             csrf={csrf} t={t}
             onClose={() => setBrowse(false)} onChoose={reference => {
-              chooseISO("");
+              chooseISO("", reference.path);
               setExternalISO(reference);
               setBrowse(false);
             }} onCopy={source => {
-              chooseISO("");
+              chooseISO("", source.file.path);
               setPeerISO(source);
               setBrowse(false);
             }} /> :
@@ -529,6 +552,14 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 2} data-wizard-step={2}>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
+        {!importing && (modernCPUSupported || useModernCPU) && <label className="vm-start">
+          <input type="checkbox" checked={useModernCPU} onChange={event => setModernCPU(event.target.checked)} />
+          {t("CPU til nyere Windows (SSE4.2 og POPCNT)", "CPU for recent Windows releases (SSE4.2 and POPCNT)")}
+        </label>}
+        {!importing && windowsMedia && !modernCPUSupported && <p className="field-note full">
+          {t("Nyere Windows-udgaver kræver, at værten kan give gæsten SSE4.2 og POPCNT.",
+            "Recent Windows releases require a host that can expose SSE4.2 and POPCNT.")}
+        </p>}
         <label>Firmware<select name="firmware" value={uefi ? "uefi" : "bios"} onChange={event => {
           firmwareEdited.current = true;
           const mode = event.target.value === "uefi" ? "uefi" : "bios";
@@ -618,6 +649,16 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         </label>}
         {!importing && <label>{zfsPoolGuid || storagePolicyId ? t("OpenZFS-volumen (GiB)", "OpenZFS volume (GiB)") :
           t("Lokal QCOW2-disk (GiB)", "Local QCOW2 disk (GiB)")}<input name="disk" type="number" min={automatic ? 12 : 1} required value={resources.diskGiB} onChange={event => editResource("diskGiB",event.target.value)} /></label>}
+        {!importing && (sataSupported || newDiskBus === "sata") &&
+          <label><span id={systemDiskBusLabelID}>{t("Diskcontroller", "Disk controller")}</span>
+            <select name="system-disk-bus" aria-labelledby={systemDiskBusLabelID} value={newDiskBus}
+            onChange={event => setSystemDiskBus(event.target.value === "sata" ? "sata" : "virtio")}>
+            <option value="virtio">VirtIO</option>
+            <option value="sata" disabled={!sataSupported}>SATA (Windows)</option>
+          </select></label>}
+        {!importing && windowsMedia && !sataSupported &&
+          <p className="field-note full">{t("Opdatér værten for at vælge SATA til Windows-installationen.",
+            "Update the host to select SATA for Windows Setup.")}</p>}
         {importing && <>
           <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
             onChange={event => {
@@ -706,6 +747,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <dt>vCPU</dt><dd>{resources.vcpus || "—"}</dd>
           <dt>RAM</dt><dd>{resources.memoryMiB ? resources.memoryMiB + " MiB" : "—"}</dd>
           <dt>{t("Lager", "Storage")}</dt><dd>{importing ? diskName || "—" : resources.diskGiB + " GiB"}</dd>
+          {!importing && (sataSupported || newDiskBus === "sata") &&
+            <><dt>{t("Diskcontroller", "Disk controller")}</dt><dd>{newDiskBus === "sata" ? "SATA" : "VirtIO"}</dd></>}
           <dt>{t("Netværk", "Network")}</dt><dd>{networkChoice ? portGroupLabel(networkChoice, t) : t("Uden netværk", "No network")}</dd>
         </dl>
       </aside>}

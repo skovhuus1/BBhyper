@@ -88,6 +88,10 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "Both hosts must support a direct ISO transfer to the destination.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_firmware_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the requested virtual firmware.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_sata_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "Update the selected host to create a VM with a SATA system disk.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_modern_cpu_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected host cannot expose SSE4.2 and POPCNT to this VM.")
 	case errors.As(err, &vmError) && nestedVirtualizationError(vmError.Code):
 		writeError(w, http.StatusConflict, vmError.Code, "The host cannot expose hardware virtualization to this VM.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_memory_balloon_unavailable":

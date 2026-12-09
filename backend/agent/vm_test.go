@@ -27,3 +27,23 @@ func TestVMCreationCanReplayTheSameDefinition(t *testing.T) {
 		t.Fatalf("original definition was replaced: %v, %v", saved, err)
 	}
 }
+
+func TestVMCreationPersistsWindowsCompatibleHardware(t *testing.T) {
+	dir := t.TempDir()
+	id := compute.NewID()
+	request := VMRequest{Name: "Windows Server", VCPUs: 2, MemoryMiB: 4096, DiskGiB: 64, DiskBus: compute.DiskBusSATA, ModernCPU: true}
+	if !request.Valid(id) {
+		t.Fatal("the Windows-compatible request was rejected")
+	}
+	if err := persistVM(dir, request.Definition(id)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := compute.Load(dir, id)
+	if err != nil || saved.DiskBus != compute.DiskBusSATA || !saved.ModernCPU {
+		t.Fatalf("the VM lost its selected hardware: %+v, %v", saved, err)
+	}
+	request.DiskBus = "unknown"
+	if request.Valid(id) {
+		t.Fatal("an unsupported system disk controller was accepted")
+	}
+}

@@ -252,6 +252,19 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 }
 
 func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request agent.VMRequest) error {
+	if request.DiskBus == compute.DiskBusSATA || request.ModernCPU {
+		var sata, modernCPU bool
+		if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmCreateSATA":true}'::jsonb,
+			capabilities @> '{"vmModernCPU":true}'::jsonb FROM host_connections WHERE id=$1`, host).Scan(&sata, &modernCPU); err != nil {
+			return err
+		}
+		if request.DiskBus == compute.DiskBusSATA && !sata {
+			return agent.VMError{Code: "vm_sata_unavailable"}
+		}
+		if request.ModernCPU && !modernCPU {
+			return agent.VMError{Code: "vm_modern_cpu_unavailable"}
+		}
+	}
 	if err := requireGuestFirmware(ctx, tx, host, request.GuestFirmware); err != nil {
 		return err
 	}

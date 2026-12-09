@@ -163,6 +163,9 @@ func Run(ctx context.Context, d Definition) error {
 	if err := d.checkNestedVirtualization(); err != nil {
 		return err
 	}
+	if d.ModernCPU && !VMModernCPUAvailable() {
+		return ErrModernCPUUnavailable
+	}
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		if err := d.Validate(); err != nil {
 			return err
@@ -331,6 +334,8 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	args = d.MemoryHotplug.launchDIMMs(args)
 	if d.NestedVirtualization {
 		args = append(args, "-cpu", "host")
+	} else if d.ModernCPU {
+		args = append(args, "-cpu", "qemu64,vmx=off,svm=off,+sse4.2,+popcnt,enforce")
 	} else if acceleration == "kvm" {
 		// Keep Q35's default CPU model and mask the extensions that KVM can expose.
 		args = append(args, "-cpu", "qemu64,vmx=off,svm=off")

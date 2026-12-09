@@ -183,6 +183,8 @@ export interface Host {
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;
+    vmCreateSATA?: boolean;
+    vmModernCPU?: boolean;
     vmDiskImport?: boolean;
     vmPackageImport?: boolean;
     vmXvaImport?: boolean;
@@ -442,6 +444,8 @@ export interface VMRequest {
   vcpus: number;
   memoryMiB: number;
   diskGiB: number;
+  diskBus?: "sata" | "virtio";
+  modernCPU?: boolean;
   zfsPoolGuid?: string;
   storagePolicyId?: string;
   storagePolicyRevision?: number;

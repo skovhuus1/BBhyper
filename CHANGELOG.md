@@ -4,6 +4,7 @@
 
 - Overvågning kan afgrænse værter og VM’er efter datacenter og klynge. Den valgte måleperiode bevares, når du skifter placering.
 - Venstremenuen har faste genveje til værter, VM’er, gæstenetværk, overvågning og opgaver. Øvrige arbejdsområder ligger i foldbare undermenuer til infrastruktur, drift og administration. Inventartræet starter sammenfoldet på mobil.
+- VM-guiden kan oprette en SATA-systemdisk og give nyere Windows-udgaver adgang til SSE4.2 og POPCNT. Guiden foreslår valgene for genkendte Windows-ISO’er på kompatible værter.
 
 ## 0.1.0-dev.151
 

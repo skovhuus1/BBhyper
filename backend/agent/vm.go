@@ -18,6 +18,7 @@ type VMRequest struct {
 	VCPUs                   uint                   `json:"vcpus"`
 	MemoryMiB               uint64                 `json:"memoryMiB"`
 	DiskGiB                 uint64                 `json:"diskGiB"`
+	DiskBus                 string                 `json:"diskBus,omitempty"`
 	ZFSPoolGUID             string                 `json:"zfsPoolGuid,omitempty"`
 	StoragePolicyID         string                 `json:"storagePolicyId,omitempty"`
 	StoragePolicyRevision   int64                  `json:"storagePolicyRevision,omitempty"`
@@ -34,6 +35,7 @@ type VMRequest struct {
 	GuestFirmware           compute.GuestFirmware  `json:"guestFirmware,omitzero"`
 	GuestAgentEnabled       bool                   `json:"guestAgentEnabled,omitempty"`
 	NestedVirtualization    bool                   `json:"nestedVirtualization,omitempty"`
+	ModernCPU               bool                   `json:"modernCPU,omitempty"`
 	MemoryBalloonMinimumMiB uint64                 `json:"memoryBalloonMinimumMiB,omitempty"`
 }
 
@@ -59,12 +61,14 @@ func (request VMRequest) Definition(id string) compute.Definition {
 	}
 	return compute.Definition{
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
-		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, ISO: request.ISO, ExternalISO: request.ExternalISO,
+		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, DiskBus: request.DiskBus,
+		ISO: request.ISO, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
 		GuestFirmware:        request.GuestFirmware,
 		GuestAgentEnabled:    request.GuestAgentEnabled,
 		NestedVirtualization: request.NestedVirtualization,
+		ModernCPU:            request.ModernCPU,
 		MemoryBalloon:        compute.MemoryBalloon{MinimumMiB: request.MemoryBalloonMinimumMiB},
 	}
 }
@@ -109,6 +113,9 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 		if code := compute.VMSupportedNestedVirtualization().ErrorCode(); code != "" {
 			return VMResult{}, VMError{Code: code}
 		}
+	}
+	if machine.ModernCPU && !compute.VMModernCPUAvailable() {
+		return VMResult{}, VMError{"vm_modern_cpu_unavailable"}
 	}
 	if machine.NetworkVLAN != 0 {
 		if _, err := network.Group(network.GroupsDir, machine.NetworkVLAN); err != nil {

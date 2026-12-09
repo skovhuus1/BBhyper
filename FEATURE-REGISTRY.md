@@ -43,6 +43,7 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — Chrome-prøven med testagent afprøvede begge diskvalg, navnebekræftelse og fjernelse fra inventaret med de relevante roller. Lokale værts- og databaseprøver afprøvede genoptagelse af samme diskvalg og blokering af konkurrerende arbejde.
 - Verifikationsbevis — En disponibel Debian 13-maskine afprøvede Linux-agentens sletning under systemd-sandboxen. Én QCOW2-disk blev bevaret byte for byte, mens en separat testdisk blev fjernet efter SIGKILL af testtjenesten. Det permanente ISO-medie var uændret.
 - Verifikationsbevis — På Debian 13 med systemd 257 gengav en isoleret prøve GitHub-fejlen fra kørsel 46774215063 ved at skjule D-Bus-systemstikket. Den opdaterede oprydning fjernede en fejlet testgæsts tilstand via systemd. Et gentaget kald var vellykket, efter at testdisken var fjernet.
+- Verifikationsbevis — På gamer-pc’en startede BBHypers compute-CLI den officielle Windows Server 2025-evaluerings-ISO på KVM. QMP bekræftede SSE4.2, POPCNT og et skrivebeskyttet installationsmedie. Windows Setup fandt en tom SATA-systemdisk på 64 GiB uden at hente en driver. Browserprøven verificerede Windows-valgene på dansk, engelsk og mod en vært med den tidligere protokol.
 
 **Acceptkriterier**
 

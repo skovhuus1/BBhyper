@@ -58,6 +58,8 @@ type Capabilities struct {
 	ISOShared             bool                `json:"isoShared,omitempty"`
 	ISOPeer               bool                `json:"isoPeer,omitempty"`
 	VMCreate              bool                `json:"vmCreate,omitempty"`
+	VMCreateSATA          bool                `json:"vmCreateSATA,omitempty"`
+	VMModernCPU           bool                `json:"vmModernCPU,omitempty"`
 	VMPower               bool                `json:"vmPower,omitempty"`
 	VMEdit                bool                `json:"vmEdit,omitempty"`
 	VMDiskResize          bool                `json:"vmDiskResize,omitempty"`
@@ -303,7 +305,7 @@ func (s Snapshot) Validate() error {
 		s.Capabilities.VMDiskLimits || s.Capabilities.VMDelete) && !s.Capabilities.QEMU.Available {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMFinishInstallation && !s.Capabilities.VMCreate {
+	if (s.Capabilities.VMFinishInstallation || s.Capabilities.VMCreateSATA || s.Capabilities.VMModernCPU) && !s.Capabilities.VMCreate {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore ||

@@ -132,6 +132,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	if result.Capabilities.VMCreate {
+		result.Capabilities.VMCreateSATA = true
+		result.Capabilities.VMModernCPU = compute.VMModernCPUAvailable()
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMGuestAgent = true
 		result.Capabilities.VMMemoryBalloon = true

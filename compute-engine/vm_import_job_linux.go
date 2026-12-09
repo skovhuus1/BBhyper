@@ -108,6 +108,9 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 			if !VMImportReady() {
 				return ErrImportUnavailable
 			}
+			if spec.ModernCPU && !VMModernCPUAvailable() {
+				return ErrModernCPUUnavailable
+			}
 			if err := writePrivateJobRecord(importJobs, id+".json", spec); err != nil {
 				return err
 			}
@@ -181,6 +184,10 @@ func RunVMImportJob(ctx context.Context, id string) error {
 		status = VMImportStatus{State: "failed", ErrorCode: "vm_firmware_unavailable"}
 		return writePrivateJobRecord(importJobs, id+".result", status)
 	}
+	if vm.ModernCPU && !VMModernCPUAvailable() {
+		status = VMImportStatus{State: "failed", ErrorCode: "vm_modern_cpu_unavailable"}
+		return writePrivateJobRecord(importJobs, id+".result", status)
+	}
 	guest, err := runVMImport(ctx, vm, spec.Source)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -216,6 +223,8 @@ func runVMImport(ctx context.Context, vm Definition, source DiskImportSource) (D
 
 func VMImportErrorCode(err error) string {
 	switch {
+	case errors.Is(err, ErrModernCPUUnavailable):
+		return "vm_modern_cpu_unavailable"
 	case errors.Is(err, ErrVMNICModelUnavailable):
 		return "vm_nic_model_unavailable"
 	case errors.Is(err, ErrImportUnavailable), errors.Is(err, ErrRecoveryDiskInventoryUnavailable):

@@ -45,6 +45,7 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — På Debian 13 med systemd 257 gengav en isoleret prøve GitHub-fejlen fra kørsel 46774215063 ved at skjule D-Bus-systemstikket. Den opdaterede oprydning fjernede en fejlet testgæsts tilstand via systemd. Et gentaget kald var vellykket, efter at testdisken var fjernet.
 - Verifikationsbevis — På gamer-pc’en installerede BBHypers compute-CLI Windows Server 2025 Standard Evaluation med aktiv KVM. QMP bekræftede SSE4.2, POPCNT og en SATA-systemdisk på 64 GiB. Efter normal nedlukning startede Windows fra samme disk med ISO’en frakoblet.
 - Verifikationsbevis — Browserprøven på gamer-pc’en bekræftede forslag til SATA, 4 GiB RAM og CPU-valget med Microsofts originale SERVER_EVAL_x64FRE-filnavn og med det lokale navn WindowsServer2025.iso. Prøven dækkede dansk desktop, engelsk mobil og en ældre værtsagent.
+- Verifikationsbevis — Browserprøven på gamer-pc’en afprøvede valget af SSE4.2 og POPCNT ved Windows-diskimport på dansk desktop og engelsk mobil. PostgreSQL-prøven afviste indstillingen på en ældre agent, bevarede den på en kompatibel agent og genbrugte det accepterede job ved gentagelse.
 
 **Acceptkriterier**
 

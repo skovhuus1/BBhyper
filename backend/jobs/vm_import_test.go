@@ -235,4 +235,31 @@ func TestVMImportExportQueue(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("modern guest CPU requires compatible disk import", func(t *testing.T) {
+		windows := spec
+		windows.ModernCPU = true
+		windows.Source = compute.DiskImportSource{Name: "windows.qcow2", VirtualBytes: 64 << 30,
+			Revision: strings.Repeat("d", 64)}
+		importID := compute.NewID()
+		_, err := db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmModernCPU":true}' WHERE id=$1`, host)
+		must(err)
+		_, err = service.SubmitVMImport(ctx, creator, host, importID, windows)
+		wantCode(err, "vm_modern_cpu_unavailable")
+
+		_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmImportModernCPU":true}' WHERE id=$1`, host)
+		must(err)
+		queued, err := service.SubmitVMImport(ctx, creator, host, importID, windows)
+		must(err)
+		var request compute.VMImportSpec
+		must(json.Unmarshal(queued.Request, &request))
+		if queued.ID != importID || request != windows || !request.Definition(importID).ModernCPU {
+			t.Fatalf("the queued import lost its CPU setting: %+v", request)
+		}
+		_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities-'vmImportModernCPU' WHERE id=$1`, host)
+		must(err)
+		if replay, err := service.SubmitVMImport(ctx, creator, host, importID, windows); err != nil || replay.ID != importID {
+			t.Fatalf("replay of an accepted Windows import: %+v, %v", replay, err)
+		}
+	})
 }

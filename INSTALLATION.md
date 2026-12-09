@@ -696,6 +696,8 @@ Placér en selvstændig RAW-, QCOW2-, VHD-, VHDX- eller VMDK-eksport i `/var/lib
 2. Skriv eksportfilens navn, og vælg **Kontrollér disk**. Kontrollér den viste virtuelle kapacitet. Vælg CPU, RAM, firmware, diskcontroller og den ønskede lokale portgruppe.
 3. Vælg **Importér VM**, og følg køen under **Opgaver**. VM’en oprettes i stoppet tilstand. Jobdetaljen viser den kontrollerede kildedisk, kapaciteten og VM-id’et.
 
+For nyere Windows-udgaver kan du vælge **CPU til nyere Windows (SSE4.2 og POPCNT)** under **Beregning** på en kompatibel vært. Vælg den diskcontroller og firmware, som gæsten blev installeret med.
+
 Hvis forbindelsen til værten afbrydes, gemmer BBHyper opgaven og kan aflæse den samme værtskvittering igen. Knappen **Genoptag VM-import** er tilgængelig, når en opgave afventer afstemning. Hvis diskfilens revision er ændret, skal du kontrollere den aktuelle fil og oprette en ny import. Kildeeksporten bevares.
 
 ### Importér en OVF- eller OVA-eksport

@@ -9,11 +9,15 @@ const dist = resolve(process.argv[2] ?? "frontend/dist");
 const microsoftMedia = "26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso";
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
-async function check(browser, origin, language, width, supported, media) {
+async function check(browser, origin, language, width, supported, media, importing = false, importModernCPU = false) {
   const t = (da, en) => language === "da" ? da : en;
+  const diskSource = { name: "WindowsServer2025.qcow2", revision: "a".repeat(64), virtualBytes: 64 * 1024 ** 3 };
+  const submitPath = importing ? "/disk-imports" : "/vms";
   const host = { id: "host", name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmCreate: true, isoMedia: [media], qemu: { available: true }, kvmDevice: true,
-      ...(supported ? { vmCreateSATA: true, vmModernCPU: true } : {}) } };
+      ...(supported ? { vmCreateSATA: true, vmModernCPU: true } : {}),
+      ...(importing ? { vmDiskImport: true } : {}),
+      ...(importModernCPU ? { vmImportModernCPU: true } : {}) } };
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   let created;
   try {
@@ -29,7 +33,11 @@ async function check(browser, origin, language, width, supported, media) {
         }] : [];
         return route.fulfill({ json: { hosts: [host], resources } });
       }
-      if (pathname === "/api/v1/hosts/host/vms") {
+      if (pathname === "/api/v1/hosts/host/disk-imports/preview") {
+        assert.deepEqual(route.request().postDataJSON(), { name: diskSource.name });
+        return route.fulfill({ json: diskSource });
+      }
+      if (pathname === "/api/v1/hosts/host" + submitPath) {
         assert.equal(route.request().method(), "POST");
         assert.equal(route.request().headers()["x-csrf-token"], "fixture");
         created = route.request().postDataJSON();
@@ -37,7 +45,7 @@ async function check(browser, origin, language, width, supported, media) {
       }
       if (pathname === "/api/v1/jobs") return route.fulfill({ json: [] });
       if (created && pathname === "/api/v1/jobs/" + created.id) return route.fulfill({ json: {
-        id: created.id, hostId: host.id, kind: "vm.create", status: "completed", createdAt: new Date().toISOString(),
+        id: created.id, hostId: host.id, kind: importing ? "vm.import" : "vm.create", status: "completed", createdAt: new Date().toISOString(),
         request: created, result: { id: created.id, state: "stopped" }, events: [],
       } });
       if (pathname.startsWith("/api/")) return route.fulfill({ json: {} });
@@ -55,13 +63,28 @@ async function check(browser, origin, language, width, supported, media) {
     const wizard = page.getByRole("region", { name: t("Opret virtuel maskine", "Create virtual machine") });
     const steps = wizard.getByRole("list", { name: t("Oprettelsestrin", "Creation steps") });
     await wizard.getByLabel(t("VM-navn", "VM name")).fill("Windows Server 2025");
-    await steps.getByRole("button", { name: t("Installationsmedie", "Installation media") }).click();
-    await wizard.locator('select[name="iso"]').selectOption(media);
+    if (importing) {
+      await steps.getByRole("button", { name: t("Lager", "Storage") }).click();
+      await wizard.getByRole("combobox", { name: t("Systemdisk", "System disk"), exact: true }).selectOption("import");
+      await wizard.getByLabel(t("Diskfil på værten", "Disk file on host"), { exact: true }).fill(diskSource.name);
+      await wizard.getByRole("button", { name: t("Kontrollér disk", "Check disk"), exact: true }).click();
+      await wizard.getByText(t("Virtuel kapacitet", "Virtual capacity"), { exact: false }).waitFor();
+    } else {
+      await steps.getByRole("button", { name: t("Installationsmedie", "Installation media") }).click();
+      await wizard.locator('select[name="iso"]').selectOption(media);
+    }
     await steps.getByRole("button", { name: t("Beregning", "Compute") }).click();
-    assert.equal(await wizard.getByLabel("RAM (MiB)", { exact: true }).inputValue(), "4096");
+    if (importing) await wizard.getByLabel("RAM (MiB)", { exact: true }).fill("4096");
+    else assert.equal(await wizard.getByLabel("RAM (MiB)", { exact: true }).inputValue(), "4096");
     const cpu = wizard.getByLabel(t("CPU til nyere Windows (SSE4.2 og POPCNT)", "CPU for recent Windows releases (SSE4.2 and POPCNT)"));
-    if (supported) assert.equal(await cpu.isChecked(), true);
-    else assert.equal(await cpu.count(), 0);
+    if (importing && importModernCPU) {
+      assert.equal(await cpu.isChecked(), false);
+      await cpu.check();
+    } else if (!importing && supported) {
+      assert.equal(await cpu.isChecked(), true);
+    } else {
+      assert.equal(await cpu.count(), 0);
+    }
 
     await steps.getByRole("button", { name: t("Lager", "Storage") }).click();
     const disk = wizard.getByRole("combobox", { name: t("Diskcontroller", "Disk controller"), exact: true });
@@ -77,13 +100,19 @@ async function check(browser, origin, language, width, supported, media) {
 
     await steps.getByRole("button", { name: t("Gennemgang", "Review") }).click();
     await Promise.all([
-      page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/vms")),
-      wizard.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).click(),
+      page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith(submitPath)),
+      wizard.getByRole("button", { name: importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM"), exact: true }).click(),
     ]);
-    assert.equal(created.diskBus, supported ? "sata" : undefined);
-    assert.equal(created.modernCPU, supported ? true : undefined);
-    assert.equal(created.diskGiB, 64);
-    assert.equal(created.iso, media);
+    const expectModernCPU = importing ? importModernCPU : supported;
+    assert.equal(created.diskBus, supported || importing ? "sata" : undefined);
+    assert.equal(created.modernCPU, expectModernCPU ? true : undefined);
+    if (importing) {
+      assert.deepEqual(created.source, diskSource);
+      assert.equal(created.iso, undefined);
+    } else {
+      assert.equal(created.diskGiB, 64);
+      assert.equal(created.iso, media);
+    }
 
     await page.reload();
     await page.getByRole("button", { name: created.name, exact: true }).first().click();
@@ -94,11 +123,11 @@ async function check(browser, origin, language, width, supported, media) {
     }) });
     const setting = label => hardware.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
     const diskValue = supported ? "SATA" : t("Ukendt", "Unknown");
-    const cpuValue = supported ? t("Windows-kompatibel (SSE4.2 og POPCNT)", "Windows-compatible (SSE4.2 and POPCNT)") : t("Ukendt", "Unknown");
+    const cpuValue = expectModernCPU ? t("Windows-kompatibel (SSE4.2 og POPCNT)", "Windows-compatible (SSE4.2 and POPCNT)") : t("Ukendt", "Unknown");
     assert.equal(await setting(t("Systemdiskens controller", "System disk controller")).textContent(), diskValue);
     assert.equal(await setting(t("CPU-model", "CPU model")).textContent(), cpuValue);
     assert.deepEqual(errors, []);
-    console.log("WINDOWS_WIZARD_SATA_AND_CPU_OK", language, width, supported);
+    console.log(importing ? "WINDOWS_DISK_IMPORT_CPU_OK" : "WINDOWS_WIZARD_SATA_AND_CPU_OK", language, width, expectModernCPU);
   } finally {
     await context.close();
   }
@@ -116,6 +145,8 @@ async function check(browser, origin, language, width, supported, media) {
         check(browser, origin, "da", 1440, true, microsoftMedia),
         check(browser, origin, "en", 390, true, "WindowsServer2025.iso"),
         check(browser, origin, "en", 1440, false, "Windows-Server-2025-Evaluation-en-us.iso"),
+        check(browser, origin, "da", 1440, true, microsoftMedia, true, true),
+        check(browser, origin, "en", 390, true, microsoftMedia, true),
       ]);
     } finally {
       await browser.close();

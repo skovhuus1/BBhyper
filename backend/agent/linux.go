@@ -149,6 +149,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMNICModels = compute.AvailableVMNICModels(ctx)
 		result.Capabilities.VMNestedVirtualization = compute.VMSupportedNestedVirtualization()
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
+		result.Capabilities.VMImportModernCPU = result.Capabilities.VMDiskImport && result.Capabilities.VMModernCPU
 		result.Capabilities.RecoveryDiskImport = result.Capabilities.RecoveryDiskInventory && result.Capabilities.VMDiskImport
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport

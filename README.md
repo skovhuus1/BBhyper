@@ -170,7 +170,7 @@ Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-d
 
 `bbhyper-compute import-vm` opretter en stoppet VM fra den verificerede disk med valg af firmware, SATA eller VirtIO og en lokal portgruppe. [Opret en VM fra en eksisterende virtuel disk](INSTALLATION.md#opret-en-vm-fra-en-eksisterende-virtuel-disk)
 
-I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontrolleret diskens virtuelle kapacitet og følge konverteringen hos destinationsværten under **Opgaver**. [Importér en virtuel disk fra VM-guiden](INSTALLATION.md#importér-en-virtuel-disk-fra-vm-guiden)
+I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontrolleret diskens virtuelle kapacitet og følge konverteringen hos destinationsværten under **Opgaver**. På kompatible værter kan nyere Windows-gæster få SSE4.2 og POPCNT ved import. [Importér en virtuel disk fra VM-guiden](INSTALLATION.md#importér-en-virtuel-disk-fra-vm-guiden)
 
 På værter med pakkeimport kan VM-guiden også læse en OVF- eller OVA-eksport med én selvstændig systemdisk. Guiden foreslår de tilgængelige VM-indstillinger og viser kildenetværk og destinationsvalg pr. ekstra netkort. [Importér en OVF- eller OVA-eksport](INSTALLATION.md#importér-en-ovf--eller-ova-eksport)
 

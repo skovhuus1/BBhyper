@@ -36,7 +36,11 @@ func (s *Service) ApplyGuestUplink(ctx context.Context, organizationID, hostID, 
 		return network.UplinkPlan{}, err
 	}
 	defer client.Close()
-	return client.ApplyGuestUplink(ctx, expectedID, id, plan)
+	result, err := client.ApplyGuestUplink(ctx, expectedID, id, plan)
+	if err == nil {
+		s.refreshAfterOperation(ctx, organizationID, hostID)
+	}
+	return result, err
 }
 
 func (s *Service) PlanPortGroup(ctx context.Context, organizationID, hostID, id string, change agent.PortGroupChange) (agent.PortGroupPlan, error) {

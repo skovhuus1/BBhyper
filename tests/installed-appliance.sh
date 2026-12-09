@@ -948,6 +948,20 @@ assert port["binding"]["operation"] == sys.argv[3]
 assert [group["vlan"] for group in port["binding"]["groups"]] == [203]
 PY
 echo BBHYPER_GUEST_UPLINK_RESTORED_ON_AGENT_START
+assert_host_lan_default() {
+    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/lan-inventory"
+    python3 - "$temp/lan-inventory" "$host" "$1" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    host, = (item for item in json.load(source)["hosts"] if item["id"] == sys.argv[2])
+expected = int(sys.argv[3])
+actual = host["capabilities"].get("defaultLANVlan", 0)
+assert actual == expected, f"Inventory has default LAN {actual}, expected {expected}"
+PY
+}
+
 lan_uplink_id=0b154bac-d5f8-4efb-8a8e-bbfb58e5f876
 lan_plan=$(network_request --data-binary \
     "$(printf '{"id":"%s","interface":"%s","vlans":[203],"untagged":true,"lanDefault":true}' "$lan_uplink_id" "$uplink_iface")" "$uplink_url/preview")
@@ -955,12 +969,7 @@ printf '{"id":"%s",%s' "$lan_uplink_id" "${lan_plan#\{}" > "$temp/uplink-lan"
 network_request --data-binary "@$temp/uplink-lan" "$uplink_url" > "$temp/uplink-lan-accepted"
 wait_job "$lan_uplink_id" "$temp/uplink-lan-job"
 test "$(ovs-vsctl --timeout=3 get Port "$uplink_iface" vlan_mode tag trunks)" = "$(printf 'access\n203\n[]')"
-for ((waited=0; waited<30; waited++)); do
-    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/lan-inventory"
-    if grep -Fq '"defaultLANVlan":203' "$temp/lan-inventory"; then break; fi
-    sleep 1
-done
-grep -Fq '"defaultLANVlan":203' "$temp/lan-inventory"
+assert_host_lan_default 203
 (
     trap 'ovs-vsctl --timeout=3 --if-exists del-port bbh-ci-lan; ip netns del bbh-ci-lan' EXIT
     ip netns add bbh-ci-lan
@@ -982,6 +991,8 @@ network_request --data-binary "@$temp/uplink-remove" "$uplink_url" > "$temp/upli
 wait_job "$remove_uplink_id" "$temp/uplink-remove-job"
 uplink_port_record=$(ovs-vsctl --timeout=3 --if-exists get Port "$uplink_iface" _uuid)
 test -z "$uplink_port_record"
+assert_host_lan_default 0
+echo BBHYPER_GUEST_LAN_INVENTORY_REFRESH_OK
 echo BBHYPER_GUEST_UPLINK_API_OK
 
 printf '{"id":"%s","name":"CI catalogue VM","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":%s,"catalogImageId":"%s","networkVlan":203}' \

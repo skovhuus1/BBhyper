@@ -14,8 +14,8 @@ import (
 var ErrSharedLANAudit = errors.New("could not record the shared LAN change")
 
 type SharedLANCommand struct {
-	Action    string `json:"action"`
-	ID        string `json:"id,omitempty"`
+	Action string `json:"action"`
+	ID     string `json:"id,omitempty"`
 	agent.SharedLANApply
 	PanelPeer netip.Addr `json:"-"`
 }

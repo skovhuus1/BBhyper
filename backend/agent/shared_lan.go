@@ -25,8 +25,8 @@ func (input SharedLANApply) Valid() bool {
 }
 
 type sharedLANConfirm struct {
-	PanelPeer netip.Addr `json:"panelPeer,omitzero"`
-	peer netip.Addr
+	PanelPeer   netip.Addr `json:"panelPeer,omitzero"`
+	peer        netip.Addr
 	destination netip.Addr
 }
 

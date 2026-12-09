@@ -170,6 +170,8 @@ Værtskonsollen kan konvertere selvstændige RAW-, QCOW2-, VHD-, VHDX- og VMDK-d
 
 `bbhyper-compute import-vm` opretter en stoppet VM fra den verificerede disk med valg af firmware, SATA eller VirtIO og en lokal portgruppe. [Opret en VM fra en eksisterende virtuel disk](INSTALLATION.md#opret-en-vm-fra-en-eksisterende-virtuel-disk)
 
+På en vært med KVM kan du oprette en Windows Server 2025-VM fra en ISO og gennemføre installationen i HTML5-konsollen. På den afprøvede dev.154-installation fandt Windows Setup SATA-systemdisken, og gæsten startede igen efter **Afslut installation og frakobl ISO**. [Verificeret Windows-forløb](https://github.com/skovhuus1/BBhyper/issues/3#issuecomment-7544406625)
+
 I **Opret VM** kan operatøren vælge **Importér eksisterende disk**, få kontrolleret diskens virtuelle kapacitet og følge konverteringen hos destinationsværten under **Opgaver**. På kompatible værter kan nyere Windows-gæster få SSE4.2 og POPCNT ved import. [Importér en virtuel disk fra VM-guiden](INSTALLATION.md#importér-en-virtuel-disk-fra-vm-guiden)
 
 På værter med pakkeimport kan VM-guiden også læse en OVF- eller OVA-eksport med én selvstændig systemdisk. Guiden foreslår de tilgængelige VM-indstillinger, herunder CPU-valget til nyere Windows fra en BBHyper-eksport, og viser kildenetværk og destinationsvalg pr. ekstra netkort. [Importér en OVF- eller OVA-eksport](INSTALLATION.md#importér-en-ovf--eller-ova-eksport)

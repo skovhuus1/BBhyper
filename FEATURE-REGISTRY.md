@@ -25,11 +25,12 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 
 Native virtualisering af Windows og Linux.
 
-- Implementering — In development
-- Test — Linux-livscyklussen er afprøvet i den installerede KVM-prøve i CI. Windows Server 2025 er installeret og koldstartet med direkte KVM. Import og sletning er afprøvet på en installeret testvært. På gamer-pc’en er Windows-login i HTML5-konsollen, redigering, strømstyring og genstart af management afprøvet med de installerede BBHyper-services og direkte KVM.
+- Implementering — Implemented
+- Test — Den installerede CI-prøve verificerede Linux-livscyklussen. En installeret dev.154-vært på gamer-pc’en verificerede hele Windows Server 2025-forløbet fra VM-guide og ISO til drift, redigering og sletning. QMP og HTML5-konsollen verificerede tilstand og genstart, inklusive ny opstart fra systemdisken efter ISO-frakobling.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
+- Verificerede versioner — BBHyper 0.1.0-dev.154 på Debian 13 med direkte KVM, Windows Server 2025 Standard Evaluation 24H2 (26100.32230)
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
 - Verifikationsbevis — Motorprøven på BB kontrollerede, at flere VM-netkort får særskilte QEMU-enheder, og at den primære MAC, PXE-prioritet og definition bevares. Den videre native prøve og migrationsforløbet følges i #278.
@@ -50,6 +51,7 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — En 64 GiB Windows Server 2025-import på en isoleret dev.153-installation genoptog med samme opgave-id efter afbrudt værtsdrift. QEMU verificerede identiske logiske sektorer i kildedisken og den importerede QCOW2-disk før første opstart.
 - Verifikationsbevis — De installerede BBHyper-services kørte i et isoleret Linux-miljø med direkte KVM på gamer-pc’en. Chrome startede Windows fra VM-siden, Administrator loggede ind i HTML5-konsollen, og webpanelet gennemførte normal nedlukning. Pause og genoptagelse blev bekræftet via QMP. Samme QEMU-proces fortsatte under genstart af management, og Server Manager var igen synlig i konsollen.
 - Verifikationsbevis — Efter redigering til tre vCPU’er viste QMP alle tre processorer. Management gennemførte reset, Windows vendte tilbage til låseskærmen, og en ny normal nedlukning bestod. Ved en særskilt sletningsprøve på den installerede vært blev testkopien fjernet, og kildefilens revision blev bevaret.
+- Verifikationsbevis — Chrome oprettede Windows Server 2025 med UEFI og 64 GiB SATA på en installeret dev.154-vært med direkte KVM. Administrator loggede ind via HTML5, og winver viste 24H2 (26100.32230). Management genstartede med uændret QEMU-proces. Pause, genoptagelse, ISO-frakobling, normal nedlukning, redigering til tre vCPU’er, ny start, reset og sletning bestod. QMP viste tre vCPU’er og ingen ISO. Den stoppede disk bestod integritetskontrollen, og det permanente ISO var uændret. [Verifikationslog](https://github.com/skovhuus1/BBhyper/issues/3#issuecomment-7544406625)
 
 **Acceptkriterier**
 

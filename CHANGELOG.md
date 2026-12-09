@@ -1,6 +1,6 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.154
 
 - VM-guiden kan vælge en CPU med SSE4.2 og POPCNT ved import af en eksisterende Windows-disk på en kompatibel vært.
 

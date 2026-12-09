@@ -26,7 +26,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 Native virtualisering af Windows og Linux.
 
 - Implementering — In development
-- Test — Native gæsteboot, overlevelse efter managementgenstart, VM-strømstyring og redigering er afprøvet på installeret KVM. Sletning er afprøvet i Chrome og på Debian 13 med systemd. Windows Server 2025 er installeret på SATA og koldstartet fra systemdisken. Den fulde Windows-livscyklus gennem management afventer.
+- Test — Linux-livscyklussen er afprøvet i den installerede KVM-prøve i CI. Windows Server 2025 er installeret og koldstartet med direkte KVM. Import og sletning er afprøvet på en installeret testvært. På gamer-pc’en er Windows-login i HTML5-konsollen, redigering, strømstyring og genstart af management afprøvet med de installerede BBHyper-services og direkte KVM.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-vært med KVM og QEMU samt understøttede gæstedrivere
 - Rolle — Infrastructure Operator
@@ -46,6 +46,10 @@ Native virtualisering af Windows og Linux.
 - Verifikationsbevis — På gamer-pc’en installerede BBHypers compute-CLI Windows Server 2025 Standard Evaluation med aktiv KVM. QMP bekræftede SSE4.2, POPCNT og en SATA-systemdisk på 64 GiB. Efter normal nedlukning startede Windows fra samme disk med ISO’en frakoblet.
 - Verifikationsbevis — Browserprøven på gamer-pc’en bekræftede forslag til SATA, 4 GiB RAM og CPU-valget med Microsofts originale SERVER_EVAL_x64FRE-filnavn og med det lokale navn WindowsServer2025.iso. Prøven dækkede dansk desktop, engelsk mobil og en ældre værtsagent.
 - Verifikationsbevis — Browserprøven på gamer-pc’en afprøvede valget af SSE4.2 og POPCNT ved Windows-diskimport på dansk desktop og engelsk mobil. PostgreSQL-prøven afviste indstillingen på en ældre agent, bevarede den på en kompatibel agent og genbrugte det accepterede job ved gentagelse.
+- Verifikationsbevis — CI 48222115508 verificerede strømstyring, redigering, sletning og grafisk konsol for Linux på en installeret KVM-vært.
+- Verifikationsbevis — En 64 GiB Windows Server 2025-import på en isoleret dev.153-installation genoptog med samme opgave-id efter afbrudt værtsdrift. QEMU verificerede identiske logiske sektorer i kildedisken og den importerede QCOW2-disk før første opstart.
+- Verifikationsbevis — De installerede BBHyper-services kørte i et isoleret Linux-miljø med direkte KVM på gamer-pc’en. Chrome startede Windows fra VM-siden, Administrator loggede ind i HTML5-konsollen, og webpanelet gennemførte normal nedlukning. Pause og genoptagelse blev bekræftet via QMP. Samme QEMU-proces fortsatte under genstart af management, og Server Manager var igen synlig i konsollen.
+- Verifikationsbevis — Efter redigering til tre vCPU’er viste QMP alle tre processorer. Management gennemførte reset, Windows vendte tilbage til låseskærmen, og en ny normal nedlukning bestod. Ved en særskilt sletningsprøve på den installerede vært blev testkopien fjernet, og kildefilens revision blev bevaret.
 
 **Acceptkriterier**
 

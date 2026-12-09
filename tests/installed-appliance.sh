@@ -948,6 +948,32 @@ assert port["binding"]["operation"] == sys.argv[3]
 assert [group["vlan"] for group in port["binding"]["groups"]] == [203]
 PY
 echo BBHYPER_GUEST_UPLINK_RESTORED_ON_AGENT_START
+lan_uplink_id=0b154bac-d5f8-4efb-8a8e-bbfb58e5f876
+lan_plan=$(network_request --data-binary \
+    "$(printf '{"id":"%s","interface":"%s","vlans":[203],"untagged":true,"lanDefault":true}' "$lan_uplink_id" "$uplink_iface")" "$uplink_url/preview")
+printf '{"id":"%s",%s' "$lan_uplink_id" "${lan_plan#\{}" > "$temp/uplink-lan"
+network_request --data-binary "@$temp/uplink-lan" "$uplink_url" > "$temp/uplink-lan-accepted"
+wait_job "$lan_uplink_id" "$temp/uplink-lan-job"
+test "$(ovs-vsctl --timeout=3 get Port "$uplink_iface" vlan_mode tag trunks)" = "$(printf 'access\n203\n[]')"
+for ((waited=0; waited<30; waited++)); do
+    request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/lan-inventory"
+    if grep -Fq '"defaultLANVlan":203' "$temp/lan-inventory"; then break; fi
+    sleep 1
+done
+grep -Fq '"defaultLANVlan":203' "$temp/lan-inventory"
+(
+    trap 'ovs-vsctl --timeout=3 --if-exists del-port bbh-ci-lan; ip netns del bbh-ci-lan' EXIT
+    ip netns add bbh-ci-lan
+    ip link add bbh-ci-lan type veth peer name bbh-ci-client netns bbh-ci-lan
+    ovs-vsctl --timeout=3 add-port bbhyper-sw0 bbh-ci-lan tag=203 vlan_mode=access
+    ip link set bbh-ci-lan up
+    ip -n bbh-ci-lan link set bbh-ci-client up
+    ip netns exec bbh-ci-lan dhcpcd -4 -1 -L -t 25 -c /bin/true bbh-ci-client
+    ip -n bbh-ci-lan -o -4 addr show dev bbh-ci-client | grep -Eq 'inet 192\.0\.2\.[0-9]+/24'
+    ip netns exec bbh-ci-lan ping -n -W 2 -c 1 192.0.2.2
+)
+echo BBHYPER_GUEST_LAN_ROUTER_DHCP_OK
+
 remove_uplink_id=20db22c0-d8e1-427d-9f48-30135e9d8dbb
 remove_uplink_plan=$(network_request --data-binary \
     "$(printf '{"id":"%s","interface":"%s","remove":true}' "$remove_uplink_id" "$uplink_iface")" "$uplink_url/preview")

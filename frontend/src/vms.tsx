@@ -55,8 +55,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const [upload, setUpload] = useState(false);
   const [showDownloadOptions, setShowDownloadOptions] = useState(false);
   const [uploaded, setUploaded] = useState<string[]>([]);
-  const [networkVlan, setNetworkVlan] = useState(0);
-  const [networkGeneration, setNetworkGeneration] = useState<string>();
+  const [networkSelection, setNetworkSelection] = useState<{ vlan: number; generation?: string }>();
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [keepISO, setKeepISO] = useState(false);
   const [start, setStart] = useState<boolean>();
@@ -99,12 +98,26 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const canCheckDisk = Boolean(diskImportAvailable && (exportSource || diskName.trim()) && csrf);
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
+  const defaultLAN = portGroups.find(group => group.vlan === host?.capabilities.defaultLANVlan && !group.internetSharing);
+  const selectedNetwork = networkSelection ?? (!importing && host?.status === "reachable" ? defaultLAN : undefined);
+  const networkVlan = selectedNetwork?.vlan ?? 0;
+  const networkGeneration = selectedNetwork?.generation;
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
+  const networkLabel = (group: NonNullable<Host["capabilities"]["portGroups"]>[number]) => group === defaultLAN ?
+    t("LAN (routerens DHCP)", "LAN (router DHCP)") + " · " + group.name : portGroupLabel(group, t);
   const staleNetwork = networkVlan !== 0 && !networkChoice;
   const networkHelp = !host ? t("Vælg først en vært.", "Choose a host first.") :
     staleNetwork ? t("Netværket er ændret. Vælg igen.", "The network has changed. Choose again.") :
       !portGroups.length ? t("Værten har ingen portgrupper. Du kan tilslutte et netværk senere under VM → Netværk.",
-        "This host has no port groups. You can connect a network later under VM → Network.") : undefined;
+        "This host has no port groups. You can connect a network later under VM → Network.") :
+        defaultLAN && networkChoice === defaultLAN ?
+          (host.capabilities.defaultLANLinkUp ?
+            t("Gæsten får sin IP-adresse fra LAN-routeren, når DHCP er slået til i gæsten.", "The guest receives an IP address from the LAN router when DHCP is enabled in the guest.") :
+            t("LAN-uplinket er nede. Gæsten kan få en IP-adresse fra routeren, når forbindelsen er tilbage.",
+              "The LAN uplink is down. The guest can receive an IP address from the router when the link is restored.")) :
+          host.capabilities.guestLANUplink && !defaultLAN ?
+            t("Intet standard-LAN konfigureret. Konfigurér en LAN-uplink under Gæstenetværk → Fysiske uplinks for at bruge routerens DHCP.",
+              "No default LAN configured. Configure a LAN uplink under Guest networks → Physical uplinks to use the router’s DHCP.") : undefined;
   const importAdapters = diskSource?.suggested?.additionalNetworkAdapters ?? [];
   const importAdaptersUnsupported = importing && Boolean(importAdapters.length || diskSource?.suggested?.primaryNicModel) &&
     !host?.capabilities.vmMultipleNetworkAdapters;
@@ -445,8 +458,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           setBrowse(false);
           setUploaded([]);
           chooseISO("");
-          setNetworkVlan(0);
-          setNetworkGeneration(undefined);
+          setNetworkSelection(undefined);
           setGuestFirmware({});
           firmwareEdited.current = false;
           diskBusEdited.current = false;
@@ -703,25 +715,21 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         </>}
         </div>
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 4} data-wizard-step={4}>
-        {host && <GuestInternetChoice host={host} vlan={networkVlan} generation={networkGeneration}
-          choose={group => {
-            setNetworkVlan(group.vlan);
-            setNetworkGeneration(group.generation);
-          }} t={t} />}
         <label><span id={networkLabelID}>{t("Netværk", "Network")}</span>
           <select name="network-vlan" value={staleNetwork ? "stale" : networkVlan}
             aria-labelledby={networkLabelID} aria-describedby={networkHelp ? networkLabelID + "-help" : undefined}
             disabled={!host || (!portGroups.length && !staleNetwork)} onChange={event => {
               const vlan = Number(event.target.value);
-              setNetworkVlan(vlan);
-              setNetworkGeneration(portGroups.find(group => group.vlan === vlan)?.generation);
+              setNetworkSelection({ vlan, generation: portGroups.find(group => group.vlan === vlan)?.generation });
             }}>
             <option value={0}>{t("Uden netværk", "No network")}</option>
-            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
+            {portGroups.map(group => <option key={group.vlan} value={group.vlan}>{networkLabel(group)}</option>)}
             {staleNetwork && <option value="stale" disabled>{t("Ændret portgruppe", "Changed port group")} · VLAN {networkVlan}</option>}
           </select>
           {networkHelp && <small className="field-note" id={networkLabelID + "-help"}>{networkHelp}</small>}
         </label>
+        {host && <GuestInternetChoice host={host} vlan={networkVlan} generation={networkGeneration}
+          choose={setNetworkSelection} t={t} />}
         {importAdapters.length > 0 && <fieldset className="full restore-network-fields" disabled={importAdaptersUnsupported}>
           <legend>{t("Ekstra netkort fra eksporten", "Additional adapters from the export")}</legend>
           {importAdapters.map(adapter => {
@@ -762,7 +770,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <dt>{t("Lager", "Storage")}</dt><dd>{importing ? diskName || "—" : resources.diskGiB + " GiB"}</dd>
           {!importing && (sataSupported || newDiskBus === "sata") &&
             <><dt>{t("Diskcontroller", "Disk controller")}</dt><dd>{newDiskBus === "sata" ? "SATA" : "VirtIO"}</dd></>}
-          <dt>{t("Netværk", "Network")}</dt><dd>{networkChoice ? portGroupLabel(networkChoice, t) : t("Uden netværk", "No network")}</dd>
+          <dt>{t("Netværk", "Network")}</dt><dd>{networkChoice ? networkLabel(networkChoice) : t("Uden netværk", "No network")}</dd>
         </dl>
       </aside>}
       </div>

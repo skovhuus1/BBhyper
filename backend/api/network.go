@@ -74,7 +74,7 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "uplink_preview_required", "Preview the change on the selected host before applying it.")
 	case failure.Code == "invalid_uplink":
 		writeError(w, http.StatusBadRequest, failure.Code, "Check the interface and VLANs.")
-	case failure.Code == "uplink_protected", failure.Code == "uplink_changed", failure.Code == "uplink_vlan_in_use",
+	case failure.Code == "uplink_protected", failure.Code == "uplink_changed", failure.Code == "uplink_vlan_in_use", failure.Code == "uplink_default_in_use",
 		failure.Code == "uplink_unsupported", failure.Code == "vm_network_unavailable":
 		writeError(w, http.StatusConflict, failure.Code, "The selected guest network operation is unavailable.")
 	case errors.Is(err, jobs.ErrSharedPortGroupPreview):

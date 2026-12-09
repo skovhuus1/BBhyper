@@ -250,6 +250,7 @@ export function errorText(error: unknown, t: Translate) {
     case "uplink_protected": return t("Porten er i brug af værten eller en anden switch.", "The port is in use by the host or another switch.");
     case "uplink_unsupported": return t("Værtens netværkskonfiguration kunne ikke verificeres.", "The host network configuration could not be verified.");
     case "uplink_changed": return t("Porten eller dens portgrupper er ændret. Hent portene igen.", "The port or its port groups changed. Refresh the port list.");
+    case "uplink_default_in_use": return t("En anden uplink er allerede standard-LAN. Fjern markeringen på den først.", "Another uplink is already the default LAN. Clear its selection first.");
     case "uplink_vlan_in_use": return t("Et valgt VLAN har allerede en ekstern forbindelse på denne switch.", "A selected VLAN already has an external connection on this switch.");
     case "uplink_preview_required": return t("Forhåndsvis ændringen igen før godkendelse.", "Preview the change again before approving it.");
     case "uplink_unconfirmed": return t("Ændringen kunne ikke bekræftes. Hent de fysiske porte igen, før du prøver en ny ændring.", "The change could not be confirmed. Refresh the physical ports before making another change.");

@@ -72,6 +72,9 @@ type Capabilities struct {
 	PortGroupLifecycle    bool                `json:"portGroupLifecycle,omitempty"`
 	SharedPortGroups      bool                `json:"sharedPortGroups,omitempty"`
 	GuestUplinkManagement bool                `json:"guestUplinkManagement,omitempty"`
+	GuestLANUplink        bool                `json:"guestLANUplink,omitempty"`
+	DefaultLANVLAN        uint16              `json:"defaultLANVlan,omitempty"`
+	DefaultLANLinkUp      bool                `json:"defaultLANLinkUp,omitempty"`
 	VXLANManagement       bool                `json:"vxlanManagement,omitempty"`
 	VXLANMonitoring       bool                `json:"vxlanMonitoring,omitempty"`
 	ISOMedia              []string            `json:"isoMedia,omitempty"`
@@ -403,6 +406,7 @@ func (s Snapshot) Validate() error {
 		(s.Capabilities.PortGroupLifecycle && !s.Capabilities.PortGroupManagement) ||
 		(s.Capabilities.SharedPortGroups && !s.Capabilities.PortGroupLifecycle) ||
 		(s.Capabilities.GuestUplinkManagement && !s.Capabilities.PortGroupLifecycle) ||
+		(s.Capabilities.GuestLANUplink && !s.Capabilities.GuestUplinkManagement) ||
 		(s.Capabilities.PortGroupManagement && len(s.Capabilities.PortGroups) == 0) || len(s.Capabilities.PortGroups) > network.MaxVLAN ||
 		(len(s.Capabilities.PortGroups) > 0 && !s.Capabilities.VMCreate) {
 		return ErrProtocol
@@ -462,12 +466,19 @@ func (s Snapshot) Validate() error {
 		}
 		seenNICs[model] = true
 	}
+	hasLANDefault := s.Capabilities.DefaultLANVLAN == 0
 	groups := make(map[uint16]bool, len(s.Capabilities.PortGroups))
 	for _, group := range s.Capabilities.PortGroups {
 		if !group.Valid() || groups[group.VLAN] || (s.Capabilities.PortGroupLifecycle && group.Generation == "") {
 			return ErrProtocol
 		}
 		groups[group.VLAN] = true
+		if group.VLAN == s.Capabilities.DefaultLANVLAN && group.VLAN > 1 && !group.InternetSharing && s.Capabilities.GuestLANUplink {
+			hasLANDefault = true
+		}
+	}
+	if !hasLANDefault || (s.Capabilities.DefaultLANLinkUp && s.Capabilities.DefaultLANVLAN == 0) {
+		return ErrProtocol
 	}
 	media := make(map[string]bool, len(s.Capabilities.ISOMedia))
 	for _, file := range s.Capabilities.ISOMedia {

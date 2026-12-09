@@ -46,6 +46,8 @@ func guestUplinkError(err error) error {
 		return VMError{Code: "uplink_protected"}
 	case errors.Is(err, network.ErrUplinkChanged):
 		return VMError{Code: "uplink_changed"}
+	case errors.Is(err, network.ErrUplinkDefaultInUse):
+		return VMError{Code: "uplink_default_in_use"}
 	case errors.Is(err, network.ErrUplinkVLANInUse):
 		return VMError{Code: "uplink_vlan_in_use"}
 	case errors.Is(err, network.ErrUplinkUnsupported):

@@ -485,7 +485,12 @@ Oprettelsen bruger den eksisterende gæsteswitch og det eksisterende VLAN på hv
 
 ### Forbind gæstenetværk til en fysisk port
 
-Vælg værten i **Gæstenetværk → Fysiske uplinks**. Tryk **Tilføj uplink**, og vælg en ledig, dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Listen over tilsluttede uplinks viser portgrupper og kabelforbindelse. Den eksterne switchport skal føre de samme taggede VLAN. BBHyper viser beskyttede porte, herunder porte i brug af værtens eget netværk.
+Vælg værten i **Gæstenetværk → Fysiske uplinks**. Tryk **Tilføj uplink**, og vælg en ledig, dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Listen over tilsluttede uplinks viser portgrupper og kabelforbindelse. BBHyper viser beskyttede porte, herunder porte i brug af værtens eget netværk.
+
+- **Utagget LAN (routerens DHCP)** forbinder en enkelt portgruppe med routerens LAN. Ved en BBHyper-vært, der selv kører som VM, skal uplinket være et ekstra virtuelt netkort på routerens LAN, og hypervisoren skal tillade gæsternes MAC-adresser på porten.
+- **Tagget VLAN-trunk** kræver, at den eksterne switchport fører de samme taggede VLAN.
+
+Markér **Brug som LAN-standard for nye VM’er** på den uplink, der fører routerens LAN. VM-guiden vælger portgruppen på den pågældende vært og viser, hvis uplinket er nede. Gæstens operativsystem skal benytte DHCP for at få en adresse fra routeren. Du kan vælge **Internetdeling (NAT)** eller et andet netværk manuelt i guiden.
 
 Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper før **Godkend ændring**. En ændring kan afbryde gæstetrafik på de berørte VLAN. Du kan følge opgaven i **Opgaver**. Hvis værtens bekræftelse mangler, skal du hente portene igen og kontrollere den observerede tilstand. Brug **Forhåndsvis frakobling** for at fjerne en eksisterende forbindelse.
 

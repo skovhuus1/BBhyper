@@ -19,6 +19,7 @@ func importVM(ctx context.Context, args []string) error {
 	flags.UintVar(&vm.VCPUs, "vcpus", 2, "Number of virtual CPUs")
 	flags.Uint64Var(&vm.MemoryMiB, "ram", 2048, "VM RAM in MiB")
 	flags.StringVar(&vm.DiskBus, "disk-bus", compute.DiskBusSATA, "System disk controller (sata or virtio)")
+	flags.BoolVar(&vm.ModernCPU, "modern-cpu", false, "Expose SSE4.2 and POPCNT for modern guests")
 	flags.StringVar(&vm.GuestFirmware.Mode, "firmware", compute.FirmwareBIOS, "Guest firmware (bios or uefi)")
 	flags.BoolVar(&vm.GuestFirmware.SecureBoot, "secure-boot", false, "Enable UEFI Secure Boot")
 	flags.BoolVar(&vm.GuestFirmware.TPM2, "tpm2", false, "Attach a virtual TPM 2.0")

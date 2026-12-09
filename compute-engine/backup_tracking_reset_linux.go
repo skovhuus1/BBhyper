@@ -118,7 +118,7 @@ func resetStoredBackupBitmaps(ctx context.Context, vm Definition, state, revisio
 	if bitmaps.report(vm).ResetRevision != revision {
 		return ErrBackupTrackingChanged
 	}
-	sandbox := diskToolSandbox{credential: backupDiskOwner(disk)}
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(disk)}
 	for _, name := range bitmaps.names {
 		if _, err := sandbox.image(ctx, []*os.File{disk.file}, "bitmap", "--remove", "-f", "qcow2", importSource, name); err != nil {
 			return err

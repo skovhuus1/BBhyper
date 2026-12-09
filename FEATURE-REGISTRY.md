@@ -176,7 +176,7 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM, én selvstændig systemdisk og højst ét netværkskort. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. Flere diske, snapshotkæder og direkte kilde-API’er afventer.
+- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. Flere diske, snapshotkæder og direkte kilde-API’er afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
@@ -190,6 +190,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 - Verifikationsbevis — En disponibel Debian 13-node importerede et eksisterende eksportjob via mTLS og systemd. QEMU sammenlignede den nye disk med kilden. PGlite-prøven af jobkøen afviste en anden organisation eller vært, manglende eksportrettighed, uoverensstemmende kvittering og en ældre værtskapabilitet.
 - Verifikationsbevis — Debian 13 importerede en Zstandard-komprimeret XVA-testgæst gennem systemd. QEMU matchede hele disken og modtog bootmarkøren via serieporten. En ændret kildefil blev afvist, og den færdige opgave kunne genafsendes. En forhåndsvisning læste desuden metadata fra Vates’ offentlige XOA-arkiv.
 - Verifikationsbevis — To mTLS-agenter på en disponibel Debian 13-node genoptog en OVA-overførsel efter genstart af modtagerserveren. Modtageren afviste den ufuldstændige blok, og SHA-256-kontrollen afviste ændrede arkivdata. Med kildeserveren frakoblet importerede systemd det færdige arkiv, QEMU matchede destinationsdisken, og agenten ryddede den midlertidige kopi. Managements range-test afviste forkert byteinterval.
+- Verifikationsbevis — Chromium på gamer-pc’en foreslog CPU-valget fra BBHypers OVA på dansk desktop. På engelsk mobil blokerede guiden afsendelse til en vært uden CPU-kapabiliteten og sendte først importen, da operatøren fjernede markeringen. Browserprøverne brugte simuleret API. En separat mTLS-prøve sendte det valgte CPU-valg uden det ekstra forhåndsvisningsfelt til agenten.
 
 **Acceptkriterier**
 
@@ -211,6 +212,7 @@ Eksport af VM-diske og konfiguration i transportable formater.
 - Verifikationsbevis — Agenten kørte eksporten i en rigtig systemd-tjeneste på Debian 13, hentede det verificerede arkiv over mTLS og læste et byteinterval. En mistet kvittering blev genskabt fra samme arkiv, og en forældet VM-revision blev afvist.
 - Verifikationsbevis — Chrome køsatte eksport i inventaret, blokerede en samtidig VM-start, genoptog status efter genstart af jobarbejderen og hentede den færdige fil fra en testagent over mTLS. SHA-256, byteinterval og HEAD blev verificeret, og en læser uden eksportrettighed fik afslag.
 - Verifikationsbevis — TestNativeVMExport på gamer-pc’en eksporterede og importerede to ekstra netkort med deres pladser og modeller. Den ene fik en ny portgruppe, den anden forblev frakoblet. Prøven afviste uoverensstemmende eksportmetadata og sammenlignede den importerede disks indhold med kilden.
+- Verifikationsbevis — TestNativeVMExport på Debian 13 på gamer-pc’en eksporterede og genimporterede CPU-valget med SSE4.2 og POPCNT. QEMU sammenlignede hele disken og modtog testgæstens bootmarkør via serieporten. En separat OVF-prøve læste både ældre arkiver uden feltet og arkiver med eksplicit false og afviste en ugyldig værdi. Prøvedisken havde samme separate ejerskab som en systemd DynamicUser-gæst. Værtens isolerede diskværktøj læste den som ejeren, og diskens oprindelige adgangsrettigheder var uændrede.
 
 **Acceptkriterier**
 

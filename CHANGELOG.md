@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## Under udvikling
+
+- BBHyper bevarer CPU-valget til nyere Windows i nye OVA-eksporter og foreslår det i VM-guiden ved genimport. Værtskonsollen kan vælge samme indstilling med `import-vm --modern-cpu`.
+
 ## 0.1.0-dev.154
 
 - VM-guiden kan vælge en CPU med SSE4.2 og POPCNT ved import af en eksisterende Windows-disk på en kompatibel vært.

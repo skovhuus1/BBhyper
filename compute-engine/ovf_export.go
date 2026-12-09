@@ -86,7 +86,7 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
       </Item>{{end}}
       <vmw:Config ovf:required="false" vmw:key="firmware" vmw:value="{{.Firmware}}"/>
       <vmw:Config ovf:required="false" vmw:key="uefi.secureBoot.enabled" vmw:value="{{.GuestFirmware.SecureBoot}}"/>
-      <bbh:Config ovf:required="false" diskBus="{{.Controller}}"/>
+      <bbh:Config ovf:required="false" diskBus="{{.Controller}}"{{if .ModernCPU}} modernCPU="true"{{end}}/>
     </VirtualHardwareSection>
   </VirtualSystem>
 </Envelope>

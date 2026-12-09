@@ -120,7 +120,7 @@ func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository,
 		// After the guest has started, systemd may own the protected QCOW2
 		// under a dynamic UID. Bubblewrap drops the capabilities for reopening
 		// that source, so use the same file-owner credential as chunked backup.
-		conversionSource.sandbox.credential = backupDiskOwner(conversionSource)
+		conversionSource.sandbox.credential = diskOwnerCredential(conversionSource)
 	}
 	converted, err := convertOpenDisk(ctx, conversionSource, source.vm.SystemDiskBytes(), stage.DiskPath())
 	if err != nil {

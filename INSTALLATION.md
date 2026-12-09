@@ -705,10 +705,10 @@ Hvis forbindelsen til værten afbrydes, gemmer BBHyper opgaven og kan aflæse de
 Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt `.mf`-manifest som root-ejede filer i `/var/lib/bbhyper/content/disk-import`. Ved OVA placerer du hele arkivet samme sted. BBHyper understøtter en ukomprimeret OVA med almindelige filer og en eksport med én VM, én selvstændig systemdisk og op til 16 virtuelle netkort. En selvstændig streamOptimized VMDK kan bruges som systemdisk. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
 
 1. Åbn **Opret VM**, vælg **Importér eksisterende disk**, og kontrollér navnet på `.ovf`- eller `.ova`-filen.
-2. Gennemgå forslagene til navn, CPU, RAM og firmware. Du kan ændre felterne. Guiden viser kildens netværksnavn, når eksporten indeholder det. Vælg en lokal portgruppe for hvert netkort, du vil tilslutte. De øvrige netkort starter frakoblet.
+2. Gennemgå forslagene til navn, CPU, RAM og firmware. Du kan ændre felterne. Hvis en BBHyper-eksport har **CPU til nyere Windows** aktiv, foreslår guiden samme CPU-valg. Vælg en vært med SSE4.2 og POPCNT, eller fjern markeringen under **Beregning**, hvis gæsten kan køre med standard-CPU. Guiden viser kildens netværksnavn, når eksporten indeholder det. Vælg en lokal portgruppe for hvert netkort, du vil tilslutte. De øvrige netkort starter frakoblet.
 3. Vælg **Importér VM**, og følg opgaven. Når pakken har et manifest, kontrollerer værten de angivne SHA-1-, SHA-256- eller SHA-512-værdier, før den publicerer VM’en. Kildeeksporten bevares, og importen opretter sin egen EFI- og TPM-tilstand, når den valgte firmware kræver det.
 
-Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen. Ekstra netkort importeres frakoblet og kan tilsluttes under **VM → Netværk**.
+Fra værtskonsollen kan du også bruge `bbhyper-compute import-vm` med `--format ovf` eller `--format ova` og angive VM-indstillingerne i kommandoen. Brug `--modern-cpu`, når gæsten skal have SSE4.2 og POPCNT. Ekstra netkort importeres frakoblet og kan tilsluttes under **VM → Netværk**.
 
 ### Importér en XVA-eksport fra XCP-ng
 

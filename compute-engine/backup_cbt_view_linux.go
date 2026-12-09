@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 
 	"virtualization-platform/backup-engine"
 )
@@ -19,13 +18,6 @@ const (
 
 func (bitmap qcow2DiskBitmap) usable() bool {
 	return bitmap.Granularity == backupBitmapGranularity && slices.Equal(bitmap.Flags, []string{"auto"})
-}
-
-func backupDiskOwner(disk openDiskImport) *syscall.Credential {
-	if disk.info.Uid == 0 && disk.info.Gid == 0 {
-		return nil
-	}
-	return &syscall.Credential{Uid: disk.info.Uid, Gid: disk.info.Gid}
 }
 
 type backupDiskView struct {
@@ -65,7 +57,7 @@ func openReadOnlyDiskView(ctx context.Context, disk openDiskImport, format, bitm
 		return nil, err
 	}
 	defer socket.Close()
-	sandbox := diskToolSandbox{credential: backupDiskOwner(disk), socketActivation: true}
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(disk), socketActivation: true}
 	args := []string{"--read-only", "--persistent", "--shared=2", "--format=" + format}
 	if bitmap != "" {
 		args = append(args, "--bitmap="+bitmap)

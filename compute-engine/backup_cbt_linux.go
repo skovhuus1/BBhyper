@@ -135,7 +135,7 @@ func backupDiskIdentity(disk openDiskImport) string {
 }
 
 func inspectBackupQCOW2(ctx context.Context, disk openDiskImport) (diskImage, error) {
-	sandbox := diskToolSandbox{credential: backupDiskOwner(disk)}
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(disk)}
 	return sandbox.inspectDisk(ctx, []*os.File{disk.file}, "qcow2", importSource, importSource, true)
 }
 
@@ -215,7 +215,7 @@ func writeSystemDiskView(ctx context.Context, stage *backup.Stage, source *backu
 }
 
 func armBackupBitmap(ctx context.Context, disk openDiskImport, image diskImage, name string) error {
-	sandbox := diskToolSandbox{credential: backupDiskOwner(disk)}
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(disk)}
 	for _, bitmap := range image.FormatSpecific.Data.Bitmaps {
 		if bitmap.Name == name {
 			if _, err := sandbox.image(ctx, []*os.File{disk.file}, "bitmap", "--remove", "-f", "qcow2", importSource, name); err != nil {
@@ -239,7 +239,7 @@ func armBackupBitmap(ctx context.Context, disk openDiskImport, image diskImage, 
 }
 
 func retireBackupBitmaps(ctx context.Context, disk openDiskImport, old diskImage, prefix, keep string) {
-	sandbox := diskToolSandbox{credential: backupDiskOwner(disk)}
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(disk)}
 	for _, bitmap := range old.FormatSpecific.Data.Bitmaps {
 		id, owned := strings.CutPrefix(bitmap.Name, prefix)
 		if !owned || !backup.ValidID(id) || bitmap.Name == keep {

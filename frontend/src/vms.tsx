@@ -122,7 +122,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const sataSupported = Boolean(host?.capabilities.vmCreateSATA);
   const newDiskBus = systemDiskBus ?? (windowsMedia && sataSupported ? "sata" : "virtio");
   const modernCPUSupported = Boolean(importing ? host?.capabilities.vmImportModernCPU : host?.capabilities.vmModernCPU);
-  const useModernCPU = modernCPU ?? (!importing && windowsMedia && modernCPUSupported);
+  const importModernCPU = importing && Boolean(diskSource?.suggested?.modernCPU);
+  const useModernCPU = modernCPU ?? (importModernCPU || (!importing && windowsMedia && modernCPUSupported));
   const availableFirmware = host?.capabilities.guestFirmware;
   const uefi = guestFirmware.mode === "uefi";
   const customFirmware = uefi || guestFirmware.tpm2;
@@ -558,11 +559,11 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 2} data-wizard-step={2}>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        {(modernCPUSupported || useModernCPU) && <label className="vm-start">
+        {(modernCPUSupported || useModernCPU || importModernCPU) && <label className="vm-start">
           <input type="checkbox" checked={useModernCPU} onChange={event => setModernCPU(event.target.checked)} />
           {t("CPU til nyere Windows (SSE4.2 og POPCNT)", "CPU for recent Windows releases (SSE4.2 and POPCNT)")}
         </label>}
-        {!importing && windowsMedia && !modernCPUSupported && <p className="field-note full">
+        {!modernCPUSupported && (importing ? useModernCPU : windowsMedia) && <p className="field-note full">
           {t("Nyere Windows-udgaver kræver, at værten kan give gæsten SSE4.2 og POPCNT.",
             "Recent Windows releases require a host that can expose SSE4.2 and POPCNT.")}
         </p>}

@@ -69,7 +69,8 @@ type ovfHardware struct {
 	Storage      []ovfItem   `xml:"StorageItem"`
 	VendorConfig []ovfConfig `xml:"http://www.vmware.com/schema/ovf Config"`
 	BBHyper      *struct {
-		DiskBus string `xml:"diskBus,attr"`
+		DiskBus   string `xml:"diskBus,attr"`
+		ModernCPU string `xml:"modernCPU,attr"`
 	} `xml:"https://github.com/skovhuus1/BBhyper/ovf/1 Config"`
 }
 
@@ -181,6 +182,13 @@ func readOVFHardware(system ovfSystem, disk ovfDisk) (DiskImportSuggestion, erro
 	result := DiskImportSuggestion{Name: strings.TrimSpace(system.Name)}
 	if hw.BBHyper != nil {
 		result.DiskBus = hw.BBHyper.DiskBus
+		switch hw.BBHyper.ModernCPU {
+		case "true":
+			result.ModernCPU = true
+		case "", "false":
+		default:
+			return DiskImportSuggestion{}, errors.New("invalid OVF modern CPU setting")
+		}
 	}
 	var diskDrives, networkAdapters int
 	var extraAdapters []OVFNetworkAdapter

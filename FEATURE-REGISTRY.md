@@ -714,6 +714,7 @@ Subnet, puljer og reservationer.
 - Verifikationsbevis — På gamer-pc’en kørte dev.151 en Linux-gæst med QMP-bekræftet KVM-acceleration i et disponibelt Linux-netværksnamespace med Open vSwitch og ét uplink. Gæsten på NAT-portgruppen fik IPv4, gateway og DNS gennem DHCP og hentede indhold fra Debian over certifikatverificeret HTTPS. Gæsten på et andet VLAN fik ingen lease fra NAT. Efter genstart af gatewaytjenesten fungerede HTTPS igen, og standardrute og TCP-lyttere var uændrede.
 - Verifikationsbevis — På en opgraderet dev.154-testvært aktiverede BBHypers compute-kommando internetdeling efter installation af Debians slirp4netns. Værten rapporterede NAT-portgruppen i management-inventaret. En isoleret klient fik IPv4, gateway og DNS via DHCP, hentede en side med certifikatverificeret HTTPS og efterlod værtens standardrute uændret.
 - Verifikationsbevis — En isoleret klient på gæsteswitchen fik 192.0.2.15/24 fra den eksterne QEMU-test-router og pingede 192.0.2.2 gennem den utaggede uplink på gamer-pc’en. Chrome med simuleret API verificerede standardvalget, dansk og engelsk samt manuelle valg af NAT og frakobling.
+- Verifikationsbevis — GitHub Actions 48291431554 verificerede udskiftning til et udpeget utagget LAN over HTTPS på en offlineinstalleret vært. Gæsteklienten fik DHCP fra den eksterne test-router gennem gæsteswitchen.
 
 **Acceptkriterier**
 
@@ -757,8 +758,8 @@ BGP og WireGuard mellem lokationer.
 
 Kopiér virtuel netværkstrafik til autoriseret analyse.
 
-- Implementering — In development
-- Test — Netværksadministratorer kan se, forhåndsvise, starte og stoppe portspejling mellem aktive VM-netkort på samme vært fra webpanelet. Start og stop over HTTPS og registrering i PostgreSQL er verificeret på en disponibel installeret vært. Den komplette ISO-installation med portspejling afventer.
+- Implementering — Implemented
+- Test — Den fulde offlineinstallation og den native Open vSwitch-prøve er bestået. Trafik bliver spejlet til den valgte analyseport, og start, stop og afviste godkendelser kan verificeres i auditloggen.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, compatible-switch-or-host
 - Kompatibilitet — Understøttet portmirroring og særskilt autoriseret analyseport
 - Rolle — Network Administrator
@@ -767,6 +768,7 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 - Verifikationsbevis — Chrome med simuleret management-API afprøvede dansk ved 1440 px og engelsk ved 390 px. Fanen var skjult uden tilladelse. En netværksadministrator valgte to forskellige VM’er, godkendte de viste porte og stoppede spejlingen fra listen.
 - Verifikationsbevis — Go-prøven af forhåndsvisning afviste genbrug fra en anden bruger, organisation eller vært samt et ændret netkort og et udløbet godkendelsestoken.
 - Verifikationsbevis — På gamer-pc’en brugte en netværksadministrator HTTPS til at forhåndsvise to kørende VM-netkort, godkende, genafspille og stoppe spejlingen på en disponibel installeret KVM-vært. Open vSwitch viste den valgte VLAN-konfiguration. En manipuleret plan og replay efter stop blev afvist, og PostgreSQL indeholdt start, stop og afvisning for den samme handling.
+- Verifikationsbevis — GitHub Actions 48291331653 bestod den native trafikprøve. Den fulde ISO-prøve 48291431554 startede og stoppede spejling gennem det installerede HTTPS-panel og kontrollerede portkonfiguration, afvisning og audit i PostgreSQL.
 
 **Acceptkriterier**
 

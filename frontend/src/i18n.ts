@@ -251,6 +251,17 @@ export function errorText(error: unknown, t: Translate) {
     case "uplink_unsupported": return t("Værtens netværkskonfiguration kunne ikke verificeres.", "The host network configuration could not be verified.");
     case "uplink_changed": return t("Porten eller dens portgrupper er ændret. Hent portene igen.", "The port or its port groups changed. Refresh the port list.");
     case "uplink_default_in_use": return t("En anden uplink er allerede standard-LAN. Fjern markeringen på den først.", "Another uplink is already the default LAN. Clear its selection first.");
+    case "invalid_shared_lan": return t("Vælg en gyldig LAN-portgruppe og handling.", "Select a valid LAN port group and action.");
+    case "shared_lan_unavailable": return t("Denne værtsversion understøtter endnu ikke fælles LAN fra webpanelet.", "This host version does not yet support shared LAN from the panel.");
+    case "shared_lan_network_service": return t("Fælles LAN kræver, at værtens managementnetværk styres af ifupdown.", "Shared LAN requires ifupdown to manage the host network.");
+    case "shared_lan_management_route": return t("Værten skal have én aktiv IPv4-standardrute via en fysisk Ethernet-port.", "The host needs one active IPv4 default route over a physical Ethernet port.");
+    case "shared_lan_management_address": return t("Management-IP og gateway skal stemme med værtens aktive forbindelse. Kontrollér dem på værten.", "The management IP and gateway must match the host's active connection. Check them on the host.");
+    case "shared_lan_port_group": return t("Portgruppen findes ikke længere på værten. Opdatér portgrupperne og vælg igen.", "The port group is no longer available on the host. Refresh port groups and select again.");
+    case "shared_lan_profile_unsupported": return t("Værtens gemte netværksprofil kan ikke flyttes sikkert. Kontrollér profilen fra værtskonsollen.", "The saved host network profile cannot be moved safely. Check the profile from the host console.");
+    case "shared_lan_path_unverified": return t("Åbn panelet via værtens LAN-adresse for at bekræfte ændringen.", "Open the panel through the host's LAN address to confirm the change.");
+    case "shared_lan_observe_status": return t("Værtens svar blev afbrudt. Hent LAN-status igen.", "The host response was interrupted. Refresh the LAN status.");
+    case "shared_lan_status_unavailable": return t("Værtens LAN-status kunne ikke hentes.", "The host's LAN status could not be retrieved.");
+    case "shared_lan_change_unknown": return t("Værten har ikke bekræftet ændringen. Hent LAN-status før et nyt forsøg.", "The host has not confirmed the change. Refresh the LAN status before retrying.");
     case "invalid_port_mirror": return t("Vælg netkort på to forskellige VM’er på samme vært.", "Select adapters on two different VMs on the same host.");
     case "port_mirror_adapter_unavailable": return t("Et af netkortene er ikke aktivt på værten. Opdatér status og vælg igen.", "One of the adapters is not active on the host. Refresh status and select again.");
     case "port_mirror_changed": return t("Netkortene er ændret. Forhåndsvis portspejlingen igen.", "The adapters have changed. Preview the port mirror again.");

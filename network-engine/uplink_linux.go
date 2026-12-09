@@ -53,6 +53,10 @@ func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
 		case err != nil:
 			return nil, err
 		}
+		if entry.Blocked == "uplink_protected" && entry.Binding != nil && entry.Binding.LANDefault &&
+			!availableLANDefault(ctx, iface.Name, *entry.Binding) {
+			entry.Binding.LANDefault = false
+		}
 		uplinks = append(uplinks, entry)
 	}
 	return uplinks, nil
@@ -71,7 +75,7 @@ func DefaultLANUplink(ctx context.Context) (UplinkVLAN, bool) {
 		return UplinkVLAN{}, false
 	}
 	binding, err := readUplink(ctx, uplinkDevice(*iface))
-	if err != nil || binding == nil || !binding.LANDefault {
+	if err != nil || binding == nil || !binding.LANDefault || !availableLANDefault(ctx, raw, *binding) {
 		return UplinkVLAN{}, false
 	}
 	group := binding.Groups[0]
@@ -284,6 +288,15 @@ func physicalEthernet(name string) bool {
 }
 
 func verifyDedicatedInterface(ctx context.Context, iface net.Interface, attached bool) error {
+	if attached {
+		owner, err := sharedLANPortOwner(ctx, iface.Name)
+		if err != nil {
+			return err
+		}
+		if owner != "" {
+			return ErrUplinkProtected
+		}
+	}
 	addresses, err := iface.Addrs()
 	if err != nil {
 		return err
@@ -345,14 +358,8 @@ func auxiliaryIPv6Route(destination string) bool {
 }
 
 func protectHostNetworkConfiguration(ctx context.Context, name string) error {
-	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet",
-		"NetworkManager.service", "systemd-networkd.service"); err == nil {
-		return ErrUplinkUnsupported
-	} else {
-		var status *exec.ExitError
-		if !errors.As(err, &status) || (status.ExitCode() != 3 && status.ExitCode() != 4) {
-			return errors.Join(ErrUplinkUnsupported, err)
-		}
+	if err := hostUsesIfupdown(ctx); err != nil {
+		return err
 	}
 	for _, class := range []string{"auto", "hotplug"} {
 		configured, err := run(ctx, "/usr/sbin/ifquery", "--list", "--allow="+class)
@@ -367,6 +374,19 @@ func protectHostNetworkConfiguration(ctx context.Context, name string) error {
 		return ErrUplinkProtected
 	} else if !strings.Contains(err.Error(), "unknown interface "+name) {
 		return errors.Join(ErrUplinkUnsupported, err)
+	}
+	return nil
+}
+
+func hostUsesIfupdown(ctx context.Context) error {
+	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet",
+		"NetworkManager.service", "systemd-networkd.service"); err == nil {
+		return ErrUplinkUnsupported
+	} else {
+		var status *exec.ExitError
+		if !errors.As(err, &status) || (status.ExitCode() != 3 && status.ExitCode() != 4) {
+			return errors.Join(ErrUplinkUnsupported, err)
+		}
 	}
 	return nil
 }

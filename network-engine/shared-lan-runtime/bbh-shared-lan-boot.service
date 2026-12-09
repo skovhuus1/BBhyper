@@ -1,0 +1,20 @@
+[Unit]
+Description=Restore BBHyper shared LAN before ifupdown
+DefaultDependencies=no
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/var/lib/bbhyper/shared-lan/transaction.json
+Wants=openvswitch-switch.service
+After=local-fs.target openvswitch-switch.service
+Before=networking.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-compute network shared-lan boot
+TimeoutStartSec=45s
+StateDirectory=bbhyper/shared-lan
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/network /etc/systemd/system /run/openvswitch -/etc/bbhyper/networks
+ProtectHome=yes

@@ -5,6 +5,7 @@ package network
 import (
 	"context"
 	"errors"
+	"net/netip"
 )
 
 var errLinux = errors.New("BBHyper virtual switching requires a Linux host")
@@ -28,7 +29,25 @@ func ReleaseVMPorts(context.Context, string, []VMPort) error             { retur
 func GuestPolicyAvailable(context.Context) bool                     { return false }
 func GuestPolicyObserved(context.Context, string, GuestPolicy) bool { return false }
 func DefaultLANUplink(context.Context) (UplinkVLAN, bool)           { return UplinkVLAN{}, false }
-func GuestUplinks(context.Context) ([]UplinkObservation, error)     { return nil, errLinux }
+func PreviewSharedLAN(context.Context, uint16) (SharedLANPlan, error) {
+	return SharedLANPlan{}, errLinux
+}
+func ApplySharedLAN(context.Context, uint16, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func ConfirmSharedLAN(context.Context, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func ConfirmSharedLANFrom(context.Context, string, netip.Addr, netip.Addr) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func RollbackSharedLAN(context.Context, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func GetSharedLANState(context.Context) (SharedLANState, error) { return SharedLANState{}, errLinux }
+func PrepareSharedLANBoot(context.Context) error                { return errLinux }
+func WatchSharedLAN(context.Context) error                      { return errLinux }
+func GuestUplinks(context.Context) ([]UplinkObservation, error) { return nil, errLinux }
 func PreviewUplink(context.Context, string, UplinkChange) (UplinkPlan, error) {
 	return UplinkPlan{}, errLinux
 }

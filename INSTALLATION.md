@@ -458,7 +458,7 @@ Kildefilen åbnes skrivebeskyttet. Den midlertidige kopi bruger værtens alminde
 
 ### Tilslut et lokalt gæstenetværk
 
-Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Valget er som udgangspunkt **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.
+Vælg en portgruppe under **Lokalt gæstenetværk** i **Opret VM**. Guiden vælger værtens standard-LAN, hvis der er et. Ellers starter feltet som **Frakoblet**. Værter med aktiv Open vSwitch tilbyder **Lokalt gæstenet · VLAN 1**. VM’ens detaljer viser portgruppen og VLAN-ID’et.
 
 På en stoppet VM uden primært netværk åbner du fanen **Netværk**, vælger en portgruppe og trykker **Tilslut netværk**. Når det primære netkort allerede er tilsluttet, bruger du **Skift netværk** til at vælge en anden portgruppe eller frakoble det. Ændringen anvendes ved næste VM-opstart. Forbindelsen kræver en tilgængelig BBHyper-vært med VM-redigering.
 
@@ -495,6 +495,24 @@ Markér **Brug som LAN-standard for nye VM’er** på den uplink, der fører rou
 Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper før **Godkend ændring**. En ændring kan afbryde gæstetrafik på de berørte VLAN. Du kan følge opgaven i **Opgaver**. Hvis værtens bekræftelse mangler, skal du hente portene igen og kontrollere den observerede tilstand. Brug **Forhåndsvis frakobling** for at fjerne en eksisterende forbindelse.
 
 BBHyper aktiverer porten efter godkendelse. Ved agentens opstart aktiveres den igen, hvis port og portgrupper stadig matcher den gemte konfiguration, og porten stadig er dedikeret til gæstenetværket. **Kabelforbindelse** viser den aktuelle fysiske linkstatus.
+
+### Del managementporten med gæsternes LAN
+
+På en vært med én Ethernet-port kan Open vSwitch dele routerens utaggede LAN mellem management og gæster. Opret først en lokal portgruppe med et ledigt VLAN fra 2 til 4094. VLAN-nummeret adskiller trafikken inde i BBHyper. Den fysiske port sender utagget til routeren. Værten skal have en aktiv ifupdown-profil med DHCP eller fast IPv4, én standardrute og en portgruppe uden et eksisterende LAN-uplink.
+
+Åbn **Gæstenetværk → Fysiske uplinks → Del værtens LAN med VM’er**. Vælg portgruppen, og tryk **Forhåndsvis**. Kontrollér managementport, MAC, IP og gateway, før du vælger **Prøv fælles LAN**. Panelet kan kortvarigt miste forbindelsen. Når forbindelsen er tilbage over det pågældende LAN, vælg **Gem fælles LAN**. Værten gendanner sin tidligere profil, hvis ændringen udløber eller værten genstartes før bekræftelse.
+
+Du kan også udføre ændringen fra en lokal root-konsol. Erstat `N` med portgruppens VLAN.
+
+```bash
+/usr/lib/bbhyper/bbhyper-compute network shared-lan preview --vlan N
+/usr/lib/bbhyper/bbhyper-compute network shared-lan apply --vlan N --revision HASH
+/usr/lib/bbhyper/bbhyper-compute network shared-lan status
+```
+
+Kontrollér port, MAC-adresse, managementadresser og gateway i forhåndsvisningen. Erstat `HASH` med den viste `revision`. Efter aktivering skal du kontrollere, at panelet kan åbnes igen på værtens LAN-adresse. Bekræft derefter med `/usr/lib/bbhyper/bbhyper-compute network shared-lan confirm ID` og brug transaktionens `id`. Uden bekræftelse gendanner værten den tidligere profil efter to minutter eller ved næste opstart, alt efter hvad der sker først. Kommandoen `/usr/lib/bbhyper/bbhyper-compute network shared-lan rollback ID` gendanner også den tidligere profil efter en bekræftet ændring.
+
+Efter bekræftelsen vælger VM-guiden **LAN (routerens DHCP)** for nye VM’er på værten. Gæstens operativsystem skal bruge DHCP. Hvis BBHyper selv kører som VM, skal den overliggende hypervisor og netværket tillade gæsternes MAC-adresser på den delte port. Brug **Gendan den tidligere værtsforbindelse** for at ophæve delingen fra panelet.
 
 ### Portspegling til en analysemaskine
 

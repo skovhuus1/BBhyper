@@ -6,10 +6,11 @@ import { errorText, type Language, type Translate } from "./i18n";
 import { NetworkOverview } from "./network-overview";
 import { ManagementGateway } from "./management-gateway";
 import { SharedPortGroups } from "./shared-port-groups";
+import { SharedManagementLAN } from "./shared-management-lan";
 import { PortMirroring } from "./port-mirroring";
 import { VXLANConnections } from "./vxlan";
 
-export function GuestNetworks({ hosts, resources, canManage, canManageGateway, canMirror, canReadMetrics, csrf, language, t, onQueued, recentJobs, initialHostID = "", onReturn }: {
+export function GuestNetworks({ hosts, resources, canManage, canManageGateway, canMirror, canReadMetrics, csrf, language, t, onQueued, onInventoryChanged, recentJobs, initialHostID = "", onReturn }: {
   hosts: Host[];
   resources: Resource[];
   canReadMetrics: boolean;
@@ -20,6 +21,7 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
   csrf?: string;
   t: Translate;
   onQueued: (id: string) => void;
+  onInventoryChanged?: () => void;
   initialHostID?: string;
   onReturn?: () => void;
   recentJobs?: ReactNode;
@@ -218,6 +220,9 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
           <section className="surface">{hostPicker}</section>
           <GuestUplinks key={host.id} host={host} active={activeSection === "network-uplinks"}
             csrf={canManage ? csrf : undefined} t={t} onQueued={onQueued} />
+          {canManageGateway && <SharedManagementLAN key={host.id} host={host} active={activeSection === "network-uplinks"}
+            csrf={csrf} t={t} onChanged={onInventoryChanged}
+            openPortGroups={canManage && writable ? () => showSection("network-local", "tab-network-local") : undefined} />}
         </div>
       </PageTabPanel>}
       {host && canMirror && <PageTabPanel id="network-mirrors" active={activeSection}>

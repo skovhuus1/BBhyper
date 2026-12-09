@@ -78,6 +78,8 @@ jobs:
           .bbhyper-build/archive "$GITHUB_SHA" "$BBHYPER_VERSION"
       - name: Installér værktøjer til KVM og ISO
         run: bash tests/native-iso-dependencies.sh
+      - name: Klargør Ubuntu-runnerens Bubblewrap-profil til diskverifikation
+        run: bash tests/runner-bubblewrap.sh
       - name: Afprøv QEMU og QMP
         run: |
           sudo env BBHYPER_TEST_QEMU=1 BBHYPER_REQUIRE_KVM=1 .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(QEMU|ExternalISO)$'

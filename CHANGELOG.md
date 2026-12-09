@@ -1,5 +1,12 @@
 # Versionshistorik
 
+## 0.1.0-dev.156
+
+- VM-guiden vælger **LAN (routerens DHCP)**, når værten har en portgruppe markeret som LAN-standard. Gæsten kan få en IP-adresse fra LAN-routeren. NAT og frakobling kan stadig vælges i guiden.
+- Under **Fysiske uplinks** kan en administrator forbinde en portgruppe til et utagget LAN og vælge den som standard for nye VM’er. Panelet viser, hvis uplinket mister link.
+- **Internetdeling (NAT)** har en genvej i oprettelsesguiden og under VM’ens netværk. Panelet viser, hvis værten mangler en nødvendig komponent til internetdeling.
+- Under **Gæstenetværk → Portspegling** kan netværksadministratorer forhåndsvise og spejle trafikken fra et VM-netkort til et netkort på en anden VM på samme vært. Start og stop registreres i auditloggen.
+
 ## 0.1.0-dev.155
 
 - Nye BBHyper-installationer medtager AppArmor, så LXC kan indlæse sine sikkerhedsprofiler ved opstart.

@@ -67,6 +67,7 @@ type Capabilities struct {
 	VMDiskLimits          bool                `json:"vmDiskLimits,omitempty"`
 	VMDelete              bool                `json:"vmDelete,omitempty"`
 	PortGroups            []network.PortGroup `json:"portGroups,omitempty"`
+	GuestInternetIssue    string              `json:"guestInternetIssue,omitempty"`
 	PortGroupManagement   bool                `json:"portGroupManagement,omitempty"`
 	PortGroupLifecycle    bool                `json:"portGroupLifecycle,omitempty"`
 	SharedPortGroups      bool                `json:"sharedPortGroups,omitempty"`

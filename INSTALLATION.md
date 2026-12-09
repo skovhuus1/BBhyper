@@ -464,7 +464,7 @@ På en stoppet VM uden primært netværk åbner du fanen **Netværk**, vælger e
 
 Netkortets VLAN, MAC, IP og forbindelsesstatus står i oversigten. Åbn **Avancerede netværksindstillinger** for at finde værts-MTU, udgående grænse og trafikpolitik.
 
-Vælg **Internetdeling (NAT)** i VM’ens netværksfane, hvis gæsten skal bruge værtens udgående forbindelse. Start VM’en med IPv4 via DHCP. Internetdelingen har sin egen lokale portgruppe med DHCP og DNS. Den opretter ingen portviderestilling, og værtens managementkort beholder sin konfiguration. Friske installationer med VM-understøttelse har pakken `slirp4netns`. På en opgraderet vært kan pakken hentes fra det signerede lager til nodeafhængigheder. Genstart værten for at klargøre tjenesten efter installation af pakken.
+Vælg **Brug internetdeling (NAT)** under **Netværk** i VM-guiden eller på en stoppet VM. Gem netværksvalget på en eksisterende VM, og start derefter gæsten med IPv4 via DHCP. Panelet viser, hvis værtens NAT-portgruppe mangler. Internetdelingen har sin egen lokale portgruppe med DHCP og DNS. Den opretter ingen portviderestilling, og værtens managementkort beholder sin konfiguration. Friske installationer med VM-understøttelse har pakken `slirp4netns`. På en opgraderet vært kan pakken hentes fra det signerede lager til nodeafhængigheder. Start tjenesten med `sudo /usr/lib/bbhyper/bbhyper-compute network internet install`. Kontrollér den med `systemctl is-active bbh-guest-internet.service`, og genindlæs panelet.
 
 En netværksadministrator kan vælge en vært i **Gæstenetværk**, angive navn og VLAN og vælge **Forhåndsvis**. Efter bekræftelse kan du følge oprettelsen i **Opgaver**. En værtsadministrator kan også oprette en portgruppe fra BBHyper-værtens konsol.
 

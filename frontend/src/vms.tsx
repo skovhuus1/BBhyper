@@ -1,3 +1,4 @@
+import { GuestInternetChoice } from "./guest-internet-choice";
 import { PageSummary } from "./page-summary";
 import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
@@ -702,6 +703,11 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         </>}
         </div>
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 4} data-wizard-step={4}>
+        {host && <GuestInternetChoice host={host} vlan={networkVlan} generation={networkGeneration}
+          choose={group => {
+            setNetworkVlan(group.vlan);
+            setNetworkGeneration(group.generation);
+          }} t={t} />}
         <label><span id={networkLabelID}>{t("Netværk", "Network")}</span>
           <select name="network-vlan" value={staleNetwork ? "stale" : networkVlan}
             aria-labelledby={networkLabelID} aria-describedby={networkHelp ? networkLabelID + "-help" : undefined}

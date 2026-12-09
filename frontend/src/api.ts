@@ -235,6 +235,7 @@ export interface Host {
     vmBackupTracking?: boolean;
     vmFilesystemSnapshots?: boolean;
     portGroups?: { vlan: number; name: string; generation?: string; internetSharing?: boolean }[];
+    guestInternetIssue?: "missing_dependency" | "not_ready";
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
     guestUplinkManagement?: boolean;

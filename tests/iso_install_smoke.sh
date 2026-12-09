@@ -279,13 +279,20 @@ second_f2_sent=false
 # Includes the graphical guest, ordered guest boots after restart, and a signed update reboot.
 installed_timeout=990
 if [[ -n $hotplug_guest ]]; then installed_timeout=1350; fi
+installed_wait_started=$SECONDS
+host_reboot_wait=false
 update_reboot_wait=false
-for ((waited=0; waited<installed_timeout; waited+=2)); do
-    # The appliance has finished reconciling its first restart and queued the signed update reboot.
-    # Allow that last boot to finish when earlier guest and restore checks used most of the window.
-    if [[ -z $node_role && $update_reboot_wait == false ]] && (( waited + 240 > installed_timeout )) &&
+while (( SECONDS - installed_wait_started < installed_timeout )); do
+    waited=$((SECONDS - installed_wait_started))
+    if [[ -z $node_role && $host_reboot_wait == false ]] &&
+            grep -Fq 'BBHYPER_HOST_RESTART_QUEUED' "$work/installed.log" 2>/dev/null; then
+        # The guest checks alone have a 240-second window after this reboot.
+        if (( waited + 420 > installed_timeout )); then installed_timeout=$((waited + 420)); fi
+        host_reboot_wait=true
+    fi
+    if [[ -z $node_role && $update_reboot_wait == false ]] &&
             grep -Fq 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log" 2>/dev/null; then
-        installed_timeout=$((waited + 240))
+        if (( waited + 240 > installed_timeout )); then installed_timeout=$((waited + 240)); fi
         update_reboot_wait=true
     fi
     if [[ -n $node_role ]] && grep -Fq "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result" 2>/dev/null; then
@@ -449,7 +456,7 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
     fi
     sleep 2
 done
-if (( waited >= installed_timeout )); then
+if (( SECONDS - installed_wait_started >= installed_timeout )); then
     printf 'Installed appliance timed out after %s seconds while waiting for the smoke checks.\n' "$installed_timeout" >&2
 fi
 if [[ -n $node_role && -f $role_result ]]; then

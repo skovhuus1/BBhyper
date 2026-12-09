@@ -245,6 +245,10 @@
 .vm-network-attachment-inline { grid-template-columns: minmax(0, 27rem) auto; align-items: end; justify-content: start; }
 .vm-network-attachment-inline > :is(p, small) { grid-column: 1 / -1; }
 .vm-network-attachment-inline > .vm-power-actions > button { min-height: 2.5rem; }
+.guest-internet-choice { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .8rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: .4rem; }
+.guest-internet-choice > div { flex: 1 1 15rem; min-width: 0; }
+.guest-internet-choice .field-note { margin: .2rem 0 0; }
+.vm-network-attachment > .guest-internet-choice { margin-bottom: .6rem; }
 .vm-network-attachment-action { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
 .vm-network-table > table { border-top: 1px solid var(--line); }
 .vm-network-table th, .vm-network-table td { vertical-align: top; padding: .7rem .75rem; white-space: normal; overflow-wrap: anywhere; }

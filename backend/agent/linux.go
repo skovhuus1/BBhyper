@@ -207,12 +207,20 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.CatalogVM = result.Capabilities.VMCreate && result.Capabilities.ISOImport
 	if qemu.runtime.Available {
 		result.Capabilities.ISOMedia = listISOMedia()
+		internetInstalled := network.InternetSharingInstalled()
+		if internetInstalled {
+			result.Capabilities.GuestInternetIssue = "not_ready"
+		} else {
+			result.Capabilities.GuestInternetIssue = "missing_dependency"
+		}
 		if network.Available(ctx) {
 			result.Capabilities.PortGroups, _ = network.Groups(network.GroupsDir)
-			if !network.InternetSharingReady() {
+			if !internetInstalled || !network.InternetSharingReady() {
 				result.Capabilities.PortGroups = slices.DeleteFunc(result.Capabilities.PortGroups, func(group network.PortGroup) bool {
 					return group.InternetSharing
 				})
+			} else if slices.ContainsFunc(result.Capabilities.PortGroups, func(group network.PortGroup) bool { return group.InternetSharing }) {
+				result.Capabilities.GuestInternetIssue = ""
 			}
 			result.Capabilities.PortGroupManagement = len(result.Capabilities.PortGroups) > 0 && directoryWritable(network.GroupsDir)
 			result.Capabilities.PortGroupLifecycle = result.Capabilities.PortGroupManagement

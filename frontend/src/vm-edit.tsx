@@ -6,6 +6,7 @@ import { VMBootOrderSelect } from "./vm-boot-order";
 import { defaultNICModel, nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 import { portGroupLabel } from "./vms";
+import { GuestInternetChoice } from "./guest-internet-choice";
 
 type Settings = VMEditSettings;
 type Submission = Settings & { id: string };
@@ -107,7 +108,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     };
   }
 
-  function open() {
+  function open(vlan?: number) {
     setFailure(null);
     setProtection(vm.protection ?? noProtection);
     setManualTopology(!!vm.cpuTopology);
@@ -115,8 +116,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
     setDependencyToAdd("");
     const config = draft();
     const attached = config?.groups.find(group => group.vlan === config.networkVlan);
-    setPickedVlan(config?.networkVlan && (!attached || (config.networkGeneration && attached.generation !== config.networkGeneration))
-      ? unavailableNetwork : vm.networkVlan ?? 0);
+    setPickedVlan(vlan ?? (config?.networkVlan && (!attached || (config.networkGeneration && attached.generation !== config.networkGeneration))
+      ? unavailableNetwork : vm.networkVlan ?? 0));
     setEditBase(config);
   }
 
@@ -260,6 +261,12 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
 
   return <section className={networkOnly ? "vm-edit-controls vm-network-attachment" : "vm-edit-controls"}
     aria-label={networkOnly ? t("Netværkstilslutning", "Network attachment") : t("VM-konfiguration", "VM configuration")}>
+    {networkOnly && <GuestInternetChoice host={host} vlan={base ? pickedVlan : vm.networkVlan ?? 0}
+      generation={base ? pickedGroup?.generation : vm.networkGeneration} disabled={Boolean(networkBlocked || busy || repeat)}
+      choose={group => {
+        open(group.vlan);
+        requestAnimationFrame(() => networkPicker.current?.focus());
+      }} t={t} />}
     {base ? <form className={firstConnection ? "vm-edit-form vm-network-attachment-inline" : "vm-edit-form"} onSubmit={save}>
       <fieldset className="vm-edit-fields" disabled={busy || Boolean(repeat) || !stopped || (networkOnly && !!networkBlocked)}>
         {!networkOnly && <>
@@ -417,10 +424,6 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           t("Stop VM’en før du gemmer ændringerne.", "Stop the VM before saving changes.")}
       </p>}
       {networkOnly && networkBlocked && !repeat && <p className="field-note">{networkBlocked}</p>}
-      {networkOnly && pickedGroup?.internetSharing && <p className="field-note">
-        {t("Sæt gæsten til DHCP. Den får IPv4, gateway og DNS gennem værtens internetdeling.",
-          "Set the guest to DHCP. It receives IPv4, a gateway and DNS through host Internet sharing.")}
-      </p>}
       {groupChanged && !repeat && <p className="error" role="alert">{t(
         "Portgruppen er ændret. Annullér, og åbn netværksvalget igen.",
         "The port group changed. Cancel and reopen the network selector.")}</p>}
@@ -449,9 +452,9 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       {needsPortGroup && openPortGroups ? <button type="button" className="primary" onClick={openPortGroups}>
         {t("Klargør netværk", "Set up network")}
       </button> : !networkBlocked && <button ref={networkOpener} type="button" className={hasNetwork ? "secondary" : "primary"}
-        onClick={open}>{networkAction}</button>}
+        onClick={() => open()}>{networkAction}</button>}
     </div> : <button type="button" className="secondary" disabled={!csrf || vm.stale || (!stopped && !host.capabilities.vmProtection) || !revision || !vm.cpuCapacity || !vm.totalMemory}
-      onClick={open} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
+      onClick={() => open()} title={!stopped && !host.capabilities.vmProtection ? t("VM’en skal være stoppet", "The VM must be stopped") : undefined}>
       {t("Redigér VM", "Edit VM")}
     </button>}
   </section>;

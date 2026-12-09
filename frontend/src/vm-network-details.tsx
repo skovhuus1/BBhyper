@@ -171,7 +171,7 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
           {hasAdapters && <p className="field-note">{agentLabel} · {agentStatus}</p>}
         </div>
         <div className="vm-network-header-actions">
-          {runningHotplug && !connected && addSlot !== undefined && canChooseGroup ? null : editConnection ?? <p className="field-note">
+          {editConnection ?? <p className="field-note">
             {!host || !reachable ? t("Værten er utilgængelig.", "The host is unreachable.") :
               !host.capabilities.vmEdit ? t("Værten understøtter ikke VM-redigering.", "The host does not support VM editing.") :
                 t("Din rolle har læseadgang til netværket.", "Your role has read-only network access.")}

@@ -242,6 +242,8 @@ I **Opret VM** viser feltet **Netværk** portgrupperne på den valgte vært. Du 
 
 På en stoppet VM kan du vælge netværk direkte under **VM → Netværk** og trykke **Tilslut netværk**. Brug **Skift netværk**, når VM’en allerede har et primært netværk. Hvis værten mangler portgrupper, kan en netværksadministrator vælge **Klargør netværk** og oprette gruppen på den forvalgte vært, også mens VM’en kører. **Tilbage til VM-netværk** åbner den samme VM. Stop VM’en, før du tilslutter netværket.
 
+**Brug internetdeling (NAT)** i VM-guiden eller VM’ens netværksfane bruger værtens internetforbindelse. Gæsten får IPv4, gateway og DNS via DHCP. Panelet forklarer, hvis værtens NAT-portgruppe mangler. [Internetdeling til VM’er](INSTALLATION.md#tilslut-et-lokalt-gæstenetværk)
+
 Netkortets model, portgruppe, VLAN, MAC, IP-adresser og linkstatus vises samlet. På mobil vises de som felter under netkortet. IP-feltet viser blandt andet, om gæsteagenten er deaktiveret, eller om VM’en skal startes. Udvid **Avancerede netværksindstillinger** for at se switch, værts-MTU, udgående grænse, kilde-IP’er og trafikregler.
 
 På en stoppet VM med et netkort kan du vælge **Tilføj netkort** øverst i fanen. Formularen åbner over netkortlisten. Brug **Redigér netkort** på rækken til at skifte portgruppe eller frakoble netkortet. Hvis en tilknyttet portgruppe er ændret eller fjernet, viser rækken **Portgruppe utilgængelig**. Vælg den aktuelle portgruppe for at gemme tilknytningen, også når den bruger samme VLAN. Ændringer træder i kraft ved næste VM-start. Netkortene beholder deres MAC-adresser mellem opstarter, og IP-adresser vises pr. netkort, når gæsteagenten rapporterer dem.

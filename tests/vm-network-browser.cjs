@@ -593,15 +593,17 @@ async function check(browser, language, width, internetSharing = false) {
     await row(0).getByText(t("Portgruppe utilgængelig", "Port group unavailable"), { exact: true }).waitFor();
     assert.equal(await row(0).getByText(primary.name, { exact: true }).count(), 0);
 
-    await panel.getByRole("button", { name: t("Skift netværk", "Change network"), exact: true }).press("Enter");
     const network = panel.getByRole("combobox", { name: t("Netværk", "Network"), exact: true });
     const saveNetwork = panel.getByRole("button", { name: t("Gem netværk", "Save network"), exact: true });
-    assert.equal(await saveNetwork.isDisabled(), true);
     if (internetSharing) {
       const label = t("Internetdeling (NAT)", "Internet sharing (NAT)");
-      await network.selectOption({ label });
-      await panel.getByText(t("Sæt gæsten til DHCP. Den får IPv4, gateway og DNS gennem værtens internetdeling.",
-        "Set the guest to DHCP. It receives IPv4, a gateway and DNS through host Internet sharing."), { exact: true }).waitFor();
+      const internetShortcut = panel.getByRole("button", { name: t("Brug internetdeling (NAT)", "Use Internet sharing (NAT)"), exact: true });
+      await internetShortcut.press("Enter");
+      assert.equal(await network.inputValue(), String(nat.vlan));
+      assert.equal(await network.evaluate(element => element === document.activeElement), true);
+      assert.equal(requests.length, 0);
+      await panel.getByText(t("Brug værtens internetforbindelse. Sæt IPv4 i gæsten til DHCP.",
+        "Use the host’s Internet connection. Set IPv4 in the guest to DHCP."), { exact: true }).waitFor();
       await saveNetwork.click();
       const retry = panel.getByRole("button", { name: t("Prøv samme redigering igen", "Retry the same edit"), exact: true });
       await retry.waitFor();
@@ -621,10 +623,31 @@ async function check(browser, language, width, internetSharing = false) {
       assert.equal(requests[2].networkVlan, 0);
       assert.equal(requests[2].revision, gen("2"));
       assert.equal(requests[2].networkGeneration, undefined);
+      host.capabilities.portGroups = [primary, secondary];
+      host.capabilities.guestInternetIssue = "missing_dependency";
+      await page.reload();
+      await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+      await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+      await panel.getByText(t("Værten mangler Debian-pakken slirp4netns. Installér den, og start internetdelingen på værten.",
+        "The host is missing the Debian package slirp4netns. Install it and start Internet sharing on the host."), { exact: true }).waitFor();
+      assert.equal(await internetShortcut.count(), 0);
+
+      host.capabilities.portGroups.push(nat);
+      delete host.capabilities.guestInternetIssue;
+      canCreateRecovery = true;
+      await page.goto(origin);
+      await page.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).first().click();
+      const wizard = page.getByRole("region", { name: t("Opret virtuel maskine", "Create virtual machine") });
+      await wizard.getByRole("list", { name: t("Oprettelsestrin", "Creation steps") })
+        .getByRole("button", { name: t("Netværk", "Networking"), exact: true }).click();
+      await wizard.getByRole("button", { name: t("Brug internetdeling (NAT)", "Use Internet sharing (NAT)"), exact: true }).click();
+      assert.equal(await wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true }).inputValue(), String(nat.vlan));
       assert.deepEqual(errors, []);
       console.log("BBHYPER_NAT_BROWSER_OK", language, width);
       return;
     }
+    await panel.getByRole("button", { name: t("Skift netværk", "Change network"), exact: true }).press("Enter");
+    assert.equal(await saveNetwork.isDisabled(), true);
     await network.selectOption({ label: "Production · VLAN 20" });
     await saveNetwork.click();
     await row(0).getByText(primary.name, { exact: true }).waitFor();

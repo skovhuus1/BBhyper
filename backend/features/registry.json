@@ -100,9 +100,11 @@
         "providerPrivileges": [],
         "providerPrivilegesVerified": false
       },
-      "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Alle syv livscyklushandlinger er afprøvet fra Chrome gennem management og mTLS-agenten mod LXC 6.0.4 på Debian 13. Den publicerede dev.154-ISO manglede pakken, som indlæser LXC-profilerne. Efter installation af Debians AppArmor-pakke på den isolerede appliance bestod livscyklussen gennem det installerede management-API. Den næste komplette ISO-build skal afprøve pakken ved en frisk installation.",
+      "supportedVersions": [
+        "BBHyper-ISO 50692e9c på Debian 13 med AppArmor"
+      ],
+      "status": "Implemented",
+      "testStatus": "Alle syv livscyklushandlinger er afprøvet gennem management og mTLS-agenten mod native LXC. En frisk offlineinstallation fra PR #419 håndhævede AppArmor-profilerne og verificerede UID- og GID-isolering, kloning, sletning og eksplicit godkendelse af en privilegeret container.",
       "validationEvidence": [
         "Go-tests dækker statusserne running, stopped og frozen fra LXC-inventaret.",
         "Go-tests afviser overlappende UID- og GID-reservationer, brug af vilkårlige skabelonstier og privilegeret oprettelse eller sletning uden eksplicit godkendelse.",
@@ -111,7 +113,8 @@
         "På Debian 13 kørte værtsagentens systemd-jobenhed alle syv operationer, og en ny HTTPS-forbindelse læste det samme gemte svar. Den afviste forkert privilegietype og ændret jobinput.",
         "Chrome-prøven med testagent afprøvede rollekrav, genoptagelse, blokering af klonekilden og eksplicit bekræftelse af privilegeret oprettelse. Databasetesten afprøvede, at en uafklaret opgave beholdt begge reservationer frem til genoptagelse.",
         "Den samlede lokale Chrome-prøve kørte alle syv handlinger gennem HTTPS, management-jobkøen, mTLS-agenten og de native systemd- og LXC-enheder på Debian 13.",
-        "På gamer-pc’en oprettede den installerede dev.154-vært en uprivilegeret container, men LXC-start fejlede, fordi AppArmor-profilen lxc-container-default-cgns ikke var indlæst. Efter installation af Debians AppArmor 4.1.0-1 var profilerne håndhævet. Det samme management-API og de installerede systemd-enheder afprøvede oprettelse, start, frysning, fortsættelse, stop, kloning og sletning. Prøven verificerede adskilte UID- og GID-områder og kildefiler, afviste privilegeret oprettelse uden bekræftelse og startede en udtrykkeligt godkendt privilegeret container."
+        "På gamer-pc’en oprettede den installerede dev.154-vært en uprivilegeret container, men LXC-start fejlede, fordi AppArmor-profilen lxc-container-default-cgns ikke var indlæst. Efter installation af Debians AppArmor 4.1.0-1 var profilerne håndhævet. Det samme management-API og de installerede systemd-enheder afprøvede oprettelse, start, frysning, fortsættelse, stop, kloning og sletning. Prøven verificerede adskilte UID- og GID-områder og kildefiler, afviste privilegeret oprettelse uden bekræftelse og startede en udtrykkeligt godkendt privilegeret container.",
+        "GitHub installerede ISO fra commit 50692e9c offline på en tom testdisk. Efter genstart bekræftede BBHYPER_INSTALLED_LXC_OK det installerede AppArmor og den native containerlivscyklus. [Installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/48245989921/job/148112727637)"
       ],
       "deliveryTrack": "Product",
       "compatibility": "Linux-navnerum, cgroups v2 samt LXC og liblxc",

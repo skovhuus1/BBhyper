@@ -1,7 +1,8 @@
 # Versionshistorik
 
-## Under udvikling
+## 0.1.0-dev.155
 
+- Nye BBHyper-installationer medtager AppArmor, så LXC kan indlæse sine sikkerhedsprofiler ved opstart.
 - BBHyper bevarer CPU-valget til nyere Windows i nye OVA-eksporter og foreslår det i VM-guiden ved genimport. Værtskonsollen kan vælge samme indstilling med `import-vm --modern-cpu`.
 
 ## 0.1.0-dev.154

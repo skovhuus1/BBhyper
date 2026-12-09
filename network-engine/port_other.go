@@ -5,6 +5,7 @@ package network
 import (
 	"context"
 	"errors"
+	"net/netip"
 )
 
 var errLinux = errors.New("BBHyper virtual switching requires a Linux host")
@@ -35,6 +36,9 @@ func ApplySharedLAN(context.Context, uint16, string) (SharedLANState, error) {
 	return SharedLANState{}, errLinux
 }
 func ConfirmSharedLAN(context.Context, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func ConfirmSharedLANFrom(context.Context, string, netip.Addr, netip.Addr) (SharedLANState, error) {
 	return SharedLANState{}, errLinux
 }
 func RollbackSharedLAN(context.Context, string) (SharedLANState, error) {

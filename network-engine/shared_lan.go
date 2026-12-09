@@ -14,7 +14,14 @@ const (
 	sharedLANWindow           = 120
 )
 
-var ErrSharedLANConfiguration = errors.New("the management configuration cannot be moved to a shared LAN")
+var (
+	ErrSharedLANConfiguration = errors.New("the management configuration cannot be moved to a shared LAN")
+	ErrSharedLANNetworkService = errors.New("the host's management network does not use ifupdown")
+	ErrSharedLANManagementRoute = errors.New("management needs a single IPv4 default route over a physical port")
+	ErrSharedLANManagementAddress = errors.New("the configured management address or gateway differs from the active network")
+	ErrSharedLANPortGroup = errors.New("the selected port group is unavailable for shared LAN")
+	ErrSharedLANPath = errors.New("the management reply does not use the shared LAN")
+)
 
 // SharedLANPlan describes the host and port group a shared management change
 // would use. The revision binds the live identity to the ifupdown configuration.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"net/netip"
 	"os"
 	"time"
 
@@ -34,15 +35,37 @@ func manageSharedLAN(ctx context.Context, args []string) error {
 			return usage
 		}
 		result, err = network.GetSharedLANState(ctx)
-	case "confirm", "rollback":
+	case "confirm":
+		flags := flag.NewFlagSet("network shared-lan confirm", flag.ContinueOnError)
+		peerFlag := flags.String("peer", "", "Authenticated management peer IP")
+		destinationFlag := flags.String("destination", "", "Local address of the authenticated management connection")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 1 {
+			return usage
+		}
+		if *peerFlag == "" && *destinationFlag == "" {
+			result, err = network.ConfirmSharedLAN(ctx, flags.Arg(0))
+			break
+		}
+		peer, parseErr := netip.ParseAddr(*peerFlag)
+		if parseErr != nil {
+			return parseErr
+		}
+		var destination netip.Addr
+		if *destinationFlag != "" {
+			destination, parseErr = netip.ParseAddr(*destinationFlag)
+			if parseErr != nil {
+				return parseErr
+			}
+		}
+		result, err = network.ConfirmSharedLANFrom(ctx, flags.Arg(0), peer, destination)
+	case "rollback":
 		if len(args) != 2 {
 			return usage
 		}
-		if args[0] == "confirm" {
-			result, err = network.ConfirmSharedLAN(ctx, args[1])
-		} else {
-			result, err = network.RollbackSharedLAN(ctx, args[1])
-		}
+		result, err = network.RollbackSharedLAN(ctx, args[1])
 	case "preview", "apply":
 		flags := flag.NewFlagSet("network shared-lan "+args[0], flag.ContinueOnError)
 		vlan := flags.Uint("vlan", 0, "Access VLAN for the shared LAN port group")

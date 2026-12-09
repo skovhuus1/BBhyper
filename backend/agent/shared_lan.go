@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"virtualization-platform/network-engine"
@@ -22,12 +24,49 @@ func (input SharedLANApply) Valid() bool {
 	return input.VLAN >= 2 && input.VLAN <= network.MaxVLAN && network.ValidRevision(input.Revision)
 }
 
+type sharedLANConfirm struct {
+	PanelPeer netip.Addr `json:"panelPeer,omitzero"`
+	peer netip.Addr
+	destination netip.Addr
+}
+
 type SharedLANOperations struct {
 	Status   func(context.Context, string, struct{}) (network.SharedLANState, error)
 	Preview  func(context.Context, string, uint16) (network.SharedLANPlan, error)
 	Apply    func(context.Context, string, SharedLANApply) (network.SharedLANState, error)
-	Confirm  func(context.Context, string, struct{}) (network.SharedLANState, error)
+	Confirm  func(context.Context, string, sharedLANConfirm) (network.SharedLANState, error)
 	Rollback func(context.Context, string, struct{}) (network.SharedLANState, error)
+}
+
+func sharedLANConfirmHandler(agentID string, slot chan struct{},
+	confirm func(context.Context, string, sharedLANConfirm) (network.SharedLANState, error),
+) http.HandlerFunc {
+	return sharedLANController(func(w http.ResponseWriter, r *http.Request) {
+		remote, _ := netip.ParseAddrPort(r.RemoteAddr)
+		local, _ := r.Context().Value(http.LocalAddrContextKey).(interface{ String() string })
+		var destination netip.Addr
+		if local != nil {
+			address, _ := netip.ParseAddrPort(local.String())
+			destination = address.Addr().Unmap()
+		}
+		handler := timedOperationHandler(agentID, slot, "invalid_shared_lan",
+			func(ctx context.Context, id string, input sharedLANConfirm) (network.SharedLANState, error) {
+				input.peer = remote.Addr().Unmap()
+				input.destination = destination
+				if input.peer.IsLoopback() && destination.IsLoopback() {
+					// The authenticated controller on this appliance only forwards a peer
+					// from its trusted HTTPS proxy. A loopback browser cannot confirm.
+					input.peer, input.destination = input.PanelPeer, netip.Addr{}
+				} else if !destination.IsGlobalUnicast() {
+					return network.SharedLANState{}, VMError{Code: "shared_lan_path_unverified"}
+				}
+				if !input.peer.IsGlobalUnicast() || input.peer.Zone() != "" {
+					return network.SharedLANState{}, VMError{Code: "shared_lan_path_unverified"}
+				}
+				return confirm(ctx, id, input)
+			}, func(string, sharedLANConfirm) bool { return true }, sharedLANOperationTimeout)
+		handler(w, r)
+	})
 }
 
 func sharedLANController(handler http.HandlerFunc) http.HandlerFunc {
@@ -49,7 +88,16 @@ func (Linux) PlanSharedLAN(ctx context.Context, _ string, vlan uint16) (network.
 		return network.SharedLANPlan{}, err
 	}
 	plan, err := network.PreviewSharedLAN(ctx, vlan)
-	if errors.Is(err, network.ErrSharedLANConfiguration) {
+	switch {
+	case errors.Is(err, network.ErrSharedLANNetworkService):
+		return network.SharedLANPlan{}, VMError{Code: "shared_lan_network_service"}
+	case errors.Is(err, network.ErrSharedLANManagementRoute):
+		return network.SharedLANPlan{}, VMError{Code: "shared_lan_management_route"}
+	case errors.Is(err, network.ErrSharedLANManagementAddress):
+		return network.SharedLANPlan{}, VMError{Code: "shared_lan_management_address"}
+	case errors.Is(err, network.ErrSharedLANPortGroup):
+		return network.SharedLANPlan{}, VMError{Code: "shared_lan_port_group"}
+	case errors.Is(err, network.ErrSharedLANConfiguration):
 		return network.SharedLANPlan{}, VMError{Code: "shared_lan_profile_unsupported"}
 	}
 	return plan, guestUplinkError(err)
@@ -62,8 +110,12 @@ func (Linux) ApplySharedLAN(ctx context.Context, _ string, input SharedLANApply)
 	return runSharedLANMutation("apply", "--vlan", strconv.Itoa(int(input.VLAN)), "--revision", input.Revision)
 }
 
-func (Linux) ConfirmSharedLAN(_ context.Context, id string, _ struct{}) (network.SharedLANState, error) {
-	return runSharedLANMutation("confirm", id)
+func (Linux) ConfirmSharedLAN(_ context.Context, id string, input sharedLANConfirm) (network.SharedLANState, error) {
+	args := []string{"confirm", "--peer", input.peer.String()}
+	if input.destination.IsValid() {
+		args = append(args, "--destination", input.destination.String())
+	}
+	return runSharedLANMutation(append(args, id)...)
 }
 
 func (Linux) RollbackSharedLAN(_ context.Context, id string, _ struct{}) (network.SharedLANState, error) {
@@ -75,10 +127,16 @@ func runSharedLANMutation(args ...string) (network.SharedLANState, error) {
 	// connection must leave the local change and its watchdog running.
 	ctx, cancel := context.WithTimeout(context.Background(), sharedLANOperationTimeout)
 	defer cancel()
-	output, _, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, nil, 90*time.Second,
+	output, diagnostic, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, nil, 90*time.Second,
 		&systemServiceSandbox{hostNetwork: true, resultLimit: 16 << 10},
 		"/usr/lib/bbhyper/bbhyper-compute", append([]string{"network", "shared-lan"}, args...)...)
 	if err != nil {
+		if strings.Contains(diagnostic, network.ErrSharedLANPath.Error()) {
+			return network.SharedLANState{}, VMError{Code: "shared_lan_path_unverified"}
+		}
+		if strings.Contains(diagnostic, network.ErrUplinkChanged.Error()) {
+			return network.SharedLANState{}, VMError{Code: "uplink_changed"}
+		}
 		return network.SharedLANState{}, VMError{Code: "shared_lan_observe_status"}
 	}
 	var result network.SharedLANState
@@ -117,16 +175,16 @@ func (c *Client) ApplySharedLAN(ctx context.Context, agentID string, input Share
 	return result, err
 }
 
-func (c *Client) ConfirmSharedLAN(ctx context.Context, agentID, id string) (network.SharedLANState, error) {
-	return c.finishSharedLAN(ctx, agentID, id, "confirm", "confirmed")
+func (c *Client) ConfirmSharedLAN(ctx context.Context, agentID, id string, panelPeer netip.Addr) (network.SharedLANState, error) {
+	return c.finishSharedLAN(ctx, agentID, id, "confirm", "confirmed", sharedLANConfirm{PanelPeer: panelPeer})
 }
 
 func (c *Client) RollbackSharedLAN(ctx context.Context, agentID, id string) (network.SharedLANState, error) {
-	return c.finishSharedLAN(ctx, agentID, id, "rollback", "rolled_back")
+	return c.finishSharedLAN(ctx, agentID, id, "rollback", "rolled_back", struct{}{})
 }
 
-func (c *Client) finishSharedLAN(ctx context.Context, agentID, id, command, status string) (network.SharedLANState, error) {
-	result, err := c.getSharedLANState(ctx, agentID, id, command, struct{}{}, true)
+func (c *Client) finishSharedLAN(ctx context.Context, agentID, id, command, status string, input any) (network.SharedLANState, error) {
+	result, err := c.getSharedLANState(ctx, agentID, id, command, input, true)
 	if err == nil && (result.ID != id || result.Status != status) {
 		return network.SharedLANState{}, ErrProtocol
 	}
@@ -141,6 +199,7 @@ func (c *Client) getSharedLANState(ctx context.Context, agentID, id, command str
 	if err != nil {
 		return network.SharedLANState{}, err
 	}
+	request.Close = true
 	client := c.client
 	if wait {
 		client = c.longClient(sharedLANOperationTimeout)

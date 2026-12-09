@@ -1,5 +1,11 @@
 # Versionshistorik
 
+## 0.1.0-dev.158
+
+- **Fysiske uplinks** kan dele managementportens utaggede LAN med VM’er. Panelet viser port, IP-adresse, gateway og portgruppe før aktivering. Værten gendanner den tidligere profil, hvis ændringen udløber uden bekræftelse.
+- Efter bekræftelse vælger VM-guiden den delte portgruppe til **LAN (routerens DHCP)** for nye VM’er.
+- Test af et Rsync- eller SFTP-backupmål viser serverens SSH-fingeraftryk, før du godkender det og afprøver login og adgang til mappen.
+
 ## 0.1.0-dev.157
 
 - VM-guiden vælger **LAN (routerens DHCP)**, når værten har en portgruppe markeret som LAN-standard. Gæsten kan få en IP-adresse fra LAN-routeren. NAT og frakobling kan stadig vælges i guiden.

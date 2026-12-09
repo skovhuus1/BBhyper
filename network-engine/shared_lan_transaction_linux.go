@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +58,8 @@ func sharedLANTransactionState(record sharedLANTransaction) (SharedLANState, err
 		return SharedLANState{Status: "idle"}, nil
 	}
 	state := SharedLANState{Status: record.Status, ID: record.ID, Plan: &record.Plan}
+	iface, err := net.InterfaceByName(record.Plan.Device.Interface)
+	state.Plan.LinkUp = err == nil && iface.HardwareAddr.String() == record.Plan.Device.MAC && iface.Flags&net.FlagRunning != 0
 	if record.Status == "applying" || record.Status == "pending" {
 		boot, now, err := sharedLANBootClock()
 		if err != nil {
@@ -326,6 +330,20 @@ func activateSharedLAN(ctx context.Context, record sharedLANTransaction) error {
 }
 
 func ConfirmSharedLAN(ctx context.Context, id string) (SharedLANState, error) {
+	return confirmSharedLAN(ctx, id, netip.Addr{}, netip.Addr{})
+}
+
+// ConfirmSharedLANFrom verifies the return path to the authenticated controller
+// or browser while holding the same lock as the durable confirmation.
+func ConfirmSharedLANFrom(ctx context.Context, id string, peer, destination netip.Addr) (SharedLANState, error) {
+	if !peer.IsGlobalUnicast() || peer.Zone() != "" ||
+		(destination.IsValid() && (!destination.IsGlobalUnicast() || destination.Zone() != "")) {
+		return SharedLANState{}, ErrSharedLANPath
+	}
+	return confirmSharedLAN(ctx, id, peer.Unmap(), destination.Unmap())
+}
+
+func confirmSharedLAN(ctx context.Context, id string, peer, destination netip.Addr) (SharedLANState, error) {
 	if !uplinkOperation.MatchString(id) {
 		return SharedLANState{}, ErrUplinkChanged
 	}
@@ -354,12 +372,49 @@ func ConfirmSharedLAN(ctx context.Context, id string) (SharedLANState, error) {
 		if err := verifySharedLANRoute(ctx, record.Plan, sharedManagementInterface); err != nil {
 			return SharedLANState{}, err
 		}
+		if peer.IsValid() {
+			if err := verifySharedLANReply(ctx, record.Plan, peer, destination); err != nil {
+				return SharedLANState{}, err
+			}
+		}
 		record.Status = "confirmed"
 		if err := saveSharedLANTransaction(record); err != nil {
 			return SharedLANState{}, err
 		}
 		return sharedLANTransactionState(record)
 	})
+}
+
+func verifySharedLANReply(ctx context.Context, plan SharedLANPlan, peer, destination netip.Addr) error {
+	addresses := plan.Addresses
+	if destination.IsValid() {
+		found := false
+		for _, address := range addresses {
+			found = found || address.Addr() == destination
+		}
+		if !found {
+			return ErrSharedLANPath
+		}
+	}
+	family := "-4"
+	if peer.Is6() {
+		family = "-6"
+	}
+	args := []string{"-j", family, "route", "get", peer.String()}
+	if destination.IsValid() {
+		args = append(args, "from", destination.String())
+	}
+	raw, err := run(ctx, "/usr/sbin/ip", args...)
+	if err != nil {
+		return errors.Join(ErrSharedLANPath, err)
+	}
+	var routes []struct {
+		Device string `json:"dev"`
+	}
+	if err := json.Unmarshal([]byte(raw), &routes); err != nil || len(routes) != 1 || routes[0].Device != sharedManagementInterface {
+		return errors.Join(ErrSharedLANPath, err)
+	}
+	return nil
 }
 
 func RollbackSharedLAN(ctx context.Context, id string) (SharedLANState, error) {

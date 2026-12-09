@@ -39,10 +39,10 @@ func planSharedLAN(ctx context.Context, vlan uint16) (SharedLANPlan, sharedLANPr
 		return SharedLANPlan{}, sharedLANProfile{}, sharedLANConfigError("select a guest port group")
 	}
 	if err := hostUsesIfupdown(ctx); err != nil {
-		return SharedLANPlan{}, sharedLANProfile{}, sharedLANConfigError("management needs ifupdown without NetworkManager or systemd-networkd")
+		return SharedLANPlan{}, sharedLANProfile{}, errors.Join(ErrSharedLANNetworkService, err)
 	}
 	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "networking.service"); err != nil {
-		return SharedLANPlan{}, sharedLANProfile{}, sharedLANConfigError("ifupdown networking is not active")
+		return SharedLANPlan{}, sharedLANProfile{}, errors.Join(ErrSharedLANNetworkService, err)
 	}
 	plan, err := sharedLANManagement(ctx)
 	if err != nil {
@@ -53,7 +53,7 @@ func planSharedLAN(ctx context.Context, vlan uint16) (SharedLANPlan, sharedLANPr
 		return SharedLANPlan{}, sharedLANProfile{}, err
 	}
 	if !sharedLANProfileMatches(plan, profile) {
-		return SharedLANPlan{}, sharedLANProfile{}, sharedLANConfigError("the configured management address or gateway differs from the live network")
+		return SharedLANPlan{}, sharedLANProfile{}, ErrSharedLANManagementAddress
 	}
 	plan.Method = profile.method
 	err = WithGroupLock(ctx, GroupsDir, func() error {
@@ -70,7 +70,7 @@ func planSharedLAN(ctx context.Context, vlan uint16) (SharedLANPlan, sharedLANPr
 			}
 			group, err := Group(GroupsDir, vlan)
 			if err != nil {
-				return err
+				return errors.Join(ErrSharedLANPortGroup, err)
 			}
 			plan.PortGroup = UplinkVLAN{VLAN: group.VLAN, Generation: group.Generation}
 			return validateUplinkGroups(ctx, plan.Device.Interface, UplinkBinding{
@@ -111,7 +111,7 @@ func sharedLANDefaultRoute(ctx context.Context) (netip.Addr, string, error) {
 	}
 	if len(routes) != 1 || !routes[0].Gateway.Is4() || len(routes[0].Nexthops) != 0 ||
 		!uplinkName.MatchString(routes[0].Device) {
-		return netip.Addr{}, "", sharedLANConfigError("management needs a single IPv4 default route")
+		return netip.Addr{}, "", ErrSharedLANManagementRoute
 	}
 	return routes[0].Gateway, routes[0].Device, nil
 }
@@ -122,10 +122,10 @@ func sharedLANManagement(ctx context.Context) (SharedLANPlan, error) {
 		return SharedLANPlan{}, err
 	}
 	if !physicalEthernet(name) {
-		return SharedLANPlan{}, sharedLANConfigError("a single IPv4 default route on a physical Ethernet port is required")
+		return SharedLANPlan{}, ErrSharedLANManagementRoute
 	}
 	if _, err := run(ctx, "/usr/sbin/ifquery", "--state", name); err != nil {
-		return SharedLANPlan{}, sharedLANConfigError("the management port was not brought up by ifupdown")
+		return SharedLANPlan{}, errors.Join(ErrSharedLANNetworkService, err)
 	}
 	links, err := os.ReadDir(filepath.Join("/sys/class/net", name))
 	if err != nil {
@@ -176,7 +176,7 @@ func sharedLANManagement(ctx context.Context) (SharedLANPlan, error) {
 		}
 	}
 	if len(ipv4) != 1 || !ipv4[0].Contains(gateway) {
-		return SharedLANPlan{}, sharedLANConfigError("management needs a single IPv4 address on the default gateway's subnet")
+		return SharedLANPlan{}, ErrSharedLANManagementAddress
 	}
 	if err := verifySharedManagementAddresses(plan.Addresses); err != nil {
 		return SharedLANPlan{}, err
@@ -207,7 +207,7 @@ func verifySharedManagementAddresses(addresses []netip.Prefix) error {
 		if expected != "" && !slices.ContainsFunc(addresses, func(address netip.Prefix) bool {
 			return address.Addr().String() == expected
 		}) {
-			return sharedLANConfigError("the default route does not use this host's management address")
+			return ErrSharedLANManagementAddress
 		}
 	}
 	return nil

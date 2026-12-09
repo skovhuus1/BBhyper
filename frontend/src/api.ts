@@ -710,6 +710,24 @@ export interface PortGroupJob extends JobBase {
 type UplinkDevice = { interface: string; mac: string; index: number; mtu: number };
 type UplinkBinding = { operation: string; groups: { vlan: number; generation: string }[]; untagged?: boolean; lanDefault?: boolean };
 
+export interface SharedManagementLANPlan {
+  device: UplinkDevice;
+  portGroup: { vlan: number; generation: string };
+  managementDevice: string;
+  method: "dhcp" | "static";
+  addresses: string[];
+  gateway: string;
+  linkUp: boolean;
+  revision: string;
+}
+
+export interface SharedManagementLANState {
+  status: "idle" | "applying" | "pending" | "confirmed" | "rolled_back" | "needs_review";
+  id?: string;
+  plan?: SharedManagementLANPlan;
+  secondsRemaining?: number;
+}
+
 export interface GuestUplink {
   device: UplinkDevice;
   linkUp: boolean;

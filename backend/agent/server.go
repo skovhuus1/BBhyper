@@ -432,8 +432,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 			sharedLANController(timedOperationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Apply,
 				func(id string, input SharedLANApply) bool { return id == agentID && input.Valid() }, sharedLANOperationTimeout)))
 		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/confirm",
-			sharedLANController(timedOperationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Confirm,
-				func(string, struct{}) bool { return true }, sharedLANOperationTimeout)))
+			sharedLANConfirmHandler(agentID, networkSlot, lan.Confirm))
 		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/rollback",
 			sharedLANController(timedOperationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Rollback,
 				func(string, struct{}) bool { return true }, sharedLANOperationTimeout)))

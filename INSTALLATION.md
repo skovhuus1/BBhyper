@@ -1871,7 +1871,7 @@ sudo "$compute" backup copy --source-id "$s3_repo_id" --destination-id "$local_r
 
 ## Styr LXC-containere
 
-BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`.
+BBHyper klargør sin lokale LXC-motor ved opstart. Den reserverer 64 adskilte sæt på 65.536 underordnede bruger- og gruppe-id’er. Hvis området overlapper en anden tildeling, stopper klargøringen af LXC, og værtskonsollen viser fejlen med `bbhyper-compute container prepare`. BBHyper bruger cgroups v2, en systemd-enhed pr. container og POSIX-adgangslister på containerlageret `/var/lib/bbhyper-lxc`. Installationsmediet medtager Debians `apparmor`-pakke, som indlæser LXC-profilerne under opstart. På en ældre installation med AppArmor aktiveret i kernen skal pakken være installeret og `apparmor.service` aktiv, før LXC kan starte en container.
 
 Placér en betroet, root-ejet `.tar.gz`-skabelon med nummeriske Linux-ejere og en `/sbin/init` i `/var/lib/bbhyper/container-templates`. Giv pakken et navn som `debian-13.tar.gz`. Arkivets indhold skal starte ved roden af gæstens filsystem. `bbhyper-compute container templates` viser de tilgængelige navne.
 

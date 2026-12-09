@@ -37,6 +37,10 @@ if [ -f /bbh-ci-management-recovery ]; then
 fi
 install -m 0600 /bbh-ci-boot-package.tar.zst /target/usr/lib/bbhyper/bbh-ci-boot-package.tar.zst
 cp /bbh-ci-guest.iso /target/usr/lib/bbhyper/bbh-ci-guest.iso
+if [ -f /bbh-ci-lxc ]; then
+    install -m 0755 /bbh-ci-lxc /target/usr/lib/bbhyper/bbh-ci-lxc
+    install -m 0755 /bbh-ci-lxc-busybox /target/usr/lib/bbhyper/bbh-ci-lxc-busybox
+fi
 if [ -f /bbh-ci-managed-join ]; then
     install -m 0755 /bbh-ci-managed-join /target/usr/lib/bbhyper/bbh-ci-managed-join
     install -m 0600 /bbh-ci-managed-join-sha /target/usr/lib/bbhyper/bbh-ci-managed-join-sha

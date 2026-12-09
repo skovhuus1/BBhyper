@@ -1,3 +1,4 @@
+apparmor
 ca-certificates
 cifs-utils
 curl

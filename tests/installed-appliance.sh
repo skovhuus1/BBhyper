@@ -750,6 +750,10 @@ power_job() {
     wait_job "$operation" "$temp/power-job" || return 1
     grep -Fq "\"result\":{\"id\":\"$guest\",\"state\":\"$state\"}" "$temp/power-job"
 }
+if [[ -f /usr/lib/bbhyper/bbh-ci-lxc ]]; then
+    source /usr/lib/bbhyper/bbh-ci-lxc
+    test_installed_lxc
+fi
 wait_job "$vm" "$temp/job"
 grep -q "\"result\":{\"id\":\"$vm\",\"state\":\"$expected\"}" "$temp/job"
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-vm"

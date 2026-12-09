@@ -60,7 +60,7 @@ Native virtualisering af Windows og Linux.
 Native systemcontainere med egen lifecycle management.
 
 - Implementering — In development
-- Test — Alle syv livscyklushandlinger er afprøvet fra Chrome gennem management og mTLS-agenten mod LXC 6.0.4 på Debian 13. Det komplette installationsimage afventer.
+- Test — Alle syv livscyklushandlinger er afprøvet fra Chrome gennem management og mTLS-agenten mod LXC 6.0.4 på Debian 13. Den publicerede dev.154-ISO manglede pakken, som indlæser LXC-profilerne. Efter installation af Debians AppArmor-pakke på den isolerede appliance bestod livscyklussen gennem det installerede management-API. Den næste komplette ISO-build skal afprøve pakken ved en frisk installation.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Linux-navnerum, cgroups v2 samt LXC og liblxc
 - Rolle — Infrastructure Operator
@@ -72,6 +72,7 @@ Native systemcontainere med egen lifecycle management.
 - Verifikationsbevis — På Debian 13 kørte værtsagentens systemd-jobenhed alle syv operationer, og en ny HTTPS-forbindelse læste det samme gemte svar. Den afviste forkert privilegietype og ændret jobinput.
 - Verifikationsbevis — Chrome-prøven med testagent afprøvede rollekrav, genoptagelse, blokering af klonekilden og eksplicit bekræftelse af privilegeret oprettelse. Databasetesten afprøvede, at en uafklaret opgave beholdt begge reservationer frem til genoptagelse.
 - Verifikationsbevis — Den samlede lokale Chrome-prøve kørte alle syv handlinger gennem HTTPS, management-jobkøen, mTLS-agenten og de native systemd- og LXC-enheder på Debian 13.
+- Verifikationsbevis — På gamer-pc’en oprettede den installerede dev.154-vært en uprivilegeret container, men LXC-start fejlede, fordi AppArmor-profilen lxc-container-default-cgns ikke var indlæst. Efter installation af Debians AppArmor 4.1.0-1 var profilerne håndhævet. Det samme management-API og de installerede systemd-enheder afprøvede oprettelse, start, frysning, fortsættelse, stop, kloning og sletning. Prøven verificerede adskilte UID- og GID-områder og kildefiler, afviste privilegeret oprettelse uden bekræftelse og startede en udtrykkeligt godkendt privilegeret container.
 
 **Acceptkriterier**
 

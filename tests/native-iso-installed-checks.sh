@@ -38,13 +38,14 @@ run_lane() {
     # Keep the installer and its children in this worker's process group.
     set +m
     trap 'exit 143' TERM
-    local role compute backup quorum minio hotplug offsite status start
+    local role compute backup quorum lxc minio hotplug offsite status start
     local -a args
     for role in "$@"; do
-        compute=0 backup=0 quorum=0 minio= hotplug= offsite=
+        compute=0 backup=0 quorum=0 lxc=0 minio= hotplug= offsite=
         args=("${inputs[0]}")
         case "$role" in
             all-in-one)
+                lxc=1
                 args+=("${inputs[@]:1:3}"); minio=${inputs[4]}; hotplug=${inputs[5]:-}
                 offsite=${BBHYPER_TEST_INSTALLED_OFFSITE_DISK_RESTORE:-}
                 ;;
@@ -58,7 +59,7 @@ run_lane() {
         start=$SECONDS
         BBHYPER_TEST_COMPUTE_ROLE=$compute BBHYPER_TEST_BACKUP_ROLE=$backup BBHYPER_TEST_QUORUM_ROLE=$quorum \
             BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 BBHYPER_TEST_INSTALLED_S3_MINIO=$minio BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST=$hotplug \
-            BBHYPER_TEST_INSTALLED_OFFSITE_DISK_RESTORE=$offsite \
+            BBHYPER_TEST_INSTALLED_OFFSITE_DISK_RESTORE=$offsite BBHYPER_TEST_INSTALLED_LXC=$lxc \
             bash "$tests/iso_install_smoke.sh" "${args[@]}" > "$logs/$role.log" 2>&1 || status=$?
         printf '%d %d\n' "$status" "$((SECONDS - start))" > "$logs/$role.result"
     done

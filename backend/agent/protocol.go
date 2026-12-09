@@ -60,6 +60,7 @@ type Capabilities struct {
 	VMCreate              bool                `json:"vmCreate,omitempty"`
 	VMCreateSATA          bool                `json:"vmCreateSATA,omitempty"`
 	VMModernCPU           bool                `json:"vmModernCPU,omitempty"`
+	VMImportModernCPU     bool                `json:"vmImportModernCPU,omitempty"`
 	VMPower               bool                `json:"vmPower,omitempty"`
 	VMEdit                bool                `json:"vmEdit,omitempty"`
 	VMDiskResize          bool                `json:"vmDiskResize,omitempty"`
@@ -332,6 +333,9 @@ func (s Snapshot) Validate() error {
 	if (s.Capabilities.RecoveryDiskAnalysis || s.Capabilities.RecoveryDiskFileBrowse) && !s.Capabilities.RecoveryDiskInventory ||
 		s.Capabilities.RecoveryDiskFileDownload && !s.Capabilities.RecoveryDiskFileBrowse ||
 		s.Capabilities.RecoveryDiskImport && (!s.Capabilities.RecoveryDiskInventory || !s.Capabilities.VMDiskImport) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMImportModernCPU && (!s.Capabilities.VMDiskImport || !s.Capabilities.VMModernCPU) {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMPackageImport && !s.Capabilities.VMDiskImport {

@@ -121,8 +121,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     isWindowsISO(externalISO?.path ?? peerISO?.file.path ?? iso);
   const sataSupported = Boolean(host?.capabilities.vmCreateSATA);
   const newDiskBus = systemDiskBus ?? (windowsMedia && sataSupported ? "sata" : "virtio");
-  const modernCPUSupported = Boolean(host?.capabilities.vmModernCPU);
-  const useModernCPU = modernCPU ?? (windowsMedia && modernCPUSupported);
+  const modernCPUSupported = Boolean(importing ? host?.capabilities.vmImportModernCPU : host?.capabilities.vmModernCPU);
+  const useModernCPU = modernCPU ?? (!importing && windowsMedia && modernCPUSupported);
   const availableFirmware = host?.capabilities.guestFirmware;
   const uefi = guestFirmware.mode === "uefi";
   const customFirmware = uefi || guestFirmware.tpm2;
@@ -326,7 +326,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       setError(new RequestError(409, "vm_sata_unavailable"));
       return;
     }
-    if (!pending.current && !importing && useModernCPU && !modernCPUSupported) {
+    if (!pending.current && useModernCPU && !modernCPUSupported) {
       setError(new RequestError(409, "vm_modern_cpu_unavailable"));
       return;
     }
@@ -356,6 +356,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       name: String(form.get("name") ?? "").trim(),
       vcpus: Number(form.get("vcpus")),
       memoryMiB: Number(form.get("memory")),
+      modernCPU: useModernCPU || undefined,
       guestFirmware: customFirmware ? guestFirmware : undefined,
       networkVlan: networkVlan || undefined,
       networkGeneration,
@@ -376,7 +377,6 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         memoryBalloonMinimumMiB: minimum || undefined,
         diskGiB: Number(form.get("disk")),
         diskBus: newDiskBus === "sata" ? "sata" : undefined,
-        modernCPU: useModernCPU || undefined,
         zfsPoolGuid: zfsPoolGuid || undefined,
         storagePolicyId: storagePolicyId || undefined,
         storagePolicyRevision: selectedStoragePolicy?.revision,
@@ -558,7 +558,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 2} data-wizard-step={2}>
         <label>vCPU<input name="vcpus" type="number" min={1} required value={resources.vcpus} onChange={event => editResource("vcpus",event.target.value)} /></label>
         <label>RAM (MiB)<input name="memory" type="number" min={automatic ? 3072 : 1} required value={resources.memoryMiB} onChange={event => editResource("memoryMiB",event.target.value)} /></label>
-        {!importing && (modernCPUSupported || useModernCPU) && <label className="vm-start">
+        {(modernCPUSupported || useModernCPU) && <label className="vm-start">
           <input type="checkbox" checked={useModernCPU} onChange={event => setModernCPU(event.target.checked)} />
           {t("CPU til nyere Windows (SSE4.2 og POPCNT)", "CPU for recent Windows releases (SSE4.2 and POPCNT)")}
         </label>}

@@ -98,19 +98,23 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		if err != nil || !created {
 			return err
 		}
-		var available bool
+		var available, modernCPU bool
 		if err := tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmDiskImport":true}'
 			AND (NOT $3::boolean OR capabilities @> '{"vmPackageImport":true}')
 			AND (NOT $4::boolean OR capabilities @> '{"vmXvaImport":true}')
 			AND (NOT $5::boolean OR capabilities @> '{"vmMultipleNetworkAdapters":true}')
-			AND (NOT $6::boolean OR capabilities @> '{"recoveryDiskImport":true}')
+			AND (NOT $6::boolean OR capabilities @> '{"recoveryDiskImport":true}'),
+			capabilities @> '{"vmImportModernCPU":true}'
 			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID,
 			spec.Source.Packaged(), compute.DiskImportSourceFormat(spec.Source.Name) == "xva",
-			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "", fromRecovery).Scan(&available); err != nil {
+			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "", fromRecovery).Scan(&available, &modernCPU); err != nil {
 			return err
 		}
 		if !available {
 			return agent.VMError{Code: "vm_import_unavailable"}
+		}
+		if spec.ModernCPU && !modernCPU {
+			return agent.VMError{Code: "vm_modern_cpu_unavailable"}
 		}
 		if fromExport {
 			source, err := readVMImportExport(ctx, tx, actor.OrganizationID, host, spec.Source.Export.ID)

@@ -121,6 +121,7 @@ type VMImportSpec struct {
 	VCPUs              uint                      `json:"vcpus"`
 	MemoryMiB          uint64                    `json:"memoryMiB"`
 	DiskBus            string                    `json:"diskBus"`
+	ModernCPU          bool                      `json:"modernCPU,omitempty"`
 	GuestFirmware      GuestFirmware             `json:"guestFirmware,omitzero"`
 	NetworkVLAN        uint16                    `json:"networkVlan,omitempty"`
 	NetworkGeneration  string                    `json:"networkGeneration,omitempty"`
@@ -130,7 +131,7 @@ type VMImportSpec struct {
 
 func (spec VMImportSpec) Definition(id string) Definition {
 	vm := Definition{Version: Version, ID: id, Name: spec.Name, VCPUs: spec.VCPUs, MemoryMiB: spec.MemoryMiB,
-		DiskGiB: 1, DiskBus: spec.DiskBus, GuestFirmware: spec.GuestFirmware,
+		DiskGiB: 1, DiskBus: spec.DiskBus, ModernCPU: spec.ModernCPU, GuestFirmware: spec.GuestFirmware,
 		NetworkVLAN: spec.NetworkVLAN, NetworkGeneration: spec.NetworkGeneration, NICModel: spec.Source.Suggested.PrimaryNICModel}
 	adapters, _ := spec.Source.Suggested.AdditionalNetworkAdapters.configuration(spec.AdditionalNetworks)
 	vm.SetAdditionalNetworkAdapters(adapters)
@@ -175,7 +176,8 @@ func ValidVMImportError(code string) bool {
 	switch code {
 	case "invalid_vm_import", "vm_import_unavailable", "vm_import_source", "vm_import_changed", "vm_import_format",
 		"vm_import_conflict", "vm_import_failed", "vm_import_package", "vm_import_checksum",
-		"vm_firmware_unavailable", "vm_capacity", "vm_disk_capacity", "port_group_plan_changed", "vm_nic_model_unavailable":
+		"vm_firmware_unavailable", "vm_modern_cpu_unavailable", "vm_capacity", "vm_disk_capacity",
+		"port_group_plan_changed", "vm_nic_model_unavailable":
 		return true
 	default:
 		return false

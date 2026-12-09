@@ -38,7 +38,9 @@ func TestNativeVMImportJob(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		spec := compute.VMImportSpec{Name: "Disposable import", VCPUs: 1, MemoryMiB: 384, DiskBus: compute.DiskBusSATA, Source: preview}
+		modernCPU := !changed && compute.VMModernCPUAvailable()
+		spec := compute.VMImportSpec{Name: "Disposable import", VCPUs: 1, MemoryMiB: 384, DiskBus: compute.DiskBusSATA,
+			ModernCPU: modernCPU, Source: preview}
 		result := finishNativeImport(t, ctx, client, agentID, id, spec)
 		if changed {
 			if result.State != "failed" || result.ErrorCode != "vm_import_changed" {
@@ -53,7 +55,7 @@ func TestNativeVMImportJob(t *testing.T) {
 			t.Fatalf("completed import: %+v", result)
 		}
 		guest, err := compute.Load(compute.DefinitionsDir, id)
-		if err != nil || guest.SystemDiskBytes() != preview.VirtualBytes || guest.DiskBus != compute.DiskBusSATA {
+		if err != nil || guest.SystemDiskBytes() != preview.VirtualBytes || guest.DiskBus != compute.DiskBusSATA || guest.ModernCPU != modernCPU {
 			t.Fatalf("imported VM: %+v, %v", guest, err)
 		}
 		actual, err := os.ReadFile(path)

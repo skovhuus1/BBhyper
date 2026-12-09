@@ -185,6 +185,7 @@ export interface Host {
     vmCreate?: boolean;
     vmCreateSATA?: boolean;
     vmModernCPU?: boolean;
+    vmImportModernCPU?: boolean;
     vmDiskImport?: boolean;
     vmPackageImport?: boolean;
     vmXvaImport?: boolean;
@@ -490,6 +491,7 @@ export interface VMImportRequest {
   vcpus: number;
   memoryMiB: number;
   diskBus: "sata" | "virtio";
+  modernCPU?: boolean;
   guestFirmware?: GuestFirmware;
   networkVlan?: number;
   networkGeneration?: string;

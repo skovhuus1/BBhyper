@@ -6,10 +6,10 @@ const { extname, resolve, sep } = require("node:path");
 const { chromium } = require("playwright-core");
 
 const dist = resolve(process.argv[2] ?? "frontend/dist");
-const media = "Windows-Server-2025-Evaluation-en-us.iso";
+const microsoftMedia = "26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso";
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
-async function check(browser, origin, language, width, supported) {
+async function check(browser, origin, language, width, supported, media) {
   const t = (da, en) => language === "da" ? da : en;
   const host = { id: "host", name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmCreate: true, isoMedia: [media], qemu: { available: true }, kvmDevice: true,
@@ -112,8 +112,11 @@ async function check(browser, origin, language, width, supported) {
     const origin = "http://127.0.0.1:" + server.address().port;
     const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
     try {
-      await Promise.all([check(browser, origin, "da", 1440, true), check(browser, origin, "en", 390, true),
-        check(browser, origin, "en", 1440, false)]);
+      await Promise.all([
+        check(browser, origin, "da", 1440, true, microsoftMedia),
+        check(browser, origin, "en", 390, true, "WindowsServer2025.iso"),
+        check(browser, origin, "en", 1440, false, "Windows-Server-2025-Evaluation-en-us.iso"),
+      ]);
     } finally {
       await browser.close();
     }

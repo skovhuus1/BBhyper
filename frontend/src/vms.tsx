@@ -15,9 +15,15 @@ import { nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
 
 const QuorumProvision = lazy(() => import("./quorum-provision"));
-const windowsISOName = /(?:^|\/)(?:windows[-_](?:server|10|11)[-_]|win1[01]_)/i;
-
 import { policyAllowsPool } from "./storage-policies";
+
+function isWindowsISO(path: string) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return /\.iso$/i.test(name) && (
+    /^(?:windows[ _-]?server(?=[ ._\d-])|(?:windows[ _-]?|win)1[01](?=[ ._-]))/i.test(name) ||
+    /(?:^|_)server_eval_x64fre_/i.test(name)
+  );
+}
 
 export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
   hosts: Host[];
@@ -112,7 +118,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const useURL = iso === "url:";
   const selectedImage = images.find(image => iso === "catalog:" + image.id);
   const windowsMedia = selectedImage?.family === "windows" ||
-    windowsISOName.test(externalISO?.path ?? peerISO?.file.path ?? iso);
+    isWindowsISO(externalISO?.path ?? peerISO?.file.path ?? iso);
   const sataSupported = Boolean(host?.capabilities.vmCreateSATA);
   const newDiskBus = systemDiskBus ?? (windowsMedia && sataSupported ? "sata" : "virtio");
   const modernCPUSupported = Boolean(host?.capabilities.vmModernCPU);
@@ -166,7 +172,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     setKeepISO(false);
     setAutoinstall(false);
     const recommended = images.find(item => value === "catalog:" + item.id)?.resources ??
-      (windowsISOName.test(mediaName) ? { vcpus: 2, memoryMiB: 4096, diskGiB: 64 } : undefined);
+      (isWindowsISO(mediaName) ? { vcpus: 2, memoryMiB: 4096, diskGiB: 64 } : undefined);
     if (!recommended) return;
     setResources(previous => ({
       vcpus: overrides.current.has("vcpus") ? previous.vcpus : String(recommended.vcpus),

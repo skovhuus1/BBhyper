@@ -31,6 +31,18 @@ func DefaultLANUplink(context.Context) (UplinkVLAN, bool)           { return Upl
 func PreviewSharedLAN(context.Context, uint16) (SharedLANPlan, error) {
 	return SharedLANPlan{}, errLinux
 }
+func ApplySharedLAN(context.Context, uint16, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func ConfirmSharedLAN(context.Context, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func RollbackSharedLAN(context.Context, string) (SharedLANState, error) {
+	return SharedLANState{}, errLinux
+}
+func GetSharedLANState(context.Context) (SharedLANState, error) { return SharedLANState{}, errLinux }
+func PrepareSharedLANBoot(context.Context) error                { return errLinux }
+func WatchSharedLAN(context.Context) error                      { return errLinux }
 func GuestUplinks(context.Context) ([]UplinkObservation, error) { return nil, errLinux }
 func PreviewUplink(context.Context, string, UplinkChange) (UplinkPlan, error) {
 	return UplinkPlan{}, errLinux

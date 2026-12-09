@@ -1,0 +1,15 @@
+[Unit]
+Description=Restore an unconfirmed BBHyper shared LAN change
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=/var/lib/bbhyper/shared-lan/transaction.json
+After=networking.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-compute network shared-lan watchdog
+TimeoutStartSec=75s
+StateDirectory=bbhyper/shared-lan
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes

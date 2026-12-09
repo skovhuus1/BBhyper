@@ -9,7 +9,10 @@ import (
 	"strings"
 )
 
-const sharedManagementInterface = "bbh-mgmt"
+const (
+	sharedManagementInterface = "bbh-mgmt"
+	sharedLANWindow           = 120
+)
 
 var ErrSharedLANConfiguration = errors.New("the management configuration cannot be moved to a shared LAN")
 
@@ -26,7 +29,53 @@ type SharedLANPlan struct {
 	Revision         string         `json:"revision"`
 }
 
+func (plan SharedLANPlan) Valid() bool {
+	if !plan.Device.Valid() || plan.ManagementDevice != sharedManagementInterface ||
+		plan.PortGroup.VLAN < 2 || plan.PortGroup.VLAN > MaxVLAN || !ValidRevision(plan.PortGroup.Generation) ||
+		!ValidRevision(plan.Revision) || !plan.Gateway.Is4() || !plan.Gateway.IsGlobalUnicast() ||
+		(plan.Method != "dhcp" && plan.Method != "static") || len(plan.Addresses) == 0 || len(plan.Addresses) > 64 {
+		return false
+	}
+	hasIPv4 := false
+	for _, address := range plan.Addresses {
+		if !address.IsValid() || !address.Addr().IsGlobalUnicast() {
+			return false
+		}
+		hasIPv4 = hasIPv4 || address.Addr().Is4()
+	}
+	return hasIPv4
+}
+
+// SharedLANState tells the caller whether an exact change is awaiting
+// confirmation, persisted, or restored by the local watchdog.
+type SharedLANState struct {
+	Status           string         `json:"status"`
+	ID               string         `json:"id,omitempty"`
+	Plan             *SharedLANPlan `json:"plan,omitempty"`
+	SecondsRemaining int            `json:"secondsRemaining,omitempty"`
+}
+
+func (state SharedLANState) Valid() bool {
+	switch state.Status {
+	case "idle":
+		return state.ID == "" && state.Plan == nil && state.SecondsRemaining == 0
+	case "applying", "pending":
+		if state.SecondsRemaining < 0 || state.SecondsRemaining > sharedLANWindow {
+			return false
+		}
+	case "confirmed", "rolled_back", "needs_review":
+		if state.SecondsRemaining != 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	return uplinkOperation.MatchString(state.ID) && state.Plan != nil && state.Plan.Valid()
+}
+
 type sharedLANProfile struct {
+	path      string
+	original  []byte
 	candidate []byte
 	method    string
 	changed   bool

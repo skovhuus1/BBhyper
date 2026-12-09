@@ -100,6 +100,7 @@ type NativeOperations struct {
 	ContainerJob             func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN                    VXLANOperations
 	Uplinks                  UplinkOperations
+	SharedLAN                SharedLANOperations
 	PortMirrors              PortMirrorOperations
 	ReadRecoveryDisks        func(context.Context, string, struct{}) (compute.RecoveryDiskInventory, error)
 	InspectRecoveryDisk      func(context.Context, string, compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error)
@@ -418,6 +419,24 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 				func(id string, input network.UplinkPlan) bool {
 					return input.Valid() && (input.After == nil || input.After.Operation == id)
 				}))
+	}
+	if lan := operations.SharedLAN; lan.Status != nil && lan.Preview != nil && lan.Apply != nil &&
+		lan.Confirm != nil && lan.Rollback != nil {
+		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/status",
+			sharedLANController(operationHandler(agentID, make(chan struct{}, 1), "invalid_shared_lan", lan.Status,
+				func(id string, _ struct{}) bool { return id == agentID })))
+		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/preview",
+			sharedLANController(operationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Preview,
+				func(id string, vlan uint16) bool { return id == agentID && vlan >= 2 && vlan <= network.MaxVLAN })))
+		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/apply",
+			sharedLANController(timedOperationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Apply,
+				func(id string, input SharedLANApply) bool { return id == agentID && input.Valid() }, sharedLANOperationTimeout)))
+		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/confirm",
+			sharedLANController(timedOperationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Confirm,
+				func(string, struct{}) bool { return true }, sharedLANOperationTimeout)))
+		mux.HandleFunc("PUT /v1/network/shared-lan/{id}/rollback",
+			sharedLANController(timedOperationHandler(agentID, networkSlot, "invalid_shared_lan", lan.Rollback,
+				func(string, struct{}) bool { return true }, sharedLANOperationTimeout)))
 	}
 	if planPortGroup != nil && applyPortGroup != nil {
 		mux.HandleFunc("PUT /v1/network/port-groups/{id}/preview",

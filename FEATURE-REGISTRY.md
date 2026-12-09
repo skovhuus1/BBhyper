@@ -602,7 +602,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. En dedikeret uplink kan forbinde en utagget LAN-portgruppe og angives som standard for nye VM’er. Den lokale forhåndsvisning kontrollerer den fysiske managementport og den valgte LAN-portgruppe. Aktivering af fælles LAN og den centrale oprettelse på flere installerede værter afventer.
+- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. En dedikeret uplink kan forbinde en utagget LAN-portgruppe og angives som standard for nye VM’er. Fælles LAN over managementporten er afprøvet fra den lokale konsol med DHCP og fast IPv4. Betjening af fælles LAN fra webpanelet og den centrale oprettelse på flere installerede værter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -630,6 +630,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — Chromium på BB viste en eksisterende port og tilbød kun den ledige port ved tilføjelse. Dansk desktop og engelsk mobil forhåndsviste og godkendte VLAN-tilknytningen og viste begge bekræftede porte efter tilbagevenden fra opgaven. Management-API’et var simuleret.
 - Verifikationsbevis — På gamer-pc’en skiftede en installeret, disponibel KVM-vært en dedikeret virtio-port fra trunk til standard-LAN. Inventaret beholdt LAN-valget ved tab af link, og porten kunne genaktiveres og frakobles. Værtens separate standardrute var identisk før og efter.
 - Verifikationsbevis — Forhåndsvisningen af fælles LAN læste port, MAC, IP og gateway på to installerede KVM-værter med ét netkort, en med DHCP og en med fast IPv4. Den afviste en ukendt portgruppe og en konfigureret gateway, som ikke svarede til den aktive rute. Konfigurationsfiler, rute og OVS-porte var ens før og efter forhåndsvisningen.
+- Verifikationsbevis — Den lokale aktivering af fælles LAN bevarede værtens managementadresse og MAC, mens en separat klient fik en anden DHCP-adresse fra testens router. To installerede KVM-værter afprøvede henholdsvis DHCP og fast IPv4. Værtens netværk overlevede en bekræftet genstart. Manuel gendannelse, genstart med uafsluttet aktivering og watchdog efter udløb gendannede den oprindelige ifupdown-profil.
 
 **Acceptkriterier**
 

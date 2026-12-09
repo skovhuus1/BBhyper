@@ -30,6 +30,7 @@ type systemServiceSandbox struct {
 	cacheDirectory string
 	stopOnCancel   bool
 	resultLimit    int64
+	hostNetwork    bool
 }
 
 func runLocalSystemService(ctx context.Context, stateDir string, input []byte, timeout time.Duration, sandbox *systemServiceSandbox, program string, args ...string) ([]byte, string, error) {
@@ -50,14 +51,23 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 	// A oneshot start completes when the process exits, which lets the root agent
 	// use systemd's private connection even on an offline host without D-Bus.
 	dispatch := []string{"--quiet", "--collect", "--no-ask-password", "--service-type=oneshot",
-		"--property=PrivateNetwork=yes", "--property=TimeoutStartSec=" + timeout.String(),
+		"--property=TimeoutStartSec=" + timeout.String(),
 		"--property=StandardInput=file:" + request, "--property=StandardOutput=file:" + result,
 		"--property=StandardError=file:" + diagnostics}
+	if sandbox == nil || !sandbox.hostNetwork {
+		dispatch = append(dispatch, "--property=PrivateNetwork=yes")
+	}
 	var unit string
 	if sandbox != nil {
-		writable := append([]string{work}, sandbox.writablePaths...)
-		dispatch = append(dispatch, "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
-			"--property=NoNewPrivileges=yes", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+strings.Join(writable, " "))
+		dispatch = append(dispatch, "--property=ProtectHome=yes", "--property=NoNewPrivileges=yes")
+		if sandbox.hostNetwork {
+			// ifupdown can run root-owned hooks that write DNS and DHCP state.
+			dispatch = append(dispatch, "--property=UMask=0077", "--expand-environment=no")
+		} else {
+			writable := append([]string{work}, sandbox.writablePaths...)
+			dispatch = append(dispatch, "--property=ProtectSystem=strict",
+				"--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+strings.Join(writable, " "))
+		}
 		if sandbox.privateTmp {
 			dispatch = append(dispatch, "--property=PrivateTmp=yes")
 		}

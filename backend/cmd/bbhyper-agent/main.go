@@ -177,6 +177,10 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		VXLAN:                   agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN},
 		Uplinks: agent.UplinkOperations{Read: provider.ReadGuestUplinks, Preview: provider.PlanGuestUplink,
 			Apply: provider.ApplyGuestUplink},
+		SharedLAN: agent.SharedLANOperations{
+			Status: provider.SharedLANStatus, Preview: provider.PlanSharedLAN, Apply: provider.ApplySharedLAN,
+			Confirm: provider.ConfirmSharedLAN, Rollback: provider.RollbackSharedLAN,
+		},
 		PortMirrors: agent.PortMirrorOperations{
 			List: provider.ListPortMirrors, Preview: provider.PreviewPortMirror,
 			Apply: provider.ApplyPortMirror, Stop: provider.StopPortMirror,

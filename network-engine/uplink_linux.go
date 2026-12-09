@@ -53,6 +53,10 @@ func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
 		case err != nil:
 			return nil, err
 		}
+		if entry.Blocked == "uplink_protected" && entry.Binding != nil && entry.Binding.LANDefault &&
+			!availableLANDefault(ctx, iface.Name, *entry.Binding) {
+			entry.Binding.LANDefault = false
+		}
 		uplinks = append(uplinks, entry)
 	}
 	return uplinks, nil
@@ -71,7 +75,7 @@ func DefaultLANUplink(ctx context.Context) (UplinkVLAN, bool) {
 		return UplinkVLAN{}, false
 	}
 	binding, err := readUplink(ctx, uplinkDevice(*iface))
-	if err != nil || binding == nil || !binding.LANDefault {
+	if err != nil || binding == nil || !binding.LANDefault || !availableLANDefault(ctx, raw, *binding) {
 		return UplinkVLAN{}, false
 	}
 	group := binding.Groups[0]
@@ -284,6 +288,15 @@ func physicalEthernet(name string) bool {
 }
 
 func verifyDedicatedInterface(ctx context.Context, iface net.Interface, attached bool) error {
+	if attached {
+		owner, err := sharedLANPortOwner(ctx, iface.Name)
+		if err != nil {
+			return err
+		}
+		if owner != "" {
+			return ErrUplinkProtected
+		}
+	}
 	addresses, err := iface.Addrs()
 	if err != nil {
 		return err

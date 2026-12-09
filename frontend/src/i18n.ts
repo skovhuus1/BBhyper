@@ -251,6 +251,14 @@ export function errorText(error: unknown, t: Translate) {
     case "uplink_unsupported": return t("Værtens netværkskonfiguration kunne ikke verificeres.", "The host network configuration could not be verified.");
     case "uplink_changed": return t("Porten eller dens portgrupper er ændret. Hent portene igen.", "The port or its port groups changed. Refresh the port list.");
     case "uplink_default_in_use": return t("En anden uplink er allerede standard-LAN. Fjern markeringen på den først.", "Another uplink is already the default LAN. Clear its selection first.");
+    case "invalid_port_mirror": return t("Vælg netkort på to forskellige VM’er på samme vært.", "Select adapters on two different VMs on the same host.");
+    case "port_mirror_adapter_unavailable": return t("Et af netkortene er ikke aktivt på værten. Opdatér status og vælg igen.", "One of the adapters is not active on the host. Refresh status and select again.");
+    case "port_mirror_changed": return t("Netkortene er ændret. Forhåndsvis portspejlingen igen.", "The adapters have changed. Preview the port mirror again.");
+    case "port_mirror_conflict": return t("Et af netkortene bruges allerede til en portspejling.", "One of the adapters is already used by a port mirror.");
+    case "port_mirror_stopped": return t("Denne portspejling er stoppet. Forhåndsvis en ny spejling.", "This mirror has stopped. Preview a new mirror.");
+    case "port_mirror_preview_required": return t("Forhåndsvisningen er udløbet eller ændret. Forhåndsvis igen.", "The preview has expired or changed. Preview again.");
+    case "port_mirror_unsupported": return t("Værten understøtter endnu ikke portspejling fra webpanelet.", "The host does not yet support port mirroring from the web panel.");
+    case "port_mirror_unavailable": return t("Værten kunne ikke bekræfte portspejlingen. Tjek listen over aktive spejlinger.", "The host could not confirm the port mirror. Check the list of active mirrors.");
     case "uplink_vlan_in_use": return t("Et valgt VLAN har allerede en ekstern forbindelse på denne switch.", "A selected VLAN already has an external connection on this switch.");
     case "uplink_preview_required": return t("Forhåndsvis ændringen igen før godkendelse.", "Preview the change again before approving it.");
     case "uplink_unconfirmed": return t("Ændringen kunne ikke bekræftes. Hent de fysiske porte igen, før du prøver en ny ændring.", "The change could not be confirmed. Refresh the physical ports before making another change.");

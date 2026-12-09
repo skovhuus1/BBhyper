@@ -11,7 +11,7 @@ const outcomes = {
   recorded: ["Registreret", "Recorded"],
 } satisfies Record<string, [string, string]>;
 
-const accountActions: Record<string, [string, string]> = {
+const actionLabels: Record<string, [string, string]> = {
   "auth.user.create": ["Opret bruger", "Create user"],
   "auth.user.change": ["Ændr bruger", "Change user"],
   "auth.user.role": ["Skift brugerrolle", "Change user role"],
@@ -20,6 +20,8 @@ const accountActions: Record<string, [string, string]> = {
   "auth.bootstrap": ["Opret første administrator", "Create first administrator"],
   "auth.login": ["Log ind", "Sign in"],
   "auth.logout": ["Log ud", "Sign out"],
+  "network.mirror.start": ["Start portspejling", "Start port mirroring"],
+  "network.mirror.stop": ["Stop portspejling", "Stop port mirroring"],
 };
 
 type AuditEntry = {
@@ -49,7 +51,7 @@ export default function AuditLog({ language, t }: { language: Language; t: Trans
   const selected = data?.entries.find(entry => entry.id === selectedID) ?? data?.entries[0];
   const formatDate = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB",
     { dateStyle: "medium", timeStyle: "medium" });
-  const actionLabel = (action: string) => accountActions[action] ? t(...accountActions[action]) : action;
+  const actionLabel = (action: string) => actionLabels[action] ? t(...actionLabels[action]) : action;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,7 +154,7 @@ export default function AuditLog({ language, t }: { language: Language; t: Trans
         <header className="section-heading"><h2 id="audit-details">{t("Hændelsesdetaljer", "Event details")}</h2></header>
         <dl className="properties" aria-live="polite">
           <dt>{t("Handling", "Action")}</dt><dd>{actionLabel(selected.action)}</dd>
-          {accountActions[selected.action] && <><dt>{t("Handlingskode", "Action code")}</dt><dd className="mono">{selected.action}</dd></>}
+          {actionLabels[selected.action] && <><dt>{t("Handlingskode", "Action code")}</dt><dd className="mono">{selected.action}</dd></>}
           <dt>{t("Resultat", "Result")}</dt><dd>{badge(selected.result)}</dd>
           <dt>{t("Tidspunkt", "Time")}</dt><dd><time dateTime={selected.occurredAt}>{formatDate.format(new Date(selected.occurredAt))}</time></dd>
           <dt>{t("Aktør", "Actor")}</dt><dd>{selected.actor}</dd>

@@ -100,6 +100,7 @@ type NativeOperations struct {
 	ContainerJob             func(context.Context, string, container.JobInput) (container.JobStatus, error)
 	VXLAN                    VXLANOperations
 	Uplinks                  UplinkOperations
+	PortMirrors              PortMirrorOperations
 	ReadRecoveryDisks        func(context.Context, string, struct{}) (compute.RecoveryDiskInventory, error)
 	InspectRecoveryDisk      func(context.Context, string, compute.RecoveryDiskAnalysisRequest) (compute.RecoveryDiskAnalysis, error)
 	BrowseRecoveryDisk       func(context.Context, string, compute.RecoveryDiskFileQuery) (compute.RecoveryDiskFilePage, error)
@@ -390,6 +391,21 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("GET /v1/host-console", hostConsoleHandler(agentID, operations.HostConsole))
 	}
 	networkSlot := make(chan struct{}, 1)
+	if operations.PortMirrors.List != nil && operations.PortMirrors.Preview != nil &&
+		operations.PortMirrors.Apply != nil && operations.PortMirrors.Stop != nil {
+		mux.HandleFunc("PUT /v1/network/mirrors/{id}/status",
+			operationHandler(agentID, networkSlot, "invalid_port_mirror", operations.PortMirrors.List,
+				func(id string, _ struct{}) bool { return id == agentID }))
+		mux.HandleFunc("PUT /v1/network/mirrors/{id}/preview",
+			operationHandler(agentID, networkSlot, "invalid_port_mirror", operations.PortMirrors.Preview,
+				func(id string, request network.PortMirror) bool { return request.ID == id && request.Valid() }))
+		mux.HandleFunc("PUT /v1/network/mirrors/{id}",
+			operationHandler(agentID, networkSlot, "invalid_port_mirror", operations.PortMirrors.Apply,
+				func(id string, plan network.PortMirrorPlan) bool { return plan.ID == id && plan.Valid() }))
+		mux.HandleFunc("PUT /v1/network/mirrors/{id}/stop",
+			operationHandler(agentID, networkSlot, "invalid_port_mirror", operations.PortMirrors.Stop,
+				func(string, struct{}) bool { return true }))
+	}
 	if operations.Uplinks.Read != nil && operations.Uplinks.Preview != nil && operations.Uplinks.Apply != nil {
 		mux.HandleFunc("PUT /v1/network/uplinks/{id}/status",
 			operationHandler(agentID, networkSlot, "invalid_uplink", operations.Uplinks.Read,

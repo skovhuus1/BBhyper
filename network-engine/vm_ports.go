@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"regexp"
 )
+
+var vmID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 // VMPort configures a guest TAP on one of the VM's stable adapter slots.
 type VMPort struct {

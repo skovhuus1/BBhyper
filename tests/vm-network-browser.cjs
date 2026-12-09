@@ -86,6 +86,15 @@ async function check(browser, language, width, internetSharing = false) {
   ];
   let directoryAccess = "";
   let canAcknowledge = true;
+  let mirrorAccess = false;
+  let mirrorPlan;
+  let activeMirrors = [];
+  const mirrorPath = "/api/v1/hosts/host/network/mirrors";
+  const mirrorSource = { ...vm, id: "mirror-source", externalId: "7b64bbd3-aee2-4c63-ba56-3d4c822049b4",
+    name: "Traffic source", status: "running" };
+  const mirrorAnalyzer = { ...vm, id: "mirror-analyzer", externalId: "d9a17687-8199-4478-a935-d36668b2dd61",
+    name: "Traffic analyzer", status: "running",
+    additionalNetworkAdapters: [{ slot: 2, vlan: 42, macAddress: "52:54:00:d6:03:93" }] };
   const inboxDate = "2026-12-01T10:00:00Z";
   let inbox = [
     { id: "fixture-alert-critical", kind: "host.unreachable", severity: "critical", source: "Lab host", firstSeen: inboxDate },
@@ -114,7 +123,7 @@ async function check(browser, language, width, internetSharing = false) {
       const reply = (json, status = 200) => route.fulfill({ json, status });
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read", "network.portgroups.manage", "notifications.read",
-          ...(canAcknowledge ? ["notifications.ack"] : []),
+          ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
           ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage"] : []),
           ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify", "backups.repositories.manage"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
       if (pathname === "/api/v1/alerts/inbox") return reply({
@@ -125,6 +134,35 @@ async function check(browser, language, width, internetSharing = false) {
         assert.equal(request.method(), "POST");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         inbox = inbox.filter(item => item.id !== "fixture-alert-critical");
+        return route.fulfill({ status: 204 });
+      }
+      if (pathname === mirrorPath && request.method() === "GET") {
+        assert.ok(mirrorAccess);
+        return reply(activeMirrors);
+      }
+      if (pathname === mirrorPath + "/preview") {
+        assert.ok(mirrorAccess);
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const { id, ...selection } = request.postDataJSON();
+        assert.deepEqual(selection, { sourceVM: mirrorSource.externalId, sourceSlot: 0,
+          analyzerVM: mirrorAnalyzer.externalId, analyzerSlot: 2 });
+        mirrorPlan = { id, ...selection, sourceVlan: 20, analyzerVlan: 42,
+          sourcePort: "4572045f-3ac3-4f3d-b308-5b3cd30a4406", analyzerPort: "9465575e-b7f2-4ffb-801a-09c521f7ac07", previewToken: "fixture" };
+        return reply(mirrorPlan);
+      }
+      if (pathname === mirrorPath && request.method() === "POST") {
+        assert.ok(mirrorAccess);
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.deepEqual(request.postDataJSON(), mirrorPlan);
+        const { previewToken, ...confirmed } = mirrorPlan;
+        activeMirrors = [confirmed];
+        return route.fulfill({ status: 204 });
+      }
+      if (mirrorPlan && pathname === mirrorPath + "/" + mirrorPlan.id + "/stop") {
+        assert.ok(mirrorAccess);
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        assert.equal(request.method(), "POST");
+        activeMirrors = [];
         return route.fulfill({ status: 204 });
       }
       if (pathname === uplinkPath && request.method() === "GET") return reply(uplinks);
@@ -476,7 +514,7 @@ async function check(browser, language, width, internetSharing = false) {
         if (recoveryRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
         return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
-      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(longInventory ?
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(mirrorAccess ? [mirrorSource, mirrorAnalyzer] : []), ...(longInventory ?
         Array.from({ length: 14 }, (_, index) => ({ ...vm, id: "guest-" + index, externalId: "vm-" + index, name: "Tree guest " + index })) : [])] });
       if (pathname === "/api/v1/hosts/host/vms" && request.method() === "POST") {
         wizardRequest = request.postDataJSON();
@@ -1296,6 +1334,33 @@ async function check(browser, language, width, internetSharing = false) {
     await page.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();
     await uplinkPanel.getByRole("button", { name: t("Vis uplink", "Show uplink") + " eth2" }).waitFor();
     console.log("BBHYPER_ADD_UPLINK_BROWSER_OK", language, width);
+
+    {
+      const mirrorTabName = t("Portspegling", "Port mirroring");
+      assert.equal(await networkSections.getByRole("tab", { name: mirrorTabName }).count(), 0);
+      mirrorAccess = true;
+      host.capabilities.portMirroring = true;
+      await page.reload();
+      await openNavigation(workspaceNav.getByRole("button", { name: t("Gæstenetværk", "Guest networks"), exact: true }));
+      await networkSections.getByRole("tab", { name: mirrorTabName }).press("Enter");
+      const mirror = page.getByRole("region", { name: mirrorTabName });
+      const source = mirror.getByRole("combobox", { name: t("Kildens netkort", "Source adapter") });
+      const analyzer = mirror.getByRole("combobox", { name: t("Analysemaskinens netkort", "Analysis VM adapter") });
+      assert.equal(await analyzer.isDisabled(), true);
+      await source.selectOption(mirrorSource.externalId + "/0");
+      assert.equal(await analyzer.getByRole("option", { name: /Traffic source/ }).count(), 0);
+      await analyzer.selectOption(mirrorAnalyzer.externalId + "/2");
+      await mirror.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).press("Enter");
+      await mirror.getByText("Traffic analyzer · VIF #2 · VLAN 42", { exact: true }).waitFor();
+      await mirror.getByRole("button", { name: t("Start spejling", "Start mirror"), exact: true }).press("Enter");
+      const mirrorRow = mirror.getByRole("row").filter({ hasText: "Traffic analyzer · VIF #2" });
+      await mirrorRow.waitFor();
+      await mirrorRow.getByRole("button", { name: t("Stop spejling", "Stop mirror"), exact: true }).press("Enter");
+      await mirror.getByText(t("Ingen aktive portspejlinger på værten.", "No active port mirrors on the host."), { exact: true }).waitFor();
+      assert.equal(activeMirrors.length, 0);
+      mirrorAccess = false;
+      console.log("BBHYPER_PORT_MIRROR_BROWSER_OK", language, width);
+    }
 
     const bell = page.getByRole("button", { name: new RegExp("^" + t("Notifikationscenter", "Notification center")) });
     const notificationPanel = page.getByRole("region", { name: t("Notifikationscenter", "Notification center") });

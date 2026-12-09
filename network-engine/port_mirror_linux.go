@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,7 +11,10 @@ import (
 	"strings"
 )
 
-const mirrorOwner = "external_ids:bbhyper-mirror"
+const (
+	mirrorOwner = "external_ids:bbhyper-mirror"
+	mirrorPlan  = "external_ids:bbhyper-mirror-plan"
+)
 
 type switchMirror struct {
 	id, owner, source, destination, output, vlan string
@@ -28,19 +32,27 @@ func PreviewPortMirror(ctx context.Context, request PortMirror) (PortMirrorPlan,
 }
 
 func ApplyPortMirror(ctx context.Context, approved PortMirrorPlan) error {
+	if !approved.Valid() {
+		return ErrInvalidPortMirror
+	}
 	return withLock(ctx, ovsLockPath(), func() error {
 		plan, active, err := inspectPortMirror(ctx, approved.PortMirror)
 		if err != nil {
 			return err
 		}
 		if plan != approved {
-			return errors.New("the VM network ports have changed since preview")
+			return ErrPortMirrorChanged
 		}
 		if active {
 			return waitForMirrorForwarding(ctx)
 		}
+		body, err := json.Marshal(plan)
+		if err != nil {
+			return err
+		}
 		_, err = ovs(ctx,
 			"--", "--id=@mirror", "create", "Mirror", "name=bbh-mirror-"+plan.ID, mirrorOwner+"="+plan.ID,
+			mirrorPlan+"="+strconv.Quote(string(body)),
 			"select_all=false", "select_src_port="+plan.SourcePort, "select_dst_port="+plan.SourcePort,
 			"select_vlan="+strconv.Itoa(int(plan.SourceVLAN)), "output_port="+plan.AnalyzerPort,
 			"--", "add", "Bridge", Switch, "mirrors", "@mirror")
@@ -64,6 +76,9 @@ func StopPortMirror(ctx context.Context, id string) error {
 		}
 		mirrors, err := guestSwitchMirrors(ctx)
 		if err != nil {
+			return err
+		}
+		if err := recordMirrorStop(id); err != nil {
 			return err
 		}
 		for _, mirror := range mirrors {
@@ -97,10 +112,13 @@ func discardMirrorForwardingCache(ctx context.Context) error {
 }
 
 func inspectPortMirror(ctx context.Context, request PortMirror) (plan PortMirrorPlan, active bool, err error) {
-	if !vmID.MatchString(request.ID) || !vmID.MatchString(request.SourceVM) ||
-		!vmID.MatchString(request.AnalyzerVM) || request.SourceVM == request.AnalyzerVM ||
-		request.SourceSlot > MaxAdditionalNetworkAdapterSlot || request.AnalyzerSlot > MaxAdditionalNetworkAdapterSlot {
-		return plan, false, errors.New("select an adapter on each of two different VMs")
+	if !request.Valid() {
+		return plan, false, ErrInvalidPortMirror
+	}
+	if _, err := os.Stat(mirrorStopPath(request.ID)); err == nil {
+		return plan, false, ErrPortMirrorStopped
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return plan, false, err
 	}
 	if err := checkSwitch(ctx); err != nil {
 		return plan, false, err
@@ -109,14 +127,15 @@ func inspectPortMirror(ctx context.Context, request PortMirror) (plan PortMirror
 	if err != nil {
 		return plan, false, err
 	}
-	analyzer, _, err := mirrorVMPort(ctx, VMPortID(request.AnalyzerVM, request.AnalyzerSlot))
+	analyzer, analyzerVLAN, err := mirrorVMPort(ctx, VMPortID(request.AnalyzerVM, request.AnalyzerSlot))
 	if err != nil {
 		return plan, false, err
 	}
 	if source == analyzer {
-		return plan, false, errors.New("the mirror needs two different virtual switch ports")
+		return plan, false, ErrInvalidPortMirror
 	}
-	plan = PortMirrorPlan{PortMirror: request, SourcePort: source, AnalyzerPort: analyzer, SourceVLAN: vlan}
+	plan = PortMirrorPlan{PortMirror: request, SourcePort: source, AnalyzerPort: analyzer,
+		SourceVLAN: vlan, AnalyzerVLAN: analyzerVLAN}
 	mirrors, err := guestSwitchMirrors(ctx)
 	if err != nil {
 		return PortMirrorPlan{}, false, err
@@ -125,24 +144,86 @@ func inspectPortMirror(ctx context.Context, request PortMirror) (plan PortMirror
 		if mirror.owner == request.ID {
 			if active || mirror.selectsAll || mirror.source != source || mirror.destination != source ||
 				mirror.output != analyzer || mirror.vlan != strconv.Itoa(int(vlan)) {
-				return PortMirrorPlan{}, false, errors.New("the mirror identifier is already in use")
+				return PortMirrorPlan{}, false, ErrPortMirrorConflict
 			}
 			active = true
 			continue
 		}
 		if mirror.selectsAll || mirror.output == source || mirror.output == analyzer ||
 			mirrorUsesPort(mirror.source, analyzer) || mirrorUsesPort(mirror.destination, analyzer) {
-			return PortMirrorPlan{}, false, errors.New("one of the selected adapters is in use by another mirror")
+			return PortMirrorPlan{}, false, ErrPortMirrorConflict
 		}
 	}
 	return plan, active, nil
+}
+
+func ListPortMirrors(ctx context.Context) ([]PortMirrorPlan, error) {
+	plans := make([]PortMirrorPlan, 0)
+	err := withLock(ctx, ovsLockPath(), func() error {
+		if exists, err := switchExists(ctx); err != nil || !exists {
+			return err
+		}
+		if err := checkSwitch(ctx); err != nil {
+			return err
+		}
+		mirrors, err := guestSwitchMirrors(ctx)
+		if err != nil {
+			return err
+		}
+		for _, mirror := range mirrors {
+			if !vmID.MatchString(mirror.owner) {
+				continue
+			}
+			value, err := ovs(ctx, "get", "Mirror", mirror.id, mirrorPlan)
+			if err != nil {
+				return err
+			}
+			body, err := strconv.Unquote(value)
+			var plan PortMirrorPlan
+			if err != nil || json.Unmarshal([]byte(body), &plan) != nil || !plan.Valid() ||
+				plan.ID != mirror.owner || plan.SourcePort != mirror.source ||
+				plan.SourcePort != mirror.destination || plan.AnalyzerPort != mirror.output ||
+				mirror.selectsAll || mirror.vlan != strconv.Itoa(int(plan.SourceVLAN)) {
+				return errors.New("invalid BBHyper mirror session in Open vSwitch")
+			}
+			plans = append(plans, plan)
+		}
+		return nil
+	})
+	return plans, err
+}
+
+func mirrorStopPath(id string) string { return filepath.Join(GroupsDir, ".mirror-stops", id) }
+
+func recordMirrorStop(id string) error {
+	path := mirrorStopPath(id)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	parent, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	return parent.Sync()
 }
 
 func mirrorVMPort(ctx context.Context, id string) (string, uint16, error) {
 	tap := TapName(id)
 	alias, err := os.ReadFile(filepath.Join("/sys/class/net", tap, "ifalias"))
 	if err != nil || strings.TrimSpace(string(alias)) != "bbhyper:"+id {
-		return "", 0, errors.New("the VM adapter is not active on this host")
+		return "", 0, ErrPortMirrorPortUnavailable
 	}
 	bridge, err := ovs(ctx, "port-to-br", tap)
 	if err != nil {
@@ -155,12 +236,12 @@ func mirrorVMPort(ctx context.Context, id string) (string, uint16, error) {
 	}
 	fields := ovsValues(info)
 	if bridge != Switch || len(fields) != 5 || fields[0] != id || fields[1] != "access" || !vmID.MatchString(fields[3]) {
-		return "", 0, errors.New("the VM adapter does not belong to the BBHyper guest switch")
+		return "", 0, ErrPortMirrorPortUnavailable
 	}
 	vlan, vlanErr := strconv.ParseUint(fields[2], 10, 16)
 	ofport, portErr := strconv.Atoi(fields[4])
 	if vlanErr != nil || vlan < 1 || vlan > MaxVLAN || portErr != nil || ofport < 1 {
-		return "", 0, errors.New("the VM adapter is not forwarding on an access VLAN")
+		return "", 0, ErrPortMirrorPortUnavailable
 	}
 	return fields[3], uint16(vlan), nil
 }

@@ -260,6 +260,8 @@ Under **Gæstenetværk → Fælles portgrupper** kan netværksadministratoren op
 
 Under **Gæstenetværk → Fysiske porte (uplinks)** kan netværksadministratoren forbinde udvalgte VLAN-portgrupper til en dedikeret fysisk Ethernet-port. En utagget LAN-uplink kan vælges som standard for nye VM’er, så gæster med DHCP får en adresse fra LAN-routeren. Forhåndsvisningen viser port, portgrupper og forbindelsestype. [Forbind gæstenetværk til en fysisk port](INSTALLATION.md#forbind-gæstenetværk-til-en-fysisk-port)
 
+I **Gæstenetværk → Portspegling** kan netværksadministratoren spejle et aktivt VM-netkort til et separat netkort på en anden VM på samme vært. [Portspegling til en analysemaskine](INSTALLATION.md#portspejling-til-en-analysemaskine)
+
 Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. Oversigten viser gæsteagentens status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 
 På en stoppet VM kan en netværksadministrator vælge **Redigér grænse** under det ønskede netkort i de avancerede netværksindstillinger og sætte en udgående grænse i kB/s. Open vSwitch installerer grænsen på det valgte netkorts port ved næste start. Værdien 0 fjerner grænsen ved næste start.

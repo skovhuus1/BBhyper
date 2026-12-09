@@ -3,6 +3,7 @@ package network
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"sync"
 	"testing"
@@ -112,10 +113,14 @@ func TestNativeGuestPortMirror(t *testing.T) {
 	}
 
 	request := PortMirror{ID: "a5804c62-c511-422a-a65b-1f54f53daef4", SourceVM: source, AnalyzerVM: analyzer, AnalyzerSlot: 2}
+	if _, err := os.Stat(mirrorStopPath(request.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("mirror test requires an unused fixture identifier")
+	}
+	t.Cleanup(func() { _ = os.Remove(mirrorStopPath(request.ID)) })
 	plan, err := PreviewPortMirror(ctx, request)
 	must(err)
-	if plan.SourceVLAN != 301 {
-		t.Fatalf("unexpected source VLAN: %d", plan.SourceVLAN)
+	if plan.SourceVLAN != 301 || plan.AnalyzerVLAN != 302 {
+		t.Fatalf("unexpected source and analyzer VLANs: %d, %d", plan.SourceVLAN, plan.AnalyzerVLAN)
 	}
 	forged := plan
 	forged.SourceVLAN = 303
@@ -124,6 +129,11 @@ func TestNativeGuestPortMirror(t *testing.T) {
 	}
 	must(ApplyPortMirror(ctx, plan))
 	must(ApplyPortMirror(ctx, plan))
+	listed, err := ListPortMirrors(ctx)
+	must(err)
+	if len(listed) != 1 || listed[0] != plan {
+		t.Fatalf("the switch lost the approved session identity: %+v", listed)
+	}
 	conflict := request
 	conflict.ID = "a5804c62-c511-422a-a65b-1f54f53daef9"
 	conflict.SourceVM = unrelated
@@ -149,6 +159,9 @@ func TestNativeGuestPortMirror(t *testing.T) {
 
 	must(StopPortMirror(ctx, request.ID))
 	must(StopPortMirror(ctx, request.ID))
+	if err := ApplyPortMirror(ctx, plan); !errors.Is(err, ErrPortMirrorStopped) {
+		t.Fatalf("a delayed start must not restore a stopped session: %v", err)
+	}
 	stoppedMirrors, err := guestSwitchMirrors(ctx)
 	must(err)
 	if len(stoppedMirrors) != 0 {
@@ -161,7 +174,11 @@ func TestNativeGuestPortMirror(t *testing.T) {
 	afterRestore := frame(3, 0x16)
 	send(analyzerFD, afterRestore)
 	receive(analyzerPeerFD, afterRestore, true)
-	must(ApplyPortMirror(ctx, plan))
+	next := request
+	next.ID = "a5804c62-c511-422a-a65b-1f54f53daef8"
+	nextPlan, err := PreviewPortMirror(ctx, next)
+	must(err)
+	must(ApplyPortMirror(ctx, nextPlan))
 	closeOriginTap()
 	must(ReleasePort(ctx, source, false))
 	mirrors, err := guestSwitchMirrors(ctx)

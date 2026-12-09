@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,8 +22,6 @@ const (
 	portKey   = "external_ids:bbhyper-vm"
 	switchID  = "guest-v1"
 )
-
-var vmID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 func Available(ctx context.Context) bool {
 	info, err := os.Stat(tunDevice)

@@ -408,6 +408,7 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
         grep -F 'BBHYPER_LOCAL_GUI_LANGUAGE_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_CATALOG_VM_SOFTWARE_BOOT_OK' "$work/installed.log"
+            grep -F 'BBHYPER_PORT_MIRROR_MANAGEMENT_OK' "$work/installed.log"
         fi
         if [[ -n $console_probe ]]; then
             grep -F 'BBHYPER_METRIC_HISTORY_OK' "$work/installed.log"

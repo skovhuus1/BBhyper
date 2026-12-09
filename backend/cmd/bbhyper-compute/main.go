@@ -618,6 +618,9 @@ func manageNetworks(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "vxlan" {
 		return manageVXLAN(ctx, args[1:])
 	}
+	if len(args) > 0 && args[0] == "shared-lan" {
+		return previewSharedLAN(ctx, args[1:])
+	}
 	if len(args) == 1 && args[0] == "list" {
 		groups, err := network.Groups(network.GroupsDir)
 		if err != nil {
@@ -626,7 +629,7 @@ func manageNetworks(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(groups)
 	}
 	if len(args) == 0 || args[0] != "define" {
-		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME | mirror preview|apply|stop | vxlan preview|apply|status | internet install|prepare|run|stop")
+		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME | mirror preview|apply|stop | vxlan preview|apply|status | shared-lan preview --vlan N | internet install|prepare|run|stop")
 	}
 	flags := flag.NewFlagSet("network define", flag.ContinueOnError)
 	vlan := flags.Uint("vlan", 0, "Access VLAN for the port group")
@@ -644,4 +647,23 @@ func manageNetworks(ctx context.Context, args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(group)
+}
+
+func previewSharedLAN(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] != "preview" {
+		return errors.New("usage: bbhyper-compute network shared-lan preview --vlan N")
+	}
+	flags := flag.NewFlagSet("network shared-lan preview", flag.ContinueOnError)
+	vlan := flags.Uint("vlan", 0, "Access VLAN for the shared LAN port group")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *vlan < 2 || *vlan > network.MaxVLAN {
+		return errors.New("provide a valid shared LAN port group VLAN")
+	}
+	plan, err := network.PreviewSharedLAN(ctx, uint16(*vlan))
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(plan)
 }

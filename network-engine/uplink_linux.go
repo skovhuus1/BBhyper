@@ -345,14 +345,8 @@ func auxiliaryIPv6Route(destination string) bool {
 }
 
 func protectHostNetworkConfiguration(ctx context.Context, name string) error {
-	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet",
-		"NetworkManager.service", "systemd-networkd.service"); err == nil {
-		return ErrUplinkUnsupported
-	} else {
-		var status *exec.ExitError
-		if !errors.As(err, &status) || (status.ExitCode() != 3 && status.ExitCode() != 4) {
-			return errors.Join(ErrUplinkUnsupported, err)
-		}
+	if err := hostUsesIfupdown(ctx); err != nil {
+		return err
 	}
 	for _, class := range []string{"auto", "hotplug"} {
 		configured, err := run(ctx, "/usr/sbin/ifquery", "--list", "--allow="+class)
@@ -367,6 +361,19 @@ func protectHostNetworkConfiguration(ctx context.Context, name string) error {
 		return ErrUplinkProtected
 	} else if !strings.Contains(err.Error(), "unknown interface "+name) {
 		return errors.Join(ErrUplinkUnsupported, err)
+	}
+	return nil
+}
+
+func hostUsesIfupdown(ctx context.Context) error {
+	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet",
+		"NetworkManager.service", "systemd-networkd.service"); err == nil {
+		return ErrUplinkUnsupported
+	} else {
+		var status *exec.ExitError
+		if !errors.As(err, &status) || (status.ExitCode() != 3 && status.ExitCode() != 4) {
+			return errors.Join(ErrUplinkUnsupported, err)
+		}
 	}
 	return nil
 }

@@ -704,7 +704,7 @@ Separate management-, storage-, migrations- og backupnetværk.
 Subnet, puljer og reservationer.
 
 - Implementering — In development
-- Test — Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.
+- Test — Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Installationsprøven kontrollerer inventaret ved afslutning af både valg og fjernelse af standard-LAN. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk
 - Rolle — Network Administrator

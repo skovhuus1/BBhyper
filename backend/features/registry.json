@@ -1195,7 +1195,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.",
+      "testStatus": "Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Installationsprøven kontrollerer inventaret ved afslutning af både valg og fjernelse af standard-LAN. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.",
       "validationEvidence": [
         "En ny offlineinstalleret BBHyper-vært i QEMU på BB kørte NAT-tjenesten med ét virtuelt Ethernet-kort som uplink. Et separat Linux-netværksnamespace på gæsteswitchen fik IPv4 via DHCP, slog et offentligt navn op og hentede indhold over certifikatverificeret HTTPS. Værtens standardrute og NAT-gruppens generation blev bevaret efter genstart af tjenesten.",
         "På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.",

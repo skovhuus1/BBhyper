@@ -15,18 +15,20 @@ const dist = resolve(process.argv[2] ?? "frontend/dist");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const gen = character => character.repeat(64);
 
-async function check(browser, language, width) {
+async function check(browser, language, width, internetSharing = false) {
   const t = (da, en) => language === "da" ? da : en;
   const vm = { id: "guest", externalId: "vm", hostId: "host", kind: "vm", name: "Network VM", status: "stopped",
     configurationRevision: gen("a"), cpuCapacity: 2, totalMemory: 2147483648, networkVlan: 20,
     networkGeneration: gen("b"), networkMac: "52:54:00:d6:03:92" };
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
+  const nat = { vlan: 4094, generation: gen("f"), name: "Internet sharing (NAT)", internetSharing: true };
+  let rejectNAT = internetSharing;
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true },
-      guestUplinkManagement: true, portGroups: [primary, secondary] } };
+      guestUplinkManagement: true, portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
   const uplinkPath = "/api/v1/hosts/host/network/uplinks";
@@ -485,6 +487,10 @@ async function check(browser, language, width) {
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const change = request.postDataJSON();
         requests.push(change);
+        if (change.networkVlan === nat.vlan && rejectNAT) {
+          rejectNAT = false;
+          return reply({ error: { code: "host_unavailable" } }, 503);
+        }
         if (pathname === endpoint + "/data-disks") {
           if ("controller" in change) {
             vm.dataDiskController = change.controller;
@@ -591,6 +597,34 @@ async function check(browser, language, width) {
     const network = panel.getByRole("combobox", { name: t("Netværk", "Network"), exact: true });
     const saveNetwork = panel.getByRole("button", { name: t("Gem netværk", "Save network"), exact: true });
     assert.equal(await saveNetwork.isDisabled(), true);
+    if (internetSharing) {
+      const label = t("Internetdeling (NAT)", "Internet sharing (NAT)");
+      await network.selectOption({ label });
+      await panel.getByText(t("Sæt gæsten til DHCP. Den får IPv4, gateway og DNS gennem værtens internetdeling.",
+        "Set the guest to DHCP. It receives IPv4, a gateway and DNS through host Internet sharing."), { exact: true }).waitFor();
+      await saveNetwork.click();
+      const retry = panel.getByRole("button", { name: t("Prøv samme redigering igen", "Retry the same edit"), exact: true });
+      await retry.waitFor();
+      assert.equal(vm.networkVlan, primary.vlan);
+      assert.equal(await row(0).getByText(label, { exact: true }).count(), 0);
+      await retry.click();
+      await row(0).getByText(label, { exact: true }).waitFor();
+      assert.deepEqual(requests[1], requests[0]);
+      assert.equal(requests[0].networkVlan, nat.vlan);
+      assert.equal(requests[0].networkGeneration, nat.generation);
+      assert.equal(requests[0].revision, gen("a"));
+      assert.equal(await row(0).getByText("VLAN " + nat.vlan, { exact: true }).count(), 0);
+      await panel.getByRole("button", { name: t("Skift netværk", "Change network"), exact: true }).press("Enter");
+      await network.selectOption("0");
+      await panel.getByRole("button", { name: t("Frakobl netværk", "Disconnect network"), exact: true }).click();
+      await panel.getByText(t("Ingen virtuelle netkort er tilsluttet.", "No virtual network adapters are attached."), { exact: true }).waitFor();
+      assert.equal(requests[2].networkVlan, 0);
+      assert.equal(requests[2].revision, gen("2"));
+      assert.equal(requests[2].networkGeneration, undefined);
+      assert.deepEqual(errors, []);
+      console.log("BBHYPER_NAT_BROWSER_OK", language, width);
+      return;
+    }
     await network.selectOption({ label: "Production · VLAN 20" });
     await saveNetwork.click();
     await row(0).getByText(primary.name, { exact: true }).waitFor();
@@ -1056,9 +1090,11 @@ async function check(browser, language, width) {
     await wizard.getByLabel("vCPU", { exact: true }).fill("4");
     await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
     assert.equal(await wizard.getByLabel(t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")).inputValue(), isoURL);
-    await next.press("Enter");
-    await next.press("Enter");
-    await next.press("Enter");
+    await next.click();
+    await wizard.getByRole("heading", { name: t("Beregning", "Compute"), exact: true }).waitFor();
+    await next.click();
+    await wizard.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
+    await next.click();
     await wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true }).selectOption("20");
     await next.press("Enter");
     assert.equal(await steps.getByRole("button", { name: t("Gennemgang", "Review") }).getAttribute("aria-current"), "step");
@@ -1290,6 +1326,7 @@ async function check(browser, language, width) {
     const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
     try {
       await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
+      await Promise.all([check(browser, "da", 1440, true), check(browser, "en", 390, true)]);
     } finally {
       await browser.close();
     }

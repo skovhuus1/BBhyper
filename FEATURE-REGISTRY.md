@@ -697,6 +697,7 @@ Subnet, puljer og reservationer.
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/37)
 - Verifikationsbevis — En ny offlineinstalleret BBHyper-vært i QEMU på BB kørte NAT-tjenesten med ét virtuelt Ethernet-kort som uplink. Et separat Linux-netværksnamespace på gæsteswitchen fik IPv4 via DHCP, slog et offentligt navn op og hentede indhold over certifikatverificeret HTTPS. Værtens standardrute og NAT-gruppens generation blev bevaret efter genstart af tjenesten.
 - Verifikationsbevis — På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.
+- Verifikationsbevis — På gamer-pc’en kørte dev.151 en Linux-gæst med QMP-bekræftet KVM-acceleration i et disponibelt Linux-netværksnamespace med Open vSwitch og ét uplink. Gæsten på NAT-portgruppen fik IPv4, gateway og DNS gennem DHCP og hentede indhold fra Debian over certifikatverificeret HTTPS. Gæsten på et andet VLAN fik ingen lease fra NAT. Efter genstart af gatewaytjenesten fungerede HTTPS igen, og standardrute og TCP-lyttere var uændrede.
 
 **Acceptkriterier**
 

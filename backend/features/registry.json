@@ -1181,7 +1181,8 @@
       "testStatus": "Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.",
       "validationEvidence": [
         "En ny offlineinstalleret BBHyper-vært i QEMU på BB kørte NAT-tjenesten med ét virtuelt Ethernet-kort som uplink. Et separat Linux-netværksnamespace på gæsteswitchen fik IPv4 via DHCP, slog et offentligt navn op og hentede indhold over certifikatverificeret HTTPS. Værtens standardrute og NAT-gruppens generation blev bevaret efter genstart af tjenesten.",
-        "På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme."
+        "På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.",
+        "På gamer-pc’en kørte dev.151 en Linux-gæst med QMP-bekræftet KVM-acceleration i et disponibelt Linux-netværksnamespace med Open vSwitch og ét uplink. Gæsten på NAT-portgruppen fik IPv4, gateway og DNS gennem DHCP og hentede indhold fra Debian over certifikatverificeret HTTPS. Gæsten på et andet VLAN fik ingen lease fra NAT. Efter genstart af gatewaytjenesten fungerede HTTPS igen, og standardrute og TCP-lyttere var uændrede."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk",

@@ -10,8 +10,8 @@ import { portGroupLabel } from "./vms";
 const maxAdditionalSlot = 15;
 const activeJobStatuses = ["queued", "running", "retrying"];
 
-export function VMNetworkDetails({ vm, host, network, networkName, t, editConnection, rateCSRF, onQueued, editCSRF, jobID, openJob, onSettled }: {
-  vm: Resource; host?: Host; network: string; networkName?: string; t: Translate;
+export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnection, rateCSRF, onQueued, editCSRF, jobID, openJob, onSettled }: {
+  vm: Resource; host?: Host; network: string; portGroup?: NonNullable<Host["capabilities"]["portGroups"]>[number]; t: Translate;
   editConnection?: ReactNode; rateCSRF?: string; editCSRF?: string; onQueued: (id: string) => void;
   jobID?: string; openJob?: (id: string) => void; onSettled: () => void;
 }) {
@@ -206,9 +206,9 @@ export function VMNetworkDetails({ vm, host, network, networkName, t, editConnec
         <tbody role="rowgroup">{connected && <tr role="row">
           <th scope="row" role="rowheader" className="vm-network-device">VIF #0<small>{nicModelLabel(vm.nicModel)}</small></th>
           <NetworkCell label={labels.network}>
-            <strong>{networkName ?? network}</strong>
-            {networkName && <small>VLAN {vm.networkVlan}</small>}
-            {!networkName && reachable && !!vm.networkGeneration && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
+            <strong>{portGroup?.internetSharing ? portGroupLabel(portGroup, t) : portGroup?.name ?? network}</strong>
+            {portGroup && !portGroup.internetSharing && <small>VLAN {vm.networkVlan}</small>}
+            {!portGroup && reachable && !!vm.networkGeneration && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
           </NetworkCell>
           <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
           <NetworkCell label={labels.addresses}>

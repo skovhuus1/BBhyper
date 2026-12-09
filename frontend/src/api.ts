@@ -239,6 +239,9 @@ export interface Host {
     portGroupManagement?: boolean;
     portGroupLifecycle?: boolean;
     guestUplinkManagement?: boolean;
+    guestLANUplink?: boolean;
+    defaultLANVlan?: number;
+    defaultLANLinkUp?: boolean;
     sharedPortGroups?: boolean;
     vxlanManagement?: boolean;
     vxlanMonitoring?: boolean;
@@ -690,7 +693,7 @@ export interface PortGroupJob extends JobBase {
 }
 
 type UplinkDevice = { interface: string; mac: string; index: number; mtu: number };
-type UplinkBinding = { operation: string; groups: { vlan: number; generation: string }[] };
+type UplinkBinding = { operation: string; groups: { vlan: number; generation: string }[]; untagged?: boolean; lanDefault?: boolean };
 
 export interface GuestUplink {
   device: UplinkDevice;

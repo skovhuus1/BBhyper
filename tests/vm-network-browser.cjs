@@ -28,7 +28,7 @@ async function check(browser, language, width, internetSharing = false) {
     capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true },
-      guestUplinkManagement: true, portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
+      guestUplinkManagement: true, ...(internetSharing ? { guestLANUplink: true, defaultLANVlan: primary.vlan, defaultLANLinkUp: language === "da" } : {}), portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
   const uplinkPath = "/api/v1/hosts/host/network/uplinks";
@@ -36,7 +36,8 @@ async function check(browser, language, width, internetSharing = false) {
     device: { interface: "eth" + index, mac: "52:54:00:d6:03:9" + index, index: index + 10, mtu: 1500 }, linkUp: true, ...options,
   });
   let uplinks = [port(0, { blocked: "uplink_protected" }),
-    port(1, { binding: { operation: "existing", groups: [{ vlan: 20, generation: primary.generation }] } }), port(2)];
+    port(1, { binding: { operation: "existing", groups: [{ vlan: 20, generation: primary.generation }],
+      ...(internetSharing ? { untagged: true, lanDefault: true } : {}) } }), port(2)];
   let previewedUplink;
   const pointList = repositoryPath + "/lab-repository/points";
   const pointPath = pointList + "/lab-point";
@@ -130,8 +131,9 @@ async function check(browser, language, width, internetSharing = false) {
       if (pathname === uplinkPath + "/preview") {
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         const { id, ...change } = request.postDataJSON();
-        assert.deepEqual(change, { interface: "eth2", vlans: [42] });
-        const plan = { device: uplinks[2].device, after: { operation: id, groups: [{ vlan: 42, generation: secondary.generation }] }, previewToken: "fixture" };
+        assert.deepEqual(change, { interface: "eth2", vlans: [42], ...(internetSharing ? { untagged: true } : {}) });
+        const plan = { device: uplinks[2].device, after: { operation: id, groups: [{ vlan: 42, generation: secondary.generation }],
+          ...(change.untagged ? { untagged: true } : {}) }, previewToken: "fixture" };
         previewedUplink = { id, ...plan };
         return reply(plan);
       }
@@ -1118,7 +1120,23 @@ async function check(browser, language, width, internetSharing = false) {
     await next.click();
     await wizard.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
     await next.click();
-    await wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true }).selectOption("20");
+    const vmNetwork = wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true });
+    if (internetSharing) {
+      assert.equal(await vmNetwork.inputValue(), "20");
+      assert.equal(await vmNetwork.locator("option:checked").textContent(), t("LAN (routerens DHCP)", "LAN (router DHCP)") + " · " + primary.name);
+      if (language === "en") {
+        await wizard.getByText("The LAN uplink is down.", { exact: false }).waitFor();
+        await vmNetwork.selectOption("4094");
+        await next.press("Enter");
+        await wizard.getByRole("button", { name: "Back", exact: true }).press("Enter");
+        assert.equal(await vmNetwork.inputValue(), "4094");
+        await vmNetwork.selectOption("0");
+        await next.press("Enter");
+        await wizard.getByRole("button", { name: "Back", exact: true }).press("Enter");
+        assert.equal(await vmNetwork.inputValue(), "0");
+      }
+    }
+    if (!internetSharing || language === "en") await vmNetwork.selectOption("20");
     await next.press("Enter");
     assert.equal(await steps.getByRole("button", { name: t("Gennemgang", "Review") }).getAttribute("aria-current"), "step");
     await wizard.getByText(t("BBHyper henter den valgte ISO.", "BBHyper downloads the selected ISO."), {exact: false}).waitFor();
@@ -1134,6 +1152,7 @@ async function check(browser, language, width, internetSharing = false) {
     assert.equal(wizardRequest.name, "Guided VM");
     assert.equal(wizardRequest.vcpus, 4);
     assert.equal(wizardRequest.networkVlan, 20);
+    assert.equal(wizardRequest.networkGeneration, primary.generation);
     assert.equal(wizardRequest.isoUrl.url, isoURL);
     assert.equal(wizardRequest.start, true);
     console.log(`BBHYPER_DESIGN_WIZARD_OK ${language} ${width}px`);
@@ -1267,7 +1286,11 @@ async function check(browser, language, width, internetSharing = false) {
     const portPicker = uplinkPanel.getByLabel(t("Ledig uplinkport", "Available uplink port"));
     assert.deepEqual(await portPicker.locator("option").evaluateAll(options => options.map(option => option.value)), ["", "eth2"]);
     await portPicker.selectOption("eth2");
-    await uplinkPanel.getByRole("checkbox", { name: secondary.name + " (VLAN 42)" }).check();
+    if (internetSharing) {
+      const mode = uplinkPanel.getByRole("combobox", { name: t("Forbindelse til fysisk netværk", "Physical network connection") });
+      assert.equal(await mode.inputValue(), "access");
+    }
+    await uplinkPanel.getByRole(internetSharing ? "radio" : "checkbox", { name: secondary.name + " (VLAN 42)" }).check();
     await uplinkPanel.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).click();
     await uplinkPanel.getByRole("button", { name: t("Godkend ændring", "Approve change"), exact: true }).click();
     await page.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();

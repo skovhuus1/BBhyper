@@ -258,7 +258,7 @@ Netværksfanen viser, om en ændring er i kø, gemt eller kræver handling. Når
 
 Under **Gæstenetværk → Fælles portgrupper** kan netværksadministratoren oprette én portgruppe på op til otte kompatible værter i samme klynge. Alle værter får samme portgruppegeneration på det valgte eksisterende VLAN. Opgaven viser bekræftelsen pr. vært og kan genoptages med samme identitet ved delvis gennemførelse. [Opret en fælles portgruppe](INSTALLATION.md#opret-en-fælles-portgruppe)
 
-Under **Gæstenetværk → Fysiske porte (uplinks)** kan netværksadministratoren forbinde udvalgte VLAN-portgrupper til en dedikeret fysisk Ethernet-port. Forhåndsvisningen viser den konkrete port og ændringen i portgrupper. [Forbind gæstenetværk til en fysisk port](INSTALLATION.md#forbind-gæstenetværk-til-en-fysisk-port)
+Under **Gæstenetværk → Fysiske porte (uplinks)** kan netværksadministratoren forbinde udvalgte VLAN-portgrupper til en dedikeret fysisk Ethernet-port. En utagget LAN-uplink kan vælges som standard for nye VM’er, så gæster med DHCP får en adresse fra LAN-routeren. Forhåndsvisningen viser port, portgrupper og forbindelsestype. [Forbind gæstenetværk til en fysisk port](INSTALLATION.md#forbind-gæstenetværk-til-en-fysisk-port)
 
 Tabellen knytter IPv4- og IPv6-adresser til netkortet via den MAC-adresse, som QEMU Guest Agent aflæser. Øvrige rapporterede adresser vises særskilt. Oversigten viser gæsteagentens status og fjerner tidligere adresser ved et mislykket opslag, eller når værten eller VM’en skifter tilstand.
 

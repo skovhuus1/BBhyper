@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	uplinkOwner  = "external_ids:bbhyper-guest-uplink"
-	uplinkMAC    = "external_ids:bbhyper-uplink-mac"
-	uplinkGroups = "external_ids:bbhyper-uplink-groups"
+	uplinkOwner      = "external_ids:bbhyper-guest-uplink"
+	uplinkMAC        = "external_ids:bbhyper-uplink-mac"
+	uplinkGroups     = "external_ids:bbhyper-uplink-groups"
+	uplinkDefaultKey = "bbhyper-lan-default"
+	uplinkDefault    = "external_ids:" + uplinkDefaultKey
 )
 
 func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
@@ -54,6 +56,29 @@ func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
 		uplinks = append(uplinks, entry)
 	}
 	return uplinks, nil
+}
+
+// DefaultLANUplink reports the saved default separately from its current link state.
+func DefaultLANUplink(ctx context.Context) (UplinkVLAN, bool) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	raw, err := ovs(ctx, "--data=bare", "--no-heading", "--columns=name", "find", "Port", uplinkDefault+"=true")
+	if err != nil || !uplinkName.MatchString(raw) {
+		return UplinkVLAN{}, false
+	}
+	iface, err := net.InterfaceByName(raw)
+	if err != nil || !physicalEthernet(raw) {
+		return UplinkVLAN{}, false
+	}
+	binding, err := readUplink(ctx, uplinkDevice(*iface))
+	if err != nil || binding == nil || !binding.LANDefault {
+		return UplinkVLAN{}, false
+	}
+	group := binding.Groups[0]
+	if CheckVMGroup(GroupsDir, group.VLAN, group.Generation) != nil {
+		return UplinkVLAN{}, false
+	}
+	return group, iface.Flags&net.FlagRunning != 0
 }
 
 func observeUplinkLink(directory string, entry *UplinkObservation) {
@@ -115,7 +140,8 @@ func PreviewUplink(ctx context.Context, operation string, change UplinkChange) (
 				}
 				return nil
 			}
-			binding := UplinkBinding{Operation: operation, Groups: make([]UplinkVLAN, len(change.VLANs))}
+			binding := UplinkBinding{Operation: operation, Groups: make([]UplinkVLAN, len(change.VLANs)),
+				Untagged: change.Untagged, LANDefault: change.LANDefault}
 			for i, vlan := range change.VLANs {
 				group, err := Group(GroupsDir, vlan)
 				if err != nil {
@@ -127,7 +153,7 @@ func PreviewUplink(ctx context.Context, operation string, change UplinkChange) (
 			if !plan.Valid() {
 				return ErrUplinkChanged
 			}
-			return validateUplinkGroups(ctx, change.Interface, binding.Groups)
+			return validateUplinkGroups(ctx, change.Interface, binding)
 		})
 	})
 	return plan, err
@@ -151,7 +177,7 @@ func ApplyUplink(ctx context.Context, operation string, plan UplinkPlan) error {
 				return err
 			}
 			if plan.After != nil {
-				if err := validateUplinkGroups(ctx, plan.Device.Interface, plan.After.Groups); err != nil {
+				if err := validateUplinkGroups(ctx, plan.Device.Interface, *plan.After); err != nil {
 					return err
 				}
 			}
@@ -173,7 +199,7 @@ func ApplyUplink(ctx context.Context, operation string, plan UplinkPlan) error {
 	})
 }
 
-// RestoreGuestUplinks reapplies link state for existing BBHyper trunks. OVS
+// RestoreGuestUplinks reapplies link state for existing BBHyper uplinks. OVS
 // persists the binding, but the kernel does not retain link flags on reboot.
 func RestoreGuestUplinks(ctx context.Context) error {
 	if _, err := exec.LookPath("ifquery"); err != nil {
@@ -227,7 +253,7 @@ func restoreGuestUplinkLink(ctx context.Context, name string) error {
 	if err := verifyDedicatedInterface(ctx, *iface, true); err != nil {
 		return err
 	}
-	if err := validateUplinkGroups(ctx, name, binding.Groups); err != nil {
+	if err := validateUplinkGroups(ctx, name, *binding); err != nil {
 		return err
 	}
 	return confirmUplink(ctx, device, binding)
@@ -357,16 +383,16 @@ func readUplink(ctx context.Context, device UplinkDevice) (*UplinkBinding, error
 	if err != nil || bridge != Switch {
 		return nil, ErrUplinkProtected
 	}
-	raw, err := ovs(ctx, "--if-exists", "get", "Port", device.Interface, uplinkOwner, uplinkMAC, uplinkGroups, "vlan_mode", "tag", "trunks", "interfaces")
+	raw, err := ovs(ctx, "--if-exists", "get", "Port", device.Interface, uplinkOwner, uplinkMAC, uplinkGroups, "vlan_mode", "tag", "trunks", uplinkDefault, "interfaces")
 	if err != nil {
 		return nil, err
 	}
 	values := ovsValues(raw)
-	if len(values) != 7 || values[1] != device.MAC || values[3] != "trunk" || values[4] != "[]" ||
-		strings.Trim(values[6], "[]") != iface {
+	if len(values) != 8 || values[1] != device.MAC || strings.Trim(values[7], "[]") != iface ||
+		(values[6] != "" && values[6] != "[]" && values[6] != "true") {
 		return nil, ErrUplinkProtected
 	}
-	binding := UplinkBinding{Operation: values[0]}
+	binding := UplinkBinding{Operation: values[0], Untagged: values[3] == "access", LANDefault: values[6] == "true"}
 	for entry := range strings.SplitSeq(values[2], ";") {
 		number, generation, ok := strings.Cut(entry, ":")
 		vlan, err := strconv.ParseUint(number, 10, 16)
@@ -375,10 +401,21 @@ func readUplink(ctx context.Context, device UplinkDevice) (*UplinkBinding, error
 		}
 		binding.Groups = append(binding.Groups, UplinkVLAN{VLAN: uint16(vlan), Generation: generation})
 	}
-	if !binding.Valid() || strings.ReplaceAll(strings.Trim(values[5], "[]"), " ", "") != uplinkVLANList(binding.Groups) {
+	if !binding.Valid() {
+		return nil, ErrUplinkProtected
+	}
+	mode, tag, trunks := uplinkSwitchSettings(binding)
+	if values[3] != mode || values[4] != tag || strings.ReplaceAll(values[5], " ", "") != trunks {
 		return nil, ErrUplinkProtected
 	}
 	return &binding, nil
+}
+
+func uplinkSwitchSettings(binding UplinkBinding) (mode, tag, trunks string) {
+	if binding.Untagged {
+		return "access", strconv.Itoa(int(binding.Groups[0].VLAN)), "[]"
+	}
+	return "trunk", "[]", "[" + uplinkVLANList(binding.Groups) + "]"
 }
 
 func uplinkVLANList(groups []UplinkVLAN) string {
@@ -397,8 +434,8 @@ func uplinkGroupRecord(groups []UplinkVLAN) string {
 	return strconv.Quote(strings.Join(values, ";"))
 }
 
-func validateUplinkGroups(ctx context.Context, port string, groups []UplinkVLAN) error {
-	for _, group := range groups {
+func validateUplinkGroups(ctx context.Context, port string, binding UplinkBinding) error {
+	for _, group := range binding.Groups {
 		if err := CheckVMGroup(GroupsDir, group.VLAN, group.Generation); err != nil {
 			return errors.Join(ErrUplinkChanged, err)
 		}
@@ -421,19 +458,22 @@ func validateUplinkGroups(ctx context.Context, port string, groups []UplinkVLAN)
 		if name == port {
 			continue
 		}
-		raw, err := ovs(ctx, "--if-exists", "get", "Port", name, "vlan_mode", "tag", "trunks", portKey)
+		raw, err := ovs(ctx, "--if-exists", "get", "Port", name, "vlan_mode", "tag", "trunks", uplinkDefault, portKey)
 		if err != nil {
 			return err
 		}
 		fields := ovsValues(raw)
-		if len(fields) < 3 || len(fields) > 4 {
+		if len(fields) < 4 || len(fields) > 5 {
 			return ErrUplinkChanged
 		}
-		if len(fields) == 4 && vmID.MatchString(fields[3]) && fields[0] == "access" {
+		if len(fields) == 5 && vmID.MatchString(fields[4]) && fields[0] == "access" {
 			continue
 		}
+		if binding.LANDefault && fields[3] == "true" {
+			return ErrUplinkDefaultInUse
+		}
 		trunks := strings.Split(strings.ReplaceAll(strings.Trim(fields[2], "[]"), " ", ""), ",")
-		for _, group := range groups {
+		for _, group := range binding.Groups {
 			vlan := strconv.Itoa(int(group.VLAN))
 			if fields[1] == vlan || (fields[0] != "access" && (fields[2] == "[]" || slices.Contains(trunks, vlan))) {
 				return ErrUplinkVLANInUse
@@ -446,14 +486,14 @@ func validateUplinkGroups(ctx context.Context, port string, groups []UplinkVLAN)
 func managedUplinkUsesVLAN(ctx context.Context, ports []string, vlan uint16) (bool, error) {
 	number := strconv.Itoa(int(vlan))
 	for _, name := range ports {
-		raw, err := ovs(ctx, "--if-exists", "get", "Port", name, "trunks", uplinkOwner)
+		raw, err := ovs(ctx, "--if-exists", "get", "Port", name, "vlan_mode", "tag", "trunks", uplinkOwner)
 		if err != nil {
 			return false, err
 		}
 		fields := ovsValues(raw)
-		if len(fields) == 2 && uplinkOperation.MatchString(fields[1]) {
-			trunks := strings.Split(strings.ReplaceAll(strings.Trim(fields[0], "[]"), " ", ""), ",")
-			if fields[0] == "[]" || slices.Contains(trunks, number) {
+		if len(fields) == 4 && uplinkOperation.MatchString(fields[3]) {
+			trunks := strings.Split(strings.ReplaceAll(strings.Trim(fields[2], "[]"), " ", ""), ",")
+			if fields[1] == number || (fields[0] != "access" && (fields[2] == "[]" || slices.Contains(trunks, number))) {
 				return true, nil
 			}
 		}
@@ -470,16 +510,26 @@ func changeUplink(ctx context.Context, device UplinkDevice, before, after *Uplin
 		}
 		args = []string{"--", "add-port", Switch, name}
 	} else {
+		mode, tag, trunks := uplinkSwitchSettings(*before)
 		args = []string{"--", "wait-until", "Port", name, uplinkOwner + "=" + before.Operation,
 			uplinkMAC + "=" + strconv.Quote(device.MAC), uplinkGroups + "=" + uplinkGroupRecord(before.Groups),
-			"vlan_mode=trunk", "tag=[]", "trunks=[" + uplinkVLANList(before.Groups) + "]"}
+			"vlan_mode=" + mode, "tag=" + tag, "trunks=" + trunks}
+		if before.LANDefault {
+			args = append(args, uplinkDefault+"=true")
+		}
 	}
 	if after == nil {
 		args = append(args, "--", "del-port", Switch, name)
 	} else {
+		mode, tag, trunks := uplinkSwitchSettings(*after)
 		args = append(args, "--", "set", "Port", name, uplinkOwner+"="+after.Operation,
 			uplinkMAC+"="+strconv.Quote(device.MAC), uplinkGroups+"="+uplinkGroupRecord(after.Groups),
-			"vlan_mode=trunk", "tag=[]", "trunks="+uplinkVLANList(after.Groups))
+			"vlan_mode="+mode, "tag="+tag, "trunks="+trunks)
+		if after.LANDefault {
+			args = append(args, uplinkDefault+"=true")
+		} else if before != nil && before.LANDefault {
+			args = append(args, "--", "remove", "Port", name, "external_ids", uplinkDefaultKey)
+		}
 	}
 	_, err := ovs(ctx, args...)
 	return err

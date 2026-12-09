@@ -10,6 +10,9 @@ func TestUplinkPlanRejectsUnrestrictedTrunksAndStaleIdentity(t *testing.T) {
 		{Interface: "eth0", VLANs: []uint16{204, 204}},
 		{Interface: "../eth0", VLANs: []uint16{204}},
 		{Interface: "eth0", VLANs: []uint16{204}, Remove: true},
+		{Interface: "eth0", VLANs: []uint16{204, 205}, Untagged: true},
+		{Interface: "eth0", VLANs: []uint16{204, 205}, LANDefault: true},
+		{Interface: "eth0", Remove: true, LANDefault: true},
 	} {
 		if invalid.Valid() {
 			t.Errorf("accepted invalid uplink change: %+v", invalid)
@@ -29,5 +32,14 @@ func TestUplinkPlanRejectsUnrestrictedTrunksAndStaleIdentity(t *testing.T) {
 	after.Operation = "79266d21-b35a-4498-924e-ec773f730804"
 	if !plan.Valid() {
 		t.Fatal("valid authorized change was rejected")
+	}
+	after.Untagged, after.LANDefault = true, true
+	change := UplinkChange{Interface: "eth0", VLANs: []uint16{206}, Untagged: true, LANDefault: true}
+	if !plan.Matches(after.Operation, change) {
+		t.Fatal("the plan did not match the authorized default LAN")
+	}
+	change.Untagged, change.LANDefault = false, false
+	if plan.Matches(after.Operation, change) {
+		t.Fatal("a default LAN plan was accepted for a trunk request")
 	}
 }

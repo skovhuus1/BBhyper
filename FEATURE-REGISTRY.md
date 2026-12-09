@@ -602,7 +602,7 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 Central administration af virtuelle switches, uplinks og portgrupper.
 
 - Implementering — In development
-- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.
+- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. En dedikeret uplink kan forbinde en utagget LAN-portgruppe og angives som standard for nye VM’er. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -628,6 +628,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.
 - Verifikationsbevis — Chromium på BB afprøvede tastaturbetjening af netværksfanerne, bevarede en portgruppekladde ved faneskift og åbnede de rigtige uplinks på to simulerede værter. Prøven kørte på dansk desktop og engelsk mobil.
 - Verifikationsbevis — Chromium på BB viste en eksisterende port og tilbød kun den ledige port ved tilføjelse. Dansk desktop og engelsk mobil forhåndsviste og godkendte VLAN-tilknytningen og viste begge bekræftede porte efter tilbagevenden fra opgaven. Management-API’et var simuleret.
+- Verifikationsbevis — På gamer-pc’en skiftede en installeret, disponibel KVM-vært en dedikeret virtio-port fra trunk til standard-LAN. Inventaret beholdt LAN-valget ved tab af link, og porten kunne genaktiveres og frakobles. Værtens separate standardrute var identisk før og efter.
 
 **Acceptkriterier**
 
@@ -703,7 +704,7 @@ Separate management-, storage-, migrations- og backupnetværk.
 Subnet, puljer og reservationer.
 
 - Implementering — In development
-- Test — Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.
+- Test — Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk
 - Rolle — Network Administrator
@@ -712,6 +713,7 @@ Subnet, puljer og reservationer.
 - Verifikationsbevis — På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.
 - Verifikationsbevis — På gamer-pc’en kørte dev.151 en Linux-gæst med QMP-bekræftet KVM-acceleration i et disponibelt Linux-netværksnamespace med Open vSwitch og ét uplink. Gæsten på NAT-portgruppen fik IPv4, gateway og DNS gennem DHCP og hentede indhold fra Debian over certifikatverificeret HTTPS. Gæsten på et andet VLAN fik ingen lease fra NAT. Efter genstart af gatewaytjenesten fungerede HTTPS igen, og standardrute og TCP-lyttere var uændrede.
 - Verifikationsbevis — På en opgraderet dev.154-testvært aktiverede BBHypers compute-kommando internetdeling efter installation af Debians slirp4netns. Værten rapporterede NAT-portgruppen i management-inventaret. En isoleret klient fik IPv4, gateway og DNS via DHCP, hentede en side med certifikatverificeret HTTPS og efterlod værtens standardrute uændret.
+- Verifikationsbevis — En isoleret klient på gæsteswitchen fik 192.0.2.15/24 fra den eksterne QEMU-test-router og pingede 192.0.2.2 gennem den utaggede uplink på gamer-pc’en. Chrome med simuleret API verificerede standardvalget, dansk og engelsk samt manuelle valg af NAT og frakobling.
 
 **Acceptkriterier**
 

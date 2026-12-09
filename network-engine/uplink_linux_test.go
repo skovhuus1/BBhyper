@@ -125,6 +125,23 @@ func TestNativeGuestUplink(t *testing.T) {
 		t.Fatal("an unrecognized operation removed the uplink")
 	}
 	must(verifyUplink(ctx, device, &binding))
+	lan := binding
+	lan.Operation = stale.Operation
+	lan.Untagged, lan.LANDefault = true, true
+	must(changeUplink(ctx, device, &binding, &lan))
+	must(confirmUplink(ctx, device, &lan))
+	must(ip("address", "add", "192.0.2.1/30", "dev", "bbu1"))
+	must(ip("link", "del", "bbu1.204"))
+	_, err = run(ctx, "/usr/bin/ping", "-n", "-c", "1", "-W", "2", "-I", "bbu1", "192.0.2.2")
+	must(err)
+	if inUse, err := managedUplinkUsesVLAN(ctx, []string{device.Interface}, 204); err != nil || !inUse {
+		t.Fatalf("managed access port must reserve its VLAN: %t, %v", inUse, err)
+	}
+	if inUse, err := managedUplinkUsesVLAN(ctx, []string{device.Interface}, 205); err != nil || inUse {
+		t.Fatalf("managed access port reserved an unrelated VLAN: %t, %v", inUse, err)
+	}
+	must(changeUplink(ctx, device, &lan, &binding))
+	must(verifyUplink(ctx, device, &binding))
 	must(changeUplink(ctx, device, &binding, nil))
 	must(verifyUplink(ctx, device, nil))
 	t.Log("BBHYPER_GUEST_UPLINK_OVS_TRUNK_OK")

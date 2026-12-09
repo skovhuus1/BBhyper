@@ -227,6 +227,17 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.SharedPortGroups = result.Capabilities.PortGroupLifecycle
 			_, ifquery := os.Stat("/usr/sbin/ifquery")
 			result.Capabilities.GuestUplinkManagement = result.Capabilities.PortGroupLifecycle && ifquery == nil
+			result.Capabilities.GuestLANUplink = result.Capabilities.GuestUplinkManagement
+			if result.Capabilities.GuestLANUplink {
+				lan, linkUp := network.DefaultLANUplink(ctx)
+				for _, group := range result.Capabilities.PortGroups {
+					if group.VLAN == lan.VLAN && group.Generation == lan.Generation && !group.InternetSharing {
+						result.Capabilities.DefaultLANVLAN = lan.VLAN
+						result.Capabilities.DefaultLANLinkUp = linkUp
+						break
+					}
+				}
+			}
 			result.Capabilities.VMNetworkRate = result.Capabilities.VMEdit && result.Capabilities.PortGroupManagement
 			result.Capabilities.VMMultipleNetworkAdapters = result.Capabilities.VMEdit && len(result.Capabilities.PortGroups) > 0
 			result.Capabilities.VMNetworkHotplug = result.Capabilities.VMEdit && result.Capabilities.KVMDevice

@@ -12,6 +12,8 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
   const [adding, setAdding] = useState(false);
   const [interfaceName, setInterface] = useState("");
   const [selection, setSelection] = useState<number[]>([]);
+  const [untagged, setUntagged] = useState(false);
+  const [lanDefault, setLANDefault] = useState(false);
   const [preview, setPreview] = useState<{ id: string; plan: GuestUplinkPreview }>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -22,13 +24,19 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
   const path = `/hosts/${host.id}/network/uplinks`;
   const reachable = host.status === "reachable";
   const supported = host.capabilities.guestUplinkManagement === true;
+  const supportsLAN = host.capabilities.guestLANUplink === true;
   const port = ports?.find(item => item.device.interface === interfaceName);
   const availablePorts = (ports ?? []).filter(item => !item.blocked && !item.binding);
   const attachedPorts = (ports ?? []).filter(item => item.binding);
   const groups = (host.capabilities.portGroups ?? []).filter(group => group.vlan > 1 && !group.internetSharing);
   const bindingVLANs = port?.binding?.groups.map(group => group.vlan) ?? [];
   const displayedVLANs = preview ? preview.plan.before?.groups.map(group => group.vlan) ?? [] : bindingVLANs;
-  const sameSelection = selection.length === bindingVLANs.length && selection.every((vlan, index) => vlan === bindingVLANs[index]);
+  const sameSelection = selection.length === bindingVLANs.length && selection.every((vlan, index) => vlan === bindingVLANs[index]) &&
+    untagged === Boolean(port?.binding?.untagged) && lanDefault === Boolean(port?.binding?.lanDefault);
+  const describeConnection = (access: boolean, defaultLAN: boolean) => [
+    access ? t("Utagget LAN", "Untagged LAN") : t("VLAN-trunk", "VLAN trunk"),
+    defaultLAN ? t("Standard for nye VM’er", "Default for new VMs") : undefined,
+  ].filter(Boolean).join(" · ");
   const label = (vlan: number) => {
     const group = groups.find(item => item.vlan === vlan);
     return group ? `${group.name} (VLAN ${vlan})` : `VLAN ${vlan}`;
@@ -50,7 +58,10 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
 
   function choosePort(name: string) {
     setInterface(name);
-    setSelection(ports?.find(item => item.device.interface === name)?.binding?.groups.map(group => group.vlan) ?? []);
+    const binding = ports?.find(item => item.device.interface === name)?.binding;
+    setSelection(binding?.groups.map(group => group.vlan) ?? []);
+    setUntagged(binding ? Boolean(binding.untagged) : supportsLAN);
+    setLANDefault(binding ? Boolean(binding.lanDefault) : supportsLAN && !attachedPorts.some(item => item.binding?.lanDefault));
     setPreview(undefined);
     setFailure(null);
     setSubmitted(false);
@@ -80,7 +91,9 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
       } else {
         const id = crypto.randomUUID();
         const plan = await api<GuestUplinkPreview>(path + "/preview", "POST", {
-          id, interface: port.device.interface, ...(remove ? { remove: true } : { vlans: selection }),
+          id, interface: port.device.interface, ...(remove ? { remove: true } : {
+            vlans: selection, ...(untagged ? { untagged: true } : {}), ...(lanDefault ? { lanDefault: true } : {}),
+          }),
         }, csrf, options);
         if (!controller.signal.aborted) setPreview({ id, plan });
       }
@@ -113,7 +126,8 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
             <thead><tr><th scope="col">{t("Port", "Port")}</th><th scope="col">{t("Portgrupper", "Port groups")}</th>
               <th scope="col">{t("Kabelforbindelse", "Physical link")}</th><th scope="col">{t("Handlinger", "Actions")}</th></tr></thead>
             <tbody>{attachedPorts.map(item => <tr key={item.device.interface}>
-              <td>{item.device.interface}</td><td>{item.binding?.groups.map(group => label(group.vlan)).join(", ")}</td>
+              <td>{item.device.interface}</td><td>{item.binding?.groups.map(group => label(group.vlan)).join(", ")}
+                {supportsLAN && <small className="field-note">{describeConnection(Boolean(item.binding?.untagged), Boolean(item.binding?.lanDefault))}</small>}</td>
               <td>{item.linkUp ? t("Oppe", "Up") : t("Nede", "Down")}</td>
               <td><button className="secondary" type="button" disabled={busy} onClick={() => {
                 setAdding(false);
@@ -151,20 +165,42 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
             <dt>{t("Kabelforbindelse", "Physical link")}</dt><dd>{port.linkUp ? t("Oppe", "Up") : t("Nede", "Down")}</dd>
             <dt>{t("Nuværende portgrupper", "Current port groups")}</dt><dd>{displayedVLANs.length ? displayedVLANs.map(label).join(", ") : "—"}</dd>
             {preview && <><dt>{t("Efter ændringen", "After the change")}</dt><dd>{preview.plan.after ?
-              preview.plan.after.groups.map(group => label(group.vlan)).join(", ") : t("Porten frakobles gæsteswitchen", "The port is disconnected from the guest switch")}</dd></>}
+              <>{preview.plan.after.groups.map(group => label(group.vlan)).join(", ")}
+                {supportsLAN && <small className="field-note">{describeConnection(Boolean(preview.plan.after.untagged), Boolean(preview.plan.after.lanDefault))}</small>}</> :
+                t("Porten frakobles gæsteswitchen", "The port is disconnected from the guest switch")}</dd></>}
           </dl>
           {port.blocked && <p className="field-note">{errorText(new RequestError(409, port.blocked), t)}</p>}
           {csrf && !port.blocked && <>
             {preview ? <p className="field-note">{t("Gæsternes eksterne trafik på de berørte VLAN kan skifte eller blive afbrudt.", "External guest traffic on the affected VLANs may change or be interrupted.")}</p> : <>
+              {supportsLAN && <label>{t("Forbindelse til fysisk netværk", "Physical network connection")}
+                <select value={untagged ? "access" : "trunk"} disabled={busy} onChange={event => {
+                  const access = event.target.value === "access";
+                  setUntagged(access);
+                  if (access && selection.length > 1) setSelection([]);
+                }}>
+                  <option value="access">{t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)")}</option>
+                  <option value="trunk">{t("Tagget VLAN-trunk", "Tagged VLAN trunk")}</option>
+                </select>
+              </label>}
               {groups.length > 0 ? <fieldset className="guest-uplink-groups" disabled={busy}>
-                <legend>{t("Portgrupper på uplinket", "Port groups on the uplink")}</legend>
+                <legend>{untagged ? t("Portgruppe til LAN", "Port group for LAN") : t("Portgrupper på uplinket", "Port groups on the uplink")}</legend>
                 <div className="shared-port-group-hosts">{groups.map(group => <label className="shared-port-group-choice" key={group.vlan}>
-                  <input type="checkbox" checked={selection.includes(group.vlan)} disabled={!selection.includes(group.vlan) && selection.length >= maxVLANs}
-                    onChange={event => setSelection(event.target.checked ? [...selection, group.vlan].sort((a, b) => a - b) : selection.filter(vlan => vlan !== group.vlan))} />
+                  {untagged ? <input type="radio" name="guest-lan-port-group" checked={selection.includes(group.vlan)}
+                    onChange={() => setSelection([group.vlan])} /> :
+                    <input type="checkbox" checked={selection.includes(group.vlan)} disabled={!selection.includes(group.vlan) && selection.length >= maxVLANs}
+                      onChange={event => {
+                        const next = event.target.checked ? [...selection, group.vlan].sort((a, b) => a - b) : selection.filter(vlan => vlan !== group.vlan);
+                        setSelection(next);
+                        if (next.length > 1) setLANDefault(false);
+                      }} />}
                   {label(group.vlan)}
                 </label>)}</div>
                 {selection.length === maxVLANs && <p className="field-note">{t("Højst 64 portgrupper pr. uplink.", "Up to 64 port groups per uplink.")}</p>}
               </fieldset> : <p className="field-note">{t("Opret en portgruppe med VLAN 2 eller højere for at tilslutte denne port.", "Create a port group with VLAN 2 or higher to connect this port.")}</p>}
+              {supportsLAN && selection.length === 1 && <label className="shared-port-group-choice">
+                <input type="checkbox" checked={lanDefault} disabled={busy} onChange={event => setLANDefault(event.target.checked)} />
+                {t("Brug som LAN-standard for nye VM’er", "Use as the LAN default for new VMs")}
+              </label>}
             </>}
             <div className="form-actions">
               {preview && <button className="secondary" type="button" disabled={busy} onClick={() => {

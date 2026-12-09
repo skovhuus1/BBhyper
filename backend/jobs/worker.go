@@ -718,7 +718,7 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, true
 		case "invalid_vxlan", "vxlan_change_rejected", "vxlan_rolled_back":
 			return input.Code, false
-		case "invalid_uplink", "uplink_protected", "uplink_changed", "uplink_vlan_in_use", "uplink_unsupported":
+		case "invalid_uplink", "uplink_protected", "uplink_changed", "uplink_vlan_in_use", "uplink_default_in_use", "uplink_unsupported":
 			return input.Code, false
 		case "uplink_unconfirmed":
 			return input.Code, true

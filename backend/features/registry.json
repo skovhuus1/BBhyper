@@ -1029,7 +1029,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. Den native trunkprøve brugte et disponibelt veth-par. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.",
+      "testStatus": "Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. En dedikeret uplink kan forbinde en utagget LAN-portgruppe og angives som standard for nye VM’er. Trafik og bevaring efter genstart skal verificeres gennem den centrale oprettelse på flere installerede værter med dedikerede netkort.",
       "validationEvidence": [
         "CI 46553399088 verificerede trafik på samme vært, fjernelse af TAP ved stop og gendannelse af switchport efter VM-genstart.",
         "CI 46554611424 verificerede forhåndsvisning, gentaget oprettelse og afvisning af en modstridende lokal portgruppedefinition.",
@@ -1051,7 +1051,8 @@
         "En lokal Chrome-prøve på 7089180 viste oprettelse, omdøbning og fjernelse i jobhistorikken. PGlite gemte den valgte portgruppes identitet i VM-opgaven.",
         "En lokal Chrome-prøve på a8a653c afprøvede styring af to HTTPS-testagenter, herunder modstridende opgaver, rollback og genoptagelse fra panelet.",
         "Chromium på BB afprøvede tastaturbetjening af netværksfanerne, bevarede en portgruppekladde ved faneskift og åbnede de rigtige uplinks på to simulerede værter. Prøven kørte på dansk desktop og engelsk mobil.",
-        "Chromium på BB viste en eksisterende port og tilbød kun den ledige port ved tilføjelse. Dansk desktop og engelsk mobil forhåndsviste og godkendte VLAN-tilknytningen og viste begge bekræftede porte efter tilbagevenden fra opgaven. Management-API’et var simuleret."
+        "Chromium på BB viste en eksisterende port og tilbød kun den ledige port ved tilføjelse. Dansk desktop og engelsk mobil forhåndsviste og godkendte VLAN-tilknytningen og viste begge bekræftede porte efter tilbagevenden fra opgaven. Management-API’et var simuleret.",
+        "På gamer-pc’en skiftede en installeret, disponibel KVM-vært en dedikeret virtio-port fra trunk til standard-LAN. Inventaret beholdt LAN-valget ved tab af link, og porten kunne genaktiveres og frakobles. Værtens separate standardrute var identisk før og efter."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Open vSwitch på kompatible noder og tilgængelige uplinks",
@@ -1194,12 +1195,13 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.",
+      "testStatus": "Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.",
       "validationEvidence": [
         "En ny offlineinstalleret BBHyper-vært i QEMU på BB kørte NAT-tjenesten med ét virtuelt Ethernet-kort som uplink. Et separat Linux-netværksnamespace på gæsteswitchen fik IPv4 via DHCP, slog et offentligt navn op og hentede indhold over certifikatverificeret HTTPS. Værtens standardrute og NAT-gruppens generation blev bevaret efter genstart af tjenesten.",
         "På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.",
         "På gamer-pc’en kørte dev.151 en Linux-gæst med QMP-bekræftet KVM-acceleration i et disponibelt Linux-netværksnamespace med Open vSwitch og ét uplink. Gæsten på NAT-portgruppen fik IPv4, gateway og DNS gennem DHCP og hentede indhold fra Debian over certifikatverificeret HTTPS. Gæsten på et andet VLAN fik ingen lease fra NAT. Efter genstart af gatewaytjenesten fungerede HTTPS igen, og standardrute og TCP-lyttere var uændrede.",
-        "På en opgraderet dev.154-testvært aktiverede BBHypers compute-kommando internetdeling efter installation af Debians slirp4netns. Værten rapporterede NAT-portgruppen i management-inventaret. En isoleret klient fik IPv4, gateway og DNS via DHCP, hentede en side med certifikatverificeret HTTPS og efterlod værtens standardrute uændret."
+        "På en opgraderet dev.154-testvært aktiverede BBHypers compute-kommando internetdeling efter installation af Debians slirp4netns. Værten rapporterede NAT-portgruppen i management-inventaret. En isoleret klient fik IPv4, gateway og DNS via DHCP, hentede en side med certifikatverificeret HTTPS og efterlod værtens standardrute uændret.",
+        "En isoleret klient på gæsteswitchen fik 192.0.2.15/24 fra den eksterne QEMU-test-router og pingede 192.0.2.2 gennem den utaggede uplink på gamer-pc’en. Chrome med simuleret API verificerede standardvalget, dansk og engelsk samt manuelle valg af NAT og frakobling."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk",

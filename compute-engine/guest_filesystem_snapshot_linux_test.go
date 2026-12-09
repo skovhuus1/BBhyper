@@ -266,7 +266,7 @@ func verifyFixtureSnapshotConversions(t *testing.T, ctx context.Context, vm Defi
 		t.Fatal(err)
 	}
 	defer export.Close()
-	size, err := exportSystemDisk(ctx, vm, file, export)
+	size, err := exportSystemDisk(ctx, vm, source, export)
 	if err != nil || size != vm.SystemDiskBytes() {
 		t.Fatalf("managed VMDK export: %d, %v", size, err)
 	}

@@ -81,7 +81,7 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 		return VMExport{}, err
 	}
 	defer disk.Close()
-	capacity, err := exportSystemDisk(ctx, vm, source.file, disk)
+	capacity, err := exportSystemDisk(ctx, vm, source, disk)
 	if err != nil {
 		return VMExport{}, err
 	}
@@ -174,31 +174,38 @@ func newUnpublishedFile(directory *os.File, name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), name), nil
 }
 
-func exportSystemDisk(ctx context.Context, vm Definition, source, destination *os.File) (uint64, error) {
-	files := []*os.File{source, destination}
+func exportSystemDisk(ctx context.Context, vm Definition, source openDiskImport, destination *os.File) (uint64, error) {
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(source)}
+	if sandbox.credential != nil {
+		// qemu-img reopens its descriptors as the source owner. The VMDK inode has no directory entry.
+		if err := destination.Chown(int(sandbox.credential.Uid), int(sandbox.credential.Gid)); err != nil {
+			return 0, err
+		}
+	}
+	files := []*os.File{source.file, destination}
 	format := "qcow2"
 	if vm.ZFSVolume.Valid() {
 		format = "raw"
 	}
-	input, err := inspectConversionDisk(ctx, files, format, importSource, importSource, format == "qcow2")
+	input, err := sandbox.inspectDisk(ctx, files, format, importSource, importSource, format == "qcow2")
 	if err != nil {
 		return 0, err
 	}
 	if input.VirtualSize != vm.SystemDiskBytes() {
 		return 0, errors.New("system disk capacity differs from the VM definition")
 	}
-	if _, err := runDiskImport(ctx, files, "convert", "-f", format, "-O", "vmdk",
+	if _, err := sandbox.image(ctx, files, "convert", "-f", format, "-O", "vmdk",
 		"-o", "subformat=streamOptimized", "-c", importSource, importTarget); err != nil {
 		return 0, err
 	}
-	output, err := inspectImportDisk(ctx, files, "vmdk", importTarget, importTarget)
+	output, err := sandbox.inspectDisk(ctx, files, "vmdk", importTarget, importTarget, false)
 	if err != nil {
 		return 0, err
 	}
 	if output.VirtualSize != input.VirtualSize {
 		return 0, errors.New("exported disk capacity differs from the source disk")
 	}
-	if _, err := runDiskImport(ctx, files, "compare", "-f", format, "-F", "vmdk", importSource, importTarget); err != nil {
+	if _, err := sandbox.image(ctx, files, "compare", "-f", format, "-F", "vmdk", importSource, importTarget); err != nil {
 		return 0, err
 	}
 	return output.VirtualSize, nil

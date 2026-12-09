@@ -291,6 +291,13 @@ func runDiskImport(ctx context.Context, files []*os.File, arguments ...string) (
 	return (diskToolSandbox{}).image(ctx, files, arguments...)
 }
 
+func diskOwnerCredential(disk openDiskImport) *syscall.Credential {
+	if disk.info.Uid == 0 && disk.info.Gid == 0 {
+		return nil
+	}
+	return &syscall.Credential{Uid: disk.info.Uid, Gid: disk.info.Gid}
+}
+
 const diskToolSocketDirectory = "/run/bbh-disk-tool"
 
 type diskToolSandbox struct {

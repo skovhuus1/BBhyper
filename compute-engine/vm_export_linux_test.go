@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"virtualization-platform/network-engine"
 )
 
@@ -54,6 +55,14 @@ func TestNativeVMExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A guest launched with systemd DynamicUser owns its previously imported disk.
+	const guestUID = 64612
+	const guestGID = 64612
+	for _, path := range []string{state, source, filepath.Join(state, importReceipt)} {
+		if err := os.Chown(path, guestUID, guestGID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	archive := filepath.Join(media, "export.ova")
 	bundle, err := exportLocalVM(t.Context(), vm.ID, archive, definitions, storage, groups)
 	if err != nil {
@@ -62,6 +71,10 @@ func TestNativeVMExport(t *testing.T) {
 	after, err := os.ReadFile(source)
 	if err != nil || !bytes.Equal(original, after) {
 		t.Fatalf("the export changed the source image: %v", err)
+	}
+	var diskOwner unix.Stat_t
+	if err := unix.Stat(source, &diskOwner); err != nil || diskOwner.Uid != guestUID || diskOwner.Gid != guestGID || diskOwner.Mode&0777 != 0600 {
+		t.Fatalf("the export changed source disk permissions: %+v, %v", diskOwner, err)
 	}
 	current, err := Load(definitions, vm.ID)
 	if err != nil || current != vm {

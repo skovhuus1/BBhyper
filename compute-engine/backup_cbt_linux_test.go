@@ -107,7 +107,7 @@ func TestNativeBackupBitmapView(t *testing.T) {
 	}
 	defer file.Close()
 	disk := diskConverterInput(file, stat)
-	sandbox := diskToolSandbox{credential: backupDiskOwner(disk)}
+	sandbox := diskToolSandbox{credential: diskOwnerCredential(disk)}
 	if _, err := sandbox.image(ctx, []*os.File{file}, "bitmap", "--add", "--enable",
 		"-g", "65536", "-f", "qcow2", importSource, marker); err != nil {
 		t.Fatalf("create bitmap as VM disk owner: %v", err)

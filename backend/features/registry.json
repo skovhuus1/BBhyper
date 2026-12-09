@@ -293,7 +293,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM, én selvstændig systemdisk og højst ét netværkskort. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. Flere diske, snapshotkæder og direkte kilde-API’er afventer.",
+      "testStatus": "VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. Flere diske, snapshotkæder og direkte kilde-API’er afventer.",
       "validationEvidence": [
         "Værtskonsollen konverterede RAW, QCOW2, VHD, VHDX, VMDK monolithicSparse og VMDK streamOptimized til QCOW2 på Debian 13. QEMU sammenlignede diskindholdet, og kildefilernes SHA-256 var uændret. Disk med backing-fil, snapshot eller forkert format samt et eksisterende destinationsnavn blev afvist.",
         "QEMU med TCG startede en VMDK-import via SATA og modtog bootmarkøren. Gæsten kørte videre mens systemdisken blev udvidet fra 12 MiB til 1 GiB. Efter en simuleret afbrydelse blev den samme disk registreret uden adgang til kilden. En separat prøve med systemd DynamicUser læste det importerede image fra VM’ens private StateDirectory.",
@@ -303,7 +303,8 @@
         "Chrome forhåndsviste OVA med foreslået navn, CPU, RAM, UEFI, Secure Boot og kildens netværksnavn. Manuelle ændringer blev bevaret efter ny kontrol, og resultatet blev hentet efter en genstart af jobarbejderen.",
         "En disponibel Debian 13-node importerede et eksisterende eksportjob via mTLS og systemd. QEMU sammenlignede den nye disk med kilden. PGlite-prøven af jobkøen afviste en anden organisation eller vært, manglende eksportrettighed, uoverensstemmende kvittering og en ældre værtskapabilitet.",
         "Debian 13 importerede en Zstandard-komprimeret XVA-testgæst gennem systemd. QEMU matchede hele disken og modtog bootmarkøren via serieporten. En ændret kildefil blev afvist, og den færdige opgave kunne genafsendes. En forhåndsvisning læste desuden metadata fra Vates’ offentlige XOA-arkiv.",
-        "To mTLS-agenter på en disponibel Debian 13-node genoptog en OVA-overførsel efter genstart af modtagerserveren. Modtageren afviste den ufuldstændige blok, og SHA-256-kontrollen afviste ændrede arkivdata. Med kildeserveren frakoblet importerede systemd det færdige arkiv, QEMU matchede destinationsdisken, og agenten ryddede den midlertidige kopi. Managements range-test afviste forkert byteinterval."
+        "To mTLS-agenter på en disponibel Debian 13-node genoptog en OVA-overførsel efter genstart af modtagerserveren. Modtageren afviste den ufuldstændige blok, og SHA-256-kontrollen afviste ændrede arkivdata. Med kildeserveren frakoblet importerede systemd det færdige arkiv, QEMU matchede destinationsdisken, og agenten ryddede den midlertidige kopi. Managements range-test afviste forkert byteinterval.",
+        "Chromium på gamer-pc’en foreslog CPU-valget fra BBHypers OVA på dansk desktop. På engelsk mobil blokerede guiden afsendelse til en vært uden CPU-kapabiliteten og sendte først importen, da operatøren fjernede markeringen. Browserprøverne brugte simuleret API. En separat mTLS-prøve sendte det valgte CPU-valg uden det ekstra forhåndsvisningsfelt til agenten."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev",
@@ -339,7 +340,8 @@
         "Chrome genkendte en eksports VirtIO-controller og bevarede et manuelt SATA-valg ved ny kontrol og afsendelse af importjobbet.",
         "Agenten kørte eksporten i en rigtig systemd-tjeneste på Debian 13, hentede det verificerede arkiv over mTLS og læste et byteinterval. En mistet kvittering blev genskabt fra samme arkiv, og en forældet VM-revision blev afvist.",
         "Chrome køsatte eksport i inventaret, blokerede en samtidig VM-start, genoptog status efter genstart af jobarbejderen og hentede den færdige fil fra en testagent over mTLS. SHA-256, byteinterval og HEAD blev verificeret, og en læser uden eksportrettighed fik afslag.",
-        "TestNativeVMExport på gamer-pc’en eksporterede og importerede to ekstra netkort med deres pladser og modeller. Den ene fik en ny portgruppe, den anden forblev frakoblet. Prøven afviste uoverensstemmende eksportmetadata og sammenlignede den importerede disks indhold med kilden."
+        "TestNativeVMExport på gamer-pc’en eksporterede og importerede to ekstra netkort med deres pladser og modeller. Den ene fik en ny portgruppe, den anden forblev frakoblet. Prøven afviste uoverensstemmende eksportmetadata og sammenlignede den importerede disks indhold med kilden.",
+        "TestNativeVMExport på Debian 13 på gamer-pc’en eksporterede og genimporterede CPU-valget med SSE4.2 og POPCNT. QEMU sammenlignede hele disken og modtog testgæstens bootmarkør via serieporten. En separat OVF-prøve læste både ældre arkiver uden feltet og arkiver med eksplicit false og afviste en ugyldig værdi."
       ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU-diskformat og kompatibel eksportdestination",

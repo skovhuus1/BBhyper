@@ -83,6 +83,8 @@ func (c *Client) ImportVM(ctx context.Context, agentID, id string, spec compute.
 	if !spec.Valid(id) {
 		return compute.VMImportStatus{}, VMError{"invalid_vm_import"}
 	}
+	// The destination only needs the selected CPU profile. An older agent rejects new preview fields.
+	spec.Source.Suggested.ModernCPU = false
 	var result compute.VMImportStatus
 	if err := c.jsonOperation(ctx, agentID, "/v1/disk-imports/"+id, spec, &result); err != nil {
 		return result, err

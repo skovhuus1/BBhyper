@@ -18,6 +18,9 @@ func ImportLocalVM(ctx context.Context, vm Definition, source, format string) (D
 	if os.Geteuid() != 0 {
 		return Definition{}, errors.New("import a VM from the root console on the destination host")
 	}
+	if vm.ModernCPU && !VMModernCPUAvailable() {
+		return Definition{}, ErrModernCPUUnavailable
+	}
 	if vm.NetworkVLAN != 0 {
 		group, err := network.Group(network.GroupsDir, vm.NetworkVLAN)
 		if err != nil {

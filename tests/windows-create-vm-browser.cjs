@@ -9,14 +9,18 @@ const dist = resolve(process.argv[2] ?? "frontend/dist");
 const microsoftMedia = "26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso";
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
-async function check(browser, origin, language, width, supported, media, importing = false, importModernCPU = false) {
+async function check(browser, origin, language, width, supported, media, { format, importModernCPU = false } = {}) {
   const t = (da, en) => language === "da" ? da : en;
-  const diskSource = { name: "WindowsServer2025.qcow2", revision: "a".repeat(64), virtualBytes: 64 * 1024 ** 3 };
+  const importing = Boolean(format);
+  const ova = format === "ova";
+  const diskSource = { name: "WindowsServer2025." + (format ?? "qcow2"), revision: "a".repeat(64), virtualBytes: 64 * 1024 ** 3,
+    ...(ova ? { suggested: { diskBus: "sata", modernCPU: true, manifest: true } } : {}) };
   const submitPath = importing ? "/disk-imports" : "/vms";
   const host = { id: "host", name: "Lab host", status: "reachable", datacenterId: "lab", datacenter: "Lab",
     capabilities: { vmCreate: true, isoMedia: [media], qemu: { available: true }, kvmDevice: true,
       ...(supported ? { vmCreateSATA: true, vmModernCPU: true } : {}),
       ...(importing ? { vmDiskImport: true } : {}),
+      ...(ova ? { vmPackageImport: true } : {}),
       ...(importModernCPU ? { vmImportModernCPU: true } : {}) } };
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   let created;
@@ -66,7 +70,8 @@ async function check(browser, origin, language, width, supported, media, importi
     if (importing) {
       await steps.getByRole("button", { name: t("Lager", "Storage") }).click();
       await wizard.getByRole("combobox", { name: t("Systemdisk", "System disk"), exact: true }).selectOption("import");
-      await wizard.getByLabel(t("Diskfil på værten", "Disk file on host"), { exact: true }).fill(diskSource.name);
+      const sourceLabel = ova ? t("Diskfil eller VM-eksport", "Disk file or VM export") : t("Diskfil på værten", "Disk file on host");
+      await wizard.getByLabel(sourceLabel, { exact: true }).fill(diskSource.name);
       await wizard.getByRole("button", { name: t("Kontrollér disk", "Check disk"), exact: true }).click();
       await wizard.getByText(t("Virtuel kapacitet", "Virtual capacity"), { exact: false }).waitFor();
     } else {
@@ -77,7 +82,10 @@ async function check(browser, origin, language, width, supported, media, importi
     if (importing) await wizard.getByLabel("RAM (MiB)", { exact: true }).fill("4096");
     else assert.equal(await wizard.getByLabel("RAM (MiB)", { exact: true }).inputValue(), "4096");
     const cpu = wizard.getByLabel(t("CPU til nyere Windows (SSE4.2 og POPCNT)", "CPU for recent Windows releases (SSE4.2 and POPCNT)"));
-    if (importing && importModernCPU) {
+    if (ova) {
+      assert.equal(await cpu.isChecked(), true);
+      if (!importModernCPU) await wizard.getByText("Recent Windows releases require a host that can expose SSE4.2 and POPCNT.").waitFor();
+    } else if (importing && importModernCPU) {
       assert.equal(await cpu.isChecked(), false);
       await cpu.check();
     } else if (!importing && supported) {
@@ -98,10 +106,20 @@ async function check(browser, origin, language, width, supported, media, importi
       await wizard.getByText("Update the host to select SATA for Windows Setup.").waitFor();
     }
 
-    await steps.getByRole("button", { name: t("Gennemgang", "Review") }).click();
+    const review = steps.getByRole("button", { name: t("Gennemgang", "Review") });
+    const submit = wizard.getByRole("button", { name: importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM"), exact: true });
+    await review.click();
+    if (ova && !importModernCPU) {
+      await submit.click();
+      await wizard.getByText("This host cannot expose SSE4.2 and POPCNT to the VM.", { exact: true }).waitFor();
+      assert.equal(created, undefined);
+      await steps.getByRole("button", { name: t("Beregning", "Compute") }).click();
+      await cpu.uncheck();
+      await review.click();
+    }
     await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith(submitPath)),
-      wizard.getByRole("button", { name: importing ? t("Importér VM", "Import VM") : t("Opret VM", "Create VM"), exact: true }).click(),
+      submit.click(),
     ]);
     const expectModernCPU = importing ? importModernCPU : supported;
     assert.equal(created.diskBus, supported || importing ? "sata" : undefined);
@@ -127,7 +145,8 @@ async function check(browser, origin, language, width, supported, media, importi
     assert.equal(await setting(t("Systemdiskens controller", "System disk controller")).textContent(), diskValue);
     assert.equal(await setting(t("CPU-model", "CPU model")).textContent(), cpuValue);
     assert.deepEqual(errors, []);
-    console.log(importing ? "WINDOWS_DISK_IMPORT_CPU_OK" : "WINDOWS_WIZARD_SATA_AND_CPU_OK", language, width, expectModernCPU);
+    const marker = ova ? "WINDOWS_OVA_CPU_OK" : importing ? "WINDOWS_DISK_IMPORT_CPU_OK" : "WINDOWS_WIZARD_SATA_AND_CPU_OK";
+    console.log(marker, language, width, expectModernCPU);
   } finally {
     await context.close();
   }
@@ -145,8 +164,10 @@ async function check(browser, origin, language, width, supported, media, importi
         check(browser, origin, "da", 1440, true, microsoftMedia),
         check(browser, origin, "en", 390, true, "WindowsServer2025.iso"),
         check(browser, origin, "en", 1440, false, "Windows-Server-2025-Evaluation-en-us.iso"),
-        check(browser, origin, "da", 1440, true, microsoftMedia, true, true),
-        check(browser, origin, "en", 390, true, microsoftMedia, true),
+        check(browser, origin, "da", 1440, true, microsoftMedia, { format: "qcow2", importModernCPU: true }),
+        check(browser, origin, "en", 390, true, microsoftMedia, { format: "qcow2" }),
+        check(browser, origin, "da", 1440, true, microsoftMedia, { format: "ova", importModernCPU: true }),
+        check(browser, origin, "en", 390, true, microsoftMedia, { format: "ova" }),
       ]);
     } finally {
       await browser.close();

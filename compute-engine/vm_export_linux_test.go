@@ -43,7 +43,7 @@ func TestNativeVMExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	vm := Definition{Version: Version, ID: NewID(), Name: "Server & <Lab>", VCPUs: 2,
-		MemoryMiB: 384, DiskBus: DiskBusVirtIO, NetworkVLAN: port.VLAN}
+		MemoryMiB: 384, DiskBus: DiskBusVirtIO, NetworkVLAN: port.VLAN, ModernCPU: VMModernCPUAvailable()}
 	vm, err = importLocalVM(t.Context(), vm, raw, "raw", definitions, storage, groups)
 	if err != nil {
 		t.Fatal(err)
@@ -86,15 +86,19 @@ func TestNativeVMExport(t *testing.T) {
 	}
 	metadata := preview.Suggested
 	if metadata.Name != vm.Name || metadata.VCPUs != vm.VCPUs || metadata.MemoryMiB != vm.MemoryMiB ||
-		metadata.DiskBus != vm.DiskBus || metadata.SourceNetwork != port.Name || !metadata.Manifest {
+		metadata.DiskBus != vm.DiskBus || metadata.ModernCPU != vm.ModernCPU ||
+		metadata.SourceNetwork != port.Name || !metadata.Manifest {
 		t.Fatalf("unexpected exported hardware: %+v", metadata)
 	}
 	restored, err := importLocalVM(t.Context(), Definition{
 		Version: Version, ID: NewID(), Name: metadata.Name, VCPUs: metadata.VCPUs, MemoryMiB: metadata.MemoryMiB,
-		DiskBus: metadata.DiskBus, GuestFirmware: metadata.GuestFirmware,
+		DiskBus: metadata.DiskBus, ModernCPU: metadata.ModernCPU, GuestFirmware: metadata.GuestFirmware,
 	}, archive, "ova", definitions, storage, groups)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if restored.ModernCPU != vm.ModernCPU {
+		t.Fatalf("restored CPU profile differs: %+v", restored)
 	}
 	destination := filepath.Join(storage, "private", "bbhyper-guest-"+restored.ID)
 	if output, err := exec.CommandContext(t.Context(), imageTool, "compare", "-f", "raw", "-F", "qcow2",

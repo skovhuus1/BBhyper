@@ -65,6 +65,7 @@ type DiskImportSuggestion struct {
 	PrimaryNICModel           VMNICModel         `json:"primaryNicModel,omitempty"`
 	AdditionalNetworkAdapters OVFNetworkAdapters `json:"additionalNetworkAdapters,omitempty"`
 	DiskBus                   string             `json:"diskBus,omitempty"`
+	ModernCPU                 bool               `json:"modernCPU,omitempty"`
 	Manifest                  bool               `json:"manifest,omitempty"`
 }
 
@@ -108,7 +109,8 @@ func (disk DiskImportSource) Valid() bool {
 			disk.Export == (VMImportExport{}) && disk.Suggested == (DiskImportSuggestion{})
 	}
 	return disk.Export.MatchesName(disk.Name) && ValidMediaDigest(disk.Revision) && image.validBytes() && disk.Suggested.valid() &&
-		((format == "ova" || format == "ovf") || (disk.Suggested.PrimaryNICModel == "" && disk.Suggested.AdditionalNetworkAdapters == "")) &&
+		((format == "ova" || format == "ovf") ||
+			(disk.Suggested.PrimaryNICModel == "" && disk.Suggested.AdditionalNetworkAdapters == "" && !disk.Suggested.ModernCPU)) &&
 		(packagedImport(format) || disk.Suggested == (DiskImportSuggestion{}))
 }
 

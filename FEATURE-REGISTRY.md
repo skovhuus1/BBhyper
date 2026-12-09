@@ -758,7 +758,7 @@ BGP og WireGuard mellem lokationer.
 Kopiér virtuel netværkstrafik til autoriseret analyse.
 
 - Implementering — In development
-- Test — Netværksadministratorer kan se, forhåndsvise, starte og stoppe portspejling mellem aktive VM-netkort på samme vært fra webpanelet. Start og stop registreres i auditloggen. Den samlede ISO-prøve af management og audit afventer.
+- Test — Netværksadministratorer kan se, forhåndsvise, starte og stoppe portspejling mellem aktive VM-netkort på samme vært fra webpanelet. Start og stop over HTTPS og registrering i PostgreSQL er verificeret på en disponibel installeret vært. Den komplette ISO-installation med portspejling afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, compatible-switch-or-host
 - Kompatibilitet — Understøttet portmirroring og særskilt autoriseret analyseport
 - Rolle — Network Administrator
@@ -766,6 +766,7 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 - Verifikationsbevis — På gamer-pc’en kørte TestNativeGuestPortMirror på en isoleret BBHyper-vært med rigtig Linux-kerne og Open vSwitch. Seks TAP-porte viste ind- og udgående kopier på analyseporten, almindelig levering til den oprindelige modtager, isolation fra et andet VLAN og afvisning af trafik sendt fra analyseporten. Samme prøve bekræftede, at stop fjernede kopier fra eksisterende dataplaneflows, og at frakobling af kilden fjernede spejlingen.
 - Verifikationsbevis — Chrome med simuleret management-API afprøvede dansk ved 1440 px og engelsk ved 390 px. Fanen var skjult uden tilladelse. En netværksadministrator valgte to forskellige VM’er, godkendte de viste porte og stoppede spejlingen fra listen.
 - Verifikationsbevis — Go-prøven af forhåndsvisning afviste genbrug fra en anden bruger, organisation eller vært samt et ændret netkort og et udløbet godkendelsestoken.
+- Verifikationsbevis — På gamer-pc’en brugte en netværksadministrator HTTPS til at forhåndsvise to kørende VM-netkort, godkende, genafspille og stoppe spejlingen på en disponibel installeret KVM-vært. Open vSwitch viste den valgte VLAN-konfiguration. En manipuleret plan og replay efter stop blev afvist, og PostgreSQL indeholdt start, stop og afvisning for den samme handling.
 
 **Acceptkriterier**
 

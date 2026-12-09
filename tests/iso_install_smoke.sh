@@ -389,6 +389,7 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
         grep -F 'BBHYPER_INSTALLED_GUEST_INTERNET_READY' "$work/installed.log"
         grep -F 'BBHYPER_GUEST_UPLINK_RESTORED_ON_AGENT_START' "$work/installed.log"
         grep -F 'BBHYPER_GUEST_UPLINK_API_OK' "$work/installed.log"
+        grep -F 'BBHYPER_GUEST_LAN_ROUTER_DHCP_OK' "$work/installed.log"
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"

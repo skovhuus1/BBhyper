@@ -1012,11 +1012,21 @@ if [[ $start == true ]]; then
         "$analyzer_vm" > "$temp/mirror-vm"
     create "$temp/mirror-vm" > "$temp/mirror-vm-accepted"
     wait_job "$analyzer_vm" "$temp/mirror-vm-job"
-    for ((waited=0; waited<25; waited++)); do
+    for ((waited=0; waited<45; waited++)); do
         request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/mirror-inventory"
-        if grep -Fq "\"externalId\":\"$analyzer_vm\"" "$temp/mirror-inventory"; then break; fi
+        if python3 - "$temp/mirror-inventory" "$catalog_vm" "$analyzer_vm" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    live = {row["externalId"] for row in json.load(source)["resources"]
+            if row["kind"] == "vm" and row["status"] == "running" and not row.get("stale")}
+sys.exit(not set(sys.argv[2:]).issubset(live))
+PY
+        then break; fi
         sleep 1
     done
+    test "$waited" -lt 45
     mirror_request=$(printf '{"id":"%s","sourceVM":"%s","sourceSlot":0,"analyzerVM":"%s","analyzerSlot":0}' \
         "$mirror_id" "$catalog_vm" "$analyzer_vm")
     network_request --data-binary "$mirror_request" "$mirrors_url/preview" > "$temp/mirror-plan"

@@ -358,12 +358,16 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 				dataDisks = append(dataDisks, VMDataDiskResource{VMDataDisk: disk, Attached: state.AttachedDataDisks[slot]})
 			}
 		}
+		diskBus := machine.DiskBus
+		if diskBus == "" {
+			diskBus = compute.DiskBusVirtIO
+		}
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
 			MemoryBalloon: machine.MemoryBalloon, MemoryActualBytes: state.MemoryActualBytes,
 			MemoryHotplug: machine.MemoryHotplug, InstalledMemoryMiB: state.InstalledMemoryMiB,
-			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard,
+			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard, SystemDiskBus: diskBus,
 			DataDisks: dataDisks, DataDiskController: machine.DataDiskController, Clustered: machine.Clustered(),
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
 			StoragePolicy:         machine.StoragePolicy,
@@ -386,6 +390,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			GuestFirmware:             machine.GuestFirmware,
 			GuestAgentEnabled:         machine.GuestAgentEnabled,
 			NestedVirtualization:      machine.NestedVirtualization,
+			ModernCPU:                 new(machine.ModernCPU),
 			BootOrder:                 machine.BootOrder,
 			Protection:                machine.Protection,
 			CPUTopology:               machine.CPUTopology,

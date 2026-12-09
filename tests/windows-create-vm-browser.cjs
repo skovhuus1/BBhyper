@@ -22,7 +22,13 @@ async function check(browser, origin, language, width, supported) {
       const { pathname } = new URL(route.request().url());
       if (pathname === "/api/v1/session") return route.fulfill({ json: { csrfToken: "fixture",
         user: { id: "fixture", username: "fixture", permissions: ["inventory.read", "vms.create", "tasks.read"] } } });
-      if (pathname === "/api/v1/inventory") return route.fulfill({ json: { hosts: [host], resources: [] } });
+      if (pathname === "/api/v1/inventory") {
+        const resources = created ? [{
+          id: created.id, externalId: created.id, hostId: host.id, kind: "vm", name: created.name, status: "stopped",
+          ...(supported ? { systemDiskBus: created.diskBus, modernCPU: created.modernCPU } : {}),
+        }] : [];
+        return route.fulfill({ json: { hosts: [host], resources } });
+      }
       if (pathname === "/api/v1/hosts/host/vms") {
         assert.equal(route.request().method(), "POST");
         assert.equal(route.request().headers()["x-csrf-token"], "fixture");
@@ -30,6 +36,10 @@ async function check(browser, origin, language, width, supported) {
         return route.fulfill({ status: 202, json: { id: created.id } });
       }
       if (pathname === "/api/v1/jobs") return route.fulfill({ json: [] });
+      if (created && pathname === "/api/v1/jobs/" + created.id) return route.fulfill({ json: {
+        id: created.id, hostId: host.id, kind: "vm.create", status: "completed", createdAt: new Date().toISOString(),
+        request: created, result: { id: created.id, state: "stopped" }, events: [],
+      } });
       if (pathname.startsWith("/api/")) return route.fulfill({ json: {} });
       const asset = resolve(dist, pathname === "/" ? "index.html" : pathname.slice(1));
       if (!asset.startsWith(dist + sep)) return route.fulfill({ status: 404 });
@@ -74,6 +84,19 @@ async function check(browser, origin, language, width, supported) {
     assert.equal(created.modernCPU, supported ? true : undefined);
     assert.equal(created.diskGiB, 64);
     assert.equal(created.iso, media);
+
+    await page.reload();
+    await page.getByRole("button", { name: created.name, exact: true }).first().click();
+    const vm = page.getByRole("dialog", { name: created.name });
+    await vm.getByRole("tab", { name: t("Indstillinger", "Settings"), exact: true }).click();
+    const hardware = vm.locator(".vm-settings-section").filter({ has: page.getByRole("heading", {
+      name: t("Virtualisering og firmware", "Virtualization and firmware"), exact: true,
+    }) });
+    const setting = label => hardware.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
+    const diskValue = supported ? "SATA" : t("Ukendt", "Unknown");
+    const cpuValue = supported ? t("Windows-kompatibel (SSE4.2 og POPCNT)", "Windows-compatible (SSE4.2 and POPCNT)") : t("Ukendt", "Unknown");
+    assert.equal(await setting(t("Systemdiskens controller", "System disk controller")).textContent(), diskValue);
+    assert.equal(await setting(t("CPU-model", "CPU model")).textContent(), cpuValue);
     assert.deepEqual(errors, []);
     console.log("WINDOWS_WIZARD_SATA_AND_CPU_OK", language, width, supported);
   } finally {

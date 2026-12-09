@@ -163,6 +163,7 @@ type Resource struct {
 	DataDiskController        bool                       `json:"dataDiskController,omitempty"`
 	Clustered                 bool                       `json:"clustered,omitempty"`
 	SystemDiskDiscard         *bool                      `json:"systemDiskDiscard,omitempty"`
+	SystemDiskBus             string                     `json:"systemDiskBus,omitempty"`
 	ISO                       string                     `json:"iso,omitempty"`
 	ExternalISO               compute.ExternalISO        `json:"externalISO,omitzero"`
 	ISOSHA256                 string                     `json:"isoSha256,omitempty"`
@@ -180,6 +181,7 @@ type Resource struct {
 	GuestPolicyActive         *bool                      `json:"guestPolicyActive,omitempty"`
 	NICModel                  compute.VMNICModel         `json:"nicModel,omitempty"`
 	NestedVirtualization      bool                       `json:"nestedVirtualization,omitempty"`
+	ModernCPU                 *bool                      `json:"modernCPU,omitempty"`
 	NetworkLinkUp             *bool                      `json:"networkLinkUp,omitempty"`
 	Paused                    bool                       `json:"paused,omitempty"`
 	ConfigurationRevision     string                     `json:"configurationRevision,omitempty"`
@@ -498,6 +500,12 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if !r.BootOrder.Valid() || ((r.BootOrder != "" || r.NestedVirtualization) && r.Kind != "vm") {
+			return ErrProtocol
+		}
+		if r.SystemDiskBus != "" && (r.Kind != "vm" || (r.SystemDiskBus != compute.DiskBusVirtIO && r.SystemDiskBus != compute.DiskBusSATA)) {
+			return ErrProtocol
+		}
+		if r.ModernCPU != nil && r.Kind != "vm" {
 			return ErrProtocol
 		}
 		if r.MemoryBalloon != (compute.MemoryBalloon{}) || r.MemoryActualBytes != 0 {

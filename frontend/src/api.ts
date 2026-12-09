@@ -308,6 +308,8 @@ export interface Resource {
   cpuHotplugCapacity?: number;
   actualVcpus?: number;
   nestedVirtualization?: boolean;
+  modernCPU?: boolean;
+  systemDiskBus?: "sata" | "virtio";
   diskLimits?: DiskLimits;
   containerManaged?: boolean;
   containerPrivileged?: boolean;

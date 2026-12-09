@@ -33,6 +33,9 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
   const memoryTarget = balloon?.targetMiB ?? (vm.totalMemory ?? 0) / 2 ** 20;
   const memoryActual = vm.stale ? undefined : vm.memoryActualBytes;
   const ram = (mib: number) => mib.toLocaleString(t("da-DK", "en-GB"), { maximumFractionDigits: 1 }) + " MiB";
+  const cpuModel = vm.nestedVirtualization ? t("Værtens CPU", "Host CPU") :
+    vm.modernCPU === true ? t("Windows-kompatibel (SSE4.2 og POPCNT)", "Windows-compatible (SSE4.2 and POPCNT)") :
+    vm.modernCPU === false ? t("Standard", "Default") : unknown;
   return <div className="vm-settings-sections">
     <section className="vm-settings-section">
       <header><h4>{t("Opstartsorden", "Boot order")}</h4>
@@ -59,6 +62,9 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
     </section>}
     <SettingsGroup title={t("Virtualisering og firmware", "Virtualization and firmware")} facts={[
       [t("Virtualiseringsmotor", "Virtualization engine"), host?.capabilities.kvmDevice ? "QEMU / KVM" : host?.capabilities.qemu?.available ? "QEMU" : unknown],
+      [t("CPU-model", "CPU model"), cpuModel],
+      [t("Systemdiskens controller", "System disk controller"), vm.systemDiskBus === "sata" ? "SATA" :
+        vm.systemDiskBus === "virtio" ? "VirtIO" : unknown],
       [t("Opstartsfirmware", "Boot firmware"), vm.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"],
       ["Secure Boot", vm.guestFirmware?.secureBoot ? t("Aktiveret", "Enabled") : t("Deaktiveret", "Disabled")],
       [t("Virtualisering inde i VM’en", "Virtualization inside this VM"),

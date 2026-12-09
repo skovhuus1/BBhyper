@@ -3,6 +3,7 @@
 ## Under udvikling
 
 - VM-guiden kan oprette en SATA-systemdisk og give nyere Windows-udgaver adgang til SSE4.2 og POPCNT. Guiden foreslår valgene for genkendte Windows-ISO’er på kompatible værter.
+- VM-indstillinger viser den gemte systemdiskcontroller og CPU-model fra værten.
 
 ## 0.1.0-dev.152
 

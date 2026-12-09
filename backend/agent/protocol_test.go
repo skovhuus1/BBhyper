@@ -56,8 +56,14 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	poolSize := uint64(64 << 30)
 	inventory := Snapshot{
 		Protocol: ProtocolVersion, AgentID: id, Hostname: "bbhyper-test", Version: "0.1.0", Kernel: "6.12",
-		Resources: []Resource{{Kind: "host", ExternalID: id, Name: "bbhyper-test", Node: "bbhyper-test", Status: "online"}},
-		Capabilities: Capabilities{ZFS: &storage.ZFSInventory{State: "available", Pools: []storage.ZFSPool{
+		Resources: []Resource{
+			{Kind: "host", ExternalID: id, Name: "bbhyper-test", Node: "bbhyper-test", Status: "online"},
+			{Kind: "vm", ExternalID: compute.NewID(), Name: "Windows guest", Node: "bbhyper-test", Status: "stopped",
+				SystemDiskBus: compute.DiskBusSATA, ModernCPU: new(true)},
+			{Kind: "vm", ExternalID: compute.NewID(), Name: "Default guest", Node: "bbhyper-test", Status: "stopped",
+				SystemDiskBus: compute.DiskBusVirtIO, ModernCPU: new(false)},
+		},
+		Capabilities: Capabilities{QEMU: Runtime{Available: true}, ZFS: &storage.ZFSInventory{State: "available", Pools: []storage.ZFSPool{
 			{Name: "CI pool", GUID: poolGUID, Health: "DEGRADED", SizeBytes: &poolSize},
 		}}},
 		UpdateInstall: &update.NodeInstallReceipt{PlanID: strings.Repeat("a", 64), ManifestID: strings.Repeat("b", 64),

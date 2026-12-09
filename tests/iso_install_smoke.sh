@@ -13,6 +13,7 @@ if [[ ${BBHYPER_TEST_QUORUM_ROLE:-0} == 1 ]]; then
     test -z "$node_role"
     node_role=quorum
 fi
+lxc=${BBHYPER_TEST_INSTALLED_LXC:-0}
 cache_probe=${2:-}
 console_probe=${3:-}
 graphical_guest=${4:-}
@@ -86,6 +87,12 @@ if [[ -n $node_role ]]; then
 else
     install -m 0755 "$tests/installed-management-recovery.sh" "$work/overlay/bbh-ci-management-recovery"
     overlay+=(bbh-ci-management-recovery)
+fi
+if [[ $lxc == 1 ]]; then
+    test -z "$node_role"
+    install -m 0755 "$tests/installed-lxc.sh" "$work/overlay/bbh-ci-lxc"
+    install -m 0755 /usr/bin/busybox "$work/overlay/bbh-ci-lxc-busybox"
+    overlay+=(bbh-ci-lxc bbh-ci-lxc-busybox)
 fi
 if [[ $node_role == backup ]]; then
     install -m 0755 "$tests/installed-backup-receiver.sh" "$work/overlay/bbh-ci-backup-receiver"
@@ -351,6 +358,9 @@ for ((waited=0; waited<installed_timeout; waited+=2)); do
             grep -F 'BBHYPER_INSTALLED_OFFSITE_DISK_RESTORE_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_OFFSITE_FILE_RECOVERY_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_OFFSITE_VM_RESTORE_OK' "$work/installed.log"
+        fi
+        if [[ $lxc == 1 ]]; then
+            grep -F 'BBHYPER_INSTALLED_LXC_OK' "$work/installed.log"
         fi
         grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_OK' "$work/installed.log"
         grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_NODE_OK' "$work/installed.log"

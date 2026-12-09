@@ -757,12 +757,13 @@ BGP og WireGuard mellem lokationer.
 
 Kopiér virtuel netværkstrafik til autoriseret analyse.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værtens CLI kan forhåndsvise, starte og stoppe portspejling mellem to aktive VM-netkort. Webpanel, central rolle og audit afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, compatible-switch-or-host
 - Kompatibilitet — Understøttet portmirroring og særskilt autoriseret analyseport
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/40)
+- Verifikationsbevis — På gamer-pc’en kørte TestNativeGuestPortMirror på en isoleret BBHyper-vært med rigtig Linux-kerne og Open vSwitch. Seks TAP-porte viste ind- og udgående kopier på analyseporten, almindelig levering til den oprindelige modtager, isolation fra et andet VLAN og afvisning af trafik sendt fra analyseporten. Samme prøve bekræftede, at stop fjernede kopier fra eksisterende dataplaneflows, og at frakobling af kilden fjernede spejlingen.
 
 **Acceptkriterier**
 

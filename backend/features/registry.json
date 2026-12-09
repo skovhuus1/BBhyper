@@ -1289,9 +1289,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Værtens CLI kan forhåndsvise, starte og stoppe portspejling mellem to aktive VM-netkort. Webpanel, central rolle og audit afventer.",
+      "validationEvidence": [
+        "På gamer-pc’en kørte TestNativeGuestPortMirror på en isoleret BBHyper-vært med rigtig Linux-kerne og Open vSwitch. Seks TAP-porte viste ind- og udgående kopier på analyseporten, almindelig levering til den oprindelige modtager, isolation fra et andet VLAN og afvisning af trafik sendt fra analyseporten. Samme prøve bekræftede, at stop fjernede kopier fra eksisterende dataplaneflows, og at frakobling af kilden fjernede spejlingen."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet portmirroring og særskilt autoriseret analyseport",
       "acceptanceCriteria": [

@@ -10,6 +10,7 @@ COPY backup-engine ./backup-engine
 COPY host-os/*.go ./host-os/
 COPY host-os/rootfs/etc ./host-os/rootfs/etc
 COPY host-os/rootfs/usr/lib/bbhyper/bbhyper-management-gateway ./host-os/rootfs/usr/lib/bbhyper/
+COPY host-os/rootfs/usr/lib/systemd/system-generators/bbh-local-datastores ./host-os/rootfs/usr/lib/systemd/system-generators/
 COPY container-engine ./container-engine
 COPY network-engine ./network-engine
 COPY storage-engine ./storage-engine

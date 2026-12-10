@@ -1,6 +1,6 @@
 # Versionshistorik
 
-## 0.1.0-dev.160
+## 0.1.0-dev.161
 
 - **VM-lager** viser system- og datadiskens lagerplacering, værtsenhed og snapshotafhængigheder. Vælg lager til nye diske og installationsmedier. Flyt kompatible diske under drift, og udvid, frakobl eller overdrag datadiske, hvor konfigurationen understøtter det.
 - **Lager** viser, hvilke VM-diske der bruger hvert datastore, hvor meget plads de optager, og hvor meget der er tildelt. Se målinger for fysiske diske og OpenZFS, når værten rapporterer dem.

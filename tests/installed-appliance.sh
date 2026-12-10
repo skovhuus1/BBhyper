@@ -1313,8 +1313,14 @@ eject_request "$eject_api" > "$temp/eject-replay"
 grep -q "\"id\":\"$eject_job\"" "$temp/eject-replay"
 test -s "$cache/$digest.iso"
 request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/ejected-inventory"
-grep -o '{[^{}]*}' "$temp/ejected-inventory" | grep -F "\"externalId\":\"$catalog_vm\"" |
-    grep -F '"installationFinished":true' | grep -vq '"iso":'
+python3 - "$catalog_vm" "$temp/ejected-inventory" <<'PY'
+import json
+import sys
+
+with open(sys.argv[2]) as source:
+    vm, = (row for row in json.load(source)["resources"] if row["externalId"] == sys.argv[1])
+assert vm["installationFinished"] is True and "iso" not in vm, vm
+PY
 if [[ $start == true ]]; then
     test "$(systemctl show -p MainPID --value "$guest_unit")" = "$guest_pid"
     result=0

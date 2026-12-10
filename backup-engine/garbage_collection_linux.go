@@ -145,8 +145,8 @@ func (r *Repository) markPublishedChunks(ctx context.Context, marks *chunkMarks)
 		if err != nil {
 			return err
 		}
-		if point.Manifest.Version == ChunkedVersion {
-			err = point.walkDiskIndex(ctx, func(_ int64, _ int, id chunkID) error {
+		if point.Manifest.UsesChunkedStorage() {
+			err = point.walkChunkedIndexes(ctx, func(_ int64, _ int, id chunkID) error {
 				return marks.add(id)
 			})
 		}

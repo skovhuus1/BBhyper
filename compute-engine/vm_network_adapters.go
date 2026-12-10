@@ -146,6 +146,9 @@ func (d Definition) NetworkAdapters() []VMNetworkAdapter {
 
 func (d *Definition) SetAdditionalNetworkAdapters(adapters VMAdditionalNetworkAdapters) {
 	d.AdditionalNetworkAdapters = adapters
+	if d.Version == DisconnectedDataDisksVersion {
+		return
+	}
 	if adapters != "" {
 		d.Version = MultipleNetworkAdaptersVersion
 		return

@@ -32,19 +32,37 @@ type chunkID [sha256.Size]byte
 // point must come from this repository and belong to the same VM. With a base,
 // changed must be a complete set of modified byte ranges since that point.
 func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes uint64, disk io.ReaderAt, base *Point, changed []DiskRange) (File, error) {
+	entry, stored, err := s.writeChunkedDisk(ctx, vmID, DiskIndexName, virtualBytes, disk, base, changed)
+	if err == nil {
+		s.chunkBytes = stored
+	}
+	return entry, err
+}
+
+// WriteChunkedDataDisk stores a data disk independently of the system disk.
+// The base must contain an index for this exact data disk and capacity.
+func (s *Stage) WriteChunkedDataDisk(ctx context.Context, vmID, diskID string, virtualBytes uint64,
+	disk io.ReaderAt, base *Point, changed []DiskRange) (File, uint64, error) {
+	if !ValidID(diskID) || diskID == vmID || virtualBytes%(1<<30) != 0 {
+		return File{}, 0, ErrIntegrity
+	}
+	return s.writeChunkedDisk(ctx, vmID, dataDiskIndexName(diskID), virtualBytes, disk, base, changed)
+}
+
+func (s *Stage) writeChunkedDisk(ctx context.Context, vmID, name string, virtualBytes uint64, disk io.ReaderAt, base *Point, changed []DiskRange) (File, uint64, error) {
 	if s.sealed || !ValidID(vmID) || virtualBytes == 0 || virtualBytes > math.MaxInt64 || virtualBytes%512 != 0 ||
 		disk == nil || !validDiskRanges(changed, virtualBytes) {
-		return File{}, ErrIntegrity
+		return File{}, 0, ErrIntegrity
 	}
 	if base == nil && len(changed) != 0 {
-		return File{}, ErrIntegrity
+		return File{}, 0, ErrIntegrity
 	}
 	if err := s.reserveCapacity(uint64(diskIndexSize(virtualBytes))); err != nil {
-		return File{}, err
+		return File{}, 0, err
 	}
 	store, err := openChunkDirectory(s.repository.root, chunkDirectory, true)
 	if err != nil {
-		return File{}, err
+		return File{}, 0, err
 	}
 	defer store.Close()
 
@@ -52,12 +70,12 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 	var previousDigest hash.Hash
 	var previousChecksum string
 	if base != nil {
-		if base.Manifest.VMID != vmID || base.Manifest.VirtualBytes != virtualBytes || !sameChunkStore(store, base.chunks) {
-			return File{}, ErrIntegrity
+		if base.Manifest.VMID != vmID || !sameChunkStore(store, base.chunks) {
+			return File{}, 0, ErrIntegrity
 		}
-		file, entry, err := base.openDiskIndex(ctx)
+		file, entry, err := base.openDiskIndex(ctx, name, virtualBytes)
 		if err != nil {
-			return File{}, err
+			return File{}, 0, err
 		}
 		defer file.Close()
 		digest := sha256.New()
@@ -67,18 +85,18 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 	}
 	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedFastest))
 	if err != nil {
-		return File{}, err
+		return File{}, 0, err
 	}
 	defer encoder.Close()
 	decoder, err := chunkDecoder()
 	if err != nil {
-		return File{}, err
+		return File{}, 0, err
 	}
 	defer decoder.Close()
 
 	fd, err := unix.Openat(int(s.dir.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
 	if err != nil {
-		return File{}, err
+		return File{}, 0, err
 	}
 	index := os.NewFile(uintptr(fd), "unpublished backup disk index")
 	defer index.Close()
@@ -87,16 +105,16 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 	block := make([]byte, DiskChunkBytes)
 	scratch := make([]byte, DiskChunkBytes)
 	checked := make(map[chunkID]int)
-	var storedBytes uint64
+	var sourceBytes, storedBytes uint64
 	for offset := uint64(0); offset < virtualBytes; offset += DiskChunkBytes {
 		if err := ctx.Err(); err != nil {
-			return File{}, err
+			return File{}, 0, err
 		}
 		length := int(min(DiskChunkBytes, virtualBytes-offset))
 		var id chunkID
 		if previous != nil {
 			if _, err := io.ReadFull(previous, id[:]); err != nil {
-				return File{}, errors.Join(ErrIntegrity, err)
+				return File{}, 0, errors.Join(ErrIntegrity, err)
 			}
 		}
 		for len(changed) > 0 && changed[0].Offset+changed[0].Length <= offset {
@@ -106,13 +124,14 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 			data := block[:length]
 			n, err := disk.ReadAt(data, int64(offset))
 			if n != length || err != nil && !errors.Is(err, io.EOF) {
-				return File{}, errors.Join(io.ErrUnexpectedEOF, err)
+				return File{}, 0, errors.Join(io.ErrUnexpectedEOF, err)
 			}
+			sourceBytes += uint64(n)
 			id = sha256.Sum256(data)
 			if _, exists := checked[id]; !exists {
 				size, err := s.storeDiskChunk(store, decoder, id, len(data), scratch, func() []byte { return encoder.EncodeAll(data, nil) })
 				if err != nil {
-					return File{}, err
+					return File{}, 0, err
 				}
 				storedBytes += uint64(size)
 				checked[id] = length
@@ -120,32 +139,32 @@ func (s *Stage) WriteChunkedDisk(ctx context.Context, vmID string, virtualBytes 
 		} else if _, exists := checked[id]; !exists {
 			compressed, err := readStoredDiskChunk(store, id)
 			if err != nil {
-				return File{}, err
+				return File{}, 0, err
 			}
 			if _, err := decompressDiskChunk(decoder, compressed, id, length, scratch); err != nil {
-				return File{}, err
+				return File{}, 0, err
 			}
 			storedBytes += uint64(len(compressed))
 			checked[id] = length
 		}
 		if checked[id] != length {
-			return File{}, ErrIntegrity
+			return File{}, 0, ErrIntegrity
 		}
 		if _, err := output.Write(id[:]); err != nil {
-			return File{}, err
+			return File{}, 0, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return File{}, err
+		return File{}, 0, err
 	}
 	if previousDigest != nil && hex.EncodeToString(previousDigest.Sum(nil)) != previousChecksum {
-		return File{}, ErrIntegrity
+		return File{}, 0, ErrIntegrity
 	}
-	if err := publishFile(s.dir, DiskIndexName, index); err != nil {
-		return File{}, err
+	if err := publishFile(s.dir, name, index); err != nil {
+		return File{}, 0, err
 	}
-	s.chunkBytes = storedBytes
-	return File{Name: DiskIndexName, Bytes: diskIndexSize(virtualBytes), SHA256: hex.EncodeToString(digest.Sum(nil))}, nil
+	s.chunkSourceBytes += sourceBytes
+	return File{Name: name, Bytes: diskIndexSize(virtualBytes), SHA256: hex.EncodeToString(digest.Sum(nil))}, storedBytes, nil
 }
 
 func validDiskRanges(ranges []DiskRange, diskBytes uint64) bool {
@@ -246,9 +265,12 @@ func (s *Stage) storeDiskChunk(store *os.Root, decoder *zstd.Decoder, id chunkID
 		return 0, err
 	}
 	err = publishMetadata(directory, name, data)
-	if s.capacityBytes != 0 && !errors.Is(err, os.ErrExist) {
+	if (s.capacityBytes != 0 || s.repository.replica) && !errors.Is(err, os.ErrExist) {
 		// Also clean up if the link succeeded but its directory sync failed.
 		s.newChunks = append(s.newChunks, name)
+	}
+	if err == nil {
+		s.chunkWrittenBytes += uint64(len(data))
 	}
 	return len(data), err
 }
@@ -283,12 +305,13 @@ func decompressDiskChunk(decoder *zstd.Decoder, compressed []byte, id chunkID, l
 	return data, nil
 }
 
-func (p *Point) openDiskIndex(ctx context.Context) (*os.File, File, error) {
-	if p.Manifest.Version != ChunkedVersion || p.chunks == nil {
+func (p *Point) openDiskIndex(ctx context.Context, name string, virtualBytes uint64) (*os.File, File, error) {
+	indexedBytes, indexed := p.Manifest.IndexedDiskCapacity(name)
+	if !indexed || virtualBytes != indexedBytes || p.chunks == nil {
 		return nil, File{}, ErrIntegrity
 	}
 	for _, entry := range p.Manifest.Files {
-		if entry.Name == DiskIndexName && entry.Bytes == diskIndexSize(p.Manifest.VirtualBytes) {
+		if entry.Name == name && entry.Bytes == diskIndexSize(virtualBytes) {
 			file, err := p.OpenVerified(ctx, entry)
 			return file, entry, err
 		}
@@ -296,14 +319,14 @@ func (p *Point) openDiskIndex(ctx context.Context) (*os.File, File, error) {
 	return nil, File{}, ErrIntegrity
 }
 
-func (p *Point) readDiskChunks(ctx context.Context, consume func(int64, []byte) error) error {
+func (p *Point) readDiskChunks(ctx context.Context, name string, virtualBytes uint64, consume func(int64, []byte) error) error {
 	decoder, err := chunkDecoder()
 	if err != nil {
 		return err
 	}
 	defer decoder.Close()
 	block := make([]byte, DiskChunkBytes)
-	return p.walkDiskIndex(ctx, func(offset int64, length int, id chunkID) error {
+	return p.walkDiskIndex(ctx, name, virtualBytes, func(offset int64, length int, id chunkID) error {
 		data, err := loadDiskChunk(p.chunks, decoder, id, length, block)
 		if err != nil {
 			return err
@@ -312,18 +335,29 @@ func (p *Point) readDiskChunks(ctx context.Context, consume func(int64, []byte) 
 	})
 }
 
-func (p *Point) walkDiskIndex(ctx context.Context, visit func(int64, int, chunkID) error) error {
-	index, entry, err := p.openDiskIndex(ctx)
+func (p *Point) walkDiskIndex(ctx context.Context, name string, virtualBytes uint64, visit func(int64, int, chunkID) error) error {
+	index, entry, err := p.openDiskIndex(ctx, name, virtualBytes)
 	if err != nil {
 		return err
 	}
 	defer index.Close()
 	digest := sha256.New()
-	if err := walkDiskIndex(ctx, io.TeeReader(index, digest), p.Manifest.VirtualBytes, visit); err != nil {
+	if err := walkDiskIndex(ctx, io.TeeReader(index, digest), virtualBytes, visit); err != nil {
 		return err
 	}
 	if hex.EncodeToString(digest.Sum(nil)) != entry.SHA256 {
 		return ErrIntegrity
+	}
+	return nil
+}
+
+func (p *Point) walkChunkedIndexes(ctx context.Context, visit func(int64, int, chunkID) error) error {
+	for _, entry := range p.Manifest.Files {
+		if capacity, indexed := p.Manifest.IndexedDiskCapacity(entry.Name); indexed {
+			if err := p.walkDiskIndex(ctx, entry.Name, capacity, visit); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -345,7 +379,7 @@ func walkDiskIndex(ctx context.Context, references io.Reader, virtualBytes uint6
 	return nil
 }
 
-func (p *Point) transferDiskChunks(ctx context.Context, receive func(chunkID, int, []byte) error) error {
+func (p *Point) transferDiskChunks(ctx context.Context, base map[chunkID]int, receive func(chunkID, int, []byte) error) error {
 	decoder, err := chunkDecoder()
 	if err != nil {
 		return err
@@ -353,11 +387,15 @@ func (p *Point) transferDiskChunks(ctx context.Context, receive func(chunkID, in
 	defer decoder.Close()
 	buffer := make([]byte, DiskChunkBytes)
 	seen := make(map[chunkID]int)
-	return p.walkDiskIndex(ctx, func(_ int64, length int, id chunkID) error {
+	return p.walkChunkedIndexes(ctx, func(_ int64, length int, id chunkID) error {
 		if previousLength, ok := seen[id]; ok {
 			if previousLength != length {
 				return ErrIntegrity
 			}
+			return nil
+		}
+		seen[id] = length
+		if base[id] == length {
 			return nil
 		}
 		compressed, err := readStoredDiskChunk(p.chunks, id)
@@ -367,11 +405,7 @@ func (p *Point) transferDiskChunks(ctx context.Context, receive func(chunkID, in
 		if _, err := decompressDiskChunk(decoder, compressed, id, length, buffer); err != nil {
 			return err
 		}
-		if err := receive(id, length, compressed); err != nil {
-			return err
-		}
-		seen[id] = length
-		return nil
+		return receive(id, length, compressed)
 	})
 }
 
@@ -387,7 +421,7 @@ func (p *Point) copyDiskChunks(ctx context.Context, stage *Stage) error {
 	}
 	defer decoder.Close()
 	buffer := make([]byte, DiskChunkBytes)
-	return p.transferDiskChunks(ctx, func(id chunkID, length int, compressed []byte) error {
+	return p.transferDiskChunks(ctx, nil, func(id chunkID, length int, compressed []byte) error {
 		_, err := stage.storeDiskChunk(store, decoder, id, length, buffer, func() []byte { return compressed })
 		return err
 	})
@@ -397,7 +431,7 @@ func (p *Point) copyDiskChunks(ctx context.Context, stage *Stage) error {
 // prepared destination. An interrupted attempt can leave old blocks, so zero
 // chunks are written as well. The caller publishes the destination on success.
 func (p *Point) RestoreChunkedDisk(ctx context.Context, disk *os.File) error {
-	if err := p.readDiskChunks(ctx, func(offset int64, data []byte) error {
+	if err := p.readDiskChunks(ctx, DiskIndexName, p.Manifest.VirtualBytes, func(offset int64, data []byte) error {
 		_, err := disk.WriteAt(data, offset)
 		return err
 	}); err != nil {
@@ -407,7 +441,7 @@ func (p *Point) RestoreChunkedDisk(ctx context.Context, disk *os.File) error {
 		return err
 	}
 	actual := make([]byte, DiskChunkBytes)
-	return p.walkDiskIndex(ctx, func(offset int64, length int, id chunkID) error {
+	return p.walkDiskIndex(ctx, DiskIndexName, p.Manifest.VirtualBytes, func(offset int64, length int, id chunkID) error {
 		if _, err := disk.ReadAt(actual[:length], offset); err != nil {
 			return err
 		}
@@ -422,6 +456,15 @@ func (p *Point) RestoreChunkedDisk(ctx context.Context, disk *os.File) error {
 // unnamed file on the chosen filesystem. The caller owns the returned
 // read-only descriptor.
 func (p *Point) MaterializeChunkedDisk(ctx context.Context, directory string) (*os.File, error) {
+	return p.MaterializeDiskIndex(ctx, DiskIndexName, directory)
+}
+
+// MaterializeDiskIndex reconstructs the named, manifest-bound disk as sparse raw bytes.
+func (p *Point) MaterializeDiskIndex(ctx context.Context, name, directory string) (*os.File, error) {
+	capacity, indexed := p.Manifest.IndexedDiskCapacity(name)
+	if !indexed {
+		return nil, ErrIntegrity
+	}
 	fd, err := unix.Open(directory, unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("create temporary recovery disk: %w", err)
@@ -429,7 +472,7 @@ func (p *Point) MaterializeChunkedDisk(ctx context.Context, directory string) (*
 	disk := os.NewFile(uintptr(fd), "temporary recovery disk")
 	defer disk.Close()
 	zero := make([]byte, DiskChunkBytes)
-	if err := p.readDiskChunks(ctx, func(offset int64, data []byte) error {
+	if err := p.readDiskChunks(ctx, name, capacity, func(offset int64, data []byte) error {
 		if bytes.Equal(data, zero[:len(data)]) {
 			return nil
 		}
@@ -438,7 +481,7 @@ func (p *Point) MaterializeChunkedDisk(ctx context.Context, directory string) (*
 	}); err != nil {
 		return nil, err
 	}
-	if err := disk.Truncate(int64(p.Manifest.VirtualBytes)); err != nil {
+	if err := disk.Truncate(int64(capacity)); err != nil {
 		return nil, err
 	}
 	return os.Open(fmt.Sprintf("/proc/self/fd/%d", fd))

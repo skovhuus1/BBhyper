@@ -130,7 +130,7 @@ func parseVMRecoveryVolumes(output string, pools map[string]recoveryPool) ([]Rec
 		}
 		size, err := strconv.ParseUint(fields[2], 10, 64)
 		allocated, allocationErr := strconv.ParseUint(fields[3], 10, 64)
-		if err != nil || allocationErr != nil || !validVMVolumeSize(size) ||
+		if err != nil || allocationErr != nil || !ValidVMVolumeSize(size) ||
 			(fields[4] != "on" && fields[4] != "off") {
 			return nil, errZFSOutput
 		}

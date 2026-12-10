@@ -5,20 +5,23 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 
 	"virtualization-platform/compute-engine"
 )
 
 func TestVMBackupTrackingRequiresIdentity(t *testing.T) {
-	host, vm := compute.NewID(), compute.NewID()
+	host, vm, disk := compute.NewID(), compute.NewID(), compute.NewID()
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{25}, 32))
 	handler, err := Handler(token, host, nil, nil, nil, nil, nil, nil, nil, nil,
 		NativeOperations{VMBackupTracking: func(_ context.Context, id string, _ struct{}) (compute.BackupTrackingReport, error) {
 			if id != vm {
 				return compute.BackupTrackingReport{}, VMError{"vm_not_found"}
 			}
-			return compute.BackupTrackingReport{VMID: vm, State: compute.BackupTrackingActive}, nil
+			return compute.BackupTrackingReport{VMID: vm, State: compute.BackupTrackingActive,
+				ConfigurationRevision: strings.Repeat("a", 64),
+				DataDisks:             []compute.DataDiskBackupTracking{{DiskID: disk, State: compute.BackupTrackingFullCopy}}}, nil
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +33,8 @@ func TestVMBackupTrackingRequiresIdentity(t *testing.T) {
 	}
 	defer client.Close()
 	report, err := client.VMBackupTracking(t.Context(), host, vm)
-	if err != nil || !report.Valid(vm) || report.State != compute.BackupTrackingActive {
+	if err != nil || !report.Valid(vm) || report.State != compute.BackupTrackingActive ||
+		len(report.DataDisks) != 1 || report.DataDisks[0] != (compute.DataDiskBackupTracking{DiskID: disk, State: compute.BackupTrackingFullCopy}) {
 		t.Fatalf("backup tracking over mTLS: %+v, %v", report, err)
 	}
 	var failure VMError

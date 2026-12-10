@@ -55,14 +55,17 @@ func readGuestAgent(ctx context.Context, vm Definition, monitor string, collectD
 	return report, nil
 }
 
+type guestAgentInterface struct {
+	Name            string `json:"name"`
+	HardwareAddress string `json:"hardware-address"`
+	Addresses       []struct {
+		IP     string `json:"ip-address"`
+		Prefix int    `json:"prefix"`
+	} `json:"ip-addresses"`
+}
+
 func (report *GuestAgentReport) readAddresses(client *guestAgent, adapterMAC string, additional VMAdditionalNetworkAdapters) {
-	var interfaces []struct {
-		HardwareAddress string `json:"hardware-address"`
-		Addresses       []struct {
-			IP     string `json:"ip-address"`
-			Prefix int    `json:"prefix"`
-		} `json:"ip-addresses"`
-	}
+	var interfaces []guestAgentInterface
 	if client.call("guest-network-get-interfaces", nil, &interfaces) != nil {
 		return
 	}

@@ -18,6 +18,7 @@ import (
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/host-os"
 	"virtualization-platform/network-engine"
+	"virtualization-platform/storage-engine"
 )
 
 func main() {
@@ -59,6 +60,12 @@ func run(ctx context.Context, args []string) error {
 		}
 		return compute.PrepareManagementGatewayRuntime(ctx)
 	}
+	if args[0] == "generate-local-datastore-units" {
+		if len(args) != 2 {
+			return errors.New("provide a local datastore generator directory")
+		}
+		return storage.GenerateLocalDatastoreUnits(args[1])
+	}
 	switch hostos.InstallationRole() {
 	case hostos.RoleBackup:
 		switch args[0] {
@@ -78,6 +85,37 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
+	case "replicate-local-system-disk":
+		return replicateLocalSystemDisk(ctx, args[1:])
+	case "local-qcow2-replica":
+		return localQCOW2Replication(ctx, args[1:])
+	case "replica-network-exercise":
+		return replicaNetworkExercise(ctx, args[1:])
+	case "replica-exercise-participant":
+		if len(args) != 2 {
+			return errors.New("provide a replica exercise participant UUID")
+		}
+		return compute.RunReplicaExerciseParticipant(ctx, args[1])
+	case "replica-network-exercise-job":
+		if len(args) != 2 {
+			return errors.New("provide a network replica exercise UUID")
+		}
+		return compute.RunReplicaNetworkExercise(ctx, args[1])
+	case "vm-local-replication-job":
+		if len(args) != 2 {
+			return errors.New("provide a local replication job identifier")
+		}
+		return compute.RunLocalReplicationJob(ctx, args[1])
+	case "verify-local-datastore-source":
+		if len(args) != 2 {
+			return errors.New("provide a local datastore name")
+		}
+		return storage.VerifyLocalDatastoreSource(ctx, args[1])
+	case "verify-local-iso-store":
+		if len(args) != 2 {
+			return errors.New("provide a local ISO datastore name")
+		}
+		return storage.VerifyLocalISOStoreSource(args[1])
 	case "backup-mount-worker":
 		if len(args) != 2 {
 			return errors.New("provide a backup mount worker request")
@@ -137,6 +175,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("provide a backup check job id")
 		}
 		return compute.RunBackupCheck(ctx, args[1])
+	case "replica-restore-check-job":
+		if len(args) != 2 {
+			return errors.New("provide a replica restore check job id")
+		}
+		return compute.RunReplicaRestoreCheck(ctx, args[1])
 	case "backup-check-fetch":
 		if len(args) != 2 {
 			return errors.New("provide a backup check job id")
@@ -201,12 +244,18 @@ func run(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
 	case "backup-tracking-reset":
-		if len(args) != 4 || args[3] != "--confirm" {
-			return errors.New("provide a VM identifier, the backup tracking revision and --confirm")
+		if (len(args) != 4 && len(args) != 6) || args[3] != "--confirm" || len(args) == 6 && args[4] != "--disk" {
+			return errors.New("provide a VM identifier, the backup tracking revision and --confirm, optionally followed by --disk and a disk identifier")
 		}
 		request := compute.BackupTrackingReset{Revision: args[2], Confirmed: true}
-		if !compute.ValidID(args[1]) || !request.Valid() {
-			return errors.New("invalid VM identifier or backup tracking revision")
+		if len(args) == 6 {
+			request.DiskID = args[5]
+			if request.DiskID == "" {
+				return errors.New("provide a disk identifier after --disk")
+			}
+		}
+		if !request.Valid(args[1]) {
+			return errors.New("invalid VM or disk identifier or backup tracking revision")
 		}
 		report, err := compute.ResetBackupTracking(ctx, args[1], request)
 		return writeBackupTrackingResetResult(report, err)
@@ -585,10 +634,10 @@ func writeBackupTrackingResetResult(report compute.BackupTrackingReport, err err
 	switch {
 	case err == nil:
 		result.Report = &report
-	case errors.Is(err, os.ErrNotExist), errors.Is(err, compute.ErrVMRetired):
-		result.ErrorCode = "vm_not_found"
 	case errors.Is(err, compute.ErrBackupTrackingChanged):
 		result.ErrorCode = "vm_backup_tracking_changed"
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, compute.ErrVMRetired):
+		result.ErrorCode = "vm_not_found"
 	case errors.Is(err, compute.ErrBackupTrackingUnsupported):
 		result.ErrorCode = "vm_backup_tracking_unsupported"
 	case errors.Is(err, compute.ErrPowerState), errors.Is(err, compute.ErrVMStorageMoveInProgress):

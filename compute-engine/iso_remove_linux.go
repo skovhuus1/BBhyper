@@ -12,6 +12,9 @@ import (
 
 // RemoveLibraryISO only unlinks the selected revision in the managed library.
 func RemoveLibraryISO(ctx context.Context, ref ExternalISO, checkReferences func(os.FileInfo) error) (bool, error) {
+	if id, ok := managedISOStoreID(ref.Store); ok {
+		return removeLibraryISO(ctx, mountedISOStore(id, ""), ref, checkReferences)
+	}
 	return removeLibraryISO(ctx, ISOStore{ID: "library", Directory: MediaDir}, ref, checkReferences)
 }
 

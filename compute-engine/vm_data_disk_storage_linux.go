@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,14 +19,14 @@ func prepareVMDataDiskLaunch(args []string, state string, vm Definition, existin
 	if !vm.DataDiskController {
 		return args, nil, nil
 	}
-	if len(mounted) != vm.DataDisks.mountedCount() {
+	if len(mounted) != vm.DataDisks.bootMountedCount() {
 		return nil, nil, ErrVMDataDiskConflict
 	}
 	args = addQEMUDataDiskController(args)
 	files := make([]*os.File, 0)
 	var local []*os.File
 	for _, disk := range vm.DataDisks {
-		if disk == (VMDataDisk{}) {
+		if disk == (VMDataDisk{}) || disk.Disconnected {
 			continue
 		}
 		option, err := appendQEMUDataDisk(args, disk, 3+existingFDs+len(files))
@@ -149,7 +149,7 @@ func verifyRestoredVMDataDisk(root *os.Root, disk VMDataDisk) error {
 	return file.Sync()
 }
 
-func checkVMDataDisk(file *os.File, disk VMDataDisk) error {
+func checkVMDataDisk(file *os.File, disk VMDataDisk, alternativeSizes ...uint64) error {
 	info, err := file.Stat()
 	if err != nil {
 		return err
@@ -163,18 +163,24 @@ func checkVMDataDisk(file *os.File, disk VMDataDisk) error {
 		return errors.Join(ErrVMDataDiskConflict, err)
 	}
 
-	// Managed disks use the QCOW2 v3 header. Refuse external backing/data
-	// files, encryption and incompatible features before passing the FD to QEMU.
-	var header [104]byte
-	if _, err := file.ReadAt(header[:], 0); err != nil {
-		return fmt.Errorf("%w: %w", ErrVMDataDiskConflict, err)
-	}
-	dirtyBit := uint64(1)
-	if string(header[:4]) != "QFI\xfb" || binary.BigEndian.Uint32(header[4:8]) != 3 ||
-		binary.BigEndian.Uint64(header[8:16]) != 0 || binary.BigEndian.Uint32(header[16:20]) != 0 ||
-		binary.BigEndian.Uint64(header[24:32]) != disk.SizeGiB<<30 || binary.BigEndian.Uint32(header[32:36]) != 0 ||
-		binary.BigEndian.Uint64(header[72:80])&^dirtyBit != 0 {
+	if !managedQCOW2Capacity(file, append(alternativeSizes, disk.SizeGiB<<30)...) {
 		return ErrVMDataDiskConflict
 	}
 	return nil
+}
+
+// Check the QCOW2 v3 header before passing a managed file to QEMU. The disk
+// must be self-contained. Permit the dirty bit while QEMU owns the disk.
+func managedQCOW2Capacity(file *os.File, capacities ...uint64) bool {
+	var header [104]byte
+	if _, err := file.ReadAt(header[:], 0); err != nil {
+		return false
+	}
+	if string(header[:4]) != "QFI\xfb" || binary.BigEndian.Uint32(header[4:8]) != 3 ||
+		binary.BigEndian.Uint64(header[8:16]) != 0 || binary.BigEndian.Uint32(header[16:20]) != 0 ||
+		binary.BigEndian.Uint32(header[32:36]) != 0 || binary.BigEndian.Uint64(header[72:80])&^uint64(1) != 0 {
+		return false
+	}
+	size := binary.BigEndian.Uint64(header[24:32])
+	return size != 0 && slices.Contains(capacities, size)
 }

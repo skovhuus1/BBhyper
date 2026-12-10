@@ -53,7 +53,7 @@ func TestVMPowerQueue(t *testing.T) {
 		VALUES ($1,'vm',$2,'{"status":"stopped","name":"Edited fixture"}',now()) RETURNING id::text`, host, vm)
 	jobID := compute.NewID()
 	change := PowerRequest{VMID: vm, Action: compute.PowerStart}
-	service := &Service{db: db, powerVM: func(_ context.Context, organization, target, guest string, input agent.PowerInput) (agent.VMResult, error) {
+	service := &Service{db: db, powerVM: func(_ context.Context, organization, target, guest string, input agent.PowerInput, _ func(agent.ShutdownProgress)) (agent.VMResult, error) {
 		if organization != org || target != host || guest != vm || input.OperationID != jobID || input.Action != compute.PowerStart {
 			t.Fatal("job reached the wrong target or operation")
 		}
@@ -100,6 +100,38 @@ func TestVMPowerQueue(t *testing.T) {
 	must(err)
 	if second.Status != "completed" {
 		t.Fatalf("a replay requeued a completed job: %+v", second)
+	}
+	shutdownID := compute.NewID()
+	service.powerVM = func(_ context.Context, _, target, guest string, input agent.PowerInput, report func(agent.ShutdownProgress)) (agent.VMResult, error) {
+		if target != host || guest != vm || input.OperationID != shutdownID || input.Action != compute.PowerShutdown || report == nil {
+			t.Fatal("shutdown worker did not initialize progress reporting")
+		}
+		assertStage := func(expected string) {
+			t.Helper()
+			current, err := service.Get(ctx, org, shutdownID)
+			must(err)
+			if current.Status != "running" || current.Phase != expected {
+				t.Fatalf("got status %q and phase %q, want running and %q", current.Status, current.Phase, expected)
+			}
+		}
+		assertStage(shutdownDispatching)
+		report(agent.ShutdownProgress{Accepted: true})
+		assertStage(shutdownAccepted)
+		report(agent.ShutdownProgress{Accepted: true, Requested: true})
+		assertStage(shutdownRequested)
+		report(agent.ShutdownProgress{Accepted: true})
+		assertStage(shutdownRequested)
+		return agent.VMResult{ID: guest, State: "stopped"}, nil
+	}
+	_, err = service.SubmitPower(ctx, actor, host, shutdownID, PowerRequest{VMID: vm, Action: compute.PowerShutdown}, false)
+	must(err)
+	claimed, lease, err = service.claim(ctx, PowerVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, shutdownID)
+	must(err)
+	if detail.Status != "completed" || detail.Phase != shutdownRequested {
+		t.Fatalf("unexpected completed shutdown: %+v", detail)
 	}
 	service.editVM = func(_ context.Context, organization, target, guest string, input agent.VMEditInput) (agent.VMEditResult, error) {
 		if organization != org || target != host || guest != vm || input.OperationID != editID || input.VMEdit != editor.VMEdit {
@@ -189,5 +221,148 @@ func TestVMPowerQueue(t *testing.T) {
 	must(err)
 	if replayed.Status != "completed" {
 		t.Fatalf("replayed deletion was requeued: %+v", replayed)
+	}
+
+	// Transfer authorization and recovery use the same persistent edit queue.
+	recipient, donor := compute.NewID(), compute.NewID()
+	for _, machine := range []string{recipient, donor} {
+		id(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+			VALUES ($1,'vm',$2,'{"status":"stopped"}',now()) RETURNING id::text`, host, machine)
+	}
+	operator := actor
+	operator.Permissions = []string{"vms.edit", MoveVMStoragePermission}
+	transferID := compute.NewID()
+	transfer := VMEditRequest{VMID: recipient, VMEdit: agent.VMEdit{Revision: original.Revision(),
+		DataDiskTransfer: &compute.VMDataDiskTransfer{SourceVMID: donor, SourceRevision: original.Revision(), DiskID: compute.NewID()}}}
+	if _, err := service.SubmitEditVM(ctx, actor, host, transferID, transfer); !errors.Is(err, ErrDataDiskTransferPermission) {
+		t.Fatalf("disk transfer bypassed permission: %v", err)
+	}
+	if _, err := service.SubmitEditVM(ctx, operator, host, transferID, transfer); !errors.Is(err, ErrPowerUnavailable) {
+		t.Fatalf("older host accepted a disk transfer: %v", err)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmDataDiskTransfer":true}'::jsonb WHERE id=$1`, host)
+	must(err)
+	otherDonor := transfer
+	otherDonor.DataDiskTransfer = &compute.VMDataDiskTransfer{SourceVMID: compute.NewID(), SourceRevision: original.Revision(), DiskID: compute.NewID()}
+	if _, err := service.SubmitEditVM(ctx, operator, host, transferID, otherDonor); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disk donor outside the selected host was accepted: %v", err)
+	}
+	_, err = service.SubmitEditVM(ctx, operator, host, transferID, transfer)
+	must(err)
+	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2 WHERE id=$1", transferID, maxAttempts-1)
+	must(err)
+	calls = 0
+	service.editVM = func(_ context.Context, organization, hostID, guest string, input agent.VMEditInput) (agent.VMEditResult, error) {
+		if organization != org || hostID != host || guest != recipient || input.OperationID != transferID ||
+			input.DataDiskTransfer == nil || *input.DataDiskTransfer != *transfer.DataDiskTransfer {
+			t.Fatal("resumed transfer changed its source, destination, disk or request")
+		}
+		calls++
+		if calls == 1 {
+			return agent.VMEditResult{}, agent.VMError{Code: "vm_data_disk_transfer_pending"}
+		}
+		return agent.VMEditResult{ID: guest, Revision: original.Revision()}, nil
+	}
+	claimed, lease, err = service.claim(ctx, EditVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, transferID)
+	must(err)
+	if detail.Status != "recovery_required" {
+		t.Fatalf("interrupted disk transfer did not require recovery: %+v", detail)
+	}
+	if err := service.ResumeVMDataDiskTransfer(ctx, operator, editID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("transfer recovery accepted an unrelated edit: %v", err)
+	}
+	if err := service.ResumeVMDataDiskTransfer(ctx, actor, transferID); !errors.Is(err, ErrDataDiskTransferPermission) {
+		t.Fatalf("transfer recovery bypassed permission: %v", err)
+	}
+	must(service.ResumeVMDataDiskTransfer(ctx, operator, transferID))
+	claimed, lease, err = service.claim(ctx, EditVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, transferID)
+	must(err)
+	if detail.Status != "completed" || calls != 2 {
+		t.Fatalf("transfer recovery did not complete: %+v", detail)
+	}
+
+	resizeID := compute.NewID()
+	growth := DiskResizeRequest{VMID: recipient, DiskResize: agent.DiskResize{
+		Revision: original.Revision(), DiskGiB: 48, DataDiskID: transfer.DataDiskTransfer.DiskID,
+	}}
+	if _, err := service.SubmitDiskResize(ctx, operator, host, resizeID, growth); !errors.Is(err, ErrPowerUnavailable) {
+		t.Fatalf("older host accepted data disk resize: %v", err)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmDataDiskResize":true}'::jsonb WHERE id=$1`, host)
+	must(err)
+	_, err = service.SubmitDiskResize(ctx, operator, host, resizeID, growth)
+	must(err)
+	service.resizeVMDisk = func(_ context.Context, organization, hostID, vmID string, request agent.DiskResizeInput) (agent.DiskResizeResult, error) {
+		if organization != org || hostID != host || vmID != recipient || request.OperationID != resizeID || request.DiskResize != growth.DiskResize {
+			t.Fatal("data disk growth reached the wrong disk, VM or host")
+		}
+		return agent.DiskResizeResult{ID: vmID, Revision: original.Revision(), DiskGiB: request.DiskGiB, DataDiskID: request.DataDiskID}, nil
+	}
+	claimed, lease, err = service.claim(ctx, ResizeVMDisk)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, resizeID)
+	must(err)
+	if detail.Status != "completed" {
+		t.Fatalf("data disk resize did not complete: %+v", detail)
+	}
+
+	removalID := compute.NewID()
+	removal := VMEditRequest{VMID: recipient, VMEdit: agent.VMEdit{Revision: original.Revision(),
+		DataDiskRemoval: &compute.VMDataDiskRemoval{DiskID: growth.DataDiskID, ConfirmName: "Confirmed fixture"}}}
+	remover := actor
+	remover.Permissions = []string{"vms.edit", DeleteDiskPermission}
+	if _, err := service.SubmitEditVM(ctx, operator, host, removalID, removal); !errors.Is(err, ErrDeleteDiskPermission) {
+		t.Fatalf("storage move permission authorized deletion: %v", err)
+	}
+	if _, err := service.SubmitEditVM(ctx, remover, host, removalID, removal); !errors.Is(err, ErrPowerUnavailable) {
+		t.Fatalf("older host accepted data disk removal: %v", err)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities || '{"vmDataDiskRemoval":true}'::jsonb WHERE id=$1`, host)
+	must(err)
+	_, err = service.SubmitEditVM(ctx, remover, host, removalID, removal)
+	must(err)
+	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2 WHERE id=$1", removalID, maxAttempts-1)
+	must(err)
+	calls = 0
+	service.editVM = func(_ context.Context, organization, hostID, guest string, input agent.VMEditInput) (agent.VMEditResult, error) {
+		if organization != org || hostID != host || guest != recipient || input.OperationID != removalID ||
+			input.DataDiskRemoval == nil || *input.DataDiskRemoval != *removal.DataDiskRemoval {
+			t.Fatal("resumed deletion changed the approval or target")
+		}
+		calls++
+		if calls == 1 {
+			return agent.VMEditResult{}, agent.VMError{Code: "vm_data_disk_remove_pending"}
+		}
+		return agent.VMEditResult{ID: guest, Revision: original.Revision()}, nil
+	}
+	claimed, lease, err = service.claim(ctx, EditVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, removalID)
+	must(err)
+	if detail.Status != "recovery_required" {
+		t.Fatalf("interrupted deletion did not require recovery: %+v", detail)
+	}
+	if err := service.ResumeVMDataDiskTransfer(ctx, operator, removalID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("transfer recovery accepted a deletion: %v", err)
+	}
+	if err := service.ResumeVMDataDiskRemoval(ctx, operator, removalID); !errors.Is(err, ErrDeleteDiskPermission) {
+		t.Fatalf("deletion recovery bypassed permission: %v", err)
+	}
+	must(service.ResumeVMDataDiskRemoval(ctx, remover, removalID))
+	claimed, lease, err = service.claim(ctx, EditVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, removalID)
+	must(err)
+	if detail.Status != "completed" || calls != 2 {
+		t.Fatalf("deletion recovery did not complete: %+v", detail)
 	}
 }

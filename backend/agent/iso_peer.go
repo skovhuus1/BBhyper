@@ -36,11 +36,14 @@ type ISOOfferRequest struct {
 func (r ISOOfferRequest) valid() bool { return r.Source.Valid() && media.ValidChecksum(r.Destination) }
 
 type PeerISOSource struct {
-	HostID string              `json:"hostId"`
-	File   compute.ExternalISO `json:"file"`
+	HostID               string              `json:"hostId"`
+	File                 compute.ExternalISO `json:"file"`
+	DestinationStorageID string              `json:"destinationStorageId,omitempty"`
 }
 
-func (s PeerISOSource) Valid() bool { return ValidID(s.HostID) && s.File.Valid() }
+func (s PeerISOSource) Valid() bool {
+	return ValidID(s.HostID) && s.File.Valid() && (s.DestinationStorageID == "" || ValidID(s.DestinationStorageID))
+}
 
 type ISOOffer struct {
 	Token  string `json:"token"`
@@ -65,6 +68,7 @@ type ISOPeer struct {
 	open        func(compute.ExternalISO) (*os.File, error)
 	fingerprint func(context.Context, compute.ExternalISO) (string, int64, error)
 	grants      map[string]isoGrant
+	replica     *replicaPeer
 	mu          sync.Mutex
 }
 
@@ -88,7 +92,7 @@ func NewISOPeer(controller *x509.CertPool) (*ISOPeer, error) {
 	}
 	return &ISOPeer{controller: controller, certificate: tls.Certificate{Certificate: [][]byte{encoded}, PrivateKey: private},
 		pin: isoCertPin(encoded), open: compute.OpenExternalISO, fingerprint: compute.FingerprintExternalISO,
-		grants: make(map[string]isoGrant)}, nil
+		grants: make(map[string]isoGrant), replica: newReplicaPeer()}, nil
 }
 
 func isoCertPin(certificate []byte) string {
@@ -132,13 +136,17 @@ func (p *ISOPeer) hasGrant(pin string) bool {
 			return true
 		}
 	}
-	return false
+	return p.replicaGrantForPin(pin, time.Now())
 }
 
 func (p *ISOPeer) Handler(controller http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id, found := strings.CutPrefix(r.URL.Path, isoPeerPath); found {
 			p.serveISO(w, r, id)
+			return
+		}
+		if id, found := strings.CutPrefix(r.URL.Path, replicaPeerPath); found {
+			p.serveReplica(w, r, id)
 			return
 		}
 		if !p.trustedController(r.TLS) {

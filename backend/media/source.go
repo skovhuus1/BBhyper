@@ -25,6 +25,7 @@ type Request struct {
 	Signature    *PublisherSignature `json:"publisherSignature,omitempty"`
 	MiBPerSecond int64               `json:"mibPerSecond,omitempty"`
 	Temporary    bool                `json:"temporary,omitempty"`
+	StorageID    string              `json:"storageId,omitempty"`
 	Auth         *SourceAuth         `json:"auth,omitempty"`
 	requireOwner bool
 }
@@ -82,7 +83,7 @@ func (r Request) Normalize() (Request, error) {
 	if !compute.ValidMediaName(r.Name) || ((r.SHA256 != "" || r.Temporary || r.SHA512 != "") && !ValidChecksum(r.SHA256)) ||
 		(r.SHA512 != "" && !ValidSHA512(r.SHA512)) ||
 		(r.Signature != nil && (!ValidChecksum(r.SHA256) || !r.Signature.Valid() || r.Auth != nil)) ||
-		r.MiBPerSecond < 0 || r.MiBPerSecond > 10000 {
+		r.MiBPerSecond < 0 || r.MiBPerSecond > 10000 || r.StorageID != "" && !compute.ValidID(r.StorageID) {
 		return Request{}, Error{Code: "invalid_iso"}
 	}
 	return r, nil

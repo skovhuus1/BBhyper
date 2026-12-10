@@ -21,6 +21,14 @@ type MetricPoint struct {
 	DiskWriteBytesPS *float64  `json:"diskWriteBytesPerSecond"`
 	ReceiveBytesPS   *float64  `json:"receiveBytesPerSecond"`
 	SendBytesPS      *float64  `json:"sendBytesPerSecond"`
+	DiskReadIOPS     *float64  `json:"diskReadIOPS,omitempty"`
+	DiskWriteIOPS    *float64  `json:"diskWriteIOPS,omitempty"`
+	DiskReadLatency  *float64  `json:"diskReadLatencyMs,omitempty"`
+	DiskWriteLatency *float64  `json:"diskWriteLatencyMs,omitempty"`
+	DiskBusyPercent  *float64  `json:"diskBusyPercent,omitempty"`
+	DiskQueueDepth   *float64  `json:"diskQueueDepth,omitempty"`
+	PoolPendingIO    *float64  `json:"poolPendingIO,omitempty"`
+	PoolActiveIO     *float64  `json:"poolActiveIO,omitempty"`
 }
 
 type MetricHistory struct {
@@ -40,12 +48,16 @@ func (s *Service) MetricHistory(ctx context.Context, organizationID, resourceID,
 	}
 	history := MetricHistory{BucketSeconds: int(bucket.Seconds()), RetentionDays: int(s.metricRetention.Hours() / 24), Points: []MetricPoint{}}
 	err = pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT statement_timestamp(),
-			h.status<>'reachable' OR NOT r.present OR NOT r.observation_valid OR coalesce(r.observed_state->>'status','unknown') NOT IN ('online','running','suspended'),
+		var kind string
+		err := tx.QueryRow(ctx, `SELECT r.kind,statement_timestamp(),
+			h.status<>'reachable' OR NOT r.present OR NOT r.observation_valid OR CASE WHEN r.kind='storage'
+				THEN coalesce(r.observed_state->>'status','unknown')<>'available'
+				ELSE coalesce(r.observed_state->>'status','unknown') NOT IN ('online','running','suspended') END,
 			(SELECT observed_at FROM resource_metric_samples WHERE resource_id=r.id ORDER BY bucket DESC LIMIT 1)
 			FROM host_resources r JOIN host_connections h ON h.id=r.host_id
-			WHERE h.organization_id=$1 AND r.id=$2 AND r.kind IN ('host','vm','container')`,
-			organizationID, resourceID).Scan(&history.To, &history.Stale, &history.LastSampleAt)
+			WHERE h.organization_id=$1 AND r.id=$2 AND (r.kind IN ('host','vm','container')
+				OR (r.kind='storage' AND r.observed_state ? 'storageFilesystem'))`,
+			organizationID, resourceID).Scan(&kind, &history.To, &history.Stale, &history.LastSampleAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -64,6 +76,9 @@ func (s *Service) MetricHistory(ctx context.Context, organizationID, resourceID,
 		}
 		history.Stale = history.Stale || history.LastSampleAt == nil || history.LastSampleAt.Before(history.To.Add(-metricStaleAfter))
 
+		if kind == "storage" {
+			return readDiskMetricPoints(ctx, tx, &history, resourceID, start, bucket, retainedSince, nil)
+		}
 		rows, err := tx.Query(ctx, metricSeriesSQL, resourceID, start, history.To,
 			pgtype.Interval{Microseconds: bucket.Microseconds(), Valid: true}, retainedSince)
 		if err != nil {
@@ -85,6 +100,8 @@ func (s *Service) MetricHistory(ctx context.Context, organizationID, resourceID,
 
 func metricPeriod(period string, retention time.Duration) (span, bucket time.Duration, err error) {
 	switch period {
+	case "10m":
+		return 10 * time.Minute, 30 * time.Second, nil
 	case "", "1h":
 		return time.Hour, time.Minute, nil
 	case "24h":

@@ -73,6 +73,9 @@ func readDisks(ctx context.Context) ([]Disk, error) {
 		disk := Disk{Device: device.Path, Model: diskLabel(device.Model), Serial: diskLabel(device.Serial),
 			WWN: diskLabel(device.WWN), Transport: diskLabel(device.Trans), Path: byPath[device.Path],
 			Slot: enclosureSlot(block), SizeBytes: device.Size, Arrays: raidArrays(device.Children)}
+		if device.Path == "/dev/"+device.KName {
+			disk.blockSequences = map[string]string{device.KName: metricFile(filepath.Join(block, "diskseq"))}
+		}
 		if controller, pciPath := nvmeController(block); controller != "" {
 			// Linux exposes one block device per namespace and SMART for the controller.
 			disk.Device, disk.Path, disk.WWN = controller, pciPath, ""
@@ -90,6 +93,11 @@ func readDisks(ctx context.Context) ([]Disk, error) {
 			if len(disk.Namespaces) > 0 && !slices.Contains(previous.Namespaces, device.Path) {
 				previous.Namespaces = mergeDiskPaths(previous.Namespaces, device.Path)
 				previous.SizeBytes += min(math.MaxUint64-previous.SizeBytes, disk.SizeBytes)
+				if previous.blockSequences != nil {
+					for name, sequence := range disk.blockSequences {
+						previous.blockSequences[name] = sequence
+					}
+				}
 			}
 			continue
 		}

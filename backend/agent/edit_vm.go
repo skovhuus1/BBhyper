@@ -44,6 +44,10 @@ type VMEdit struct {
 	LiveMemoryMiB              *uint64                              `json:"liveMemoryMiB,omitempty"`
 	DataDiskController         *bool                                `json:"dataDiskController,omitempty"`
 	DataDiskGiB                *uint64                              `json:"dataDiskGiB,omitempty"`
+	DataDiskStorageID          string                               `json:"dataDiskStorageId,omitempty"`
+	DataDiskConnection         *VMDataDiskConnectionEdit            `json:"dataDiskConnection,omitempty"`
+	DataDiskTransfer           *compute.VMDataDiskTransfer          `json:"dataDiskTransfer,omitempty"`
+	DataDiskRemoval            *compute.VMDataDiskRemoval           `json:"dataDiskRemoval,omitempty"`
 	CPUHotplugCapacity         *uint                                `json:"cpuHotplugCapacity,omitempty"`
 	ExpectedCPUHotplugCapacity *uint                                `json:"expectedCpuHotplugCapacity,omitempty"`
 	LiveVCPUs                  *uint                                `json:"liveVcpus,omitempty"`
@@ -78,7 +82,8 @@ func (input VMEdit) networkOnly() bool {
 }
 
 func (input VMEdit) Valid(id string) bool {
-	if input.DataDiskController != nil || input.DataDiskGiB != nil {
+	if input.DataDiskController != nil || input.DataDiskGiB != nil || input.DataDiskStorageID != "" ||
+		input.DataDiskConnection != nil || input.DataDiskTransfer != nil || input.DataDiskRemoval != nil {
 		return input.validDataDiskEdit(id)
 	}
 	if input.MemoryHotplugCapacityMiB != nil || input.LiveMemoryMiB != nil {
@@ -340,6 +345,12 @@ func checkVMAdditionalAdapters(ctx context.Context, configuration compute.VMAddi
 func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 	stateOf func(context.Context, string) (string, error), check func(context.Context, compute.Definition) error,
 ) (VMEditResult, error) {
+	if input.DataDiskTransfer != nil {
+		return editVMDataDiskTransfer(ctx, dir, id, input, stateOf)
+	}
+	if input.DataDiskRemoval != nil {
+		return editVMDataDiskRemoval(ctx, dir, id, input, stateOf)
+	}
 	if retired, err := compute.DefinitionRetired(dir, id); err != nil {
 		return VMEditResult{}, err
 	} else if retired {
@@ -362,7 +373,10 @@ func editVMDefinition(ctx context.Context, dir, id string, input VMEditInput,
 		return editDataDiskController(ctx, dir, existing, input, stateOf)
 	}
 	if input.DataDiskGiB != nil {
-		return editVMDataDisk(ctx, existing, input, stateOf, compute.AttachLocalVMDataDisk)
+		return editVMDataDisk(ctx, existing, input, stateOf, compute.AttachVMDataDisk)
+	}
+	if input.DataDiskConnection != nil {
+		return editVMDataDiskConnection(ctx, dir, existing, input, stateOf)
 	}
 	if input.LiveVCPUs != nil {
 		return editLiveCPUs(ctx, dir, existing, input, compute.CheckLiveCPUHotplug, compute.ApplyLiveCPUHotplug)

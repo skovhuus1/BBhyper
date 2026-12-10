@@ -113,6 +113,17 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		if !available {
 			return agent.VMError{Code: "vm_import_unavailable"}
 		}
+		if spec.SystemDiskStorageID != "" {
+			var offered bool
+			if err := tx.QueryRow(ctx, `SELECT capabilities @> jsonb_build_object('vmMountedDiskImport', true,
+				'vmDataStores',jsonb_build_array(jsonb_build_object('id',$2::text)))
+				FROM host_connections WHERE id=$1`, host, spec.SystemDiskStorageID).Scan(&offered); err != nil {
+				return err
+			}
+			if !offered {
+				return agent.VMError{Code: "vm_import_datastore_unavailable"}
+			}
+		}
 		if spec.ModernCPU && !modernCPU {
 			return agent.VMError{Code: "vm_modern_cpu_unavailable"}
 		}
@@ -148,7 +159,7 @@ func (s *Service) runVMImport(ctx context.Context, job Job) (compute.VMImportSta
 	if err != nil {
 		return compute.VMImportStatus{}, err
 	}
-	if !status.Valid(job.ID, spec.Source) {
+	if !status.ValidFor(job.ID, spec) {
 		return compute.VMImportStatus{}, agent.ErrProtocol
 	}
 	switch status.State {

@@ -43,6 +43,7 @@ type RestoreReport struct {
 	ManifestSHA256          string    `json:"manifestSha256"`
 	TestVMID                string    `json:"testVmId"`
 	StartedAt               time.Time `json:"startedAt"`
+	ReadyAt                 time.Time `json:"readyAt,omitzero"`
 	FinishedAt              time.Time `json:"finishedAt"`
 	BackupCompleted         bool      `json:"backupCompleted"`
 	IntegrityVerified       bool      `json:"integrityVerified"`
@@ -59,6 +60,7 @@ func (report RestoreReport) valid() bool {
 	return ValidID(report.ID) && ValidID(report.RecoveryPointID) && ValidID(report.TestVMID) &&
 		digestPattern.MatchString(report.ManifestSHA256) && !report.StartedAt.IsZero() &&
 		!report.FinishedAt.Before(report.StartedAt) &&
+		(report.ReadyAt.IsZero() || (report.RestoreTested && !report.ReadyAt.Before(report.StartedAt) && !report.ReadyAt.After(report.FinishedAt))) &&
 		(report.ApplicationHealthStatus == "not-run" || report.ApplicationHealthStatus == "passed" ||
 			report.ApplicationHealthStatus == "failed") && (report.ErrorCode == "" || RestoreCheckFailure(report.ErrorCode)) &&
 		(!report.RestoreTested || (report.IntegrityVerified && report.BootVerified && report.GuestAgentVerified))
@@ -71,7 +73,11 @@ type RestoreCheckStatus struct {
 }
 
 func (status RestoreCheckStatus) Valid(id string, input RestoreCheckRequest) bool {
-	if !ValidID(id) || !input.Valid() {
+	return input.Valid() && status.validForPoint(id, input.PointID, input.ManifestSHA256, input.Application)
+}
+
+func (status RestoreCheckStatus) validForPoint(id, point, digest, application string) bool {
+	if !ValidID(id) {
 		return false
 	}
 	if status.State == "pending" {
@@ -80,8 +86,8 @@ func (status RestoreCheckStatus) Valid(id string, input RestoreCheckRequest) boo
 	if status.Report != nil {
 		report := status.Report
 		if !report.valid() || report.Error != "" || !report.BackupCompleted || report.ID != id ||
-			report.TestVMID == id || report.RecoveryPointID != input.PointID || report.ManifestSHA256 != input.ManifestSHA256 ||
-			report.ErrorCode != status.ErrorCode || (input.Application == "" && report.ApplicationHealthStatus != "not-run") {
+			report.TestVMID == id || report.RecoveryPointID != point || report.ManifestSHA256 != digest ||
+			report.ErrorCode != status.ErrorCode || (application == "" && report.ApplicationHealthStatus != "not-run") {
 			return false
 		}
 	}
@@ -89,7 +95,7 @@ func (status RestoreCheckStatus) Valid(id string, input RestoreCheckRequest) boo
 	case "completed":
 		report := status.Report
 		return status.ErrorCode == "" && report != nil && report.RestoreTested && report.CleanupCompleted &&
-			(input.Application == "" || report.ApplicationHealthStatus == "passed")
+			(application == "" || report.ApplicationHealthStatus == "passed")
 	case "failed":
 		return RestoreCheckFailure(status.ErrorCode)
 	default:
@@ -101,7 +107,7 @@ func RestoreCheckFailure(code string) bool {
 	switch code {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "vm_firmware_unavailable",
 		"vm_disk_capacity", "backup_check_failed", "backup_check_timeout", "backup_check_application_failed",
-		"backup_check_cleanup_failed", "backup_check_unavailable", "backup_sftp_host_key":
+		"backup_check_cleanup_failed", "backup_check_unavailable", "backup_sftp_host_key", "vm_exercise_network_address":
 		return true
 	default:
 		return false

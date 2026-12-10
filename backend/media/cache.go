@@ -4,17 +4,32 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type CacheReference struct {
-	ID     string `json:"id"`
-	SHA256 string `json:"sha256"`
+	ID        string `json:"id"`
+	SHA256    string `json:"sha256"`
+	StorageID string `json:"storageId,omitempty"`
 }
 
 func (r CacheReference) Valid() bool {
-	return compute.ValidID(r.ID) && ValidChecksum(r.SHA256)
+	return compute.ValidID(r.ID) && ValidChecksum(r.SHA256) && (r.StorageID == "" || compute.ValidID(r.StorageID))
+}
+
+func (r CacheReference) PinIn(directory string) error {
+	if r.StorageID != "" {
+		store, closeTarget, err := storage.OpenLocalISOStoreForWrite(r.StorageID)
+		if err != nil {
+			return Error{Code: "iso_storage_unavailable"}
+		}
+		defer closeTarget()
+		directory = openedDirectoryPath(store)
+	}
+	return r.Pin(filepath.Join(directory, compute.MediaCacheName, r.SHA256+".iso"))
 }
 
 func (r CacheReference) Matches(path string) bool {
@@ -92,7 +107,16 @@ func (d *Downloader) CleanupCache(ctx context.Context, ref CacheReference,
 		return "", Error{Code: "host_busy"}
 	}
 	defer d.download.Unlock()
-	parent, err := os.OpenRoot(d.directory)
+	directory := d.directory
+	if ref.StorageID != "" {
+		store, closeTarget, err := storage.OpenLocalISOStoreForWrite(ref.StorageID)
+		if err != nil {
+			return "", Error{Code: "iso_storage_unavailable"}
+		}
+		defer closeTarget()
+		directory = openedDirectoryPath(store)
+	}
+	parent, err := os.OpenRoot(directory)
 	if err != nil {
 		return "", err
 	}

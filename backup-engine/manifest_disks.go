@@ -37,11 +37,21 @@ func validPointDataDisks(vmID string, disks []PointDataDisk) bool {
 func (m Manifest) DataDiskSummaries() ([]PointDataDisk, error) {
 	files := make(map[string]bool)
 	for _, file := range m.Files {
-		if ValidDataDiskName(file.Name) {
-			files[file.Name] = true
+		id, found := dataDiskID(file.Name, ".qcow2")
+		if !found {
+			id, found = dataDiskID(file.Name, ".index")
+		}
+		if found {
+			if files[id] {
+				return nil, ErrIntegrity
+			}
+			files[id] = true
 		}
 	}
 	if len(files) == 0 {
+		if len(m.ChunkedDataDisks) != 0 {
+			return nil, ErrIntegrity
+		}
 		return nil, nil
 	}
 	var definition struct {
@@ -55,7 +65,18 @@ func (m Manifest) DataDiskSummaries() ([]PointDataDisk, error) {
 		return nil, ErrIntegrity
 	}
 	for _, disk := range disks {
-		if !files[DataDiskName(disk.ID)] {
+		if !files[disk.ID] {
+			return nil, ErrIntegrity
+		}
+		if indexed, found := m.ChunkedDataDisks[disk.ID]; found {
+			if indexed.VirtualBytes != disk.SizeGiB<<30 || !slices.ContainsFunc(m.Files,
+				func(file File) bool { return file.Name == dataDiskIndexName(disk.ID) }) {
+				return nil, ErrIntegrity
+			}
+		}
+	}
+	for id := range m.ChunkedDataDisks {
+		if !files[id] {
 			return nil, ErrIntegrity
 		}
 	}
@@ -76,6 +97,9 @@ func (m Manifest) DiskFile(diskID string) (File, uint64, error) {
 			return File{}, 0, ErrDataDiskMissing
 		}
 		name, capacity = DataDiskName(diskID), disks[index].SizeGiB<<30
+		if _, indexed := m.ChunkedDataDisks[diskID]; indexed {
+			name = dataDiskIndexName(diskID)
+		}
 	}
 	for _, file := range m.Files {
 		if file.Name == name {

@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify BBHyper local datastore %i
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/bbhyper/bbhyper-compute verify-local-datastore-source %i
+TimeoutStartSec=20s
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

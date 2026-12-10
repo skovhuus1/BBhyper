@@ -42,15 +42,57 @@ func (s *Service) FinishInstallation(ctx context.Context, organizationID, hostID
 	return result, nil
 }
 
-func (s *Service) PowerVM(ctx context.Context, organizationID, hostID, vmID string, input agent.PowerInput) (agent.VMResult, error) {
+func (s *Service) PowerVM(ctx context.Context, organizationID, hostID, vmID string, input agent.PowerInput, report func(agent.ShutdownProgress)) (agent.VMResult, error) {
 	client, expectedID, err := s.connectAgent(ctx, s.db, organizationID, hostID)
 	if err != nil {
 		return agent.VMResult{}, err
 	}
 	defer client.Close()
+	if report != nil && input.Action == compute.PowerShutdown {
+		probe, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			watchShutdownProgress(probe, client, expectedID, vmID, input, report)
+		}()
+		defer func() {
+			stop()
+			<-done
+		}()
+	}
 	result, err := client.PowerVM(ctx, expectedID, vmID, input)
 	s.refreshAfterOperation(ctx, organizationID, hostID)
 	return result, err
+}
+
+func watchShutdownProgress(ctx context.Context, client *agent.Client, agentID, vmID string, input agent.PowerInput, report func(agent.ShutdownProgress)) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	var accepted bool
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			probe, stop := context.WithTimeout(ctx, 2*time.Second)
+			progress, err := client.ShutdownProgress(probe, agentID, vmID, input)
+			stop()
+			if err != nil {
+				var response *agent.HTTPError
+				if errors.As(err, &response) && response.Status == 404 {
+					return
+				}
+				continue
+			}
+			if progress.Accepted && (!accepted || progress.Requested) {
+				report(progress)
+				accepted = true
+			}
+			if progress.Requested {
+				return
+			}
+		}
+	}
 }
 
 func (s *Service) EditVM(ctx context.Context, organizationID, hostID, vmID string, input agent.VMEditInput) (agent.VMEditResult, error) {

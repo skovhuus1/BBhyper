@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestZFSPoolInventory(t *testing.T) {
@@ -138,8 +139,65 @@ func TestNativeZFSPoolInventory(t *testing.T) {
 	snapshot := filesystem + "@before-maintenance"
 	mount := filepath.Join(dir, "filesystem")
 	run("zfs", "create", "-o", "compression=lz4", "-o", "mountpoint="+mount, filesystem)
+	t.Run("pool_performance", func(t *testing.T) {
+		probe, err := os.OpenFile(filepath.Join(mount, "performance-probe"), os.O_CREATE|os.O_WRONLY|os.O_SYNC, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer probe.Close()
+		data := make([]byte, 128<<10)
+		if _, err := rand.Read(data); err != nil {
+			t.Fatal(err)
+		}
+		work, stop := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			for offset := int64(0); work.Err() == nil; offset = (offset + int64(len(data))) % (8 << 20) {
+				if _, err := probe.WriteAt(data, offset); err != nil {
+					done <- err
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			done <- nil
+		}()
+		samples, err := ReadZFSPoolPerformance(t.Context(), 2*time.Second)
+		stop()
+		writeErr := <-done
+		sample, exists := samples[guid]
+		if err != nil || writeErr != nil || !exists || sample.WriteIOPS == 0 || sample.WriteBytesPS == 0 || sample.WriteLatencyNS == 0 {
+			t.Fatalf("the mirror's GUID did not report measured writes: %+v, read %v, write %v", samples, err, writeErr)
+		}
+		t.Logf("pool %s measured %d writes/s, %d bytes/s, and %d ns average write latency",
+			guid, sample.WriteIOPS, sample.WriteBytesPS, sample.WriteLatencyNS)
+	})
 	run("zfs", "create", "-s", "-V", "16M", "-o", "volmode=none", volume)
 	run("zfs", "snapshot", snapshot)
+	run("zfs", "set", "quota=64M", name)
+	run("zpool", "sync", name)
+	fields := strings.Fields(run("zfs", "list", "-Hp", "-o", "available,used", name))
+	if len(fields) != 2 {
+		t.Fatalf("unexpected root dataset size output: %v", fields)
+	}
+	available, availableErr := strconv.ParseUint(fields[0], 10, 64)
+	used, usedErr := strconv.ParseUint(fields[1], 10, 64)
+	if availableErr != nil || usedErr != nil || available == 0 || used == 0 || used+available > 64<<20 {
+		t.Fatalf("unexpected capacity under 64 MiB root dataset quota: available %s, used %s", fields[0], fields[1])
+	}
+	vmStorage := WithVMVolumeCapacity(t.Context(), ObserveZFS(t.Context()))
+	i := slices.IndexFunc(vmStorage.Pools, func(pool ZFSPool) bool { return pool.GUID == guid })
+	if i < 0 || !vmStorage.Valid() {
+		t.Fatalf("missing valid VM capacity for pool %s: %+v", guid, vmStorage)
+	}
+	space := vmStorage.Pools[i]
+	if space.VMVolumeCapacityBytes == nil || *space.VMVolumeCapacityBytes != used+available ||
+		space.VMVolumeAvailableBytes == nil || *space.VMVolumeAvailableBytes != available ||
+		space.SizeBytes == nil || *space.SizeBytes <= *space.VMVolumeCapacityBytes {
+		t.Fatalf("the pool did not report the effective root dataset capacity and separate raw capacity: %+v", space)
+	}
+	t.Logf("pool %s VM capacity is %d bytes with %d available, compared with %d raw bytes",
+		guid, *space.VMVolumeCapacityBytes, *space.VMVolumeAvailableBytes, *space.SizeBytes)
+	run("zfs", "set", "quota=none", name)
 	list, err := ReadZFSDatasets(t.Context(), guid)
 	if err != nil || list.Pool != name || !list.Valid(guid) {
 		t.Fatalf("read native datasets: %#v, %v", list, err)

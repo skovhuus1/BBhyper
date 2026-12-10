@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, RequestError, type Host, type Resource, type VMEditJob } from "./api";
 import { errorText, type Translate } from "./i18n";
-import { useVMGuestAgent } from "./vm-guest-agent";
+import { useVMGuestAgent, vmNetworkAddresses } from "./vm-guest-agent";
 import { VMNetworkPolicy } from "./vm-network-policy";
 import { nicModelLabel } from "./vm-nic-model";
 import { VMAdditionalNetworkForm } from "./vm-additional-network";
@@ -10,10 +10,11 @@ import { portGroupLabel } from "./vms";
 const maxAdditionalSlot = 15;
 const activeJobStatuses = ["queued", "running", "retrying"];
 
-export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnection, rateCSRF, onQueued, editCSRF, jobID, openJob, onSettled }: {
+export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnection, rateCSRF, onQueued, editCSRF, jobID, openJob, onSettled, openSettings }: {
   vm: Resource; host?: Host; network: string; portGroup?: NonNullable<Host["capabilities"]["portGroups"]>[number]; t: Translate;
   editConnection?: ReactNode; rateCSRF?: string; editCSRF?: string; onQueued: (id: string) => void;
   jobID?: string; openJob?: (id: string) => void; onSettled: () => void;
+  openSettings: () => void;
 }) {
   const { report, state: agentState, status: agentStatus } = useVMGuestAgent(vm, host, t);
   const [editor, setEditor] = useState<{ kind: "rate" | "policy"; slot: number }>();
@@ -30,12 +31,11 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
   const nextSlot = Array.from({ length: maxAdditionalSlot }, (_, index) => index + 1)
     .find(slot => !additional.some(adapter => adapter.slot === slot));
   const reachable = !vm.stale && host?.status === "reachable";
-  const hasAdapterReport = !!vm.networkMac && report?.adapterMac?.toLowerCase() === vm.networkMac.toLowerCase();
-  const addresses = hasAdapterReport ? report?.adapterAddresses ?? [] : [];
-  const adapterReports = additional.map(adapter => report?.additionalAdapters?.find(observed =>
-    observed.slot === adapter.slot && observed.mac === adapter.macAddress));
-  const assignedAddresses = new Set([...addresses, ...adapterReports.flatMap(adapter => adapter?.addresses ?? [])]);
-  const otherAddresses = report?.addresses?.filter(address => !assignedAddresses.has(address)) ?? [];
+  const live = reachable && vm.status === "running" && !vm.paused;
+  const ip = vmNetworkAddresses(vm, host, report);
+  const assignedIPs = new Set([ip.primary, ...ip.additional].flatMap(adapter => adapter.addresses)
+    .map(address => address.split("/")[0]));
+  const otherAddresses = report?.addresses?.filter(address => !assignedIPs.has(address.split("/")[0])) ?? [];
   const linkStatus = (linkUp: boolean | undefined) => !reachable ? ["unknown", t("Ukendt", "Unknown")] :
     vm.status === "stopped" ? ["stopped", t("Stoppet", "Stopped")] :
     vm.status === "failed" ? ["unavailable", t("VM-fejl", "VM failed")] :
@@ -44,12 +44,20 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
     linkUp === false ? ["offline", t("Forbindelse nede", "Link down")] : ["configured", t("Konfigureret", "Configured")];
   const addressMessages: Partial<Record<typeof agentState, string>> = {
     checking: t("Henter IP-adresser…", "Checking IP addresses…"),
-    disabled: t("Gæsteagenten er deaktiveret", "Guest agent is disabled"),
     inactive: t("Vises, når VM’en kører", "Shown while the VM is running"),
     paused: t("Vises, når VM’en fortsætter", "Shown when the VM resumes"),
   };
-  const addressStatus = report?.addressesKnown ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
-    addressMessages[agentState] ?? t("IP-adresser utilgængelige", "IP addresses unavailable");
+  function addressCell(values: string[], guestReported: boolean) {
+    if (values.length > 0) return <>
+      <AddressList addresses={values} />
+      {!guestReported && <small>{t("Observeret på værten", "Observed by host")}</small>}
+    </>;
+    const message = guestReported ? t("Ingen IP rapporteret for dette netkort", "No IP reported for this adapter") :
+      addressMessages[agentState] ?? (live && host?.capabilities.vmObservedNetworkAddresses ?
+        t("Afventer observeret IP-adresse", "Waiting for an observed IP address") :
+        t("IP-adresser utilgængelige", "IP addresses unavailable"));
+    return <span className="muted">{message}</span>;
+  }
   const agentLabel = t("Gæsteagent", "Guest agent");
   const rateSupported = !!host?.capabilities.vmNetworkRate;
   const policySupported = !!host?.capabilities.vmGuestPolicy;
@@ -168,7 +176,10 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
           <h4 id={editorID + "-adapters"}>{t("Virtuelle netkort", "Virtual network adapters")}</h4>
           {!hasAdapters && <p className="muted">{t("Ingen virtuelle netkort er tilsluttet.",
             "No virtual network adapters are attached.")}</p>}
-          {hasAdapters && <p className="field-note">{agentLabel} · {agentStatus}</p>}
+          {hasAdapters && <p className="field-note">{agentLabel} · {agentStatus}{report?.agentVersion && " · " + report.agentVersion}</p>}
+          {agentState === "disabled" && host?.capabilities.vmGuestAgent && <button type="button" className="workspace-link" onClick={openSettings}>
+            {t("Åbn indstillinger for gæsteagent", "Open guest agent settings")}
+          </button>}
         </div>
         <div className="vm-network-header-actions">
           {editConnection ?? <p className="field-note">
@@ -212,7 +223,7 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
           </NetworkCell>
           <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>
           <NetworkCell label={labels.addresses}>
-            {addresses.length ? <AddressList addresses={addresses} /> : <span className="muted">{addressStatus}</span>}
+            {addressCell(ip.primary.addresses, ip.primary.reported)}
           </NetworkCell>
           <NetworkCell label={labels.status}>
             {adapterStatus(vm.networkLinkUp)}
@@ -220,7 +231,7 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
         </tr>}
         {additional.map((adapter, index) => {
           const group = host?.capabilities.portGroups?.find(item => item.vlan === adapter.vlan && item.generation === adapter.generation);
-          const addresses = adapterReports[index]?.addresses ?? [];
+          const { addresses, reported } = ip.additional[index];
           return <tr role="row" key={adapter.slot}>
             <th scope="row" role="rowheader" className="vm-network-device">VIF #{adapter.slot}<small>{nicModelLabel(adapter.model)}</small></th>
             <NetworkCell label={labels.network}>
@@ -231,8 +242,7 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
             </NetworkCell>
             <NetworkCell label={labels.mac}><span className="mono">{adapter.macAddress}</span></NetworkCell>
             <NetworkCell label={labels.addresses}>
-              {addresses.length ? <AddressList addresses={addresses} /> :
-                <span className="muted">{adapter.vlan ? addressStatus : "—"}</span>}
+              {adapter.vlan ? addressCell(addresses, reported) : "—"}
             </NetworkCell>
             <NetworkCell label={labels.status}>
               {adapter.vlan ? adapterStatus(adapter.linkUp) : <span className="status">{t("Frakoblet", "Disconnected")}</span>}

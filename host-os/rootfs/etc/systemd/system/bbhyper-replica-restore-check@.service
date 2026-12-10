@@ -1,0 +1,19 @@
+[Unit]
+Description=BBHyper isolated replica recovery check %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute replica-restore-check-job %i
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/etc/bbhyper/vms/.replica-restore-checks
+StateDirectory=bbhyper/backup-node
+StateDirectoryMode=0700
+RuntimeDirectory=bbh-replica-%i
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateNetwork=yes

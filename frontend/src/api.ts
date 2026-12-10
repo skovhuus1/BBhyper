@@ -92,7 +92,14 @@ export interface ZFSPool {
   allocatedBytes?: number;
   freeBytes?: number;
   vmVolumeAvailableBytes?: number;
+  vmVolumeCapacityBytes?: number;
   vmPlacement?: { vdevFailures: number; solidState: boolean };
+  backingDisks?: string[];
+}
+
+export interface BlockBacking {
+  device: string;
+  disks?: string[];
 }
 
 export interface MultipathPath {
@@ -187,12 +194,22 @@ export interface Host {
     vmModernCPU?: boolean;
     vmImportModernCPU?: boolean;
     vmDiskImport?: boolean;
+    vmMountedDiskImport?: boolean;
     vmPackageImport?: boolean;
     vmXvaImport?: boolean;
     vmPower?: boolean;
     vmEdit?: boolean;
     vmDiskResize?: boolean;
     vmStorageMove?: boolean;
+    vmLocalReplication?: boolean;
+    vmQcow2Replication?: boolean;
+    vmQcow2ReplicaPeer?: boolean;
+    vmReplicaRestoreCheck?: boolean;
+    vmReplicaNetworkExercise?: boolean;
+    vmReplicaExerciseParticipant?: boolean;
+    vmLiveQcow2Replication?: boolean;
+    vmFileStorageMove?: boolean;
+    vmMixedStorageMove?: boolean;
     vmStorageLiveMove?: boolean;
     vmExport?: boolean;
     vmExportImport?: boolean;
@@ -211,6 +228,7 @@ export interface Host {
     ubuntuAutoinstall?: boolean;
     guestFirmware?: { uefi?: boolean; secureBoot?: boolean; tpm2?: boolean };
     vmGuestAgent?: boolean;
+    vmObservedNetworkAddresses?: boolean;
     vmBootOrder?: boolean;
     vmProtection?: boolean;
     vmNetworkRate?: boolean;
@@ -226,6 +244,14 @@ export interface Host {
     vmMemoryBalloon?: boolean;
     vmMemoryHotplug?: boolean;
     vmDataDisks?: boolean;
+    vmDataDiskConnection?: boolean;
+    vmDataDiskTransfer?: boolean;
+    vmDataDiskResize?: boolean;
+    vmDataDiskRemoval?: boolean;
+    vmDataStores?: { id: string; name: string; capacityBytes: number; freeBytes: number }[];
+    vmHostStorage?: { capacityBytes: number; usedBytes: number; freeBytes: number };
+    localDatastoreManagement?: boolean;
+    vmMountedSystemDisk?: boolean;
     recoveryDiskInventory?: boolean;
     recoveryDiskAnalysis?: boolean;
     recoveryDiskFileBrowse?: boolean;
@@ -248,6 +274,7 @@ export interface Host {
     vxlanMonitoring?: boolean;
     isoMedia?: string[];
     isoLibrary?: boolean;
+    localIsoStores?: { id: string; name: string; freeBytes: number; backing?: BlockBacking }[];
     isoShared?: boolean;
     isoPeer?: boolean;
     qemu: RuntimeCapability;
@@ -282,7 +309,18 @@ export interface Resource {
   diskBytes?: number;
   totalDisk?: number;
   diskAllocatedBytes?: number;
-  dataDisks?: { id: string; slot: number; sizeGiB: number; attached?: boolean }[];
+  dataDisks?: { id: string; slot: number; sizeGiB: number; attached?: boolean; disconnected?: boolean; storageId?: string; backing?: BlockBacking;
+    allocatedBytes?: number; snapshotDependencies?: DiskSnapshotDependencies }[];
+  systemDiskBacking?: BlockBacking;
+  systemDiskSnapshots?: DiskSnapshotDependencies;
+  qcow2LiveEligible?: boolean;
+  systemDiskStorageId?: string;
+  systemDiskUnavailable?: boolean;
+  storageBacking?: BlockBacking;
+  storageFilesystem?: "ext4" | "xfs";
+  storageVMStoreId?: string;
+  storageFreeBytes?: number;
+  storageFault?: "no-space" | "io-error";
   dataDiskController?: boolean;
   clustered?: boolean;
   systemDiskDiscard?: boolean;
@@ -292,6 +330,7 @@ export interface Resource {
   externalISO?: ExternalISO;
   isoSha256?: string;
   isoTemporary?: boolean;
+  isoStorageId?: string;
   isoCanPin?: boolean;
   ubuntuInstallPhase?: string;
   networkVlan?: number;
@@ -301,6 +340,7 @@ export interface Resource {
   networkSwitch?: string;
   networkMtu?: number;
   networkLinkUp?: boolean;
+  networkObservedIps?: string[];
   networkEgressKBps?: number;
   nicModel?: VMNICModel;
   guestPolicy?: VMGuestPolicy;
@@ -352,6 +392,7 @@ export interface VMAdditionalNetworkAdapter {
   egressKBps?: number;
   policy?: VMGuestPolicy;
   policyActive?: boolean;
+  observedIps?: string[];
 }
 
 export interface VMGuestAgentReport {
@@ -377,6 +418,8 @@ export type VMGuestRule = {
   peer?: string;
   port?: number;
 };
+
+export type DiskSnapshotDependencies = { snapshots: number; withClones?: number; withHolds?: number; bookmarks?: number };
 export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 export type VMCPUPolicy = { weight: number; quotaPercent: number };
@@ -437,6 +480,14 @@ export interface MetricPoint {
   diskWriteBytesPerSecond: number | null;
   receiveBytesPerSecond: number | null;
   sendBytesPerSecond: number | null;
+  diskReadIOPS?: number | null;
+  diskWriteIOPS?: number | null;
+  diskReadLatencyMs?: number | null;
+  diskWriteLatencyMs?: number | null;
+  diskBusyPercent?: number | null;
+  diskQueueDepth?: number | null;
+  poolPendingIO?: number | null;
+  poolActiveIO?: number | null;
 }
 
 export interface MetricHistory {
@@ -456,6 +507,7 @@ export interface ISOURLRequest {
   name?: string;
   sha256?: string;
   auth?: ISOURLAuth;
+  storageId?: string;
 }
 
 export type VMNestedVirtualizationStatus = "ready" | "kvm_unavailable" | "cpu_unavailable" | "module_disabled";
@@ -469,9 +521,11 @@ export interface VMRequest {
   diskBus?: "sata" | "virtio";
   modernCPU?: boolean;
   zfsPoolGuid?: string;
+  systemDiskStorageId?: string;
   storagePolicyId?: string;
   storagePolicyRevision?: number;
   iso?: string;
+  isoStorageId?: string;
   isoUrl?: ISOURLRequest;
   externalISO?: ExternalISO;
   catalogImageId?: string;
@@ -511,6 +565,7 @@ export interface VMImportRequest {
   vcpus: number;
   memoryMiB: number;
   diskBus: "sata" | "virtio";
+  systemDiskStorageId?: string;
   modernCPU?: boolean;
   guestFirmware?: GuestFirmware;
   networkVlan?: number;
@@ -553,7 +608,7 @@ export interface VMImportJob extends JobBase {
   kind: "vm.import";
   request: VMImportRequest;
   phase?: string;
-  result?: { state: "completed"; vmId: string; virtualBytes: number };
+  result?: { state: "completed"; vmId: string; virtualBytes: number; systemDiskStorageId?: string };
 }
 
 export interface VMExportJob extends JobBase {
@@ -568,6 +623,7 @@ export type VMPowerAction = "start" | "shutdown" | "reboot" | "force-stop" | "pa
 export interface VMPowerJob extends JobBase {
   kind: "vm.power";
   request: { vmId: string; action: VMPowerAction };
+  phase?: "vm_shutdown_dispatching" | "vm_shutdown_accepted" | "vm_shutdown_requested";
   result?: VMJob["result"];
 }
 
@@ -591,22 +647,212 @@ export interface VMEditSettings {
     storagePolicy?: { id: string; revision?: number; placement?: { policy: VMStorageAssignment; poolGuid: string } };
 }
 
+export type VMDataDiskConnection = { diskId: string; action: "connect" | "disconnect" };
+export type VMDataDiskTransfer = { sourceVmId: string; sourceRevision: string; diskId: string };
+export type VMDataDiskRemoval = { diskId: string; confirmName: string };
+
 export interface VMEditJob extends JobBase {
   kind: "vm.edit";
-  request: Partial<VMEditSettings> & { vmId: string; revision: string; memoryTargetMiB?: number; dataDiskGiB?: number; dataDiskController?: boolean };
+  request: Partial<VMEditSettings> & {
+    vmId: string;
+    revision: string;
+    memoryTargetMiB?: number;
+    dataDiskGiB?: number;
+    dataDiskController?: boolean;
+    dataDiskConnection?: VMDataDiskConnection;
+    dataDiskTransfer?: VMDataDiskTransfer;
+    dataDiskRemoval?: VMDataDiskRemoval;
+  };
   result?: { id: string; revision: string };
 }
 export interface VMDiskResizeJob extends JobBase {
   kind: "vm.disk.resize";
-  request: { vmId: string; revision: string; diskGiB: number };
-  result?: { id: string; revision: string; diskGiB: number };
+  request: { vmId: string; revision: string; diskGiB: number; dataDiskId?: string };
+  result?: { id: string; revision: string; diskGiB: number; dataDiskId?: string };
 }
 export interface VMStorageMoveJob extends JobBase {
   kind: "vm.storage.move";
-  request: { vmId: string; revision: string; sourcePoolGuid: string; destinationPoolGuid?: string; automaticPolicyRevision?: number; live?: boolean };
+  request: { vmId: string; revision: string; sourcePoolGuid?: string; destinationPoolGuid?: string;
+    sourceStorageId?: string; destinationStorageId?: string; dataDiskId?: string; fileSource?: boolean;
+    automaticPolicyRevision?: number; live?: boolean };
   phase?: "vm_storage_move_on_host" | "vm_storage_move_paused";
   result?: { operationId: string; source: { poolGuid: string; volumeGuid: string };
-    destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean };
+    destination: { poolGuid: string; volumeGuid: string }; sourceReleased?: boolean;
+    fileMove?: { sourceStorageId?: string; destinationStorageId: string; dataDiskId?: string; live?: boolean } };
+}
+export interface LocalReplicationJob extends JobBase {
+  kind: "vm.storage.replicate";
+  phase?: "vm_replication_on_host";
+  request: { vmId: string; revision: string; sourcePoolGuid?: string; destinationPoolGuid?: string;
+    destinationStoreId?: string; replicaId: string; newReplica?: boolean; live?: boolean };
+  result?: { operationId: string; replicaId: string; capturedAt: string; reused?: boolean } & (
+    { destinationPoolGuid: string; volumeGuid: string; snapshotGuid: string; incremental: boolean; streamBytes: number } |
+    { destinationStoreId: string; manifestSha256: string; fullDisks: number; incrementalDisks: number;
+      chunkSourceBytes: number; chunkWrittenBytes: number; live?: boolean }
+  );
+}
+export interface PeerReplicaReceipt {
+  transferId: string;
+  replicaId: string;
+  storeId: string;
+  pointId: string;
+  manifestSha256: string;
+  basePointId?: string;
+  capturedAt: string;
+  confirmedAt: string;
+  bytesReceived: number;
+  live: boolean;
+  reused: boolean;
+}
+export interface PeerReplicationJob extends JobBase {
+  kind: "vm.storage.replicate-peer";
+  phase?: "vm_peer_replication_capture" | "vm_peer_replication_transfer";
+  request: { vmId: string; revision: string; replicaId: string; sourceStoreId: string;
+    destinationHostId: string; destinationStoreId: string; live?: boolean; newReplica?: boolean };
+  result?: { sourcePoint: { capturedAt: string; manifestSha256: string }; transfer: { basePointId?: string }; receipt?: PeerReplicaReceipt };
+}
+export interface PeerReplicationOverview {
+  jobs: PeerReplicationJob[];
+  lastConfirmed?: { receipt: PeerReplicaReceipt; measuredAt: string; actualRpoSeconds?: number };
+}
+export interface ReplicaExerciseResult {
+  state: "completed" | "failed";
+  errorCode?: string;
+  actualRpoSeconds?: number;
+  actualRtoSeconds?: number;
+  report?: {
+    id: string;
+    bootVerified: boolean;
+    guestAgentVerified: boolean;
+    integrityVerified: boolean;
+    cleanupCompleted: boolean;
+    applicationHealthStatus: "not-run" | "passed" | "failed";
+  };
+}
+export interface ReplicaExercisePoint {
+  id: string;
+  vmId: string;
+  vmName: string;
+  sourceHostId: string;
+  sourceHostName: string;
+  sourceStoreId?: string;
+  sourceDatacenterId: string;
+  destinationHostId: string;
+  destinationHostName: string;
+  targetDatacenterId: string;
+  storeName: string;
+  available: boolean;
+  receipt: PeerReplicaReceipt;
+  lastExercise?: { id: string; status: string; errorCode?: string; result?: ReplicaExerciseResult };
+}
+export interface ReplicaExerciseSettings {
+  timeoutSeconds: number;
+  application?: string;
+  arguments?: string[];
+}
+export interface RecoveryPlanVM extends ReplicaExerciseSettings {
+  vmId: string;
+  sourceHostId: string;
+  sourceStoreId?: string;
+  destinationHostId: string;
+  destinationStoreId: string;
+  dependsOn?: string[];
+  exerciseNetwork?: ReplicaExerciseNetwork;
+}
+export interface ReplicaExerciseNetwork {
+  segment: string;
+  ipv4: string;
+  configureIpv4?: boolean;
+}
+export interface RecoveryPlanConfig {
+  name: string;
+  primaryDatacenterId: string;
+  secondaryDatacenterId: string;
+  rpoSeconds: number;
+  rtoSeconds: number;
+  replication?: RecoveryPlanReplication;
+  vms: RecoveryPlanVM[];
+}
+export interface RecoveryPlanReplication {
+  enabled: boolean;
+  intervalMinutes: number;
+  allowLive?: boolean;
+}
+export interface RecoveryPlan {
+  id: string;
+  revision: string;
+  config: RecoveryPlanConfig;
+  updatedAt: string;
+}
+export interface RecoveryPlanRun {
+  id: string;
+  planId: string;
+  planRevision: string;
+  status: "running" | "completed" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  actualRpoSeconds?: number;
+  rpoTargetMet?: boolean;
+  actualRtoSeconds?: number;
+  rtoTargetMet?: boolean;
+}
+export interface RecoveryPlanRunDetail extends RecoveryPlanRun {
+  config: RecoveryPlanConfig;
+  networkJobId?: string;
+  steps: {
+    position: number;
+    vmId: string;
+    destinationHostId: string;
+    pointId: string;
+    capturedAt: string;
+    status: string;
+    errorCode?: string;
+    jobId?: string;
+    result?: ReplicaExerciseResult;
+    addressVerified?: boolean;
+  }[];
+}
+export interface ReplicaExerciseJob extends JobBase {
+  kind: "vm.replica.check";
+  phase?: "backup_check_on_host";
+  request: ReplicaExerciseSettings & { vmId: string; pointId: string; storeId: string; manifestSha256: string };
+  result?: ReplicaExerciseResult;
+}
+export interface ReplicaNetworkExerciseJob extends JobBase {
+  kind: "vm.replica.network-check";
+  phase?: "backup_check_on_host";
+  request: { planRunId: string; destinationHosts?: string[];
+    vms: (ReplicaExerciseNetwork & ReplicaExerciseSettings & { vmId: string; pointId: string })[] };
+  result?: {
+    actualRpoSeconds?: number;
+    actualRtoSeconds?: number;
+    cleanupCompleted: boolean;
+    steps?: { vmId: string; pointId: string; state: string; errorCode?: string; addressVerified: boolean; result?: ReplicaExerciseResult }[];
+  };
+}
+export interface PeerReplicationPlanInput {
+  revision?: string;
+  sourceStoreId: string;
+  enabled: boolean;
+  intervalMinutes: number;
+  rpoMinutes: number;
+  allowLive?: boolean;
+}
+export interface PeerReplicationPlan extends PeerReplicationPlanInput {
+  id: string;
+  destinationHostId: string;
+  destinationStoreId: string;
+  nextRunAt: string;
+  availableAt: string;
+  lastJobId?: string;
+  lastStatus?: string;
+  lastError?: string;
+  lastOutcome?: string;
+  lastConfirmed?: PeerReplicationOverview["lastConfirmed"];
+  rpoTargetMet?: boolean;
+  vmId?: string;
+  recoveryPlanId?: string;
+  recoveryRpoSeconds?: number;
 }
 export interface DiskLimits {
   readBytesPerSecond: number;
@@ -623,7 +869,7 @@ export interface VMDeleteJob extends JobBase {
   kind: "vm.delete";
   request: { vmId: string; revision: string; name: string; diskPolicy: "keep" | "delete" };
   result?: { id: string; disk: "retained" | "removed" | "absent"; diskPath?: string; diskDataset?: string; dataDiskCount?: number;
-    diskVolume?: { poolGuid: string; volumeGuid: string } };
+    diskVolume?: { poolGuid: string; volumeGuid: string }; diskStorageId?: string };
 }
 
 export type ContainerAction = "create" | "clone" | "start" | "stop" | "freeze" | "thaw" | "delete";
@@ -650,6 +896,7 @@ export interface ISORequest {
   sha256?: string;
   sha512?: string;
   temporary?: boolean;
+  storageId?: string;
   catalog?: { id: string; product: string; version: string; signer: string; signatureOnHost?: boolean; microsoft?: boolean };
 }
 
@@ -662,6 +909,7 @@ export interface ISOResult {
   verified: boolean;
   reused: boolean;
   policy?: "TEMPORARY" | "PERMANENT";
+  storageId?: string;
 }
 
 export type ISOProgress = { bytes: number; total?: number; bytesPerSecond?: number };
@@ -684,7 +932,7 @@ export interface CatalogVMJob extends JobBase {
 
 export interface VMInstallationJob extends JobBase {
   kind: "vm.finish-installation";
-  request: { vmId: string; name: string; keepISO?: boolean; media: { name?: string; sha256?: string; temporary?: boolean; external?: ExternalISO } };
+  request: { vmId: string; name: string; keepISO?: boolean; media: { name?: string; sha256?: string; temporary?: boolean; storageId?: string; external?: ExternalISO } };
   result?: VMJob["result"];
 }
 
@@ -1117,8 +1365,10 @@ export type BackupMode = "full" | "incremental";
 
 export type VMBackupTrackingReport = {
   vmId: string;
-  state: "unsupported" | "unconfigured" | "tracking" | "needs_full" | "partial";
+  state: "unsupported" | "unavailable" | "unconfigured" | "tracking" | "needs_full" | "partial";
   resetRevision?: string;
+  configurationRevision?: string;
+  dataDisks?: { diskId: string; state: "unconfigured" | "tracking" | "needs_full" | "partial" | "full_copy" | "unavailable"; resetRevision?: string }[];
 };
 
 export interface BackupCreationJob extends JobBase {
@@ -1257,7 +1507,13 @@ export interface MultipathPathJob extends JobBase {
   result?: MultipathPathChange & { dmState: "active" | "failed" };
 }
 
-export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | SharedPortGroupJob | GuestUplinkJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupDiskRestoreJob | BackupFilePreparationJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob;
+export interface LocalDatastoreJob extends JobBase {
+  kind: "storage.local.change";
+  request: { name: string; disk?: ZFSPoolDiskRef; importId?: string; detachId?: string };
+  result?: { name: string; filesystem?: { uuid: string; byId?: string; type?: "ext4" | "xfs" }; detached?: boolean };
+}
+
+export type Job = VMJob | VMImportJob | VMExportJob | CatalogVMJob | ISOJob | ISODeleteJob | VMInstallationJob | VMPowerJob | VMEditJob | VMDiskResizeJob | VMStorageMoveJob | LocalReplicationJob | PeerReplicationJob | ReplicaExerciseJob | ReplicaNetworkExerciseJob | VMDiskLimitsJob | VMDeleteJob | ContainerJob | PortGroupJob | SharedPortGroupJob | GuestUplinkJob | VXLANJob | UpdateJob | NodeUpdateJob | BootUpdateJob | HostRestartJob | QuorumMembershipJob | QuorumProvisionJob | BackupVerificationJob | BackupRetentionJob | BackupCreationJob | FilesystemSnapshotJob | FilesystemSnapshotRestoreJob | BackupRestoreJob | BackupDiskRestoreJob | BackupFilePreparationJob | BackupCheckJob | BackupCopyJob | ZFSChangeJob | ZFSScrubJob | ZFSPoolCreateJob | MultipathPathJob | LocalDatastoreJob;
 export type JobDetail = Job & { events: { status: string; detail?: string; at: string }[] };
 
 export interface RecoveryDisk {

@@ -38,59 +38,61 @@ func (h HostHardware) valid() bool {
 }
 
 type Capabilities struct {
-	HostHardware          *HostHardware       `json:"hostHardware,omitempty"`
-	InstallationRole      string              `json:"installationRole,omitempty"`
-	BootUpdates           bool                `json:"bootUpdates,omitempty"`
-	BootReboot            bool                `json:"bootReboot,omitempty"`
-	HostConsole           bool                `json:"hostConsole,omitempty"`
-	HostRestartBootID     string              `json:"hostRestartBootId,omitempty"`
-	VMFinishInstallation  bool                `json:"vmFinishInstallation,omitempty"`
-	UbuntuAutoinstall     bool                `json:"ubuntuAutoinstall,omitempty"`
-	CatalogVM             bool                `json:"catalogVM,omitempty"`
-	ISOImport             bool                `json:"isoImport,omitempty"`
-	ISOUpload             bool                `json:"isoUpload,omitempty"`
-	ISOURL                bool                `json:"isoUrl,omitempty"`
-	ISOSHA512             bool                `json:"isoSha512,omitempty"`
-	ISOPublisherSignature bool                `json:"isoPublisherSignature,omitempty"`
-	ISOPublisherSigners   []string            `json:"isoPublisherSigners,omitempty"`
-	ISODelete             bool                `json:"isoDelete,omitempty"`
-	ISOLibrary            bool                `json:"isoLibrary,omitempty"`
-	ISOShared             bool                `json:"isoShared,omitempty"`
-	ISOPeer               bool                `json:"isoPeer,omitempty"`
-	VMCreate              bool                `json:"vmCreate,omitempty"`
-	VMCreateSATA          bool                `json:"vmCreateSATA,omitempty"`
-	VMModernCPU           bool                `json:"vmModernCPU,omitempty"`
-	VMImportModernCPU     bool                `json:"vmImportModernCPU,omitempty"`
-	VMPower               bool                `json:"vmPower,omitempty"`
-	VMEdit                bool                `json:"vmEdit,omitempty"`
-	VMDiskResize          bool                `json:"vmDiskResize,omitempty"`
-	VMDiskLimits          bool                `json:"vmDiskLimits,omitempty"`
-	VMDelete              bool                `json:"vmDelete,omitempty"`
-	PortGroups            []network.PortGroup `json:"portGroups,omitempty"`
-	GuestInternetIssue    string              `json:"guestInternetIssue,omitempty"`
-	PortGroupManagement   bool                `json:"portGroupManagement,omitempty"`
-	PortGroupLifecycle    bool                `json:"portGroupLifecycle,omitempty"`
-	SharedPortGroups      bool                `json:"sharedPortGroups,omitempty"`
-	GuestUplinkManagement bool                `json:"guestUplinkManagement,omitempty"`
-	GuestLANUplink        bool                `json:"guestLANUplink,omitempty"`
-	DefaultLANVLAN        uint16              `json:"defaultLANVlan,omitempty"`
-	DefaultLANLinkUp      bool                `json:"defaultLANLinkUp,omitempty"`
-	PortMirroring         bool                `json:"portMirroring,omitempty"`
-	VXLANManagement       bool                `json:"vxlanManagement,omitempty"`
-	VXLANMonitoring       bool                `json:"vxlanMonitoring,omitempty"`
-	ISOMedia              []string            `json:"isoMedia,omitempty"`
-	KVMDevice             bool                `json:"kvmDevice"`
-	QEMU                  Runtime             `json:"qemu"`
-	LXC                   Runtime             `json:"lxc"`
-	ContainerManagement   bool                `json:"containerManagement,omitempty"`
-	ContainerTemplates    []string            `json:"containerTemplates,omitempty"`
-	Storage               Runtime             `json:"storage"`
+	HostHardware          *HostHardware           `json:"hostHardware,omitempty"`
+	InstallationRole      string                  `json:"installationRole,omitempty"`
+	BootUpdates           bool                    `json:"bootUpdates,omitempty"`
+	BootReboot            bool                    `json:"bootReboot,omitempty"`
+	HostConsole           bool                    `json:"hostConsole,omitempty"`
+	HostRestartBootID     string                  `json:"hostRestartBootId,omitempty"`
+	VMFinishInstallation  bool                    `json:"vmFinishInstallation,omitempty"`
+	UbuntuAutoinstall     bool                    `json:"ubuntuAutoinstall,omitempty"`
+	CatalogVM             bool                    `json:"catalogVM,omitempty"`
+	ISOImport             bool                    `json:"isoImport,omitempty"`
+	ISOUpload             bool                    `json:"isoUpload,omitempty"`
+	ISOURL                bool                    `json:"isoUrl,omitempty"`
+	ISOSHA512             bool                    `json:"isoSha512,omitempty"`
+	ISOPublisherSignature bool                    `json:"isoPublisherSignature,omitempty"`
+	ISOPublisherSigners   []string                `json:"isoPublisherSigners,omitempty"`
+	ISODelete             bool                    `json:"isoDelete,omitempty"`
+	ISOLibrary            bool                    `json:"isoLibrary,omitempty"`
+	LocalISOStores        []storage.LocalISOStore `json:"localIsoStores,omitempty"`
+	ISOShared             bool                    `json:"isoShared,omitempty"`
+	ISOPeer               bool                    `json:"isoPeer,omitempty"`
+	VMCreate              bool                    `json:"vmCreate,omitempty"`
+	VMCreateSATA          bool                    `json:"vmCreateSATA,omitempty"`
+	VMModernCPU           bool                    `json:"vmModernCPU,omitempty"`
+	VMImportModernCPU     bool                    `json:"vmImportModernCPU,omitempty"`
+	VMPower               bool                    `json:"vmPower,omitempty"`
+	VMEdit                bool                    `json:"vmEdit,omitempty"`
+	VMDiskResize          bool                    `json:"vmDiskResize,omitempty"`
+	VMDiskLimits          bool                    `json:"vmDiskLimits,omitempty"`
+	VMDelete              bool                    `json:"vmDelete,omitempty"`
+	PortGroups            []network.PortGroup     `json:"portGroups,omitempty"`
+	GuestInternetIssue    string                  `json:"guestInternetIssue,omitempty"`
+	PortGroupManagement   bool                    `json:"portGroupManagement,omitempty"`
+	PortGroupLifecycle    bool                    `json:"portGroupLifecycle,omitempty"`
+	SharedPortGroups      bool                    `json:"sharedPortGroups,omitempty"`
+	GuestUplinkManagement bool                    `json:"guestUplinkManagement,omitempty"`
+	GuestLANUplink        bool                    `json:"guestLANUplink,omitempty"`
+	DefaultLANVLAN        uint16                  `json:"defaultLANVlan,omitempty"`
+	DefaultLANLinkUp      bool                    `json:"defaultLANLinkUp,omitempty"`
+	PortMirroring         bool                    `json:"portMirroring,omitempty"`
+	VXLANManagement       bool                    `json:"vxlanManagement,omitempty"`
+	VXLANMonitoring       bool                    `json:"vxlanMonitoring,omitempty"`
+	ISOMedia              []string                `json:"isoMedia,omitempty"`
+	KVMDevice             bool                    `json:"kvmDevice"`
+	QEMU                  Runtime                 `json:"qemu"`
+	LXC                   Runtime                 `json:"lxc"`
+	ContainerManagement   bool                    `json:"containerManagement,omitempty"`
+	ContainerTemplates    []string                `json:"containerTemplates,omitempty"`
+	Storage               Runtime                 `json:"storage"`
 
 	ZFS       *storage.ZFSInventory       `json:"zfs,omitempty"`
 	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
 
 	GuestFirmware             compute.GuestFirmwareSupport       `json:"guestFirmware,omitzero"`
 	VMGuestAgent              bool                               `json:"vmGuestAgent,omitempty"`
+	VMObservedIPs             bool                               `json:"vmObservedNetworkAddresses,omitempty"`
 	VMBootOrder               bool                               `json:"vmBootOrder,omitempty"`
 	VMProtection              bool                               `json:"vmProtection,omitempty"`
 	VMNetworkRate             bool                               `json:"vmNetworkRate,omitempty"`
@@ -106,6 +108,14 @@ type Capabilities struct {
 	VMMemoryBalloon           bool                               `json:"vmMemoryBalloon,omitempty"`
 	VMMemoryHotplug           bool                               `json:"vmMemoryHotplug,omitempty"`
 	VMDataDisks               bool                               `json:"vmDataDisks,omitempty"`
+	VMDataDiskConnection      bool                               `json:"vmDataDiskConnection,omitempty"`
+	VMDataDiskTransfer        bool                               `json:"vmDataDiskTransfer,omitempty"`
+	VMDataDiskRemoval         bool                               `json:"vmDataDiskRemoval,omitempty"`
+	VMDataDiskResize          bool                               `json:"vmDataDiskResize,omitempty"`
+	VMMountedSystemDisk       bool                               `json:"vmMountedSystemDisk,omitempty"`
+	VMDataStores              []backup.LocalBackupStorage        `json:"vmDataStores,omitempty"`
+	VMHostStorage             *VMHostStorage                     `json:"vmHostStorage,omitempty"`
+	LocalDatastoreManagement  bool                               `json:"localDatastoreManagement,omitempty"`
 	VMCPUHotplug              bool                               `json:"vmCpuHotplug,omitempty"`
 	RecoveryDiskInventory     bool                               `json:"recoveryDiskInventory,omitempty"`
 	RecoveryDiskAnalysis      bool                               `json:"recoveryDiskAnalysis,omitempty"`
@@ -117,10 +127,17 @@ type Capabilities struct {
 	RecoveryDiskImport        bool                               `json:"recoveryDiskImport,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
+	VMMountedDiskImport       bool                               `json:"vmMountedDiskImport,omitempty"`
 	VMPackageImport           bool                               `json:"vmPackageImport,omitempty"`
 	VMXVAImport               bool                               `json:"vmXvaImport,omitempty"`
 	VMExport                  bool                               `json:"vmExport,omitempty"`
+	VMFileStorageMove         bool                               `json:"vmFileStorageMove,omitempty"`
+	VMMixedStorageMove        bool                               `json:"vmMixedStorageMove,omitempty"`
 	VMStorageMove             bool                               `json:"vmStorageMove,omitempty"`
+	VMLocalReplication        bool                               `json:"vmLocalReplication,omitempty"`
+	VMQCOW2Replication        bool                               `json:"vmQcow2Replication,omitempty"`
+	VMLiveQCOW2Replication    bool                               `json:"vmLiveQcow2Replication,omitempty"`
+	VMQCOW2ReplicaPeer        bool                               `json:"vmQcow2ReplicaPeer,omitempty"`
 	VMStorageLiveMove         bool                               `json:"vmStorageLiveMove,omitempty"`
 	VMBackup                  bool                               `json:"vmBackup,omitempty"`
 	VMFilesystemSnapshots     bool                               `json:"vmFilesystemSnapshots,omitempty"`
@@ -137,6 +154,9 @@ type Capabilities struct {
 	BackupDiskRestoreStorage  bool                               `json:"backupDiskRestoreStorage,omitempty"`
 	BackupDiskRestoreOffsite  bool                               `json:"backupDiskRestoreOffsite,omitempty"`
 	VMBackupCheck             bool                               `json:"vmBackupCheck,omitempty"`
+	VMReplicaRestoreCheck     bool                               `json:"vmReplicaRestoreCheck,omitempty"`
+	VMReplicaNetworkExercise  bool                               `json:"vmReplicaNetworkExercise,omitempty"`
+	VMReplicaExerciseStream   bool                               `json:"vmReplicaExerciseParticipant,omitempty"`
 	VMBackupCheckSchedule     bool                               `json:"vmBackupCheckSchedule,omitempty"`
 	VMBackupRemoteCheck       bool                               `json:"vmBackupRemoteCheck,omitempty"`
 	VMBackupOffsiteVerify     bool                               `json:"vmBackupOffsiteVerify,omitempty"`
@@ -171,6 +191,7 @@ type Resource struct {
 	SystemDiskDiscard         *bool                      `json:"systemDiskDiscard,omitempty"`
 	SystemDiskBus             string                     `json:"systemDiskBus,omitempty"`
 	ISO                       string                     `json:"iso,omitempty"`
+	ISOStorageID              string                     `json:"isoStorageId,omitempty"`
 	ExternalISO               compute.ExternalISO        `json:"externalISO,omitzero"`
 	ISOSHA256                 string                     `json:"isoSha256,omitempty"`
 	ISOTemporary              bool                       `json:"isoTemporary,omitempty"`
@@ -189,6 +210,7 @@ type Resource struct {
 	NestedVirtualization      bool                       `json:"nestedVirtualization,omitempty"`
 	ModernCPU                 *bool                      `json:"modernCPU,omitempty"`
 	NetworkLinkUp             *bool                      `json:"networkLinkUp,omitempty"`
+	NetworkObservedIPs        []string                   `json:"networkObservedIps,omitempty"`
 	Paused                    bool                       `json:"paused,omitempty"`
 	ConfigurationRevision     string                     `json:"configurationRevision,omitempty"`
 	DiskLimits                compute.DiskLimits         `json:"diskLimits,omitzero"`
@@ -196,28 +218,42 @@ type Resource struct {
 	ContainerPrivileged       bool                       `json:"containerPrivileged,omitempty"`
 	Metrics                   *MetricCounters            `json:"metrics,omitempty"`
 
-	GuestFirmware         compute.GuestFirmware           `json:"guestFirmware,omitzero"`
-	GuestAgentEnabled     bool                            `json:"guestAgentEnabled,omitempty"`
-	CPUTopology           compute.CPUTopology             `json:"cpuTopology,omitzero"`
-	CPUPolicy             compute.CPUPolicy               `json:"cpuPolicy,omitzero"`
-	StartPolicy           compute.VMStartPolicy           `json:"startPolicy,omitzero"`
-	BootOrder             compute.BootOrder               `json:"bootOrder,omitempty"`
-	Protection            compute.VMProtection            `json:"protection,omitzero"`
-	StoragePolicy         compute.StoragePolicyAssignment `json:"storagePolicy,omitzero"`
-	SystemDiskZFSPoolGUID string                          `json:"systemDiskZfsPoolGuid,omitempty"`
+	GuestFirmware         compute.GuestFirmware             `json:"guestFirmware,omitzero"`
+	GuestAgentEnabled     bool                              `json:"guestAgentEnabled,omitempty"`
+	CPUTopology           compute.CPUTopology               `json:"cpuTopology,omitzero"`
+	CPUPolicy             compute.CPUPolicy                 `json:"cpuPolicy,omitzero"`
+	StartPolicy           compute.VMStartPolicy             `json:"startPolicy,omitzero"`
+	BootOrder             compute.BootOrder                 `json:"bootOrder,omitempty"`
+	Protection            compute.VMProtection              `json:"protection,omitzero"`
+	StoragePolicy         compute.StoragePolicyAssignment   `json:"storagePolicy,omitzero"`
+	SystemDiskZFSPoolGUID string                            `json:"systemDiskZfsPoolGuid,omitempty"`
+	SystemDiskStorageID   string                            `json:"systemDiskStorageId,omitempty"`
+	SystemDiskUnavailable bool                              `json:"systemDiskUnavailable,omitempty"`
+	SystemDiskBacking     *storage.BlockBacking             `json:"systemDiskBacking,omitempty"`
+	SystemDiskSnapshots   *storage.DiskSnapshotDependencies `json:"systemDiskSnapshots,omitempty"`
+	QCOW2LiveEligible     bool                              `json:"qcow2LiveEligible,omitempty"`
+	StorageBacking        *storage.BlockBacking             `json:"storageBacking,omitempty"`
+	StorageFilesystem     string                            `json:"storageFilesystem,omitempty"`
+	StorageVMStoreID      string                            `json:"storageVMStoreId,omitempty"`
+	StorageFreeBytes      *int64                            `json:"storageFreeBytes,omitempty"`
+	StorageFault          string                            `json:"storageFault,omitempty"`
 }
 
 type VMNetworkAdapterResource struct {
 	compute.VMNetworkAdapter
-	MACAddress   string `json:"macAddress"`
-	MTU          int    `json:"mtu,omitempty"`
-	LinkUp       *bool  `json:"linkUp,omitempty"`
-	PolicyActive *bool  `json:"policyActive,omitempty"`
+	MACAddress   string   `json:"macAddress"`
+	MTU          int      `json:"mtu,omitempty"`
+	LinkUp       *bool    `json:"linkUp,omitempty"`
+	PolicyActive *bool    `json:"policyActive,omitempty"`
+	ObservedIPs  []string `json:"observedIps,omitempty"`
 }
 
 type VMDataDiskResource struct {
 	compute.VMDataDisk
-	Attached bool `json:"attached,omitempty"`
+	Attached             bool                              `json:"attached,omitempty"`
+	Backing              *storage.BlockBacking             `json:"backing,omitempty"`
+	AllocatedBytes       *int64                            `json:"allocatedBytes,omitempty"`
+	SnapshotDependencies *storage.DiskSnapshotDependencies `json:"snapshotDependencies,omitempty"`
 }
 
 func validDataDiskResources(resource Resource) bool {
@@ -230,7 +266,9 @@ func validDataDiskResources(resource Resource) bool {
 	var disks compute.VMDataDisks
 	var last uint8
 	for _, disk := range resource.DataDisks {
-		if !disk.Valid() || disk.Slot <= last || disk.Attached && resource.Status != "running" && !resource.Paused {
+		if !disk.Valid() || disk.Slot <= last || disk.Attached && resource.Status != "running" && !resource.Paused ||
+			disk.Backing != nil && !disk.Backing.Valid() || disk.AllocatedBytes != nil && *disk.AllocatedBytes < 0 ||
+			disk.SnapshotDependencies != nil && !disk.SnapshotDependencies.Valid(false) {
 			return false
 		}
 		disks[disk.Slot-1] = disk.VMDataDisk
@@ -240,19 +278,20 @@ func validDataDiskResources(resource Resource) bool {
 }
 
 type Snapshot struct {
-	Protocol      int                         `json:"protocol"`
-	AgentID       string                      `json:"agentId"`
-	SystemUUID    string                      `json:"systemUuid,omitempty"`
-	Hostname      string                      `json:"hostname"`
-	Version       string                      `json:"version"`
-	Kernel        string                      `json:"kernel"`
-	Capabilities  Capabilities                `json:"capabilities"`
-	Resources     []Resource                  `json:"resources"`
-	Disks         *DiskInventory              `json:"disks,omitempty"`
-	UpdateInstall *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
-	UpdateBoot    *update.BootNodeObservation `json:"updateBoot,omitempty"`
-	HostRestart   *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
-	HAFailovers   *cluster.HAEventPage        `json:"haFailovers,omitempty"`
+	Protocol                   int                         `json:"protocol"`
+	AgentID                    string                      `json:"agentId"`
+	SystemUUID                 string                      `json:"systemUuid,omitempty"`
+	Hostname                   string                      `json:"hostname"`
+	Version                    string                      `json:"version"`
+	Kernel                     string                      `json:"kernel"`
+	Capabilities               Capabilities                `json:"capabilities"`
+	Resources                  []Resource                  `json:"resources"`
+	Disks                      *DiskInventory              `json:"disks,omitempty"`
+	StorageInventoryIncomplete bool                        `json:"storageInventoryIncomplete,omitempty"`
+	UpdateInstall              *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
+	UpdateBoot                 *update.BootNodeObservation `json:"updateBoot,omitempty"`
+	HostRestart                *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
+	HAFailovers                *cluster.HAEventPage        `json:"haFailovers,omitempty"`
 }
 
 var (
@@ -317,7 +356,11 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore ||
-		s.Capabilities.VMSnapshotRestore || s.Capabilities.VMBackupCheck) && !s.Capabilities.VMCreate {
+		s.Capabilities.VMSnapshotRestore || s.Capabilities.VMBackupCheck || s.Capabilities.VMReplicaRestoreCheck ||
+		s.Capabilities.VMReplicaNetworkExercise) && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMReplicaExerciseStream && !s.Capabilities.VMReplicaNetworkExercise {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMFilesystemSnapshots && (!s.Capabilities.VMCreate || !s.Capabilities.VMGuestAgent) {
@@ -329,6 +372,24 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMStorageMove && (!s.Capabilities.VMCreate || s.Capabilities.ZFS == nil || !s.Capabilities.ZFS.Datasets) {
 		return ErrProtocol
 	}
+	if s.Capabilities.VMLocalReplication && (!s.Capabilities.VMCreate || s.Capabilities.ZFS == nil || !s.Capabilities.ZFS.Datasets) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMQCOW2Replication && (!s.Capabilities.VMCreate || !s.Capabilities.VMDataDisks) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMLiveQCOW2Replication && !s.Capabilities.VMQCOW2Replication {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMQCOW2ReplicaPeer && (!s.Capabilities.VMQCOW2Replication || len(s.Capabilities.VMDataStores) == 0) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMFileStorageMove && (!s.Capabilities.VMCreate || !s.Capabilities.VMMountedSystemDisk || len(s.Capabilities.VMDataStores) == 0) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMMixedStorageMove && !s.Capabilities.VMStorageMove {
+		return ErrProtocol
+	}
 	if s.Capabilities.VMStorageLiveMove && !s.Capabilities.VMStorageMove {
 		return ErrProtocol
 	}
@@ -338,6 +399,9 @@ func (s Snapshot) Validate() error {
 	if (s.Capabilities.RecoveryDiskAnalysis || s.Capabilities.RecoveryDiskFileBrowse) && !s.Capabilities.RecoveryDiskInventory ||
 		s.Capabilities.RecoveryDiskFileDownload && !s.Capabilities.RecoveryDiskFileBrowse ||
 		s.Capabilities.RecoveryDiskImport && (!s.Capabilities.RecoveryDiskInventory || !s.Capabilities.VMDiskImport) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMMountedDiskImport && (!s.Capabilities.VMDiskImport || !s.Capabilities.VMMountedSystemDisk) {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMImportModernCPU && (!s.Capabilities.VMDiskImport || !s.Capabilities.VMModernCPU) {
@@ -393,6 +457,13 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.ISODelete && (!s.Capabilities.ISOLibrary || !s.Capabilities.ISOImport) {
 		return ErrProtocol
 	}
+	isoStores := make(map[string]bool, len(s.Capabilities.LocalISOStores))
+	for _, store := range s.Capabilities.LocalISOStores {
+		if !s.Capabilities.ISOImport || !store.Valid() || isoStores[store.ID] {
+			return ErrProtocol
+		}
+		isoStores[store.ID] = true
+	}
 	if s.Capabilities.ISOLibrary && !s.Capabilities.VMCreate && !s.Capabilities.ISOShared && !s.Capabilities.ISOPeer {
 		return ErrProtocol
 	}
@@ -418,6 +489,19 @@ func (s Snapshot) Validate() error {
 	}
 	if s.Capabilities.VMMultipleNetworkAdapters && (!s.Capabilities.VMEdit || len(s.Capabilities.PortGroups) == 0) {
 		return ErrProtocol
+	}
+	dataStores := make(map[string]bool, len(s.Capabilities.VMDataStores))
+	if space := s.Capabilities.VMHostStorage; space != nil && (!s.Capabilities.VMCreate || !space.valid()) {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMMountedSystemDisk && (!s.Capabilities.VMCreate || len(s.Capabilities.VMDataStores) == 0) {
+		return ErrProtocol
+	}
+	for _, store := range s.Capabilities.VMDataStores {
+		if !s.Capabilities.VMDataDisks || !store.Valid() || dataStores[store.ID] {
+			return ErrProtocol
+		}
+		dataStores[store.ID] = true
 	}
 	if (s.Capabilities.VMRestoreNetworkMapping || s.Capabilities.VMRestoreOffsite) && !s.Capabilities.VMRestore {
 		return ErrProtocol
@@ -456,8 +540,11 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	requiresKVM := s.Capabilities.VMNetworkHotplug || s.Capabilities.VMCPUHotplug || s.Capabilities.VMMemoryHotplug || s.Capabilities.VMDataDisks
-	if ((s.Capabilities.VMMemoryBalloon || requiresKVM) &&
-		(!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
+	if (s.Capabilities.VMDataDiskTransfer || s.Capabilities.VMDataDiskRemoval) && !s.Capabilities.VMDataDiskConnection ||
+		s.Capabilities.VMDataDiskConnection && !s.Capabilities.VMDataDisks ||
+		s.Capabilities.VMDataDiskResize && (!s.Capabilities.VMDataDisks || !s.Capabilities.VMDiskResize) ||
+		((s.Capabilities.VMMemoryBalloon || requiresKVM) &&
+			(!s.Capabilities.VMEdit || !s.Capabilities.VMCreate)) ||
 		(requiresKVM && !s.Capabilities.KVMDevice) {
 		return ErrProtocol
 	}
@@ -582,6 +669,31 @@ func (s Snapshot) Validate() error {
 		if r.SystemDiskZFSPoolGUID != "" && (r.Kind != "vm" || !storage.ValidZFSGUID(r.SystemDiskZFSPoolGUID)) {
 			return ErrProtocol
 		}
+		if r.QCOW2LiveEligible && (r.Kind != "vm" || r.SystemDiskZFSPoolGUID != "") {
+			return ErrProtocol
+		}
+		if r.SystemDiskStorageID != "" && (r.Kind != "vm" || !ValidID(r.SystemDiskStorageID) || r.SystemDiskZFSPoolGUID != "" || r.Clustered) ||
+			r.SystemDiskUnavailable && (r.SystemDiskStorageID == "" || r.SystemDiskBacking != nil) {
+			return ErrProtocol
+		}
+		if r.SystemDiskBacking != nil && (r.Kind != "vm" || r.SystemDiskZFSPoolGUID != "" || !r.SystemDiskBacking.Valid()) {
+			return ErrProtocol
+		}
+		if r.SystemDiskSnapshots != nil && (r.Kind != "vm" || r.SystemDiskUnavailable ||
+			!r.SystemDiskSnapshots.Valid(r.SystemDiskZFSPoolGUID != "")) {
+			return ErrProtocol
+		}
+		if r.StorageBacking != nil && (r.Kind != "storage" || !r.StorageBacking.Valid()) {
+			return ErrProtocol
+		}
+		if (r.StorageFilesystem != "" && (r.Kind != "storage" || r.StorageFilesystem != "ext4" && r.StorageFilesystem != "xfs")) ||
+			(r.StorageVMStoreID != "" && (r.StorageFilesystem == "" || !ValidID(r.StorageVMStoreID))) ||
+			(r.StorageFreeBytes != nil && (r.StorageFilesystem == "" || r.TotalDisk == nil || invalidSize(r.StorageFreeBytes, r.TotalDisk))) {
+			return ErrProtocol
+		}
+		if r.StorageFault != "" && (r.Kind != "vm" || r.Status != "unknown" || r.StorageFault != "io-error" && r.StorageFault != "no-space") {
+			return ErrProtocol
+		}
 		if (r.DiskAllocatedBytes != nil && (r.Kind != "vm" || r.TotalDisk == nil || *r.DiskAllocatedBytes < 0)) ||
 			(r.SystemDiskDiscard != nil && (r.Kind != "vm" || (r.Status != "running" && !r.Paused))) {
 			return ErrProtocol
@@ -598,6 +710,7 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if (r.ISO != "" && (r.Kind != "vm" || !compute.ValidMediaName(r.ISO))) ||
+			(r.ISOStorageID != "" && (r.ISO == "" || !ValidID(r.ISOStorageID))) ||
 			(r.ISOSHA256 != "" && (r.ISO == "" || !compute.ValidMediaDigest(r.ISOSHA256))) ||
 			(r.ISOTemporary && r.ISOSHA256 == "") || (r.InstallationFinished && (r.Kind != "vm" || r.ISO != "")) ||
 			(r.ISOCanPin && (r.Kind != "vm" || !r.ISOTemporary || !s.Capabilities.VMFinishInstallation)) {
@@ -611,11 +724,17 @@ func (s Snapshot) Validate() error {
 		if r.NetworkVLAN > network.MaxVLAN || ((r.NetworkVLAN != 0 || r.NetworkHotplug) && r.Kind != "vm") {
 			return ErrProtocol
 		}
+		if len(r.NetworkObservedIPs) != 0 && (r.Kind != "vm" || r.Status != "running" || r.Paused ||
+			r.NetworkVLAN == 0 || r.NetworkLinkUp == nil || !*r.NetworkLinkUp || !network.ValidObservedGuestIPs(r.NetworkObservedIPs)) {
+			return ErrProtocol
+		}
 		var lastSlot uint8
 		for _, adapter := range r.AdditionalNetworkAdapters {
 			if r.Kind != "vm" || adapter.Slot <= lastSlot || !adapter.ValidAdditional() ||
 				adapter.MTU < 0 || adapter.MTU > 65535 || !adapter.Connected() && (adapter.MTU != 0 || adapter.LinkUp != nil) ||
-				adapter.MACAddress != network.MAC(network.VMPortID(r.ExternalID, adapter.Slot)) {
+				adapter.MACAddress != network.MAC(network.VMPortID(r.ExternalID, adapter.Slot)) ||
+				len(adapter.ObservedIPs) != 0 && (!adapter.Connected() || r.Status != "running" || r.Paused ||
+					adapter.LinkUp == nil || !*adapter.LinkUp || !network.ValidObservedGuestIPs(adapter.ObservedIPs)) {
 				return ErrProtocol
 			}
 			lastSlot = adapter.Slot

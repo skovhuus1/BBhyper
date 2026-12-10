@@ -81,7 +81,7 @@ func registerISOUploads(mux *http.ServeMux, agentID string, importer *media.Down
 			writeUploadResult(w, media.UploadStatus{}, err)
 			return
 		}
-		result, err := importer.AppendUpload(r.Context(), r.PathValue("id"), owner, offset, data)
+		result, err := importer.AppendUploadAt(r.Context(), r.PathValue("id"), owner, r.Header.Get(media.UploadStorageHeader), offset, data)
 		writeUploadResult(w, result, err)
 	})
 }
@@ -112,6 +112,9 @@ func (c *Client) ManageISOUpload(ctx context.Context, agentID, id string, owner 
 		defer client.CloseIdleConnections()
 	}
 	status, err := requestUpload(client, request)
+	if err == nil && status.Result != nil && status.Result.StorageID != input.StorageID {
+		return media.UploadStatus{}, ErrProtocol
+	}
 	if err == nil && (input.Action == "finish" && status.Result == nil || input.Action == "begin" &&
 		(status.Size != input.Size || status.Result != nil && (status.Result.Name != input.Name ||
 			input.SHA256 != "" && (!status.Result.Verified || status.Result.SHA256 != input.SHA256)))) {
@@ -121,7 +124,11 @@ func (c *Client) ManageISOUpload(ctx context.Context, agentID, id string, owner 
 }
 
 func (c *Client) AppendISOUpload(ctx context.Context, agentID, id string, owner media.UploadOwner, offset int64, chunk []byte) (media.UploadStatus, error) {
-	if !ValidID(agentID) || !ValidID(id) || !owner.Valid() {
+	return c.AppendISOUploadAt(ctx, agentID, id, owner, "", offset, chunk)
+}
+
+func (c *Client) AppendISOUploadAt(ctx context.Context, agentID, id string, owner media.UploadOwner, storageID string, offset int64, chunk []byte) (media.UploadStatus, error) {
+	if !ValidID(agentID) || !ValidID(id) || !owner.Valid() || storageID != "" && !ValidID(storageID) {
 		return media.UploadStatus{}, media.Error{Code: "invalid_iso_upload"}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint+"/v1/iso-uploads/"+id, bytes.NewReader(chunk))
@@ -134,9 +141,12 @@ func (c *Client) AppendISOUpload(ctx context.Context, agentID, id string, owner 
 	request.Header.Set("X-BBHyper-Agent-ID", agentID)
 	request.Header.Set("X-BBHyper-Upload-User", owner.User)
 	request.Header.Set("X-BBHyper-Upload-Organization", owner.Organization)
+	if storageID != "" {
+		request.Header.Set(media.UploadStorageHeader, storageID)
+	}
 	request.Header.Set(media.UploadOffsetHeader, strconv.FormatInt(offset, 10))
 	status, err := requestUpload(c.client, request)
-	if err == nil && status.Offset < offset+int64(len(chunk)) {
+	if err == nil && (status.Offset < offset+int64(len(chunk)) || status.Result != nil && status.Result.StorageID != storageID) {
 		return media.UploadStatus{}, ErrProtocol
 	}
 	return status, err

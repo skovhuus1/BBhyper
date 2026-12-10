@@ -33,11 +33,11 @@ func readMetricClock() metricClock {
 	return metricClock{bootID: boot, micros: int64(seconds * 1e6)}
 }
 
-func hostCounters(clock metricClock, memory *int64) *MetricCounters {
+func hostCounters(clock metricClock, memory *int64, disks *DiskInventory) *MetricCounters {
 	sample := &MetricCounters{
 		Generation: metricKey(clock.bootID), ClockMicros: clock.micros, MemoryBytes: memory,
 		CPU: readHostCPU(metricFile("/proc/stat")), Disk: readHostDisk(metricFile("/proc/diskstats")),
-		Network: hostNetwork(),
+		Network: hostNetwork(), PhysicalDisks: physicalDiskCounters(disks),
 	}
 	return validCounters(sample)
 }

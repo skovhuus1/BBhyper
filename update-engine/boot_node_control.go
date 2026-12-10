@@ -11,7 +11,7 @@ import (
 var (
 	ErrBootUpdateChanged = errors.New("the host update reservation changed before this request was applied")
 	ErrBootGuestsActive  = errors.New("active or pending guest workloads prevent restarting this host")
-	ErrBootBackupActive  = errors.New("active backup transfers prevent restarting this host")
+	ErrBootBackupActive  = errors.New("active backup or replica transfers prevent restarting this host")
 )
 
 type BootNodeUpdate struct {

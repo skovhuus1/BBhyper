@@ -9,19 +9,20 @@ import (
 )
 
 type Disk struct {
-	ID         string   `json:"id"`
-	Device     string   `json:"device"`
-	Model      string   `json:"model,omitempty"`
-	Serial     string   `json:"serial,omitempty"`
-	WWN        string   `json:"wwn,omitempty"`
-	Transport  string   `json:"transport,omitempty"`
-	Path       string   `json:"path,omitempty"`
-	Slot       string   `json:"slot,omitempty"`
-	Controller string   `json:"controller,omitempty"`
-	Arrays     []string `json:"arrays,omitempty"`
-	Namespaces []string `json:"namespaces,omitempty"`
-	SizeBytes  uint64   `json:"sizeBytes,omitempty"`
-	SMART      *bool    `json:"smartPassed"`
+	ID             string   `json:"id"`
+	Device         string   `json:"device"`
+	Model          string   `json:"model,omitempty"`
+	Serial         string   `json:"serial,omitempty"`
+	WWN            string   `json:"wwn,omitempty"`
+	Transport      string   `json:"transport,omitempty"`
+	Path           string   `json:"path,omitempty"`
+	Slot           string   `json:"slot,omitempty"`
+	Controller     string   `json:"controller,omitempty"`
+	Arrays         []string `json:"arrays,omitempty"`
+	Namespaces     []string `json:"namespaces,omitempty"`
+	SizeBytes      uint64   `json:"sizeBytes,omitempty"`
+	SMART          *bool    `json:"smartPassed"`
+	blockSequences map[string]string
 }
 
 type DiskInventory struct {

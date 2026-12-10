@@ -17,6 +17,18 @@ import (
 const offsiteFormatName = "bbhyper-offsite.json"
 const offsiteFormat = "{\"format\":\"bbhyper-offsite\",\"version\":1}\n"
 const offsiteChunkedFormat = "{\"format\":\"bbhyper-offsite\",\"version\":2}\n"
+const offsiteMultiDiskFormat = "{\"format\":\"bbhyper-offsite\",\"version\":3}\n"
+
+func offsiteArchiveFormat(manifest Manifest) string {
+	switch manifest.Version {
+	case MultiDiskVersion:
+		return offsiteMultiDiskFormat
+	case ChunkedVersion:
+		return offsiteChunkedFormat
+	default:
+		return offsiteFormat
+	}
+}
 
 func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, encryption ...age.Recipient) error {
 	encrypted, err := age.Encrypt(output, encryption...)
@@ -24,19 +36,29 @@ func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, en
 		return err
 	}
 	archive := tar.NewWriter(encrypted)
-	format := offsiteFormat
-	if point.Manifest.Version == ChunkedVersion {
-		format = offsiteChunkedFormat
+	if err := writeArchiveMetadata(archive, offsiteFormatName, offsiteArchiveFormat(point.Manifest)); err != nil {
+		return err
 	}
-	for _, entry := range []struct{ name, data string }{
-		{offsiteFormatName, format}, {manifestName, string(point.rawManifest)},
-	} {
-		if err := writeOffsiteHeader(archive, entry.name, int64(len(entry.data))); err != nil {
-			return err
-		}
-		if _, err := io.WriteString(archive, entry.data); err != nil {
-			return err
-		}
+	if err := writeArchivePoint(ctx, archive, point, nil); err != nil {
+		return err
+	}
+	if err := archive.Close(); err != nil {
+		return err
+	}
+	return encrypted.Close()
+}
+
+func writeArchiveMetadata(archive *tar.Writer, name, data string) error {
+	if err := writeOffsiteHeader(archive, name, int64(len(data))); err != nil {
+		return err
+	}
+	_, err := io.WriteString(archive, data)
+	return err
+}
+
+func writeArchivePoint(ctx context.Context, archive *tar.Writer, point *Point, base map[chunkID]int) error {
+	if err := writeArchiveMetadata(archive, manifestName, string(point.rawManifest)); err != nil {
+		return err
 	}
 	for _, entry := range point.Manifest.Files {
 		if err := writeOffsiteHeader(archive, entry.Name, entry.Bytes); err != nil {
@@ -55,15 +77,10 @@ func writeOffsiteArchive(ctx context.Context, output io.Writer, point *Point, en
 			return ErrIntegrity
 		}
 	}
-	if point.Manifest.Version == ChunkedVersion {
-		if err := writeOffsiteDiskChunks(ctx, archive, point); err != nil {
-			return err
-		}
+	if point.Manifest.UsesChunkedStorage() {
+		return writeArchiveDiskChunks(ctx, archive, point, base)
 	}
-	if err := archive.Close(); err != nil {
-		return err
-	}
-	return encrypted.Close()
+	return nil
 }
 
 func writeOffsiteHeader(archive *tar.Writer, name string, size int64) error {
@@ -80,55 +97,18 @@ func readOffsiteArchive(ctx context.Context, input io.Reader, pointID, digest st
 	if err != nil {
 		return Manifest{}, err
 	}
-	if string(marker) != offsiteFormat && string(marker) != offsiteChunkedFormat {
+	if string(marker) != offsiteFormat && string(marker) != offsiteChunkedFormat && string(marker) != offsiteMultiDiskFormat {
 		return Manifest{}, fmt.Errorf("%w: invalid off-site format", ErrIntegrity)
 	}
-	raw, err := readOffsiteMetadata(archive, manifestName, maxManifest)
+	manifest, raw, err := readArchiveManifest(archive, pointID, digest)
 	if err != nil {
 		return Manifest{}, err
 	}
-	hash := sha256.Sum256(raw)
-	if hex.EncodeToString(hash[:]) != digest {
+	if string(marker) != offsiteArchiveFormat(manifest) {
 		return Manifest{}, ErrIntegrity
 	}
-	manifest, err := decodePointManifest(pointID, raw)
-	if err != nil {
+	if err := readArchivePointFiles(ctx, archive, manifest, stage, nil, nil); err != nil {
 		return Manifest{}, err
-	}
-	if (string(marker) == offsiteChunkedFormat) != (manifest.Version == ChunkedVersion) {
-		return Manifest{}, ErrIntegrity
-	}
-	var index *os.File
-	if manifest.Version == ChunkedVersion {
-		index, err = openOffsiteDiskIndex()
-		if err != nil {
-			return Manifest{}, err
-		}
-		defer index.Close()
-	}
-	hasTPM := false
-	for _, entry := range manifest.Files {
-		if stage != nil && !hasTPM && strings.HasPrefix(entry.Name, TPMDirectory+"/") {
-			if err := stage.root.Mkdir(TPMDirectory, 0700); err != nil {
-				return Manifest{}, err
-			}
-			hasTPM = true
-		}
-		var extra io.Writer = io.Discard
-		if entry.Name == DiskIndexName && index != nil {
-			extra = index
-		}
-		if err := readOffsiteFile(ctx, archive, stage, entry, extra); err != nil {
-			return Manifest{}, fmt.Errorf("read encrypted backup file %s: %w", entry.Name, err)
-		}
-	}
-	if index != nil {
-		if _, err := index.Seek(0, io.SeekStart); err != nil {
-			return Manifest{}, err
-		}
-		if err := readOffsiteDiskChunks(ctx, archive, index, manifest.VirtualBytes, stage); err != nil {
-			return Manifest{}, err
-		}
 	}
 	if _, err := archive.Next(); err != io.EOF {
 		return Manifest{}, errors.Join(fmt.Errorf("%w: unexpected archive member", ErrIntegrity), err)
@@ -138,21 +118,70 @@ func readOffsiteArchive(ctx context.Context, input io.Reader, pointID, digest st
 		return Manifest{}, errors.Join(fmt.Errorf("%w: invalid encrypted archive ending", ErrIntegrity), err)
 	}
 	if stage != nil {
-		if hasTPM {
-			dir, err := stage.root.Open(TPMDirectory)
-			if err != nil {
-				return Manifest{}, err
-			}
-			err = errors.Join(dir.Sync(), dir.Close())
-			if err != nil {
-				return Manifest{}, err
-			}
-		}
 		if _, err := stage.sealManifest(raw); err != nil {
 			return Manifest{}, err
 		}
 	}
 	return manifest, nil
+}
+
+func readArchiveManifest(archive *tar.Reader, pointID, digest string) (Manifest, []byte, error) {
+	raw, err := readOffsiteMetadata(archive, manifestName, maxManifest)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	hash := sha256.Sum256(raw)
+	if hex.EncodeToString(hash[:]) != digest {
+		return Manifest{}, nil, ErrIntegrity
+	}
+	manifest, err := decodePointManifest(pointID, raw)
+	return manifest, raw, err
+}
+
+func readArchivePointFiles(ctx context.Context, archive *tar.Reader, manifest Manifest, stage *Stage, base *Point, baseChunks map[chunkID]int) error {
+	var index *os.File
+	if manifest.UsesChunkedStorage() {
+		var err error
+		index, err = openOffsiteDiskIndex()
+		if err != nil {
+			return err
+		}
+		defer index.Close()
+	}
+	hasTPM := false
+	var indexCapacities []uint64
+	for _, entry := range manifest.Files {
+		if stage != nil && !hasTPM && strings.HasPrefix(entry.Name, TPMDirectory+"/") {
+			if err := stage.root.Mkdir(TPMDirectory, 0700); err != nil {
+				return err
+			}
+			hasTPM = true
+		}
+		var extra io.Writer = io.Discard
+		if capacity, indexed := manifest.IndexedDiskCapacity(entry.Name); indexed {
+			extra = index
+			indexCapacities = append(indexCapacities, capacity)
+		}
+		if err := readOffsiteFile(ctx, archive, stage, entry, extra); err != nil {
+			return fmt.Errorf("read archive file %s: %w", entry.Name, err)
+		}
+	}
+	if index != nil {
+		if _, err := index.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err := readArchiveDiskChunks(ctx, archive, index, indexCapacities, stage, base, baseChunks); err != nil {
+			return err
+		}
+	}
+	if hasTPM {
+		dir, err := stage.root.Open(TPMDirectory)
+		if err != nil {
+			return err
+		}
+		return errors.Join(dir.Sync(), dir.Close())
+	}
+	return nil
 }
 
 func readOffsiteMetadata(archive *tar.Reader, name string, maxSize int64) ([]byte, error) {

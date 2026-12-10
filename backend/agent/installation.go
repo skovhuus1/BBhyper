@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
@@ -24,7 +23,7 @@ func (l Linux) FinishInstallation(ctx context.Context, id string, input FinishIn
 	err := compute.WithDefinitionLock(ctx, compute.DefinitionsDir, true, func() error {
 		var err error
 		result, err = finishInstallation(ctx, id, input, compute.DefinitionsDir, func(ref media.CacheReference) error {
-			return ref.Pin(filepath.Join(compute.MediaDir, compute.MediaCacheName, ref.SHA256+".iso"))
+			return ref.PinIn(compute.MediaDir)
 		}, compute.EjectInstallation,
 			func(ctx context.Context, id string) (compute.Status, error) {
 				return compute.State(ctx, compute.SocketPath(id))
@@ -70,7 +69,7 @@ func finishInstallation(ctx context.Context, id string, input FinishInstallation
 		if finished {
 			cacheID = machine.FinishedCacheID
 		}
-		ref := media.CacheReference{ID: cacheID, SHA256: attachment.SHA256}
+		ref := media.CacheReference{ID: cacheID, SHA256: attachment.SHA256, StorageID: attachment.StorageID}
 		if !ref.Valid() || pin(ref) != nil {
 			return VMResult{}, VMError{"vm_iso_pin_unavailable"}
 		}

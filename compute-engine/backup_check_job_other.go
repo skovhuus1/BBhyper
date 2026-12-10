@@ -22,3 +22,19 @@ func DispatchBackupCheck(context.Context, string, backup.RestoreCheckRequest) (b
 }
 
 func RunBackupCheck(context.Context, string) error { return ErrBackupJobUnavailable }
+
+func RunReplicaRestoreCheck(context.Context, string) error { return ErrBackupJobUnavailable }
+
+func VMReplicaRestoreCheckReady() bool { return false }
+
+func VMReplicaNetworkExerciseReady() bool { return false }
+
+func DispatchReplicaRestoreCheck(context.Context, string, backup.ReplicaRestoreCheckRequest) (backup.ReplicaRestoreCheckStatus, error) {
+	return backup.ReplicaRestoreCheckStatus{}, ErrBackupJobUnavailable
+}
+
+func DispatchReplicaNetworkExercise(context.Context, string, backup.ReplicaNetworkExerciseRequest) (backup.ReplicaNetworkExerciseStatus, error) {
+	return backup.ReplicaNetworkExerciseStatus{}, ErrBackupJobUnavailable
+}
+
+func RunReplicaNetworkExercise(context.Context, string) error { return ErrBackupJobUnavailable }

@@ -22,6 +22,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 PrivateTmp=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
 
 [Install]
 WantedBy=multi-user.target
@@ -133,7 +134,7 @@ func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, addres
 			return BootstrapAgentReceipt{}, err
 		}
 	}
-	if err := installRemoteWatchdog(ctx, system, id, application.agentUnitSHA256); err != nil {
+	if err := installRemoteAgentDropIns(ctx, system, id, application.agentUnitSHA256); err != nil {
 		return BootstrapAgentReceipt{}, err
 	}
 	if err := runActivationCommand(ctx, "/usr/bin/systemctl", "daemon-reload"); err != nil {
@@ -155,9 +156,9 @@ func ActivateBootstrapAgent(ctx context.Context, manifestID, channel, id, addres
 		Endpoint: "https://" + listener, Token: token, Certificate: cert, Kernel: reboot.Kernel, Reboot: bootEntry != ""}, nil
 }
 
-// The signed appliance unit describes the watchdog contract of the agent in
-// the same release. Reuse it for remote agents without changing archive paths.
-func installRemoteWatchdog(ctx context.Context, system *os.Root, id, approvedUnit string) error {
+// Derive remote agent settings from the approved appliance unit so installed
+// managed node units retain their original identity.
+func installRemoteAgentDropIns(ctx context.Context, system *os.Root, id, approvedUnit string) error {
 	if approvedUnit == "" {
 		return nil
 	}
@@ -169,18 +170,37 @@ func installRemoteWatchdog(ctx context.Context, system *os.Root, id, approvedUni
 	if hex.EncodeToString(digest[:]) != approvedUnit {
 		return errors.New("the local agent unit no longer matches the approved release")
 	}
-	if !bytes.Contains(unit, []byte("\n"+agentWatchdogSettings)) {
-		return nil
+	if bytes.Contains(unit, []byte("\n"+agentWatchdogSettings)) {
+		if err := installRemoteAgentDropIn(ctx, system, id, "10-bbhyper-watchdog.conf", "[Service]\n"+agentWatchdogSettings); err != nil {
+			return err
+		}
 	}
-	path := "etc/systemd/system/" + remoteAgentUnit + ".d/10-bbhyper-watchdog.conf"
+	backupState, replicaMount := false, false
+	for line := range strings.SplitSeq(string(unit), "\n") {
+		directive, value, _ := strings.Cut(line, "=")
+		switch directive {
+		case "StateDirectory":
+			backupState = backupState || slices.Contains(strings.Fields(value), "bbhyper/backup-node")
+		case "ReadWritePaths":
+			replicaMount = replicaMount || slices.Contains(strings.Fields(value), "-/mnt/bbhyper-backup-volumes")
+		}
+	}
+	if backupState && replicaMount {
+		return installRemoteAgentDropIn(ctx, system, id, "20-bbhyper-replica-peer.conf",
+			"[Service]\nStateDirectory=bbhyper/backup-node\nReadWritePaths=-/mnt/bbhyper-backup-volumes\n")
+	}
+	return nil
+}
+
+func installRemoteAgentDropIn(ctx context.Context, system *os.Root, id, name, body string) error {
+	path := "etc/systemd/system/" + remoteAgentUnit + ".d/" + name
 	if err := validateNodeParent(system, path, true, false); err != nil {
 		return err
 	}
-	body := "[Service]\n" + agentWatchdogSettings
 	want := bootstrapConstantState(body, 0644)
 	current, err := inspectInstalledFile(ctx, system, path, nil, want.Size)
 	if err != nil || (current != nil && !sameNodeFile(current, &want)) {
-		return errors.New("an existing remote agent watchdog configuration conflicts with activation")
+		return fmt.Errorf("remote agent configuration %s conflicts with activation", name)
 	}
 	if current == nil {
 		return writeBootstrapConstant(system, path, body, 0644, id)

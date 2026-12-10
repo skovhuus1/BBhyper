@@ -12,10 +12,11 @@ import (
 )
 
 var (
-	ErrDiskResizeUnsupported = errors.New("the system disk layout does not support online growth")
-	ErrDiskResizeRunning     = errors.New("online growth requires a running VM")
-	ErrDiskResizeSize        = errors.New("the requested capacity must extend the system disk")
-	ErrDiskResizeUnverified  = errors.New("the new disk capacity could not be verified")
+	ErrDiskResizeUnsupported    = errors.New("the system disk layout does not support online growth")
+	ErrDiskResizeRunning        = errors.New("online growth requires a running VM")
+	ErrDiskResizeSize           = errors.New("the requested capacity must extend the system disk")
+	ErrDiskResizeUnverified     = errors.New("the new disk capacity could not be verified")
+	ErrDiskResizeExternalBitmap = errors.New("an inconsistent external bitmap prevents disk growth")
 )
 
 func ValidDiskGiB(size uint64) bool { return size > 0 && size <= math.MaxInt64>>30 }
@@ -66,6 +67,9 @@ func ResizeSystemDisk(ctx context.Context, d Definition, targetGiB uint64) error
 	}
 	if d.ZFSVolume.Valid() {
 		return growZFSSystemDisk(ctx, d, targetGiB<<30)
+	}
+	if d.SystemDiskStorageID != "" {
+		return resizeMountedSystemDisk(ctx, d, targetGiB<<30)
 	}
 	storage, err := InspectVMState("/var/lib", d.ID)
 	if errors.Is(err, ErrVMStateLayout) {
@@ -152,6 +156,15 @@ func resizeLiveDisk(ctx context.Context, socket string, disk systemDiskLocation,
 		if err := ensureNoBlockJobs(monitor); err != nil {
 			return err
 		}
+		if medium.Image.Format == "qcow2" {
+			names, err := runtimeResizeBitmapNames(medium.Bitmaps)
+			if err != nil {
+				return err
+			}
+			if err := monitor.removeDiskBitmaps(medium.Name, names); err != nil {
+				return err
+			}
+		}
 		if err := monitor.callWith("block_resize", map[string]any{"node-name": medium.Name, "size": target}, nil); err != nil {
 			return err
 		}
@@ -164,6 +177,47 @@ func resizeLiveDisk(ctx context.Context, socket string, disk systemDiskLocation,
 		}
 		return nil
 	})
+}
+
+func runtimeResizeBitmapNames(bitmaps []runtimeDiskBitmap) ([]string, error) {
+	var names []string
+	for _, bitmap := range bitmaps {
+		if !bitmap.Persistent {
+			continue
+		}
+		if bitmap.Busy {
+			return nil, ErrDiskResizeUnsupported
+		}
+		if bitmap.Inconsistent {
+			if !managedBackupBitmap(bitmap.Name) {
+				return nil, ErrDiskResizeExternalBitmap
+			}
+			names = append(names, bitmap.Name)
+		}
+	}
+	return names, nil
+}
+
+func (m *qmp) removeDiskBitmaps(node string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	type bitmapRemoval struct {
+		Type string `json:"type"`
+		Data struct {
+			Node string `json:"node"`
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	request := struct {
+		Actions []bitmapRemoval `json:"actions"`
+	}{Actions: make([]bitmapRemoval, 0, len(names))}
+	for _, name := range names {
+		action := bitmapRemoval{Type: "block-dirty-bitmap-remove"}
+		action.Data.Node, action.Data.Name = node, name
+		request.Actions = append(request.Actions, action)
+	}
+	return m.callWith("transaction", request, nil)
 }
 
 func inspectLiveDiskForGrowth(monitor *qmp, disk systemDiskLocation, current, target uint64) (systemDiskMedium, error) {
@@ -233,8 +287,17 @@ func liveSystemDisk(monitor *qmp, disk systemDiskLocation) (systemDiskMedium, er
 var errSystemDiskUnmatched = errors.New("QEMU does not expose the expected managed system disk")
 
 type systemDiskLocation struct {
-	file   string
-	volume string
+	file    string
+	volume  string
+	mounted string
+}
+
+func (d Definition) systemDiskLocation(file string) systemDiskLocation {
+	location := systemDiskLocation{file: file, volume: d.ZFSVolume.VolumeGUID}
+	if d.SystemDiskStorageID != "" {
+		location.mounted = d.systemDiskIdentity()
+	}
+	return location
 }
 
 func managedSystemDisk(monitor *qmp, disk systemDiskLocation) (string, systemDiskMedium, error) {
@@ -272,10 +335,17 @@ func managedSystemDisk(monitor *qmp, disk systemDiskLocation) (string, systemDis
 }
 
 func (disk systemDiskLocation) matches(monitor *qmp, medium systemDiskMedium) (bool, error) {
-	if disk.volume == "" {
+	identity, format := disk.volume, "raw"
+	if disk.mounted != "" {
+		identity, format = disk.mounted, "qcow2"
+		if medium.Name != systemDiskNode && !validDiskMirrorNode(medium.Name) {
+			return false, nil
+		}
+	}
+	if identity == "" {
 		return medium.Name == systemDiskNode && medium.File == disk.file && medium.Driver == "qcow2", nil
 	}
-	if medium.Driver != "raw" {
+	if medium.Driver != format {
 		return false, nil
 	}
 	var set int
@@ -288,7 +358,7 @@ func (disk systemDiskLocation) matches(monitor *qmp, medium systemDiskMedium) (b
 		return false, nil
 	}
 	fds, present, err := monitor.fdSet(set)
-	return present && len(fds) == 1 && fds[0].Opaque == disk.volume, err
+	return present && len(fds) == 1 && fds[0].Opaque == identity, err
 }
 
 func verifyStoppedDiskCapacity(ctx context.Context, path string, target uint64) error {

@@ -27,6 +27,8 @@ func ImportLocalVM(context.Context, Definition, string, string) (Definition, err
 
 func VMImportReady() bool { return false }
 
+func VMMountedDiskImportReady() bool { return false }
+
 func PreviewDiskImport(context.Context, string) (DiskImportSource, error) {
 	return DiskImportSource{}, ErrImportUnavailable
 }

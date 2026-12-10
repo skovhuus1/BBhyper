@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,67 @@ func mountedVMDataReady() bool {
 	}
 	unit, err := os.ReadFile("/etc/systemd/system/bbhyper-vm-disk@.service")
 	return err == nil && strings.Contains(string(unit), "\nReadWritePaths=-/mnt/bbhyper-backup-volumes\n")
+}
+
+func VMDataStores(ctx context.Context) ([]backup.LocalBackupStorage, error) {
+	if !mountedVMDataReady() {
+		return nil, nil
+	}
+	return backup.VMDataStoreChoices(ctx)
+}
+
+func provisionMountedVMDataDisk(ctx context.Context, vmID string, disk VMDataDisk) error {
+	disks := VMDataDisks{}
+	disks[disk.Slot-1] = disk
+	target, err := prepareMountedDataRestore(ctx, vmID,
+		mountedDataGroup{Location: disk.mountedLocation(), Disks: disks}, disk.StorageGeneration)
+	if err != nil {
+		return err
+	}
+	defer target.close()
+	if !target.existing {
+		if err := stageEmptyMountedDataDisk(ctx, target.directory, disk); err != nil {
+			return err
+		}
+	}
+	file, err := openMountedDataFile(target.directory, disk, os.O_RDONLY)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return target.publish(ctx, disk.StorageID)
+}
+
+func stageEmptyMountedDataDisk(ctx context.Context, directory *os.File, disk VMDataDisk) error {
+	// Use a single known filename in the unpublished directory. An interrupted
+	// create can then remove that file before retries without removing other data.
+	path := filepath.Join(fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), directory.Fd()), disk.fileName())
+	virtual := strconv.FormatUint(disk.SizeGiB<<30, 10)
+	required, err := requiredDiskBytes(ctx, virtual)
+	if err != nil {
+		return err
+	}
+	if err := checkDiskCapacity(filepath.Dir(path), required); err != nil {
+		return err
+	}
+	fd, err := unix.Openat(int(directory.Fd()), disk.fileName(), unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+		return errors.Join(ErrDiskCapacity, err)
+	}
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), disk.fileName())
+	defer file.Close()
+	if err := createEmptyQCOW2(ctx, path, virtual, required); err != nil {
+		return err
+	}
+	if err := unix.Fsetxattr(fd, dataDiskIdentityAttribute, []byte(disk.ID), unix.XATTR_CREATE); err != nil {
+		return err
+	}
+	return file.Sync()
 }
 
 func openMountedDataDirectory(store *os.File, name string) (*os.File, error) {
@@ -38,21 +101,25 @@ func openMountedDataDirectory(store *os.File, name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), name), nil
 }
 
-func openMountedDataFile(directory *os.File, disk VMDataDisk, access int) (*os.File, error) {
-	fd, err := unix.Openat2(int(directory.Fd()), disk.fileName(), &unix.OpenHow{
+func openMountedDataFile(directory *os.File, disk VMDataDisk, access int, alternativeSizes ...uint64) (*os.File, error) {
+	return openManagedDataDiskFile(directory, disk.fileName(), disk, access, alternativeSizes...)
+}
+
+func openManagedDataDiskFile(directory *os.File, name string, disk VMDataDisk, access int, alternativeSizes ...uint64) (*os.File, error) {
+	fd, err := unix.Openat2(int(directory.Fd()), name, &unix.OpenHow{
 		Flags:   uint64(access | unix.O_NONBLOCK | unix.O_CLOEXEC),
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
 	})
 	if err != nil {
 		return nil, err
 	}
-	file := os.NewFile(uintptr(fd), disk.fileName())
+	file := os.NewFile(uintptr(fd), name)
 	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil || stat.Uid != 0 || stat.Nlink != 1 {
+	if err := unix.Fstat(fd, &stat); err != nil || (disk.StorageID != "" && stat.Uid != 0) || stat.Nlink != 1 {
 		file.Close()
 		return nil, errors.Join(ErrVMDataDiskConflict, err)
 	}
-	if err := checkVMDataDisk(file, disk); err != nil {
+	if err := checkVMDataDisk(file, disk, alternativeSizes...); err != nil {
 		file.Close()
 		return nil, err
 	}
@@ -68,6 +135,10 @@ func openMountedVMDataDisk(ctx context.Context, vmID string, disk VMDataDisk, ac
 		return nil, err
 	}
 	defer store.Close()
+	return openVMDataDiskInStore(store, vmID, disk, access)
+}
+
+func openVMDataDiskInStore(store *os.File, vmID string, disk VMDataDisk, access int) (*os.File, error) {
 	directory, err := openMountedDataDirectory(store, disk.mountedLocation().directory(vmID))
 	if err != nil {
 		return nil, err
@@ -267,6 +338,30 @@ func (restore *mountedDataRestore) stageDisk(ctx context.Context, source *os.Fil
 	}
 	defer file.Close()
 	return backup.CheckFile(ctx, file, entry)
+}
+
+func (restore *mountedDataRestore) stageIndexedDisk(ctx context.Context, point *backup.Point, entry backup.File, disk VMDataDisk) error {
+	directory := fmt.Sprintf("/proc/self/fd/%d", restore.directory.Fd())
+	if !restore.existing {
+		root, err := os.OpenRoot(directory)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		return restoreIndexedDataDisk(ctx, point, entry, disk, root)
+	}
+	current, err := openMountedDataFile(restore.directory, disk, os.O_RDONLY)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	source, err := point.MaterializeDiskIndex(ctx, entry.Name, directory)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	_, err = runDiskImport(ctx, []*os.File{source, current}, "compare", "-f", "raw", "-F", "qcow2", importSource, importTarget)
+	return err
 }
 
 func (restore *mountedDataRestore) publish(ctx context.Context, storeID string) error {

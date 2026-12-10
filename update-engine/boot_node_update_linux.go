@@ -244,7 +244,7 @@ func requireSystemUpdateBoot(ctx context.Context, scheduledBoot string) error {
 		backupRestoreOffsiteUnit+"*.service", backupRestoreFetchUnit+"*.service",
 		backupDiskRestoreOffsiteUnit+"*.service", backupDiskRestoreFetchUnit+"*.service",
 		backupFilePrepareUnit+"*.service",
-		"bbhyper-backup-check@*.service", "bbhyper-backup-copy@*.service",
+		"bbhyper-backup-check@*.service", "bbhyper-backup-copy@*.service", vmLocalReplicationUnit+"*.service",
 		"bbhyper-backup-copy-remote@*.service", "bbhyper-backup-check-fetch@*.service", "bbhyper-backup-check-remote@*.service").Run()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || (exit.ExitCode() != 3 && exit.ExitCode() != 4) {

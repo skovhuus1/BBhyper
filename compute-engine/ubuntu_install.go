@@ -152,7 +152,7 @@ func writeUbuntuReceipt(state, name, proof string) error {
 }
 
 func launchUbuntu(ctx context.Context, d Definition, credential ubuntuCredentialData, state, runtime, media, acceleration string) error {
-	native, err := openZFSSystemDisk(ctx, d)
+	native, err := openSingleSystemDisk(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func bootUbuntuInstaller(ctx context.Context, d Definition, credential ubuntuCre
 	if err != nil {
 		return err
 	}
-	if !d.ZFSVolume.Valid() {
+	if !d.ZFSVolume.Valid() && d.SystemDiskStorageID == "" {
 		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 			return err
 		}

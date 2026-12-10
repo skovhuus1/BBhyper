@@ -70,11 +70,7 @@ func FingerprintExternalISO(ctx context.Context, ref ExternalISO) (string, int64
 	if !ref.Valid() {
 		return "", 0, ErrISOSelection
 	}
-	stores, err := configuredISOStores(ISOStoresFile)
-	if err != nil {
-		return "", 0, err
-	}
-	store, err := findISOStore(stores, ref.Store)
+	store, err := lookupISOStore(ref.Store)
 	if err != nil {
 		return "", 0, err
 	}

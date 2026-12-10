@@ -159,9 +159,9 @@ func runGuestFilesystemSnapshot(ctx context.Context, job filesystemSnapshotJob) 
 		if err != nil {
 			return err
 		}
-		disk := SystemDiskPath(vm)
+		disk := d.systemDiskLocation(SystemDiskPath(vm))
 		if job.plan != "" {
-			return rotateGuestFilesystemSnapshots(ctx, dir, monitor, disk, invocation, d, job, rotation)
+			return rotateGuestFilesystemSnapshots(ctx, dir, monitor, invocation, disk, d, job, rotation)
 		}
 		return captureGuestFilesystemSnapshot(ctx, dir, monitor, disk, d, job.operation, invocation)
 	})
@@ -216,7 +216,11 @@ func recoverGuestFilesystemSnapshot(ctx context.Context, vm, operation string) e
 		} else if err != nil {
 			return err
 		}
-		monitor, disk := SocketPath(vm), SystemDiskPath(vm)
+		definition, err := Load(DefinitionsDir, vm)
+		if err != nil {
+			return err
+		}
+		monitor, disk := SocketPath(vm), definition.systemDiskLocation(SystemDiskPath(vm))
 		identity, err := guestFilesystemSocketIdentity(monitor)
 		if err != nil {
 			return err
@@ -225,7 +229,7 @@ func recoverGuestFilesystemSnapshot(ctx context.Context, vm, operation string) e
 		if err != nil {
 			return err
 		}
-		return discardUnconfirmedFilesystemSnapshot(cleanup, dir, pending, monitor, disk, vm, identity, snapshot)
+		return discardUnconfirmedFilesystemSnapshot(cleanup, dir, pending, monitor, vm, disk, identity, snapshot)
 	})
 }
 
@@ -247,7 +251,7 @@ func readFilesystemCaptureReceipt(dir, generation string) (blockSnapshot, error)
 	return snapshot, nil
 }
 
-func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk string, vm Definition, operation, invocation string) error {
+func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket string, disk systemDiskLocation, vm Definition, operation, invocation string) error {
 	name := filesystemSnapshotName(operation)
 	identity, err := guestFilesystemSocketIdentity(socket)
 	if err != nil {
@@ -283,7 +287,7 @@ func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk strin
 		return err
 	}
 	if _, err := os.Lstat(pending); err == nil {
-		if err := discardUnconfirmedFilesystemSnapshot(ctx, dir, pending, socket, disk, vm.ID, identity, found); err != nil {
+		if err := discardUnconfirmedFilesystemSnapshot(ctx, dir, pending, socket, vm.ID, disk, identity, found); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -298,7 +302,7 @@ func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk strin
 		return err
 	}
 	err = withFrozenGuestFilesystems(ctx, dir, socket, operation, invocation, func(work context.Context) error {
-		snapshot, files, err := stageGuestFilesystemFirmware(work, vm, filepath.Dir(disk), pending, func() (blockSnapshot, error) {
+		snapshot, files, err := stageGuestFilesystemFirmware(work, vm, filepath.Dir(disk.file), pending, func() (blockSnapshot, error) {
 			return namedGuestFilesystemSnapshot(work, socket, disk, vm.ID, name, identity, true)
 		})
 		if err != nil {
@@ -316,7 +320,7 @@ func captureGuestFilesystemSnapshot(ctx context.Context, dir, socket, disk strin
 		defer cancel()
 		snapshot, lookupErr := namedGuestFilesystemSnapshot(cleanup, socket, disk, vm.ID, name, identity, false)
 		if lookupErr == nil {
-			lookupErr = discardUnconfirmedFilesystemSnapshot(cleanup, dir, pending, socket, disk, vm.ID, identity, snapshot)
+			lookupErr = discardUnconfirmedFilesystemSnapshot(cleanup, dir, pending, socket, vm.ID, disk, identity, snapshot)
 		}
 		return errors.Join(err, lookupErr)
 	}
@@ -341,7 +345,7 @@ func verifyFilesystemCaptureState(dir, vm, operation, diskID string) error {
 	return nil
 }
 
-func discardUnconfirmedFilesystemSnapshot(ctx context.Context, dir, pending, socket, disk, vm string,
+func discardUnconfirmedFilesystemSnapshot(ctx context.Context, dir, pending, socket, vm string, disk systemDiskLocation,
 	identity guestFilesystemSocket, snapshot blockSnapshot,
 ) error {
 	if !trustedImportDir(pending) {
@@ -360,7 +364,7 @@ func discardUnconfirmedFilesystemSnapshot(ctx context.Context, dir, pending, soc
 	return SyncDefinitions(dir)
 }
 
-func namedGuestFilesystemSnapshot(ctx context.Context, socket, disk, vm, name string,
+func namedGuestFilesystemSnapshot(ctx context.Context, socket string, disk systemDiskLocation, vm, name string,
 	identity guestFilesystemSocket, create bool,
 ) (blockSnapshot, error) {
 	var found blockSnapshot
@@ -409,13 +413,13 @@ func deleteGuestFilesystemSnapshot(m *qmp, snapshot blockSnapshot) error {
 	return nil
 }
 
-func withGuestFilesystemDisk(ctx context.Context, socket, disk, vm string, identity guestFilesystemSocket,
+func withGuestFilesystemDisk(ctx context.Context, socket string, disk systemDiskLocation, vm string, identity guestFilesystemSocket,
 	work func(*qmp, blockMedium) error,
 ) error {
 	return withGuestFilesystemDiskState(ctx, socket, disk, vm, identity, false, work)
 }
 
-func withGuestFilesystemDiskState(ctx context.Context, socket, disk, vm string, identity guestFilesystemSocket, allowPaused bool,
+func withGuestFilesystemDiskState(ctx context.Context, socket string, disk systemDiskLocation, vm string, identity guestFilesystemSocket, allowPaused bool,
 	work func(*qmp, blockMedium) error,
 ) error {
 	return withMonitor(ctx, socket, func(m *qmp) error {
@@ -440,7 +444,14 @@ func withGuestFilesystemDiskState(ctx context.Context, socket, disk, vm string, 
 		if err != nil {
 			return err
 		}
-		if medium.Name != systemDiskNode || medium.File != disk || medium.Image.Format != "qcow2" || medium.Image.Backing != nil {
+		if medium.Image.Format != "qcow2" || medium.Image.Backing != nil {
+			return errFilesystemSnapshotUnavailable
+		}
+		matches, err := disk.matches(m, systemDiskMedium{blockMedium: medium, Driver: medium.Image.Format})
+		if err != nil {
+			return err
+		}
+		if !matches {
 			return errFilesystemSnapshotUnavailable
 		}
 		return work(m, medium)

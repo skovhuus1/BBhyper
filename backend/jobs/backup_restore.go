@@ -105,6 +105,7 @@ func requireBackupReplacement(ctx context.Context, tx pgx.Tx, org, host string, 
 	err := tx.QueryRow(ctx, `SELECT h.capabilities @> '{"vmRestoreReplacement":true}' AND r.observation_valid,
 		COALESCE(r.observed_state->>'status'='stopped',false),
 		(COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='' OR h.capabilities @> '{"vmRestoreReplacementZfs":true}')
+		AND COALESCE(r.observed_state->>'systemDiskStorageId','')=''
 		AND NOT r.observed_state @> '{"clustered":true}'
 		AND (NOT jsonb_path_exists(r.observed_state, '$.dataDisks[*].storageId ? (@ != "")')
 			OR h.capabilities @> '{"vmRestoreMountedReplace":true}'),

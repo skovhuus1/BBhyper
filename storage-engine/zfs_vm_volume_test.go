@@ -80,6 +80,25 @@ func testNativeVMVolume(t *testing.T, run func(string, ...string) string, name, 
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
+	point, clone := dataset+"@observed", name+"/observed-clone"
+	run("zfs", "snapshot", point)
+	run("zfs", "hold", "bbhyper-test", point)
+	run("zfs", "bookmark", point, dataset+"#observed")
+	run("zfs", "clone", "-o", "volmode=none", "-o", "refreservation=none", point, clone)
+	expected := map[string]VMVolumeRef{vmID: first.Ref}
+	assertDependencies := func(want DiskSnapshotDependencies) {
+		t.Helper()
+		view, found := ObserveVMVolumeStorage(ctx, expected)[vmID]
+		if !found || view.AllocatedBytes == nil || view.SnapshotDependencies != want {
+			t.Fatalf("unexpected native dependencies: %+v (wanted %+v)", view, want)
+		}
+	}
+	assertDependencies(DiskSnapshotDependencies{Snapshots: 1, WithClones: 1, WithHolds: 1, Bookmarks: 1})
+	run("zfs", "destroy", clone)
+	run("zfs", "release", "bbhyper-test", point)
+	run("zfs", "destroy", dataset+"#observed")
+	run("zfs", "destroy", point)
+	assertDependencies(DiskSnapshotDependencies{})
 	reserved := run("zfs", "get", "-Hp", "-o", "value", "refreservation", dataset)
 	if reserved == "0" || reserved == "none" || reserved == "-" {
 		t.Fatalf("capacity was not reserved: %q", reserved)

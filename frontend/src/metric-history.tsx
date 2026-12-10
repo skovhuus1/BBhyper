@@ -8,26 +8,42 @@ type Slot = { at: number; point?: MetricPoint };
 type Series = { channel: Channel; label: string };
 type Chart = { id: string; label: string; title: string; icon: string; series: Series[]; format: (value: number) => string; maximum?: number };
 
-export default function MetricHistory({ resource, language, t, onClose, embedded, overviewFilters }: {
-  resource: Resource; language: Language; t: Translate; onClose?: () => void; embedded?: boolean; overviewFilters?: ReactNode;
-}) {
+type MetricHistoryProps = {
+  language: Language; t: Translate; onClose?: () => void; embedded?: boolean; overviewFilters?: ReactNode;
+} & ({
+  resource: Resource; disk?: { id: string; name: string }; pool?: never;
+} | {
+  resource?: never; disk?: never; pool: { hostId: string; guid: string; name: string };
+});
+
+export default function MetricHistory({ resource, language, t, onClose, embedded, overviewFilters, disk, pool }: MetricHistoryProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const overview = overviewFilters !== undefined;
+  const datastore = resource?.kind === "storage";
+  const diskCharts = disk !== undefined || datastore || pool !== undefined;
   const overviewTab = "metrics-overview";
   const [tab, setTab] = useState(overviewTab);
-  const [period, setPeriod] = useState(overview ? "24h" : "1h");
+  const [period, setPeriod] = useState(diskCharts ? "10m" : overview ? "24h" : "1h");
   const [response, setResponse] = useState<{ key: string; history: History }>();
   const [error, setError] = useState<{ key: string; value: unknown }>();
   const [selected, setSelected] = useState<number>();
   const [refresh, setRefresh] = useState(0);
-  const requestKey = resource.id + "/" + period;
+  const endpoint = pool ? "/hosts/" + encodeURIComponent(pool.hostId) + "/storage/zfs/" + encodeURIComponent(pool.guid) + "/metrics" :
+    disk ? "/hardware/disks/" + encodeURIComponent(resource.hostId) + "/" +
+    encodeURIComponent(disk.id) + "/metrics" : "/inventory/" + encodeURIComponent(resource.id) + "/metrics";
+  const requestKey = endpoint + "?period=" + period;
   const history = response?.key === requestKey ? response.history : undefined;
   const failure = error?.key === requestKey ? error.value : null;
   useEffect(() => {
     const element = dialog.current;
-    element?.showModal();
-    return () => { element?.close(); };
+    if (!element) return;
+    const trigger = document.activeElement;
+    element.showModal();
+    return () => {
+      element.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, []);
 
   useEffect(() => {
@@ -35,8 +51,7 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const path = "/inventory/" + encodeURIComponent(resource.id) + "/metrics?period=" + period;
-        const result = await api<History>(path, "GET", undefined, undefined, { signal: request.signal });
+        const result = await api<History>(requestKey, "GET", undefined, undefined, { signal: request.signal });
         if (!request.signal.aborted) {
           setResponse({ key: requestKey, history: result });
           setError(undefined);
@@ -49,18 +64,18 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
     }
     void read();
     return () => { request.abort(); clearTimeout(next); };
-  }, [period, resource.id, requestKey, refresh]);
+  }, [requestKey, refresh]);
 
   const slots = useMemo(() => history ? metricSlots(history) : [], [history]);
   const locale = language === "da" ? "da-DK" : "en-GB";
   const timestamp = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const tickTime = new Intl.DateTimeFormat(locale, period === "1h" || period === "24h" ?
+  const tickTime = new Intl.DateTimeFormat(locale, ["10m", "1h", "24h"].includes(period) ?
     { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const last = slots.reduce((index, slot, current) => slot.point === undefined ? index : current, -1);
   const requested = slots.findIndex(slot => slot.at === selected);
   const cursor = requested >= 0 ? requested : last;
-  const notCurrent = Boolean(failure) || resource.stale || history?.stale;
+  const notCurrent = Boolean(failure) || resource?.stale || history?.stale;
 
   function choose(index: number) {
     if (slots[index]) setSelected(slots[index].at);
@@ -78,8 +93,31 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
   const bytes = (value: number) => quantity(value, ["B", "KiB", "MiB", "GiB", "TiB"], 1024);
   const diskRate = (value: number) => bytes(value) + "/s";
   const networkRate = (value: number) => quantity(value * 8, ["bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"], 1000);
-  const ram = resource.kind === "vm" ? t("RAM på værten", "Host RAM") : "RAM";
-  const charts: Chart[] = [
+  const ram = resource?.kind === "vm" ? t("RAM på værten", "Host RAM") : "RAM";
+  const read = t("Læsning", "Read");
+  const write = t("Skrivning", "Write");
+  const diskActivity: Chart[] = pool ? [
+    { id: "pool-queue", label: t("I/O-kø", "I/O queue"), title: t("Ventende og aktive I/O-forespørgsler", "Pending and active I/O"), icon: "storage",
+      format: value => number.format(value), series: [
+        { channel: "poolPendingIO", label: t("Ventende", "Pending") },
+        { channel: "poolActiveIO", label: t("Aktive", "Active") },
+      ] },
+  ] : [
+    { id: "disk-busy", label: t("Aktiv tid", "Busy time"), title: t("Blok-enhedens aktive tid", "Block device busy time"), icon: "storage",
+      maximum: 100, format: percent, series: [{ channel: "diskBusyPercent", label: t("Aktiv tid", "Busy time") }] },
+    { id: "disk-queue", label: t("Kødybde", "Queue depth"), title: t("Gennemsnitlig kødybde", "Average queue depth"), icon: "storage",
+      format: value => number.format(value), series: [{ channel: "diskQueueDepth", label: t("I/O i kø og under behandling", "Queued and in-flight I/O") }] },
+  ];
+  const charts: Chart[] = diskCharts ? [
+    { id: "disk-iops", label: "IOPS", title: "IOPS", icon: "pulse", format: value => number.format(value) + " IOPS",
+      series: [{ channel: "diskReadIOPS", label: read }, { channel: "diskWriteIOPS", label: write }] },
+    { id: "disk-rate", label: t("Overførsel", "Throughput"), title: t("Overførselshastighed", "Throughput"), icon: "storage", format: diskRate,
+      series: [{ channel: "diskReadBytesPerSecond", label: read }, { channel: "diskWriteBytesPerSecond", label: write }] },
+    { id: "disk-latency", label: t("Svartid", "Latency"), title: t("Gennemsnitlig svartid", "Average latency"), icon: "pulse",
+      format: value => number.format(value) + " ms",
+      series: [{ channel: "diskReadLatencyMs", label: read }, { channel: "diskWriteLatencyMs", label: write }] },
+    ...diskActivity,
+  ] : [
     { id: "metrics-cpu", label: "CPU", title: overview ? t("CPU-forbrug", "CPU usage") : "CPU", icon: "pulse", maximum: 100, format: percent,
       series: [{ channel: "cpuPercent", label: "CPU" }] },
     { id: "metrics-ram", label: "RAM", title: ram, icon: "host", format: bytes,
@@ -93,6 +131,7 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
   ];
   const tabs = [{ id: overviewTab, label: t("Oversigt", "Overview"), icon: "overview" }, ...charts];
   const ranges = [
+    ...(diskCharts ? [{ value: "10m", short: t("10 min.", "10 min"), label: t("Seneste 10 minutter", "Last 10 minutes") }] : []),
     { value: "1h", short: t("1 time", "1 hour"), label: t("Seneste time", "Last hour") },
     { value: "24h", short: t("24 timer", "24 hours"), label: t("Seneste døgn", "Last 24 hours") },
     { value: "7d", short: t("7 dage", "7 days"), label: t("Seneste 7 dage", "Last 7 days") },
@@ -101,7 +140,7 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
   const lastPoint = slots[last]?.point;
   const reading = (value: number | null | undefined, format: (value: number) => string) => value == null ? "—" : format(value);
   const total = (a: number | null | undefined, b: number | null | undefined) => a == null || b == null ? null : a + b;
-  const memoryNote = resource.kind === "host" && resource.totalMemory && lastPoint?.memoryBytes != null ?
+  const memoryNote = resource?.kind === "host" && resource.totalMemory && lastPoint?.memoryBytes != null ?
     reading(lastPoint.memoryBytes * 100 / resource.totalMemory, percent) + " · " + bytes(resource.totalMemory) : undefined;
   function selectPeriod(value: string) {
     setSelected(undefined);
@@ -109,7 +148,8 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
   }
   function downloadCSV() {
     if (!history?.points.length) return;
-    const columns: Channel[] = ["cpuPercent", "ioWaitPercent", "memoryBytes", "diskReadBytesPerSecond",
+    const columns: Channel[] = diskCharts ? charts.flatMap(chart => chart.series.map(series => series.channel)) :
+      ["cpuPercent", "ioWaitPercent", "memoryBytes", "diskReadBytesPerSecond",
       "diskWriteBytesPerSecond", "receiveBytesPerSecond", "sendBytesPerSecond"];
     const lines = ["at," + columns.join(","), ...history.points.map(point =>
       [new Date(point.at).toISOString(), ...columns.map(column => point[column] ?? "")].join(","))];
@@ -124,7 +164,7 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
     return <div className="metrics-history-grid" data-single={active !== overviewTab}>
       {charts.filter(chart => active === overviewTab || chart.id === active).map(chart =>
         <MetricChart key={chart.id} {...chart} slots={slots} cursor={cursor} choose={choose}
-          tickTime={tickTime} t={t} detailed={overview} />)}
+          tickTime={tickTime} t={t} detailed={overview || diskCharts} />)}
     </div>;
   }
 
@@ -158,7 +198,9 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
     </>}
     {!overview && <header className="metrics-history-heading">
       <div>
-        <h2 id={id + "-title"}>{t("Forbrugshistorik", "Usage history")} · {resource.name}</h2>
+        <h2 id={id + "-title"}>{t("Forbrugshistorik", "Usage history")} · {pool?.name ?? disk?.name ?? resource?.name}</h2>
+        {datastore && resource?.storageBacking && <p>{t("Blok-enhed", "Block device")} · <code>{resource.storageBacking.device}</code></p>}
+        {pool && <p>{t("Målt på ZFS-puljen", "Measured at the ZFS pool")}</p>}
         {history?.lastSampleAt && <p>{t("Seneste måling", "Last sample")} {timestamp.format(new Date(history.lastSampleAt))}</p>}
       </div>
       <div className="metrics-history-actions">
@@ -167,10 +209,12 @@ export default function MetricHistory({ resource, language, t, onClose, embedded
             {ranges.map(range => <option key={range.value} value={range.value}>{range.label}</option>)}
           </select>
         </label>
+        {diskCharts && <button type="button" className="secondary" disabled={!history?.points.length} onClick={downloadCSV}>{t("Eksportér CSV", "Export CSV")}</button>}
         {onClose && <button type="button" className="secondary" onClick={onClose}>{t("Luk", "Close")}</button>}
       </div>
     </header>}
-    {history?.lastSampleAt && notCurrent && <p className="metrics-stale" role="status">{t("Forældede målinger", "Stale measurements")}</p>}
+    {history && (history.lastSampleAt || history.points.length > 0) && notCurrent &&
+      <p className="metrics-stale" role="status">{t("Forældede målinger", "Stale measurements")}</p>}
     {failure != null && <p className="empty" role="alert">{errorText(failure, t)}</p>}
     {history === undefined && failure === null && <p className="empty" role="status">{t("Henter målinger…", "Loading measurements…")}</p>}
     {history?.points.length === 0 && <p className="empty">{t("Ingen målinger i perioden.", "No measurements in this period.")}</p>}

@@ -33,9 +33,10 @@ func queueISOCleanup(ctx context.Context, tx pgx.Tx, job Job) error {
 	err := tx.QueryRow(ctx, `SELECT installation_media FROM jobs
 		WHERE id=$1 AND host_id=$2 AND organization_id=$3 AND kind=$4 AND installation_media IS NOT NULL`,
 		request.VMID, job.HostID, job.OrganizationID, CreateVMWithMedia).Scan(&source)
-	ref := media.CacheReference{ID: source.CacheID, SHA256: source.SHA256}
+	ref := media.CacheReference{ID: source.CacheID, SHA256: source.SHA256, StorageID: source.StorageID}
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!ref.Valid() || !source.Verified ||
-		source.Policy != media.Temporary || source.Name != request.Media.Name || ref.SHA256 != request.Media.SHA256)) {
+		source.Policy != media.Temporary || source.Name != request.Media.Name || ref.SHA256 != request.Media.SHA256 ||
+		ref.StorageID != request.Media.StorageID)) {
 		return event(ctx, tx, job.ID, "iso_cache_retained", "")
 	}
 	if err != nil {
@@ -51,7 +52,7 @@ func queueUbuntuISOCleanup(ctx context.Context, tx pgx.Tx, job Job) error {
 	if job.InstallationMedia.Policy != media.Temporary {
 		return nil
 	}
-	ref := media.CacheReference{ID: job.InstallationMedia.CacheID, SHA256: job.InstallationMedia.SHA256}
+	ref := media.CacheReference{ID: job.InstallationMedia.CacheID, SHA256: job.InstallationMedia.SHA256, StorageID: job.InstallationMedia.StorageID}
 	if !ref.Valid() {
 		return event(ctx, tx, job.ID, "iso_cache_retained", "")
 	}
@@ -59,8 +60,8 @@ func queueUbuntuISOCleanup(ctx context.Context, tx pgx.Tx, job Job) error {
 }
 
 func registerISOCleanup(ctx context.Context, tx pgx.Tx, jobID, vmID string, ref media.CacheReference) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO iso_cleanup_candidates (job_id,vm_id,cache_id,sha256)
-		VALUES ($1,$2,$3,$4) ON CONFLICT (job_id) DO NOTHING`, jobID, vmID, ref.ID, ref.SHA256); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO iso_cleanup_candidates (job_id,vm_id,cache_id,sha256,storage_id)
+		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid) ON CONFLICT (job_id) DO NOTHING`, jobID, vmID, ref.ID, ref.SHA256, ref.StorageID); err != nil {
 		return err
 	}
 	return event(ctx, tx, jobID, "iso_cleanup_pending", "")
@@ -91,11 +92,11 @@ func (s *Service) cleanupNextISO(ctx context.Context) (bool, error) {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var jobID, organizationID, hostID, vmID string
 		var ref media.CacheReference
-		err := tx.QueryRow(ctx, `SELECT c.job_id::text,j.organization_id::text,j.host_id::text,c.vm_id::text,c.cache_id::text,c.sha256
+		err := tx.QueryRow(ctx, `SELECT c.job_id::text,j.organization_id::text,j.host_id::text,c.vm_id::text,c.cache_id::text,c.sha256,COALESCE(c.storage_id::text,'')
 			FROM iso_cleanup_candidates c JOIN jobs j ON j.id=c.job_id
 			WHERE c.disposition='pending' AND c.available_at<=now()
 			ORDER BY c.available_at,c.job_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED`).
-			Scan(&jobID, &organizationID, &hostID, &vmID, &ref.ID, &ref.SHA256)
+			Scan(&jobID, &organizationID, &hostID, &vmID, &ref.ID, &ref.SHA256, &ref.StorageID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

@@ -20,6 +20,7 @@ const (
 	efiState     = "efi-vars.fd"
 	tpmState     = "tpm"
 	tpmSocket    = "tpm.sock"
+	mountedBoot  = ".mounted-system-disk-boot"
 )
 
 type GuestFirmware struct {
@@ -93,9 +94,55 @@ func prepareGuestFirmware(state string, firmware GuestFirmware) error {
 	if err != nil {
 		return err
 	}
+	return prepareFirmwareState(root, firmware, disk == nil)
+}
+
+func prepareLaunchFirmware(state string, vm Definition) error {
+	if vm.SystemDiskStorageID == "" {
+		return prepareGuestFirmware(state, vm.GuestFirmware)
+	}
+	root, err := os.OpenRoot(state)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	disk, err := statOptional(root, "disk.qcow2")
+	if err != nil || disk != nil {
+		return errors.Join(ErrVMStateLayout, err)
+	}
+	if !vm.GuestFirmware.NeedsHostSupport() {
+		return nil
+	}
+	if !AvailableGuestFirmware().Supports(vm.GuestFirmware) {
+		return errors.New("the node is missing the selected guest firmware components")
+	}
+	record, err := statOptional(root, mountedBoot)
+	if err != nil {
+		return err
+	}
+	if record != nil && (!record.Mode().IsRegular() || record.Size() != 0 || record.Mode().Perm() != 0600) {
+		return ErrVMStateLayout
+	}
+	if err := prepareFirmwareState(root, vm.GuestFirmware, record == nil); err != nil {
+		return err
+	}
+	if record == nil {
+		file, err := root.OpenFile(mountedBoot, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(file.Sync(), file.Close()); err != nil {
+			return err
+		}
+		return syncFirmwareState(root)
+	}
+	return nil
+}
+
+func prepareFirmwareState(root *os.Root, firmware GuestFirmware, fresh bool) error {
 	if firmware.Mode == FirmwareUEFI {
 		_, template := firmware.ovmf()
-		if err := prepareEFIVariables(root, template, disk == nil); err != nil {
+		if err := prepareEFIVariables(root, template, fresh); err != nil {
 			return err
 		}
 	}
@@ -104,7 +151,7 @@ func prepareGuestFirmware(state string, firmware GuestFirmware) error {
 		if err != nil {
 			return err
 		}
-		if entry == nil && disk == nil {
+		if entry == nil && fresh {
 			if err := root.Mkdir(tpmState, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 				return err
 			}

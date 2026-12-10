@@ -26,7 +26,7 @@ const (
 )
 
 func readBackupNBDMap(ctx context.Context, socket, bitmap string, capacity uint64) ([]backup.DiskRange, error) {
-	if !managedBackupBitmap(bitmap) {
+	if !managedBackupBitmap(bitmap) && bitmap != liveReplicaTransferBitmap {
 		return nil, errors.New("invalid QEMU backup bitmap name")
 	}
 	dialer := net.Dialer{Timeout: 5 * time.Second}

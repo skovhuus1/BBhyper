@@ -12,7 +12,10 @@ import (
 	"syscall"
 )
 
-var ErrDiskCapacity = errors.New("insufficient space to create the system disk")
+var (
+	ErrDiskCapacity      = errors.New("insufficient space to create the system disk")
+	ErrMountedSystemDisk = errors.New("the selected datastore or its VM system disk is unavailable or has changed")
+)
 
 // DiskCapacityExitCode carries a capacity refusal across the VM systemd unit.
 const DiskCapacityExitCode = 75
@@ -55,12 +58,8 @@ func provisionDiskWithSetup(ctx context.Context, disk string, size uint64, prepa
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
-	command := exec.CommandContext(ctx, imageTool, "create", "-f", "qcow2", "-o", "preallocation=off", temp.Name(), virtual)
-	if message, err := command.CombinedOutput(); err != nil {
-		if capacityErr := checkDiskCapacity(directory, required); errors.Is(capacityErr, ErrDiskCapacity) {
-			return capacityErr
-		}
-		return fmt.Errorf("create VM disk: %w: %s", err, message)
+	if err := createEmptyQCOW2(ctx, temp.Name(), virtual, required); err != nil {
+		return err
 	}
 	if prepare != nil {
 		if err := prepare(temp); err != nil {
@@ -80,6 +79,22 @@ func provisionDiskWithSetup(ctx context.Context, disk string, size uint64, prepa
 		return err
 	}
 	return SyncDefinitions(directory)
+}
+
+func createEmptyQCOW2(ctx context.Context, path, virtual string, required uint64) error {
+	return createEmptyQCOW2On(ctx, path, filepath.Dir(path), virtual, required)
+}
+
+func createEmptyQCOW2On(ctx context.Context, path, directory, virtual string, required uint64, files ...*os.File) error {
+	command := exec.CommandContext(ctx, imageTool, "create", "-f", "qcow2", "-o", "preallocation=off", path, virtual)
+	command.ExtraFiles = files
+	if message, err := command.CombinedOutput(); err != nil {
+		if capacityErr := checkDiskCapacity(directory, required); errors.Is(capacityErr, ErrDiskCapacity) {
+			return capacityErr
+		}
+		return fmt.Errorf("create VM disk: %w: %s", err, message)
+	}
+	return nil
 }
 
 func requiredDiskBytes(ctx context.Context, virtual string) (uint64, error) {

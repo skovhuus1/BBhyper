@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -47,16 +46,13 @@ func reconstructVM(ctx context.Context, vm Definition, source RecoverySystemDisk
 		return Definition{}, err
 	}
 	receipt := fmt.Sprintf("%x", sha256.Sum256(request))
-	return provisionVMWithDisk(ctx, vm, receipt, definitions, state, network.GroupsDir, func(stage string) (DiskConversion, error) {
+	return provisionImportedVM(ctx, vm, receipt, definitions, state, network.GroupsDir, func(target string) (DiskConversion, error) {
 		disk, size, err := openRecoverableSystemDisk(ctx, source, definitions, state, runtime)
 		if err != nil {
 			return DiskConversion{}, err
 		}
 		defer disk.file.Close()
-		if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
-			return DiskConversion{}, err
-		}
-		return convertRecoveredDisk(ctx, disk, size, filepath.Join(stage, "disk.qcow2"))
+		return convertRecoveredDisk(ctx, disk, size, target)
 	})
 }
 

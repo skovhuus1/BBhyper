@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
+	"virtualization-platform/host-os"
 )
 
 const nativeTransferLock = ".transfer-lock"
@@ -42,6 +43,16 @@ func beginNativeTransfer(repository *Repository, rebootReservation string) (*os.
 		return nil, ErrBusy
 	}
 	return lock, nil
+}
+
+// BeginNativeDataTransfer shares the node reboot guard with the backup receiver.
+func BeginNativeDataTransfer() (*os.File, error) {
+	directory, err := openDirectory(NativeBackupStateDir)
+	if err != nil {
+		return nil, err
+	}
+	defer directory.Close()
+	return beginNativeTransfer(directory, "/"+hostos.RebootReservation)
 }
 
 // CheckNativeBackupTransfers confirms that the receiver can restart after the

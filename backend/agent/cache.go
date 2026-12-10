@@ -57,11 +57,12 @@ func cleanupISO(ctx context.Context, vmID string, ref media.CacheReference, defi
 func cacheReferences(machines []compute.Definition, vmID string, ref media.CacheReference) media.CacheDisposition {
 	confirmed := false
 	for _, machine := range machines {
-		if machine.ISOTemporary && machine.ISOSHA256 == ref.SHA256 {
+		if machine.ISOTemporary && machine.ISOSHA256 == ref.SHA256 && machine.ISOStorageID == ref.StorageID {
 			return media.CacheInUse
 		}
 		if machine.ID == vmID && machine.FinishedInstallation.Temporary &&
-			machine.FinishedInstallation.SHA256 == ref.SHA256 && machine.FinishedCacheID == ref.ID {
+			machine.FinishedInstallation.SHA256 == ref.SHA256 && machine.FinishedInstallation.StorageID == ref.StorageID &&
+			machine.FinishedCacheID == ref.ID {
 			confirmed = true
 		}
 	}

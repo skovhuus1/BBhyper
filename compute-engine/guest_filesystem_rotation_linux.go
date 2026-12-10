@@ -25,7 +25,7 @@ func filesystemRotationRecord(operation string) string { return "rotation-" + op
 
 // The caller holds the definition lock across capture and retention. A capture
 // must have its usual filesystem receipt before it can count toward retention.
-func rotateGuestFilesystemSnapshots(ctx context.Context, dir, monitor, disk, invocation string, vm Definition, job filesystemSnapshotJob,
+func rotateGuestFilesystemSnapshots(ctx context.Context, dir, monitor, invocation string, disk systemDiskLocation, vm Definition, job filesystemSnapshotJob,
 	rotation filesystemRotation,
 ) error {
 	identity, err := guestFilesystemSocketIdentity(monitor)

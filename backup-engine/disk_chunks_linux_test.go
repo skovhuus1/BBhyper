@@ -110,7 +110,7 @@ func TestChunkedDiskBackup(t *testing.T) {
 
 	// A damaged inherited object must invalidate an incremental result. The
 	// incomplete index must not block a full scan in the same writer stage.
-	index, _, err := restored.openDiskIndex(ctx)
+	index, _, err := restored.openDiskIndex(ctx, DiskIndexName, restored.Manifest.VirtualBytes)
 	if err != nil {
 		t.Fatal(err)
 	}

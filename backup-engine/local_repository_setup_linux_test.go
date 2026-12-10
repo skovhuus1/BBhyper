@@ -34,7 +34,7 @@ func TestNativeLocalRepositoryCapacity(t *testing.T) {
 	if err := os.Chmod(registry, 0700); err != nil {
 		t.Fatal(err)
 	}
-	storage, err := readLocalBackupStorage(root, "Local fixture")
+	storage, err := readLocalBackupStorage(root, "Local fixture", false)
 	if errors.Is(err, ErrLocalBackupStorage) {
 		t.Skip("requires a writable native local filesystem")
 	}

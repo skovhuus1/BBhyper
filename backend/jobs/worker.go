@@ -27,9 +27,15 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger, kinds ...string) {
 		if _, present := ready[kind]; present {
 			continue
 		}
-		wake := make(chan struct{}, 1)
+		workersPerKind := 1
+		if kind == CheckReplicaNetwork {
+			workersPerKind = 4
+		}
+		wake := make(chan struct{}, workersPerKind)
 		ready[kind] = wake
-		workers.Go(func() { s.runKind(ctx, log, kind, wake) })
+		for range workersPerKind {
+			workers.Go(func() { s.runKind(ctx, log, kind, wake) })
+		}
 	}
 	if len(ready) == 0 {
 		return
@@ -134,6 +140,7 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		}
 		if job.InstallationDeadline == nil && job.Phase != containerOnHost &&
 			job.Phase != vmImportOnHost && job.Phase != vmImportTransfer && job.Phase != vmExportOnHost && job.Phase != storageMoveOnHost &&
+			job.Phase != localReplicationOnHost && job.Phase != peerReplicationCapture && job.Phase != peerReplicationTransfer &&
 			job.Phase != backupVerifyOnHost && job.Phase != backupCreateOnHost && job.Phase != backupRestoreOnHost &&
 			job.Phase != backupCheckOnHost && job.Phase != backupCopyOnHost && job.Phase != backupFilePrepareOnHost && job.Phase != hostRestartWaiting &&
 			job.Phase != filesystemSnapshotOnHost && job.Phase != filesystemRestoreOnHost {
@@ -194,6 +201,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 			status = "recovery_required"
 			reason = container.JobUnknown
 		} else if (job.Kind == CheckBackup && reason == "backup_check_unknown") || (job.Kind == CopyBackup && reason == "backup_copy_unknown") ||
+			((job.Kind == CheckReplicaRestore || job.Kind == CheckReplicaNetwork) && reason == replicaExerciseUnknown) ||
+			(job.Kind == ReplicateLocalDisk && reason == compute.LocalReplicationUnknown) ||
+			(job.Kind == ReplicatePeerDisk && reason == peerReplicationUnconfirmed) ||
 			(job.Kind == RetainBackups && reason == "backup_retention_unknown") ||
 			(job.Kind == FilesystemSnapshot && reason == filesystemSnapshotUnconfirmed) ||
 			(job.Kind == FilesystemSnapshotRestore && reason == filesystemRestoreUnconfirmed) ||
@@ -214,7 +224,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		// An uncertain quorum RPC leaves a 45-second Raft lock. Recover
 		// after that window so the next attempt can inspect durable state.
 		change, err := tx.Exec(record, `UPDATE jobs SET status=$3,error_code=$4,
-			result=CASE WHEN kind IN ('storage.zfs.scrub','network.portgroup.create-shared')
+			result=CASE WHEN kind IN ('storage.zfs.scrub','network.portgroup.create-shared','vm.storage.replicate-peer')
 				AND ($5::jsonb IS NULL OR $5='null'::jsonb) THEN result ELSE $5 END,
 			available_at=now()+CASE WHEN kind='cluster.quorum.membership' THEN interval '50 seconds'
 				ELSE make_interval(secs => attempts*3) END,
@@ -278,6 +288,9 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	if job.Kind == CreateZFSPool {
 		return s.runZFSPoolCreation(ctx, job)
 	}
+	if job.Kind == ChangeLocalDatastore {
+		return s.runLocalDatastoreChange(ctx, job)
+	}
 	if job.Kind == ImportVM {
 		return s.runVMImport(ctx, job)
 	}
@@ -286,6 +299,16 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == MoveVMStorage {
 		return s.runVMStorageMove(ctx, job)
+	}
+	if job.Kind == ReplicateLocalDisk {
+		return s.runLocalReplication(ctx, job)
+	}
+	if job.Kind == ReplicatePeerDisk {
+		result, err := s.runPeerReplication(ctx, job, lease)
+		if err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
 	if job.Kind == VerifyBackup {
 		return s.runBackupVerification(ctx, job)
@@ -313,6 +336,12 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 	}
 	if job.Kind == CheckBackup {
 		return s.runBackupCheck(ctx, job)
+	}
+	if job.Kind == CheckReplicaRestore {
+		return s.runReplicaExercise(ctx, job)
+	}
+	if job.Kind == CheckReplicaNetwork {
+		return s.runReplicaNetworkExercise(ctx, job, lease)
 	}
 	if job.Kind == CopyBackup {
 		return s.runBackupCopy(ctx, job)
@@ -388,7 +417,7 @@ func (s *Service) perform(ctx context.Context, job Job, lease string) (any, erro
 		if err := json.Unmarshal(job.Request, &input); err != nil {
 			return nil, err
 		}
-		return s.runPower(ctx, job, input)
+		return s.runPower(ctx, job, lease, input)
 	}
 	if job.Kind == EditVM {
 		var input VMEditRequest
@@ -488,8 +517,17 @@ func unknownResult(kind string) string {
 	if kind == CheckBackup {
 		return "backup_check_unknown"
 	}
+	if kind == CheckReplicaRestore || kind == CheckReplicaNetwork {
+		return replicaExerciseUnknown
+	}
 	if kind == CopyBackup {
 		return "backup_copy_unknown"
+	}
+	if kind == ReplicateLocalDisk {
+		return compute.LocalReplicationUnknown
+	}
+	if kind == ReplicatePeerDisk {
+		return peerReplicationUnconfirmed
 	}
 	if kind == DownloadUpdate {
 		return "update_download_interrupted"
@@ -544,6 +582,9 @@ func unknownResult(kind string) string {
 	}
 	if kind == CreateZFSPool {
 		return "zfs_pool_create_unconfirmed"
+	}
+	if kind == ChangeLocalDatastore {
+		return "local_datastore_unconfirmed"
 	}
 	if kind == DeleteVM {
 		return "vm_delete_unknown"
@@ -630,7 +671,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == PrepareBackupFiles && backup.FilePreparationFailure(input.Code) {
 			return input.Code, false
 		}
-		if kind == CheckBackup && backup.RestoreCheckFailure(input.Code) {
+		if (kind == CheckBackup || kind == CheckReplicaRestore || kind == CheckReplicaNetwork) && backup.RestoreCheckFailure(input.Code) {
 			return input.Code, false
 		}
 		if kind == CopyBackup && backup.CopyFailure(input.Code) {
@@ -644,6 +685,23 @@ func failure(kind string, err error) (code string, retry bool) {
 		}
 		if kind == MoveVMStorage && compute.ValidStorageMoveError(input.Code) {
 			return input.Code, false
+		}
+		if kind == ReplicateLocalDisk && (compute.LocalReplicationFailure(input.Code) ||
+			input.Code == "invalid_vm_replication" || input.Code == compute.LocalReplicationUnknown ||
+			input.Code == localReplicationPlanChanged || input.Code == localReplicationRevoked) {
+			return input.Code, false
+		}
+		if kind == ReplicatePeerDisk {
+			if compute.LocalReplicationFailure(input.Code) {
+				return input.Code, false
+			}
+			switch input.Code {
+			case "invalid_replica_transfer", "replica_transfer_integrity", peerReplicationRevoked, peerReplicationUnconfirmed, localReplicationPlanChanged:
+				return input.Code, false
+			case "replica_transfer_unavailable", "replica_transfer_interrupted", "replica_transfer_missing",
+				"replica_transfer_capacity", "replica_transfer_conflict", agent.ReplicaTransferBaseError:
+				return input.Code, true
+			}
 		}
 		if kind == ChangeContainer && container.ValidJobError(input.Code) {
 			return input.Code, false
@@ -664,12 +722,12 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_backup_file_preparation", "backup_file_preparation_unavailable",
 			"backup_file_preparation_conflict", "backup_file_preparation_timeout":
 			return input.Code, false
-		case "invalid_backup_check", "backup_check_conflict", "backup_check_unknown":
+		case "invalid_backup_check", "backup_check_conflict", "backup_check_unknown", replicaExerciseRevoked, replicaExerciseUnknown:
 			return input.Code, false
 		case "invalid_backup_copy", "backup_copy_unavailable", "backup_copy_unknown":
 			return input.Code, false
 		case "invalid_vm", "host_not_found", "host_identity", "compute_unavailable",
-			"vm_firmware_unavailable", "vm_sata_unavailable", "vm_modern_cpu_unavailable", "vm_storage_policy_mismatch", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed",
+			"vm_firmware_unavailable", "vm_sata_unavailable", "vm_modern_cpu_unavailable", "vm_storage_policy_mismatch", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed", "vm_system_datastore_unavailable",
 			"vm_capacity", "vm_disk_capacity", "vm_iso_missing", "kvm_unavailable", "vm_definition_conflict", "vm_start_failed",
 			"vm_ha_reserve", "vm_ha_admission_unavailable", "vm_guest_policy_unavailable", "vm_cpu_policy_unavailable", "vm_nic_model_unavailable",
 			"vm_nested_unavailable", "vm_nested_kvm_unavailable", "vm_nested_cpu_unavailable", "vm_nested_module_disabled",
@@ -688,13 +746,16 @@ func failure(kind string, err error) (code string, retry bool) {
 			"vm_memory_target_inactive", "vm_memory_target_pending", "vm_memory_target_unconfirmed",
 			"vm_memory_hotplug_unsupported", "vm_memory_hotplug_inactive", "vm_memory_hotplug_capacity", "vm_memory_hotplug_conflict",
 			"vm_memory_hotplug_host_memory", "vm_memory_hotplug_ha_capacity",
-			"vm_data_disk_unsupported", "vm_data_disk_inactive", "vm_data_disk_controller_in_use", "vm_data_disk_conflict", "vm_data_disk_slots_full", "vm_data_disk_local_only",
+			"vm_data_disk_unsupported", "vm_data_disk_inactive", "vm_data_disk_controller_in_use", "vm_data_disk_conflict", "vm_data_disk_slots_full", "vm_data_disk_local_only", "vm_data_disk_storage_unavailable",
+			"vm_data_disk_file_unavailable", "vm_data_disk_transfer_active", "vm_data_disk_transfer_conflict", "vm_data_disk_transfer_attached", "vm_data_disk_transfer_mount",
+			"vm_data_disk_remove_active", "vm_data_disk_remove_conflict", "vm_data_disk_remove_connected", "vm_data_disk_remove_snapshots", "vm_data_disk_remove_in_progress",
 			"vm_network_hotplug_unsupported", "vm_network_hotplug_conflict", "vm_network_hotplug_inactive", "vm_network_hotplug_boot_order",
 			"vm_cpu_hotplug_unsupported", "vm_cpu_hotplug_conflict", "vm_cpu_hotplug_inactive", "vm_cpu_hotplug_capacity",
 			"invalid_vm_delete", "vm_delete_storage", "vm_delete_active", "vm_delete_protected", "vm_delete_conflict", "vm_retired",
 			"backup_restore_replacement_in_progress", "vm_storage_move_in_progress", "vm_storage_move_release_unconfirmed", storageBalanceChanged:
 			return input.Code, false
-		case "invalid_vm_disk_resize", "vm_disk_resize_conflict", "vm_disk_resize_size", "vm_disk_resize_running", "vm_disk_resize_unsupported":
+		case "invalid_vm_disk_resize", "vm_disk_resize_conflict", "vm_disk_resize_size", "vm_disk_resize_running", "vm_disk_resize_unsupported", "vm_disk_resize_external_bitmap",
+			"vm_data_disk_resize_conflict", "vm_data_disk_resize_size", "vm_data_disk_resize_state", "vm_data_disk_resize_unsupported", "vm_data_disk_resize_in_progress":
 			return input.Code, false
 		case "invalid_vm_disk_limits", "vm_disk_limits_conflict", "vm_disk_limits_unsupported":
 			return input.Code, false
@@ -704,6 +765,11 @@ func failure(kind string, err error) (code string, retry bool) {
 			return input.Code, false
 		case "invalid_zfs_pool_create", "zfs_pool_disk_changed", "zfs_pool_name_in_use", "zfs_pool_create_conflict", "zfs_pool_create_unsupported":
 			return input.Code, false
+		case "invalid_local_datastore_change", "local_datastore_disk_changed", "local_datastore_conflict",
+			"local_datastore_unsupported", "local_datastore_in_use":
+			return input.Code, false
+		case "local_datastore_unconfirmed":
+			return input.Code, true
 		case "invalid_multipath_change", "multipath_last_path", "multipath_path_changed", "multipath_path_offline":
 			return input.Code, false
 		case "multipath_unavailable", "multipath_unconfirmed":
@@ -711,6 +777,10 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "zfs_change_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_unavailable", "zfs_pool_create_unconfirmed":
 			return input.Code, true
 		case "host_busy", "vm_result_unknown", "vm_power_unknown", "vm_delete_unknown", "vm_disk_resize_unknown", "vm_disk_limits_unknown", "vm_import_unknown", "vm_export_unknown", "vm_network_hotplug_pending", "vm_cpu_hotplug_pending", "vm_memory_hotplug_pending", "vm_data_disk_pending":
+			return input.Code, true
+		case "vm_disk_resize_external_bitmap_pending":
+			return input.Code, kind == ResizeVMDisk
+		case "vm_data_disk_transfer_pending", "vm_data_disk_remove_pending":
 			return input.Code, true
 		case "vm_import_origin_unavailable":
 			return input.Code, kind == ImportVM
@@ -744,6 +814,9 @@ func failure(kind string, err error) (code string, retry bool) {
 			}
 			if kind == CreateZFSPool {
 				return "zfs_pool_create_unconfirmed", true
+			}
+			if kind == ChangeLocalDatastore {
+				return "local_datastore_unsupported", false
 			}
 			return "compute_unavailable", false
 		case http.StatusUnauthorized, http.StatusForbidden:

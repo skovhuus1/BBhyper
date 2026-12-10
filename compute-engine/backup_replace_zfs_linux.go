@@ -33,7 +33,10 @@ func stageBackupReplacementVolume(ctx context.Context, vm, current Definition, r
 		if err != nil {
 			return Definition{}, err
 		}
-		vm.ZFSVolume, vm.Version = volume.Ref, ZFSVolumeVersion
+		vm.ZFSVolume = volume.Ref
+		if vm.Version == Version {
+			vm.Version = ZFSVolumeVersion
+		}
 		defer func() {
 			if err != nil {
 				err = errors.Join(err, discardPreparedReplacementVolume(ctx, vm, request))

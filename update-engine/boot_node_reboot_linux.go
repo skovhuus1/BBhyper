@@ -19,6 +19,8 @@ const bootRebootGuard = hostos.RebootReservation
 const bootRebootUnitPrefix = "bbh-update-reboot-"
 
 const vmImportUnit = "bbhyper-vm-import@"
+const vmStorageMoveUnit = "bbhyper-vm-storage-move@"
+const vmLocalReplicationUnit = "bbhyper-vm-local-replication@"
 const vmExportUnit = "bbhyper-vm-export@"
 const guestFilesystemUnit = "bbhyper-guest-filesystem@"
 const snapshotRestoreUnit = "bbhyper-snapshot-restore@"
@@ -40,7 +42,7 @@ const backupRemoteCheckUnit = "bbhyper-backup-check-remote@"
 const backupCopyUnit = "bbhyper-backup-copy@"
 const backupRemoteCopyUnit = "bbhyper-backup-copy-remote@"
 
-var bootGuestUnits = []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@", vmImportUnit, vmExportUnit, guestFilesystemUnit, snapshotRestoreUnit, backupVerifyUnit, backupOffsiteVerifyUnit, backupRetentionUnit, backupCreateUnit, backupRestoreUnit, backupRestoreOffsiteUnit, backupRestoreFetchUnit, backupDiskRestoreUnit, backupDiskRestoreStorageUnit, backupDiskRestoreOffsiteUnit, backupDiskRestoreFetchUnit, backupFilePrepareUnit, backupCheckUnit, backupCheckFetchUnit, backupRemoteCheckUnit, backupCopyUnit, backupRemoteCopyUnit}
+var bootGuestUnits = []string{"bbhyper-vm@", "bbhyper-container@", "bbhyper-container-job@", vmImportUnit, vmExportUnit, vmStorageMoveUnit, vmLocalReplicationUnit, guestFilesystemUnit, snapshotRestoreUnit, backupVerifyUnit, backupOffsiteVerifyUnit, backupRetentionUnit, backupCreateUnit, backupRestoreUnit, backupRestoreOffsiteUnit, backupRestoreFetchUnit, backupDiskRestoreUnit, backupDiskRestoreStorageUnit, backupDiskRestoreOffsiteUnit, backupDiskRestoreFetchUnit, backupFilePrepareUnit, backupCheckUnit, backupCheckFetchUnit, backupRemoteCheckUnit, backupCopyUnit, backupRemoteCopyUnit}
 
 // BootNodeRebootSupported is advertised only when the installed guest service
 // templates can prevent new workloads from starting during an update reboot.
@@ -261,7 +263,7 @@ func checkRebootWorkloads(ctx context.Context) error {
 		if errors.Is(err, backup.ErrBusy) {
 			return ErrBootBackupActive
 		}
-		return errors.Join(errors.New("could not confirm the state of backup transfers"), err)
+		return errors.Join(errors.New("could not confirm the state of backup and replica transfers"), err)
 	}
 	options := []string{"--no-pager", "--no-legend", "--plain"}
 	patterns := make([]string, len(bootGuestUnits))

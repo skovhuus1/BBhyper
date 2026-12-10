@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type Host, type ISOJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { WindowsMedia } from "./windows-media";
+import { ISOStoreField } from "./iso-store-field";
 
 type Selection = { id: string; imageId: string };
 
@@ -21,7 +22,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued, onUpload
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [windows, setWindows] = useState(false);
-  const pending = useRef<{ host: string; items: Selection[]; mibPerSecond?: number } | null>(null);
+  const pending = useRef<{ host: string; items: Selection[]; mibPerSecond?: number; storageId?: string } | null>(null);
   const inFlight = useRef(false);
   const hostID = hosts.some(host => host.id === hostChoice) ? hostChoice : hosts[0]?.id ?? "";
   const host = hosts.find(item => item.id === hostID);
@@ -59,6 +60,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued, onUpload
         host: hostID,
         items: selected.map(imageId => ({ id: crypto.randomUUID(), imageId })),
         mibPerSecond: Number(inputs.get("rate")) || undefined,
+        storageId: String(inputs.get("iso-storage") ?? "") || undefined,
       };
     }
     inFlight.current = true;
@@ -67,7 +69,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued, onUpload
     try {
       const job = pending.current;
       const response = await api<ISOJob[]>("/hosts/" + job.host + "/isos/catalog", "POST",
-        { items: job.items, mibPerSecond: job.mibPerSecond }, csrf);
+        { items: job.items, mibPerSecond: job.mibPerSecond, storageId: job.storageId }, csrf);
       onQueued(response[0]?.id ?? "");
     } catch (failure) {
       if (failure instanceof RequestError && failure.status < 500) pending.current = null;
@@ -102,6 +104,7 @@ export function CatalogImports({ hosts, initialHost, csrf, t, onQueued, onUpload
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {hosts.map(host => <option key={host.id} value={host.id}>{[host.datacenter, host.cluster, host.name].filter(Boolean).join(" / ")}</option>)}
         </select></label>
+        <ISOStoreField key={hostID} host={host} t={t} />
         <label>{t("Hastighed pr. download (MiB/s)", "Speed per download (MiB/s)")}<input type="number" name="rate" min={0} max={10000} placeholder={t("Ubegrænset", "Unlimited")} /></label>
         <label className="full">{t("Søg i OS-kataloget", "Search the OS catalog")}
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} />

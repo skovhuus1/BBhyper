@@ -54,7 +54,11 @@ type NativeOperations struct {
 	RestoreBackupDisk        func(context.Context, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
 	PrepareBackupFiles       func(context.Context, string, backup.VerificationRequest) (backup.FilePreparationStatus, error)
 	CheckBackup              func(context.Context, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
+	CheckReplicaRestore      func(context.Context, string, backup.ReplicaRestoreCheckRequest) (backup.ReplicaRestoreCheckStatus, error)
+	CheckReplicaNetwork      func(context.Context, string, backup.ReplicaNetworkExerciseRequest) (backup.ReplicaNetworkExerciseStatus, error)
+	ReplicaExerciseStream    func(context.Context, string) (net.Conn, error)
 	CopyBackup               func(context.Context, string, backup.CopyRequest) (backup.CopyStatus, error)
+	ReplicateLocalDisk       func(context.Context, string, compute.LocalReplicationSpec) (compute.LocalReplicationStatus, error)
 	CreateBackup             func(context.Context, string, backup.CreationRequest) (backup.CreationStatus, error)
 	FilesystemSnapshot       func(context.Context, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
 	SnapshotRestore          func(context.Context, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
@@ -87,6 +91,7 @@ type NativeOperations struct {
 	OpenVMExport             func(string) (*os.File, compute.VMExportArtifact, error)
 	MoveVMStorage            func(context.Context, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
 	PowerVM                  func(context.Context, string, PowerInput) (VMResult, error)
+	ShutdownProgress         func(context.Context, string, PowerInput) (ShutdownProgress, error)
 	EditVM                   func(context.Context, string, VMEditInput) (VMEditResult, error)
 	VMGuestAgent             func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
 	VMBackupTracking         func(context.Context, string, struct{}) (compute.BackupTrackingReport, error)
@@ -117,6 +122,8 @@ type NativeOperations struct {
 	ScrubZFS                 func(context.Context, string, ZFSPoolQuery) (ZFSScrubRun, error)
 	ReadZFSPoolCandidates    func(context.Context, string, struct{}) (storage.ZFSPoolCandidates, error)
 	CreateZFSPool            func(context.Context, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
+	ListLocalDatastores      func(context.Context, string, struct{}) (storage.LocalDatastoreInventory, error)
+	ChangeLocalDatastore     func(context.Context, string, storage.LocalDatastoreChange) (LocalDatastoreResult, error)
 	UpdateReceiver           *UpdateReceiver
 }
 
@@ -153,8 +160,21 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.CheckBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-checks/{id}", backupCheckHandler(agentID, operations.CheckBackup))
 	}
+	if operations.CheckReplicaRestore != nil {
+		mux.HandleFunc("PUT /v1/replica-restore-checks/{id}", replicaRestoreCheckHandler(agentID, operations.CheckReplicaRestore))
+	}
+	if operations.CheckReplicaNetwork != nil {
+		mux.HandleFunc("PUT /v1/replica-network-exercises/{id}", replicaNetworkExerciseHandler(agentID, operations.CheckReplicaNetwork))
+	}
+	if operations.ReplicaExerciseStream != nil {
+		mux.HandleFunc("GET "+replicaExerciseParticipantPath+"{id}",
+			replicaExerciseParticipantHandler(agentID, operations.ReplicaExerciseStream))
+	}
 	if operations.CopyBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-copies/{id}", backupCopyHandler(agentID, operations.CopyBackup))
+	}
+	if operations.ReplicateLocalDisk != nil {
+		mux.HandleFunc("PUT /v1/local-replications/{id}", localReplicationHandler(agentID, operations.ReplicateLocalDisk))
 	}
 	if operations.CreateBackup != nil {
 		mux.HandleFunc("PUT /v1/backup-creations/{id}", backupCreationHandler(agentID, operations.CreateBackup))
@@ -352,6 +372,11 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/vms/{id}/power", operationHandler(agentID, vmSlot, "invalid_vm_power", operations.PowerVM,
 			func(_ string, input PowerInput) bool { return input.Valid() }))
 	}
+	if operations.ShutdownProgress != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/shutdown-progress", operationHandler(agentID, make(chan struct{}, 4),
+			"invalid_vm_power", operations.ShutdownProgress,
+			func(_ string, input PowerInput) bool { return input.Valid() && input.Action == compute.PowerShutdown }))
+	}
 	if operations.EditVM != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/configuration", operationHandler(agentID, vmSlot, "invalid_vm_edit",
 			operations.EditVM, func(id string, input VMEditInput) bool { return input.Valid(id) }))
@@ -466,7 +491,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	if operations.ResetVMBackupTracking != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/backup-tracking/reset",
 			timedOperationHandler(agentID, make(chan struct{}, 2), "invalid_vm_backup_tracking_reset", operations.ResetVMBackupTracking,
-				func(_ string, input compute.BackupTrackingReset) bool { return input.Valid() }, 15*time.Second))
+				func(vm string, input compute.BackupTrackingReset) bool { return input.Valid(vm) }, 15*time.Second))
 	}
 	if operations.VXLAN.Inspect != nil {
 		statusSlots := make(chan struct{}, 2)
@@ -534,6 +559,19 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/storage/{id}/zfs-pool-create",
 			operationHandler(agentID, make(chan struct{}, 1), "invalid_zfs_pool_create", operations.CreateZFSPool,
 				func(_ string, input storage.ZFSPoolCreatePlan) bool { return input.Valid() }))
+	}
+	if operations.ListLocalDatastores != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/local-datastores",
+			timedOperationHandler(agentID, make(chan struct{}, 1), "invalid_local_datastore_change", operations.ListLocalDatastores,
+				func(id string, _ struct{}) bool { return id == agentID }, 26*time.Second))
+	}
+	if operations.ChangeLocalDatastore != nil {
+		mux.HandleFunc("PUT /v1/storage/{id}/local-datastore-change",
+			operationHandler(agentID, make(chan struct{}, 1), "invalid_local_datastore_change", operations.ChangeLocalDatastore,
+				func(_ string, input storage.LocalDatastoreChange) bool { return input.Valid() }))
+	}
+	if operations.ISOPeer != nil && operations.ISOPeer.replica != nil {
+		operations.ISOPeer.registerReplicas(mux, agentID)
 	}
 	if importer != nil {
 		mux.HandleFunc("PUT /v1/isos/{id}", isoHandler(agentID, importer))

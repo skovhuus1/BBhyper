@@ -52,6 +52,22 @@ På en stoppet VM med OpenZFS-systemdisk kan du tildele, skifte eller fjerne en 
 
 Med **Flyt systemdisk** kan lageradministratorer flytte en stoppet VM mellem OpenZFS-puljer på samme vært. Vælg en målpulje, eller lad BBHyper vælge en pulje efter lagerpolitik og plads. Værten kopierer og kontrollerer systemdisken og dens snapshots, før den skifter VM’ens aktive volumen og frigiver pladsen i kildepuljen. Hvis kilden stadig har beskyttede snapshots, bogmærker eller afhængige kloner, bevarer BBHyper den og viser en pause i opgaven. Den samme opgave kan genoptages, når spærringen er væk.
 
+Under **VM → Lager → Lokal replikering** kan du vælge en anden OpenZFS-pulje på samme vært og følge systemdiskens replikering i opgavekøen. Første overførsel opretter et separat, skrivebeskyttet volumen. Den næste inkrementelle overførsel bruger det senest bekræftede fælles snapshot. En replikeringsplan kan køre med et fast interval og vise alderen på det senest bekræftede snapshot i forhold til RPO-målet. [Lokal replikering af en OpenZFS-systemdisk](INSTALLATION.md#replikér-en-openzfs-systemdisk-lokalt)
+
+I VM’ens lagerfane kan du replikere QCOW2-system- og datadiske til et andet lokalt lager. Du kan starte en kopi under drift på en understøttet BIOS-VM eller tillade det i planen og følge alderen på det senest bekræftede punkt i forhold til RPO-målet. Fra værtskonsollen kan du eksportere en verificeret disk fra den valgte generation. [Lokal QCOW2-replikering](INSTALLATION.md#replikér-lokale-qcow2-diske)
+
+Fra værtskonsollen kan du overføre et færdigt QCOW2-punkt til et datastore på en anden vært over SSH. Ved næste overførsel bruges en fælles generation til at sende færre blokke. Målværten verificerer og kvitterer for hver generation. [Overfør et QCOW2-replikapunkt til en anden vært](INSTALLATION.md#overfør-et-qcow2-replikapunkt-til-en-anden-vært)
+
+Under **VM → Lager → Replikering mellem værter** opretter BBHyper et QCOW2-punkt, overfører det direkte over mTLS og gemmer målværtens kvittering. En plan kan køre med fast interval og viser alderen på det senest bekræftede punkt i forhold til RPO-målet. Planen kan sættes på pause fra samme fane. [Replikering mellem værter i webpanelet](INSTALLATION.md#replikér-mellem-værter-fra-webpanelet)
+
+Under **Gendannelsescenter → Isolerede replikaøvelser** kan en administrator vælge et bekræftet QCOW2-punkt og starte en midlertidig gendannet gæst uden netkort. Opgaven gemmer opstartsstatus, resultatet af et valgfrit helbredstjek og målt RPO og RTO. [Isoleret øvelse fra et replikapunkt](INSTALLATION.md#kør-en-isoleret-øvelse-fra-et-replikapunkt)
+
+Under **Gendannelsescenter → Gendannelsesplaner** kan en administrator samle flere VM’er fra samme primære lokation, vælge deres målværter og mållagre og gemme opstartsrækkefølge og afhængigheder. En isoleret planøvelse gemmer de valgte replikapunkter og viser målt RPO og RTO for planen. [Afprøv en gendannelsesplan](INSTALLATION.md#afprøv-en-gendannelsesplan-for-flere-vmer)
+
+Med **Planlæg replikering** kan gendannelsesplanen oprette det første replikapunkt og planlægge efterfølgende replikering på de valgte mållagre. Oversigten viser næste forsøg og det senest bekræftede punkt for hver VM. [Replikering fra gendannelsesguiden](INSTALLATION.md#afprøv-en-gendannelsesplan-for-flere-vmer)
+
+Med **Brug isoleret øvelsesnet** i gendannelsesguiden kan en administrator tildele replikerede gæster segment og IPv4-adresse på én eller flere understøttede målværter. En fælles opgave bevarer forbindelsen mellem afhængige tjenester på samme segment og viser målværter og bekræftede adresser. Segmenterne har ingen uplinks. [Afprøv en gendannelsesplan](INSTALLATION.md#afprøv-en-gendannelsesplan-for-flere-vmer)
+
 På en kørende VM kan klyngeadministratorer med organisationsadgang vælge **Flyt systemdisk under drift** i fanen **Lager** eller i højrekliksmenuen. Det kræver en administreret OpenZFS-systemdisk og en kompatibel, skrivbar målpulje på samme vært. QEMU spejler gæstens skrivninger, mens den kopierer disken. BBHyper holder gæsten kortvarigt på pause ved diskskiftet, gemmer den nye disktilknytning og fortsætter VM’en. I **Opgaver** kan du anmode om annullering, indtil diskskiftet begynder. Når værten har stoppet spejlingen og ryddet op, viser opgaven **Annulleret**. [Prøver for ZFS-systemdiske](TESTING.md#test-af-zfs-systemdiske)
 
 Med **Automatisk balancering** i en lagerpolitik kan BBHyper selv køsætte den samme flytning for stoppede VM’er. Funktionen starter slået fra. Når kildepuljen er under den ledige plads, som VM’ens tildelte politikrevision kræver, vælger køen en anden pulje på samme vært. Valget skal opfylde revisionens redundans, medietype, puljeliste og plads efter flytningen. Hvis kapaciteten mangler, viser **Opgaver** pausen og kan genoptage samme flytning. Før arbejdet startes på værten, kontrollerer management det friske inventar og rettigheden hos den administrator, der aktiverede politikken.
@@ -59,6 +75,10 @@ Med **Automatisk balancering** i en lagerpolitik kan BBHyper selv køsætte den 
 VM’er med en tildelt politik fra før den historiske revisionstabel kan kræve, at en administrator tildeler en eksisterende politikrevision igen før flytning. Så kan BBHyper slå de tilladte puljer op.
 
 Redundansen måles på de synlige OpenZFS-enheder i de holdbare vdevs. SSD-kravet bygger på Linux’ observation af ikke-roterende blokmedier. Ved oprettelse kontrollerer værten den faktiske resterende kapacitet, efter at OpenZFS har reserveret systemdisken. [Lagerpolitikkens acceptkriterier](FEATURE-REGISTRY.md#025--storage-policies)
+
+Klik på et lager i **Lager** for at se de tilknyttede VM-diske, den samlede virtuelle tildeling og den plads, diskene optager. Lageret viser ledig plads og fremhæver tildeling over kapaciteten. Standardlagerets tal kommer fra værtens VM-filsystem. OpenZFS bruger roddatasættets kapacitetsbudget. [Fysiske diske og lagre](INSTALLATION.md#se-værtens-fysiske-diske)
+
+Diskrækkerne viser interne QCOW2-snapshots og OpenZFS-afhængigheder på det valgte lager og under **VM → Lager**. Kendte interne snapshots vises før liveflytning, udvidelse eller sletning af en datadisk, så lagerbegrænsningen er synlig ved handlingen. [Diskinventar](INSTALLATION.md#se-værtens-fysiske-diske)
 
 Management har lokal administration, HTTPS, krypteret opbevaring af agentcredentials og organisationsbaseret adgangskontrol. Værtsagenten læser BBHyper-VM’er via QMP og opdager LXC og det lokale ISO-lager. Compute-motoren kan definere en VM, oprette dens QCOW2-disk og styre den gennem en lokal systemd-enhed. Udviklings-ISO'en er installeret offline på en tom QEMU-testdisk med KVM. På det installerede system er HTTPS, første login, lokal værtsregistrering og genstart af management verificeret. [Installationsguide](INSTALLATION.md) [Offline-installationsprøve](https://github.com/skovhuus1/BBhyper/actions/runs/46522396631)
 
@@ -190,9 +210,11 @@ På en geninstalleret vært kan `bbhyper-compute metadata recover-vm` læse en l
 
 Værtskonsollen kan oprette og verificere lokale gendannelsespunkter for stoppede VM’er. En ny VM kan gendannes fra systemdisk, definition og gemt EFI- og vTPM-tilstand, også når management er utilgængeligt. Konsollen kan også gendanne systemdisken som en selvstændig QCOW2-fil eller hente en valgt fil fra et gæstefilsystem i backupen. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
-Backupjob for stoppede QCOW2-gæster læser QEMUs ændringskort med værtens eksisterende QEMU-installation. Motoren genbruger uændrede diskblokke og falder automatisk tilbage til fuld backup, når kortet er ugyldigt. Panelet viser backuptypen i opgavehistorikken og ændringssporingen under VM’ens **Lager**. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
+Backupjob for stoppede VM’er med QCOW2-systemdisk genbruger uændrede blokke fra separate QEMU-ændringskort for systemdisken og selvstændige QCOW2-datadiske. Et ugyldigt kort udløser en fuld læsning af den pågældende disk. Datadiske med interne snapshots gemmes som komplette QCOW2-filer. Panelet viser status på hver række under **VM → Lager → Virtuelle diske**. [Lokal VM-backup og gendannelse](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
-Backupadministratorer kan nulstille ændringssporingen for en lokal QCOW2-systemdisk under VM’ens **Lager**. Nulstillingen bevarer eksisterende gendannelsespunkter og udløser en fuld læsning ved næste backup. [Nulstil ændringssporing](INSTALLATION.md#nulstil-ændringssporing)
+Backupadministratorer kan nulstille ændringssporingen på rækken for den valgte QCOW2-systemdisk eller datadisk under VM’ens **Lager**. Næste backup læser den valgte disk fuldt, og de øvrige diske kan fortsætte inkrementelt. Eksisterende gendannelsespunkter bevares. [Nulstil ændringssporing](INSTALLATION.md#nulstil-ændringssporing)
+
+Ved en BBHyper-styret flytning mellem kompatible QCOW2-lagre kan den enkelte disk fortsætte med inkrementel backup, når værten kan validere diskens oprindelse og ændringskortet. [Flytning af VM-diske](INSTALLATION.md#se-systemdiskens-lagerforbrug)
 
 En gendannelsestest starter en midlertidig kopi på et isoleret netværk, kontrollerer opstart og QEMU Guest Agent og kan køre en applikationskontrol. Testkopien bruger én gæsteagentkanal, også når gæsteagenten allerede er aktiveret i backupen. Rapporten gemmer resultaterne særskilt. [Gendannelsestest på værten](INSTALLATION.md#lokal-vm-backup-og-gendannelse)
 
@@ -306,7 +328,11 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Slet VM** fjerner en stoppet VM fra værten og inventaret. Infrastrukturoperatøren kan bevare systemdisken og se dens sti i opgaven. En superadministrator kan vælge at slette disken og den lokale VM-tilstand. Værtsagenten beder systemd om at fjerne VM’ens tilstand og kontrollerer, at den er fjernet. Ved en afbrydelse kan sletteopgaven genoptages med det oprindelige diskvalg. [Slet en virtuel maskine](INSTALLATION.md#slet-en-virtuel-maskine)
 
-**Datadiske** under VM’ens lagerfane tilføjer lokal kapacitet under drift efter klargøring af diskkontrolleren. En kold backup inkluderer VM’ens lokale datadiske. [Tilføj en lokal datadisk](INSTALLATION.md#tilføj-en-lokal-datadisk)
+**Virtuelle diske** under VM’ens lagerfane tilføjer lokal kapacitet under drift efter klargøring af diskkontrolleren. På en stoppet VM kan du frakoble en datadisk og tilslutte den igen. Disken beholder sit lager, sine data og sin SCSI-plads. En kold backup inkluderer også frakoblede datadiske. [Tilføj en lokal datadisk](INSTALLATION.md#tilføj-en-lokal-datadisk)
+
+**Tilslut eksisterende disk** overdrager en frakoblet datadisk mellem to stoppede VM’er på samme vært. Den oprindelige QCOW2-fil bliver på lageret, og BBHyper kan genoptage overdragelsen fra den samme opgave.
+
+**Slet** i datadiskens række fjerner én frakoblet datadisk ad gangen. BBHyper kræver en stoppet VM, det bekræftede VM-navn og sletterettighed. [Slet en datadisk](INSTALLATION.md#slet-en-datadisk)
 
 Fra webpanelet og værtskonsollen kan en administrator montere et filsystem fra systemdisken eller en datadisk i en verificeret VM-backup. Panelet viser en privat, skrivebeskyttet sti på værten og lader administratoren afmontere eller lade monteringen udløbe efter 15 minutter. [Montér en backupdisk skrivebeskyttet](INSTALLATION.md#montér-en-backupdisk-skrivebeskyttet)
 
@@ -315,6 +341,8 @@ Under **Lager → VM-diske til gendannelse** kan en administrator finde BBHyper-
 **Overskriv en eksisterende VM** fra gendannelsesguiden ved at vælge destinations-VM’en og bekræfte dens navn. En stoppet VM med lokale QCOW2-diske eller en OpenZFS-systemdisk beholder sit id og navn. Et OpenZFS-systemvolumen klargøres på VM’ens eksisterende pulje. Datadiske på de samme SCSI-pladser beholder deres monterede lager. Værten klargør de nye diske, før den gemmer konfigurationen og fjerner de gamle. Ved et afbrudt skift kan du genmontere lageret og genoptage fra opgaven eller værtskonsollen. [Overskriv fra webpanelet](INSTALLATION.md#overskriv-en-eksisterende-vm-fra-webpanelet) · [Overskriv fra værtskonsollen](INSTALLATION.md#overskriv-en-eksisterende-vm-fra-værtskonsollen)
 
 **Udvid systemdisk** giver lager- og superadministratorer adgang til at øge en kørende VM’s lokale QCOW2-disk. Værtsagenten verificerer kapaciteten hos QEMU, før opgaven afsluttes. [Udvid en systemdisk](INSTALLATION.md#udvid-en-systemdisk)
+
+Ved lokale QCOW2-datadiske kan du vælge **Udvid** i den enkelte diskrække på en stoppet VM eller for en tilsluttet disk under drift. En afbrudt udvidelse kan genoptages fra den samme opgave. Efter et tvunget stop kan BBHyper fjerne sine ugyldige ændringskort, når du udvider disken. [Udvid en datadisk](INSTALLATION.md#udvid-en-datadisk)
 
 **I/O-grænser for systemdisk** giver lager- og superadministratorer separate grænser for læsning og skrivning i byte/s og IOPS på lokale QCOW2-systemdiske. En kørende VM får ændringen via QMP. En stoppet VM får sine gemte grænser, før gæsten begynder at køre ved næste start. [Indstil I/O-grænser for en systemdisk](INSTALLATION.md#indstil-io-grænser-for-en-systemdisk)
 

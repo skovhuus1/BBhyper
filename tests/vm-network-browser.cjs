@@ -26,7 +26,7 @@ async function check(browser, language, width, internetSharing = false) {
   const nat = { vlan: 4094, generation: gen("f"), name: "Internet sharing (NAT)", internetSharing: true };
   let rejectNAT = internetSharing;
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
-    capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true,
+    capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true, vmDataDiskConnection: true, vmDataDiskTransfer: true, vmDataDiskResize: true, vmDataDiskRemoval: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true },
       guestUplinkManagement: true, ...(internetSharing ? { guestLANUplink: true, defaultLANVlan: primary.vlan, defaultLANLinkUp: language === "da" } : {}), portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
@@ -71,6 +71,11 @@ async function check(browser, language, width, internetSharing = false) {
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
+  let diskTransferSource;
+  let diskTransferJob;
+  let diskResizeJob;
+  let canDeleteDataDisk = false;
+  let diskRemovalJob;
   let canReadRecoveryDisks = true;
   let canCreateRecovery = false;
   let wizardRequest;
@@ -127,8 +132,15 @@ async function check(browser, language, width, internetSharing = false) {
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
         user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read", "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
+          ...(diskTransferSource ? ["vms.storage.move"] : []),
+          ...(canDeleteDataDisk ? ["vms.delete.disk"] : []),
           ...(directoryAccess ? ["users.read"] : []), ...(directoryAccess === "manage" ? ["users.manage", "roles.manage"] : []),
           ...(canReadRecoveryDisks ? ["backups.restore", "backups.verify", "backups.repositories.manage"] : []), ...(canCreateRecovery ? ["vms.create", "media.import"] : [])] } });
+      if (pathname === endpoint + "/guest-agent") {
+        assert.equal(vm.guestAgentEnabled, true);
+        return reply({ vmId: vm.externalId, state: "responsive", addressesKnown: true, agentVersion: "9.0.0",
+          adapterMac: vm.networkMac, adapterAddresses: ["198.51.100.32/24"], addresses: ["198.51.100.32/24"] });
+      }
       if (pathname === "/api/v1/alerts/inbox") return reply({
         alerts: inbox, total: inbox.length, critical: inbox.filter(item => item.severity === "critical").length,
       });
@@ -539,7 +551,8 @@ async function check(browser, language, width, internetSharing = false) {
         if (recoveryRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
         return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
-      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(mirrorAccess ? [mirrorSource, mirrorAnalyzer] : []), ...(longInventory ?
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(diskTransferSource ? [diskTransferSource] : []),
+        ...(mirrorAccess ? [mirrorSource, mirrorAnalyzer] : []), ...(longInventory ?
         Array.from({ length: 14 }, (_, index) => ({ ...vm, id: "guest-" + index, externalId: "vm-" + index, name: "Tree guest " + index })) : [])] });
       if (pathname === "/api/v1/hosts/host/vms" && request.method() === "POST") {
         wizardRequest = request.postDataJSON();
@@ -547,6 +560,22 @@ async function check(browser, language, width, internetSharing = false) {
       }
       if (pathname === "/api/v1/jobs") return reply(visibleJobs);
       if (pathname === "/api/v1/jobs/running-count") return reply({ running: visibleJobs.filter(job => job.status === "running").length });
+      if (pathname === endpoint + "/disk-resize") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const change = request.postDataJSON();
+        assert.equal(change.revision, vm.configurationRevision);
+        const disk = vm.dataDisks.find(disk => disk.id === change.dataDiskId);
+        assert.ok(disk);
+        assert.ok(change.diskGiB > disk.sizeGiB);
+        disk.sizeGiB = change.diskGiB;
+        vm.configurationRevision = gen("f");
+        diskResizeJob = { id: change.id, kind: "vm.disk.resize", status: "completed", hostId: host.id,
+          createdAt: new Date().toISOString(), attempts: 1, events: [],
+          request: { vmId: vm.externalId, revision: change.revision, diskGiB: change.diskGiB, dataDiskId: change.dataDiskId },
+          result: { id: vm.externalId, revision: vm.configurationRevision, diskGiB: change.diskGiB, dataDiskId: change.dataDiskId } };
+        return reply(diskResizeJob, 202);
+      }
       if (["/configuration", "/network-adapters", "/network-hotplug", "/cpu-hotplug", "/memory-hotplug", "/data-disks"].some(path => pathname === endpoint + path)) {
         assert.equal(request.method(), "PATCH");
         assert.equal(request.headers()["x-csrf-token"], "fixture");
@@ -559,12 +588,39 @@ async function check(browser, language, width, internetSharing = false) {
         if (pathname === endpoint + "/data-disks") {
           if ("controller" in change) {
             vm.dataDiskController = change.controller;
+          } else if (change.connection) {
+            const disk = vm.dataDisks.find(disk => disk.id === change.connection.diskId);
+            assert.equal(vm.status, "stopped");
+            assert.ok(disk);
+            disk.disconnected = change.connection.action === "disconnect";
+            disk.attached = false;
+          } else if (change.transfer) {
+            assert.deepEqual(change.transfer, {
+              sourceVmId: diskTransferSource.externalId,
+              sourceRevision: diskTransferSource.configurationRevision,
+              diskId: diskTransferSource.dataDisks[0].id,
+            });
+            diskTransferJob = { id: change.id, kind: "vm.edit", status: "recovery_required", hostId: host.id,
+              errorCode: "vm_data_disk_transfer_pending", createdAt: new Date().toISOString(), attempts: 4, events: [],
+              request: { vmId: vm.externalId, revision: change.revision, dataDiskTransfer: change.transfer } };
+            return reply(diskTransferJob, 202);
+          } else if (change.removal) {
+            assert.equal(canDeleteDataDisk, true);
+            assert.equal(vm.status, "stopped");
+            assert.equal(change.revision, vm.configurationRevision);
+            assert.equal(change.removal.confirmName, vm.name);
+            assert.equal(vm.dataDisks.find(disk => disk.id === change.removal.diskId)?.disconnected, true);
+            diskRemovalJob = { id: change.id, kind: "vm.edit", status: "recovery_required", hostId: host.id,
+              errorCode: "vm_data_disk_remove_pending", createdAt: new Date().toISOString(), attempts: 4, events: [],
+              request: { vmId: vm.externalId, revision: change.revision, dataDiskRemoval: change.removal } };
+            return reply(diskRemovalJob, 202);
           } else if (vm.status === "running" && firstDataDiskAttempt) {
             firstDataDiskAttempt = false;
             return reply({ error: { code: "host_unavailable" } }, 503);
           } else {
             const disks = vm.dataDisks ?? (vm.dataDisks = []);
-            disks.push({ id: change.id, slot: disks.length + 1, sizeGiB: change.diskGiB, attached: vm.status === "running" });
+            disks.push({ id: change.id, slot: disks.length + 1, sizeGiB: change.diskGiB, attached: vm.status === "running",
+              ...(change.storageId ? { storageId: change.storageId, backing: { device: "/dev/vdb1", disks: ["/dev/vdb"] } } : {}) });
           }
         } else if (pathname === endpoint + "/memory-hotplug") {
           if ("capacityMiB" in change) {
@@ -595,8 +651,28 @@ async function check(browser, language, width, internetSharing = false) {
         vm.configurationRevision = gen((requests.length % 16).toString(16));
         return reply({ id: change.id }, 202);
       }
+      if (diskTransferJob && pathname === "/api/v1/jobs/" + diskTransferJob.id + "/resume-vm-data-disk-transfer") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        const [disk] = diskTransferSource.dataDisks.splice(0, 1);
+        vm.dataDisks.push({ ...disk, slot: vm.dataDisks.length + 1, disconnected: false });
+        diskTransferJob.status = "completed";
+        diskTransferJob.errorCode = undefined;
+        return route.fulfill({ status: 204 });
+      }
+      if (diskRemovalJob && pathname === "/api/v1/jobs/" + diskRemovalJob.id + "/resume-vm-data-disk-removal") {
+        assert.equal(request.method(), "POST");
+        assert.equal(request.headers()["x-csrf-token"], "fixture");
+        vm.dataDisks = vm.dataDisks.filter(disk => disk.id !== diskRemovalJob.request.dataDiskRemoval.diskId);
+        diskRemovalJob.status = "completed";
+        diskRemovalJob.errorCode = undefined;
+        return route.fulfill({ status: 204 });
+      }
       if (pathname.startsWith("/api/v1/jobs/")) {
         const id = pathname.split("/").at(-1);
+        if (diskResizeJob?.id === id) return reply(diskResizeJob);
+        if (diskRemovalJob?.id === id) return reply(diskRemovalJob);
+        if (diskTransferJob?.id === id) return reply(diskTransferJob);
         if (snapshotRestore?.id === id) return reply(snapshotRestore);
         const recovery = recoveryRequests.find(job => job.id === id);
         return reply(recovery ? { id, kind: "vm.import", status: "completed", hostId: host.id,
@@ -796,6 +872,30 @@ async function check(browser, language, width, internetSharing = false) {
     }
     const table = panel.getByRole("group", { name: t("Virtuelle netkort", "Virtual network adapters") });
     assert.equal(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+    host.capabilities.vmGuestAgent = true;
+    host.capabilities.vmObservedNetworkAddresses = true;
+    vm.networkObservedIps = ["198.51.100.27", "2001:db8::27"];
+    vm.additionalNetworkAdapters[0].observedIps = ["192.0.2.55"];
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+    await row(0).getByText("198.51.100.27", { exact: true }).waitFor();
+    await row(0).getByText("2001:db8::27", { exact: true }).waitFor();
+    await row(1).getByText("192.0.2.55", { exact: true }).waitFor();
+    assert.equal(await row(1).getByText("198.51.100.27", { exact: true }).count(), 0);
+    vm.guestAgentEnabled = true;
+    await page.reload();
+    await page.getByRole("button", { name: vm.name, exact: true }).first().click();
+    await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
+    await row(0).getByText("198.51.100.32/24", { exact: true }).waitFor();
+    await panel.getByText(/9\.0\.0/).waitFor();
+    assert.equal(await row(0).getByText("198.51.100.27", { exact: true }).count(), 0);
+    await row(1).getByText("192.0.2.55", { exact: true }).waitFor();
+    delete vm.guestAgentEnabled;
+    delete vm.networkObservedIps;
+    delete vm.additionalNetworkAdapters[0].observedIps;
+    delete host.capabilities.vmGuestAgent;
+    delete host.capabilities.vmObservedNetworkAddresses;
     vm.status = "stopped";
     await page.reload();
     await page.getByRole("button", { name: vm.name, exact: true }).first().click();
@@ -869,11 +969,15 @@ async function check(browser, language, width, internetSharing = false) {
       await dialog.getByRole("tab", { name: t("Lager", "Storage"), exact: true }).press("Enter");
     }
     const diskEndpoint = origin + endpoint + "/data-disks";
-    const diskSection = panel.getByRole("region", { name: t("Datadiske", "Data disks") });
+    const diskSection = panel.getByRole("region", { name: t("Virtuelle diske", "Virtual disks") });
     const newDiskSize = diskSection.getByRole("spinbutton", { name: t("Datadiskens kapacitet (GiB)", "Data disk capacity (GiB)"), exact: true });
     const prepareDisks = diskSection.getByRole("button", { name: t("Klargør live-tilslutning", "Prepare live attachment"), exact: true });
     const addDisk = diskSection.getByRole("button", { name: t("Tilføj datadisk", "Add data disk"), exact: true });
+    vm.systemDiskBacking = { device: "/dev/xvdc2", disks: ["/dev/xvdc"] };
     await openStorage();
+    const systemDisk = diskSection.getByRole("row").filter({ hasText: t("Systemdisk", "System disk") });
+    await systemDisk.getByText("/dev/xvdc2", { exact: true }).waitFor();
+    await systemDisk.getByText("/dev/xvdc", { exact: true }).waitFor();
     await diskSection.getByText(t("Stop VM’en for at klargøre live-tilslutning eller tilføje en datadisk.",
       "Stop the VM to prepare live attachment or add a data disk."), { exact: true }).waitFor();
     assert.equal(await addDisk.count(), 0);
@@ -893,25 +997,116 @@ async function check(browser, language, width, internetSharing = false) {
     assert.equal((await addAtBoot).status(), 202);
     assert.deepEqual(requests[11], { id: requests[11].id, revision: gen("b"), diskGiB: 12 });
     await openStorage();
-    await diskSection.getByText(t("Tilsluttes ved opstart", "Attaches at boot"), { exact: true }).waitFor();
+    const firstDisk = diskSection.getByRole("row").filter({ hasText: t("Datadisk", "Data disk") + " 1" });
+    await firstDisk.getByText(t("Tilsluttes ved opstart", "Attaches at boot"), { exact: true }).waitFor();
 
     vm.status = "running";
     vm.dataDisks[0].attached = true;
+    host.capabilities.vmDataStores = [{ id: diskRestoreStorageID, name: "Lab mount", freeBytes: 240 * 2 ** 30 }];
     await openStorage();
     await newDiskSize.fill("20");
+    await diskSection.getByRole("combobox", { name: t("Lager til datadisk", "Data disk storage") }).selectOption(diskRestoreStorageID);
     await addDisk.press("Enter");
     const retryDisk = diskSection.getByRole("button", { name: t("Prøv samme anmodning igen", "Retry the same request"), exact: true });
     await retryDisk.waitFor();
     const diskResult = page.waitForResponse(response => response.url() === diskEndpoint);
     await retryDisk.press("Enter");
     assert.equal((await diskResult).status(), 202);
-    assert.deepEqual(requests[12], { id: requests[12].id, revision: gen("c"), diskGiB: 20 });
+    assert.deepEqual(requests[12], { id: requests[12].id, revision: gen("c"), diskGiB: 20, storageId: diskRestoreStorageID });
     assert.deepEqual(requests[13], requests[12]);
     await openStorage();
-    const secondDisk = diskSection.getByRole("listitem").filter({ hasText: t("Datadisk", "Data disk") + " 2" });
+    const secondDisk = diskSection.getByRole("row").filter({ hasText: t("Datadisk", "Data disk") + " 2" });
     await secondDisk.getByText(t("Tilsluttet", "Attached"), { exact: true }).waitFor();
     assert.equal(await secondDisk.getByText("20 GiB", { exact: true }).count(), 1);
+    await secondDisk.getByText("Lab mount", { exact: true }).waitFor();
+    await secondDisk.getByText("/dev/vdb", { exact: true }).waitFor();
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+
+    const growSecond = t("Udvid datadisk", "Extend data disk") + " 2";
+    await secondDisk.getByRole("button", { name: growSecond, exact: true }).press("Enter");
+    const growForm = diskSection.getByRole("form", { name: growSecond });
+    await growForm.getByRole("spinbutton", { name: t("Ny størrelse (GiB)", "New size (GiB)") }).fill("24");
+    const growButton = growForm.getByRole("button", { name: growSecond, exact: true });
+    assert.equal(await growButton.isEnabled(), true);
+    const resized = page.waitForResponse(response => response.url() === origin + endpoint + "/disk-resize");
+    await growButton.press("Enter");
+    assert.equal((await resized).status(), 202);
+    assert.equal(diskResizeJob.request.dataDiskId, requests[12].id);
+    assert.equal(vm.dataDisks[0].sizeGiB, 12);
+    await openStorage();
+    await secondDisk.getByText("24 GiB", { exact: true }).waitFor();
+
+    const disconnect = secondDisk.getByRole("button", { name: t("Frakobl", "Disconnect"), exact: true });
+    const reconnect = secondDisk.getByRole("button", { name: t("Tilslut igen", "Reconnect"), exact: true });
+    assert.equal(await disconnect.count(), 0);
+    vm.status = "stopped";
+    for (const disk of vm.dataDisks) disk.attached = false;
+    await openStorage();
+    const disconnected = page.waitForResponse(response => response.url() === diskEndpoint);
+    await disconnect.press("Enter");
+    assert.equal((await disconnected).status(), 202);
+    assert.deepEqual(requests[14].connection, { diskId: requests[12].id, action: "disconnect" });
+    await openStorage();
+    await secondDisk.getByText(t("Frakoblet", "Disconnected"), { exact: true }).waitFor();
+    await secondDisk.getByText("Lab mount", { exact: true }).waitFor();
+    const reconnected = page.waitForResponse(response => response.url() === diskEndpoint);
+    await reconnect.press("Enter");
+    assert.equal((await reconnected).status(), 202);
+    assert.deepEqual(requests[15].connection, { diskId: requests[12].id, action: "connect" });
+    await openStorage();
+    await secondDisk.getByText(t("Tilsluttes ved opstart", "Attaches at boot"), { exact: true }).waitFor();
+
+    diskTransferSource = { ...vm, id: "transfer-source", externalId: "9ed765a4-a1ab-4906-8fff-ae59249d0c29",
+      name: "Disk donor", configurationRevision: gen("d"), dataDisks: [{ id: "1ce29135-670c-435b-a0a5-1806b0a23cd0",
+        slot: 1, sizeGiB: 23, storageId: diskRestoreStorageID, disconnected: true }] };
+    await openStorage();
+    await diskSection.getByText(t("Tilslut eksisterende disk", "Attach existing disk"), { exact: true }).click();
+    await diskSection.getByRole("combobox", { name: t("Kilde-VM og disk", "Source VM and disk") })
+      .selectOption(diskTransferSource.externalId + "/" + diskTransferSource.dataDisks[0].id);
+    const queuedTransfer = page.waitForResponse(response => response.url() === diskEndpoint);
+    await diskSection.getByRole("button", { name: t("Overdrag og tilslut", "Transfer and attach"), exact: true }).press("Enter");
+    assert.equal((await queuedTransfer).status(), 202);
+    const resumedTransfer = page.waitForResponse(response => response.url().endsWith("/resume-vm-data-disk-transfer"));
+    await page.getByRole("button", { name: t("Genoptag diskoverdragelsen", "Resume disk transfer"), exact: true }).press("Enter");
+    assert.equal((await resumedTransfer).status(), 204);
+    await openStorage();
+    const thirdDisk = diskSection.getByRole("row").filter({ hasText: t("Datadisk", "Data disk") + " 3" });
+    await thirdDisk.getByText("23 GiB", { exact: true }).waitFor();
+    await thirdDisk.getByText("Lab mount", { exact: true }).waitFor();
+    assert.equal(diskTransferSource.dataDisks.length, 0);
+    diskTransferSource = undefined;
+    console.log("BBHYPER_VM_DATA_DISK_TRANSFER_BROWSER_OK", language, width);
+
+    const deleteSecondName = t("Slet datadisk", "Delete data disk") + " 2";
+    const deleteSecond = secondDisk.getByRole("button", { name: deleteSecondName, exact: true });
+    assert.equal(await deleteSecond.count(), 0);
+    canDeleteDataDisk = true;
+    await openStorage();
+    assert.equal(await deleteSecond.isDisabled(), true);
+    const parkedForRemoval = page.waitForResponse(response => response.url() === diskEndpoint);
+    await disconnect.press("Enter");
+    assert.equal((await parkedForRemoval).status(), 202);
+    await openStorage();
+    await deleteSecond.press("Enter");
+    const removeForm = diskSection.getByRole("form", { name: deleteSecondName });
+    const diskRemovalConfirmation = removeForm.getByRole("textbox", { name: t("Skriv VM’ens navn for at bekræfte", "Enter the VM name to confirm") });
+    const confirmDeletion = removeForm.getByRole("button", { name: t("Bekræft sletning", "Confirm deletion"), exact: true });
+    await diskRemovalConfirmation.fill("Forkert VM");
+    assert.equal(await confirmDeletion.isDisabled(), true);
+    await diskRemovalConfirmation.fill(vm.name);
+    const queuedRemoval = page.waitForResponse(response => response.url() === diskEndpoint);
+    await confirmDeletion.press("Enter");
+    assert.equal((await queuedRemoval).status(), 202);
+    assert.equal(diskRemovalJob.request.dataDiskRemoval.diskId, requests[12].id);
+    const resumedRemoval = page.waitForResponse(response => response.url().endsWith("/resume-vm-data-disk-removal"));
+    await page.getByRole("button", { name: t("Genoptag sletning af datadisk", "Resume data disk deletion"), exact: true }).press("Enter");
+    assert.equal((await resumedRemoval).status(), 204);
+    await openStorage();
+    await secondDisk.waitFor({ state: "hidden" });
+    await firstDisk.getByText("12 GiB", { exact: true }).waitFor();
+    await thirdDisk.getByText("23 GiB", { exact: true }).waitFor();
+    canDeleteDataDisk = false;
+    console.log("BBHYPER_VM_DATA_DISK_REMOVAL_BROWSER_OK", language, width);
 
     vm.clustered = true;
     await openStorage();
@@ -1455,6 +1650,16 @@ async function check(browser, language, width, internetSharing = false) {
     if (width < 700) await navigation.click();
     await workspaceNav.getByText("(1)", { exact: true }).waitFor();
     if (width < 700) await navigation.click();
+    const shutdown = { id: "fixture-shutdown", hostId: host.id, kind: "vm.power", request: { vmId: vm.externalId, action: "shutdown" },
+      status: "running", createdAt: "2026-12-01T10:02:00Z", startedAt: "2026-12-01T10:02:00Z" };
+    visibleJobs.push(shutdown);
+    const shutdownRow = page.getByRole("row").filter({ hasText: t("Luk gæsten ned", "Shut down guest") });
+    for (const [phase, percent] of [["vm_shutdown_dispatching", 5], ["vm_shutdown_accepted", 10], ["vm_shutdown_requested", 15]]) {
+      shutdown.phase = phase;
+      await shutdownRow.getByText(percent + " %", { exact: true }).waitFor();
+    }
+    shutdown.status = "completed";
+    await shutdownRow.getByText("100 %", { exact: true }).waitFor();
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/opgaver-" + width + ".jpeg", type: "jpeg", quality: 81});
     }

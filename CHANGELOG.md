@@ -1,5 +1,14 @@
 # Versionshistorik
 
+## 0.1.0-dev.159
+
+- **VM-lager** viser system- og datadiskens lagerplacering, værtsenhed og snapshotafhængigheder. Vælg lager til nye diske og installationsmedier. Flyt kompatible diske under drift, og udvid, frakobl eller overdrag datadiske, hvor konfigurationen understøtter det.
+- **Lager** viser, hvilke VM-diske der bruger hvert datastore, hvor meget plads de optager, og hvor meget der er tildelt. Se målinger for fysiske diske og OpenZFS, når værten rapporterer dem.
+- **VM-netværk** viser MAC- og kendte IP-adresser. BBHyper bruger gæsteagenten, når den svarer, og viser også de oplysninger, værten kan fastslå uden agenten. Opgavekøen viser bekræftede trin ved gæstenedlukning.
+- **Snapshots** kan oprettes fra VM-fanen, hvor lagerplaceringen også vises. Administratorer kan oprette brugerdefinerede roller og styre tilladelserne, som håndhæves af serveren.
+- **Backup** kan spore ændrede blokke separat på understøttede QCOW2-diske, også efter kompatible diskflytninger. Nulstil sporingen for én disk ad gangen.
+- **Replikering og gendannelsesplaner** understøtter planlagte lokale kopier og kopier mellem værter. Afprøv bekræftede QCOW2-replikaer i et isoleret netværk på en eller flere målværter med opstartsrækkefølge, helbredstjek og målt RPO og RTO.
+
 ## 0.1.0-dev.158
 
 - **Fysiske uplinks** kan dele managementportens utaggede LAN med VM’er. Panelet viser port, IP-adresse, gateway og portgruppe før aktivering. Værten gendanner den tidligere profil, hvis ændringen udløber uden bekræftelse.

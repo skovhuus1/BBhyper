@@ -49,7 +49,7 @@ func (s *Server) resetVMBackupTracking(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &command, 1024) {
 		return
 	}
-	if !command.Valid() {
+	if !command.Valid(vm) {
 		writeError(w, http.StatusBadRequest, "invalid_vm_backup_tracking_reset", "Confirm the reset and provide the current tracking revision.")
 		return
 	}
@@ -68,7 +68,7 @@ func (s *Server) resetVMBackupTracking(w http.ResponseWriter, r *http.Request) {
 		case "vm_backup_tracking_changed":
 			writeError(w, http.StatusConflict, failure.Code, "Backup tracking changed. Review the current state before resetting it.")
 		case "vm_backup_tracking_unsupported":
-			writeError(w, http.StatusNotImplemented, failure.Code, "The system disk does not support a backup tracking reset.")
+			writeError(w, http.StatusNotImplemented, failure.Code, "The selected disk does not support a backup tracking reset.")
 		case "vm_backup_tracking_busy", "host_busy":
 			writeError(w, http.StatusConflict, failure.Code, "The VM or host currently has another operation in progress.")
 		default:

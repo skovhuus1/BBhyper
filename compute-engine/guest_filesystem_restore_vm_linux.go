@@ -37,7 +37,7 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 	directory := filepath.Join(guestFilesystemJobs, request.SourceVMID)
 	err = WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
 		var err error
-		existing, err = existingDiskImport(DefinitionsDir, state, request.VMID, identity)
+		existing, err = existingDiskImport(ctx, DefinitionsDir, state, request.VMID, identity)
 		if err != nil || existing.ID != "" {
 			return err
 		}

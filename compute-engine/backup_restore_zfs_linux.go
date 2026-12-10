@@ -99,7 +99,16 @@ func populateVerifiedRestoreVolume(ctx context.Context, disk *os.File, size uint
 
 func readVMProvisionReceipt(ctx context.Context, directory, id, request, pool string) (Definition, error) {
 	if pool == "" {
-		return readImportedDiskReceipt(directory, id, request)
+		vm, err := readImportReceiptMetadata(directory, id, request)
+		if err != nil {
+			return Definition{}, err
+		}
+		if vm.SystemDiskStorageID == "" {
+			err = requireImportedDisk(filepath.Join(directory, "disk.qcow2"))
+		} else {
+			err = VerifyMountedSystemDisk(ctx, vm)
+		}
+		return vm, err
 	}
 	vm, err := readRestoreVolumeDefinition(directory, id, pool)
 	if err != nil {

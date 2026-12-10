@@ -114,7 +114,7 @@ func (c *Client) requestISOStream(request *http.Request, input media.Request, re
 		case event.Error != nil:
 			return media.Result{}, *event.Error
 		case event.Result != nil:
-			if event.Result.Name != input.Name || event.Result.Bytes <= 0 ||
+			if event.Result.Name != input.Name || event.Result.Bytes <= 0 || event.Result.StorageID != input.StorageID ||
 				!event.Result.MatchesChecksums(input.SHA256, input.SHA512) || !event.Result.MatchesPublisher(input.Signature) {
 				return media.Result{}, ErrProtocol
 			}

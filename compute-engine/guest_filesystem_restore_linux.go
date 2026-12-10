@@ -60,12 +60,12 @@ func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, 
 			if err != nil {
 				return err
 			}
-			file, stat, err := openImportDisk(layout.diskPath)
+			disk, err := openColdSystemDisk(ctx, current, layout)
 			if err != nil {
 				return err
 			}
-			defer file.Close()
-			if current.Revision() != vm.Revision() || importDiskRevision(stat) != importDiskRevision(source.info) {
+			defer disk.file.Close()
+			if current.Revision() != vm.Revision() || importDiskRevision(disk.info) != importDiskRevision(source.info) {
 				return ErrBackupSourceChanged
 			}
 			return nil

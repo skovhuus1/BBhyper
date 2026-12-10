@@ -34,7 +34,7 @@ func (target vmVolumeTarget) readReplacement(ctx context.Context, guid, identity
 func PrepareVMReplacementVolume(ctx context.Context, id string, original VMVolumeRef, bytes uint64, identity string,
 	constraints *VMStorageConstraints,
 ) (VMVolume, error) {
-	if !original.Valid() || !validVMVolumeSize(bytes) || !validVMRestoreIdentity(identity) || (constraints != nil && !constraints.Valid()) {
+	if !original.Valid() || !ValidVMVolumeSize(bytes) || !validVMRestoreIdentity(identity) || (constraints != nil && !constraints.Valid()) {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
 	active, staged, retired, err := vmReplacementTargets(ctx, id, original.PoolGUID)

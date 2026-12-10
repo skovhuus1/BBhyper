@@ -46,6 +46,11 @@ func (s *Server) appendISOUpload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	storageID := r.Header.Get(media.UploadStorageHeader)
+	if storageID != "" && !agent.ValidID(storageID) {
+		replyISOUpload(w, media.UploadStatus{}, media.Error{Code: "invalid_iso_upload"})
+		return
+	}
 	select {
 	case s.isoUploadSlots <- struct{}{}:
 		defer func() { <-s.isoUploadSlots }()
@@ -61,7 +66,7 @@ func (s *Server) appendISOUpload(w http.ResponseWriter, r *http.Request) {
 		replyISOUpload(w, media.UploadStatus{}, err)
 		return
 	}
-	result, err := s.inventory.AppendISOUpload(r.Context(), owner, r.PathValue("id"), r.PathValue("upload"), offset, data)
+	result, err := s.inventory.AppendISOUploadAt(r.Context(), owner, r.PathValue("id"), r.PathValue("upload"), storageID, offset, data)
 	replyISOUpload(w, result, err)
 }
 

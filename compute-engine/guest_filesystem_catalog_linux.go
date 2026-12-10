@@ -49,7 +49,7 @@ func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshot
 			var identity guestFilesystemSocket
 			identity, err = guestFilesystemSocketIdentity(socket)
 			if err == nil {
-				err = withGuestFilesystemDiskState(ctx, socket, SystemDiskPath(vm.ID), vm.ID, identity, true, func(_ *qmp, medium blockMedium) error {
+				err = withGuestFilesystemDiskState(ctx, socket, vm.systemDiskLocation(SystemDiskPath(vm.ID)), vm.ID, identity, true, func(_ *qmp, medium blockMedium) error {
 					snapshots = medium.Image.Snapshots
 					return nil
 				})
@@ -105,7 +105,7 @@ func readColdFilesystemSnapshots(ctx context.Context, vm Definition) ([]blockSna
 	if err != nil {
 		return nil, err
 	}
-	if !layout.Disk {
+	if !layout.Disk && vm.SystemDiskStorageID == "" {
 		return nil, nil
 	}
 	disk, err := openColdSystemDisk(ctx, vm, layout)
@@ -131,57 +131,78 @@ func readColdFilesystemSnapshots(ctx context.Context, vm Definition) ([]blockSna
 	return snapshots, nil
 }
 
+const qcow2SnapshotEntrySize = 40
+
+var errQCOW2SnapshotTable = errors.New("invalid or unsupported managed QCOW2 snapshot table")
+
+func readQCOW2SnapshotIndex(disk io.ReaderAt, size int64, capacity uint64) (uint32, uint32, uint64, error) {
+	const (
+		headerSize        = 72
+		v3FeaturesEnd     = 80
+		externalOrCorrupt = 1<<1 | 1<<2
+		knownIncompatible = 1<<5 - 1
+	)
+	var header [v3FeaturesEnd]byte
+	order := binary.BigEndian
+	if size < headerSize {
+		return 0, 0, 0, errQCOW2SnapshotTable
+	}
+	if _, err := disk.ReadAt(header[:headerSize], 0); err != nil {
+		return 0, 0, 0, err
+	}
+	version := order.Uint32(header[4:8])
+	clusterBits := order.Uint32(header[20:24])
+	virtualSize := order.Uint64(header[24:32])
+	if order.Uint32(header[:4]) != 0x514649fb || (version != 2 && version != 3) || clusterBits < 9 || clusterBits > 21 ||
+		order.Uint64(header[8:16]) != 0 || order.Uint32(header[16:20]) != 0 || order.Uint32(header[32:36]) != 0 ||
+		virtualSize == 0 || capacity != 0 && virtualSize != capacity {
+		return 0, 0, 0, errQCOW2SnapshotTable
+	}
+	if version == 3 {
+		if size < 104 {
+			return 0, 0, 0, errQCOW2SnapshotTable
+		}
+		if _, err := disk.ReadAt(header[headerSize:], headerSize); err != nil {
+			return 0, 0, 0, err
+		}
+		features := order.Uint64(header[headerSize:])
+		if features&externalOrCorrupt != 0 || features&^uint64(knownIncompatible) != 0 {
+			return 0, 0, 0, errQCOW2SnapshotTable
+		}
+	}
+	count := order.Uint32(header[60:64])
+	cluster := uint64(1) << clusterBits
+	table := order.Uint64(header[64:72])
+	if count != 0 && (table < cluster || table%cluster != 0 || table >= uint64(size) ||
+		(uint64(size)-table)/qcow2SnapshotEntrySize < uint64(count)) {
+		return 0, 0, 0, errQCOW2SnapshotTable
+	}
+	return count, version, table, nil
+}
+
 // Read the managed snapshot names from the pinned descriptor. The stopped
 // VM's disk can still belong to its systemd DynamicUser.
 func readQCOW2SnapshotTable(ctx context.Context, disk io.ReaderAt, size int64, capacity uint64) ([]blockSnapshot, error) {
 	const (
-		headerSize        = 72
-		v3FeaturesEnd     = 80
-		snapshotEntrySize = 40
-		managedNameSize   = len("bbh-00000000-0000-0000-0000-000000000000")
-		maxManagedIDSize  = 128
-		externalOrCorrupt = 1<<1 | 1<<2
-		knownIncompatible = 1<<5 - 1
+		managedNameSize  = len("bbh-00000000-0000-0000-0000-000000000000")
+		maxManagedIDSize = 128
 	)
-	invalid := errors.New("invalid or unsupported managed QCOW2 snapshot table")
-	var header [v3FeaturesEnd]byte
-	order := binary.BigEndian
-	if size < headerSize {
-		return nil, invalid
+	if capacity == 0 {
+		return nil, errQCOW2SnapshotTable
 	}
-	if _, err := disk.ReadAt(header[:headerSize], 0); err != nil {
+	count, version, table, err := readQCOW2SnapshotIndex(disk, size, capacity)
+	if err != nil {
 		return nil, err
 	}
-	version := order.Uint32(header[4:8])
-	clusterBits := order.Uint32(header[20:24])
-	if order.Uint32(header[:4]) != 0x514649fb || (version != 2 && version != 3) || clusterBits < 9 || clusterBits > 21 ||
-		order.Uint64(header[8:16]) != 0 || order.Uint32(header[16:20]) != 0 || order.Uint32(header[32:36]) != 0 ||
-		order.Uint64(header[24:32]) != capacity {
-		return nil, invalid
-	}
-	if version == 3 {
-		if size < 104 {
-			return nil, invalid
-		}
-		if _, err := disk.ReadAt(header[headerSize:], headerSize); err != nil {
-			return nil, err
-		}
-		features := order.Uint64(header[headerSize:])
-		if features&externalOrCorrupt != 0 || features&^uint64(knownIncompatible) != 0 {
-			return nil, invalid
-		}
-	}
-	count := order.Uint32(header[60:64])
 	if count == 0 {
 		return nil, nil
 	}
-	cluster := uint64(1) << clusterBits
-	table := order.Uint64(header[64:72])
-	if count > MaxFilesystemSnapshotGenerations || table < cluster || table%cluster != 0 || table >= uint64(size) {
-		return nil, invalid
+	if count > MaxFilesystemSnapshotGenerations {
+		return nil, errQCOW2SnapshotTable
 	}
+	order := binary.BigEndian
 	var snapshots []blockSnapshot
-	var entry [snapshotEntrySize]byte
+	var entry [qcow2SnapshotEntrySize]byte
 	var stringsData [maxManagedIDSize + managedNameSize]byte
 	offset := int64(table)
 	for range count {
@@ -191,8 +212,8 @@ func readQCOW2SnapshotTable(ctx context.Context, disk io.ReaderAt, size int64, c
 		// QEMU aligns the start of each entry and can end the file after
 		// the last name without writing trailing padding.
 		padding := -offset & 7
-		if size-offset < padding+snapshotEntrySize {
-			return nil, invalid
+		if size-offset < padding+qcow2SnapshotEntrySize {
+			return nil, errQCOW2SnapshotTable
 		}
 		offset += padding
 		if _, err := disk.ReadAt(entry[:], offset); err != nil {
@@ -201,13 +222,13 @@ func readQCOW2SnapshotTable(ctx context.Context, disk io.ReaderAt, size int64, c
 		idSize := int64(order.Uint16(entry[12:14]))
 		nameSize := int64(order.Uint16(entry[14:16]))
 		extraSize := int64(order.Uint32(entry[36:40]))
-		entrySize := snapshotEntrySize + extraSize + idSize + nameSize
+		entrySize := qcow2SnapshotEntrySize + extraSize + idSize + nameSize
 		if entrySize > size-offset || idSize == 0 || (version == 3 && extraSize < 16) {
-			return nil, invalid
+			return nil, errQCOW2SnapshotTable
 		}
 		if nameSize == int64(managedNameSize) && idSize <= maxManagedIDSize {
 			payload := stringsData[:idSize+nameSize]
-			if _, err := disk.ReadAt(payload, offset+snapshotEntrySize+extraSize); err != nil {
+			if _, err := disk.ReadAt(payload, offset+qcow2SnapshotEntrySize+extraSize); err != nil {
 				return nil, err
 			}
 			name := string(payload[idSize:])

@@ -15,7 +15,7 @@ func TestPowerReceiptSurvivesLostReply(t *testing.T) {
 	var current string
 	var changes int
 	observe := func(context.Context, string) (string, error) { return current, nil }
-	change := func(_ context.Context, _ string, action compute.PowerAction) (string, error) {
+	change := func(_ context.Context, _ string, action compute.PowerAction, _ func()) (string, error) {
 		changes++
 		current = action.Target()
 		if action == compute.PowerReboot || action == compute.PowerPause {

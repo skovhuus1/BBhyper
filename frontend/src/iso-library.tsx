@@ -7,7 +7,9 @@ type LibraryFile = { file: ExternalISO; absolute: string };
 const maxSelection = 30;
 
 function managedFile(file: ExternalISO) {
-  return file.store === "library" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$/.test(file.path);
+  const managed = file.store === "library" ||
+    /^local-iso-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(file.store);
+  return managed && /^[A-Za-z0-9][A-Za-z0-9._-]{0,250}\.[iI][sS][oO]$/.test(file.path);
 }
 
 export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, onClose, library }: {

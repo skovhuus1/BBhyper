@@ -93,10 +93,10 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	}
 
 	operation := NewID()
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm, operation, ""); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, vm.systemDiskLocation(disk), vm, operation, ""); err != nil {
 		t.Fatalf("capture and thaw a guest snapshot: %v", err)
 	}
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm, operation, ""); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, vm.systemDiskLocation(disk), vm, operation, ""); err != nil {
 		t.Fatalf("retry the confirmed snapshot: %v", err)
 	}
 	receipt, err := readFilesystemCaptureReceipt(paths, operation)
@@ -106,7 +106,7 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	if err := os.Remove(filepath.Join(paths, filesystemSnapshotReceipt(operation))); err != nil {
 		t.Fatal(err)
 	}
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, vm, operation, ""); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, vm.systemDiskLocation(disk), vm, operation, ""); err != nil {
 		t.Fatalf("recreate a lost receipt from the committed capture: %v", err)
 	}
 	if recovered, err := readFilesystemCaptureReceipt(paths, operation); err != nil || recovered != receipt {
@@ -114,7 +114,7 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 	}
 	wrongVM := vm
 	wrongVM.ID = NewID()
-	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, disk, wrongVM, NewID(), ""); !errors.Is(err, errFilesystemSnapshotUnavailable) {
+	if err := captureGuestFilesystemSnapshot(ctx, paths, monitor, wrongVM.systemDiskLocation(disk), wrongVM, NewID(), ""); !errors.Is(err, errFilesystemSnapshotUnavailable) {
 		t.Fatalf("snapshot did not require the expected VM identity: %v", err)
 	}
 	if os.Getenv("BBHYPER_TEST_FILESYSTEM_ROTATION") == "1" {
@@ -182,7 +182,7 @@ func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm Definit
 		if err != nil || rotation.Complete {
 			return err
 		}
-		return rotateGuestFilesystemSnapshots(ctx, directory, monitor, disk, "", vm, job, rotation)
+		return rotateGuestFilesystemSnapshots(ctx, directory, monitor, "", vm.systemDiskLocation(disk), vm, job, rotation)
 	}
 	for _, job := range []filesystemSnapshotJob{first, second, other} {
 		if err := run(job); err != nil {
@@ -197,7 +197,7 @@ func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm Definit
 	if _, err := reserveFilesystemRotation(directory, third); err != nil {
 		t.Fatal(err)
 	}
-	if err := captureGuestFilesystemSnapshot(ctx, directory, monitor, disk, vm, third.operation, ""); err != nil {
+	if err := captureGuestFilesystemSnapshot(ctx, directory, monitor, vm.systemDiskLocation(disk), vm, third.operation, ""); err != nil {
 		t.Fatalf("confirm the newest generation before simulating a lost reply: %v", err)
 	}
 	if err := run(third); err != nil {
@@ -222,7 +222,7 @@ func verifyFixtureSnapshotRotation(t *testing.T, ctx context.Context, vm Definit
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = withGuestFilesystemDisk(ctx, monitor, disk, vm.ID, identity, func(_ *qmp, medium blockMedium) error {
+	err = withGuestFilesystemDisk(ctx, monitor, vm.systemDiskLocation(disk), vm.ID, identity, func(_ *qmp, medium blockMedium) error {
 		got := make([]string, 0, len(medium.Image.Snapshots))
 		for _, snapshot := range medium.Image.Snapshots {
 			got = append(got, snapshot.Name)

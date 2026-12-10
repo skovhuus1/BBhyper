@@ -41,6 +41,7 @@ type VMDeleteResult struct {
 	DiskPath      string                `json:"diskPath,omitempty"`
 	DiskVolume    storage.VMVolumeRef   `json:"diskVolume,omitzero"`
 	DiskDataset   string                `json:"diskDataset,omitempty"`
+	DiskStorageID string                `json:"diskStorageId,omitempty"`
 	TemporaryISO  *media.CacheReference `json:"temporaryISO,omitempty"`
 }
 
@@ -55,10 +56,10 @@ type deletedVM struct {
 func (record deletedVM) temporaryISO() *media.CacheReference {
 	definition := record.Definition
 	if definition.ISOTemporary && definition.ISOCacheID != "" {
-		return &media.CacheReference{ID: definition.ISOCacheID, SHA256: definition.ISOSHA256}
+		return &media.CacheReference{ID: definition.ISOCacheID, SHA256: definition.ISOSHA256, StorageID: definition.ISOStorageID}
 	}
 	if definition.FinishedInstallation.Temporary && definition.FinishedCacheID != "" {
-		return &media.CacheReference{ID: definition.FinishedCacheID, SHA256: definition.FinishedInstallation.SHA256}
+		return &media.CacheReference{ID: definition.FinishedCacheID, SHA256: definition.FinishedInstallation.SHA256, StorageID: definition.FinishedInstallation.StorageID}
 	}
 	return nil
 }
@@ -75,6 +76,8 @@ func (record deletedVM) result() VMDeleteResult {
 			result.Disk = "retained"
 			if record.Definition.ZFSVolume.Valid() {
 				result.DiskVolume, result.DiskDataset = record.Definition.ZFSVolume, record.DiskDataset
+			} else if record.Definition.SystemDiskStorageID != "" {
+				result.DiskStorageID = record.Definition.SystemDiskStorageID
 			} else {
 				result.DiskPath = compute.SystemDiskPath(result.ID)
 			}
@@ -114,20 +117,25 @@ func loadDeletedVM(dir, id string) (deletedVM, error) {
 	if record.Definition.ZFSVolume.Valid() && (!record.HadDisk || !storage.ValidVMVolumeDataset(record.DiskDataset, id)) {
 		return record, compute.ErrVMStateLayout
 	}
+	if record.Definition.SystemDiskStorageID != "" && (!record.HadDisk || record.DiskDataset != "") {
+		return record, compute.ErrVMStateLayout
+	}
 	return record, nil
 }
 
 type vmDeletionOperations struct {
-	state            func(context.Context, string) (string, error)
-	inspect          func(string) (compute.ManagedVMState, error)
-	verifyDataDisks  func(compute.Definition) error
-	removeDataDisks  func(context.Context, compute.Definition) error
-	inspectVolume    func(context.Context, string, storage.VMVolumeRef) (storage.VMVolume, error)
-	checkVolume      func(context.Context, compute.Definition) error
-	removeVolume     func(context.Context, string, storage.VMVolumeRef) error
-	validateCleanup  func(context.Context, string) error
-	cleanup          func(context.Context, string) error
-	removeCredential func(string) error
+	state             func(context.Context, string) (string, error)
+	inspect           func(string) (compute.ManagedVMState, error)
+	verifyDataDisks   func(compute.Definition) error
+	removeDataDisks   func(context.Context, compute.Definition) error
+	inspectVolume     func(context.Context, string, storage.VMVolumeRef) (storage.VMVolume, error)
+	checkVolume       func(context.Context, compute.Definition) error
+	removeVolume      func(context.Context, string, storage.VMVolumeRef) error
+	verifyMountedDisk func(context.Context, compute.Definition) error
+	removeMountedDisk func(context.Context, compute.Definition) error
+	validateCleanup   func(context.Context, string) error
+	cleanup           func(context.Context, string) error
+	removeCredential  func(string) error
 }
 
 func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VMDeleteResult, error) {
@@ -146,6 +154,7 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 			inspect:         func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },
 			verifyDataDisks: compute.VerifyRetainedVMDataDisks, removeDataDisks: compute.RemoveMountedVMDataDisks,
 			inspectVolume: storage.ReadVMVolume, checkVolume: compute.CheckZFSSystemDiskDeletion, removeVolume: storage.DestroyVMVolume,
+			verifyMountedDisk: compute.VerifyMountedSystemDisk, removeMountedDisk: compute.RemoveMountedSystemDisk,
 			removeCredential: func(id string) error { return compute.RemoveUbuntuCredential(compute.UbuntuCredentialsDir, id) },
 		})
 		return err
@@ -232,6 +241,12 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 			}
 			record.HadDisk, record.DiskDataset = true, volume.Dataset
 		}
+		if current.SystemDiskStorageID != "" {
+			if state.Disk || ops.verifyMountedDisk(ctx, current) != nil {
+				return VMDeleteResult{}, VMError{"vm_delete_storage"}
+			}
+			record.HadDisk = true
+		}
 		if input.DiskPolicy == "delete" {
 			if err := ops.validateCleanup(ctx, id); errors.Is(err, compute.ErrVMStateLayout) {
 				return VMDeleteResult{}, VMError{"vm_delete_storage"}
@@ -288,6 +303,11 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 				return VMDeleteResult{}, VMError{"vm_delete_unknown"}
 			}
 		}
+		if record.Definition.SystemDiskStorageID != "" {
+			if err := ops.removeMountedDisk(ctx, record.Definition); err != nil {
+				return VMDeleteResult{}, VMError{"vm_delete_unknown"}
+			}
+		}
 		if err := ops.cleanup(ctx, id); err != nil {
 			return VMDeleteResult{}, err
 		}
@@ -297,6 +317,10 @@ func deleteVM(ctx context.Context, dir, id string, input VMDeleteInput, ops vmDe
 			return VMDeleteResult{}, VMError{"vm_delete_unknown"}
 		}
 		record.DiskDataset = volume.Dataset
+	} else if record.Definition.SystemDiskStorageID != "" {
+		if err := ops.verifyMountedDisk(ctx, record.Definition); err != nil {
+			return VMDeleteResult{}, VMError{"vm_delete_unknown"}
+		}
 	} else if state, err := ops.inspect(id); err != nil || state.Disk != record.HadDisk {
 		return VMDeleteResult{}, VMError{"vm_delete_unknown"}
 	}
@@ -330,13 +354,15 @@ func (c *Client) DeleteVM(ctx context.Context, agentID, id string, input VMDelet
 		return VMDeleteResult{}, ErrProtocol
 	}
 	switch {
-	case result.Disk == "absent" && result.DiskPath == "" && result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "":
+	case result.Disk == "absent" && result.DiskPath == "" && result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "" && result.DiskStorageID == "":
 	case input.DiskPolicy == "delete" && result.Disk == "removed" && result.DiskPath == "" &&
-		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "":
+		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "" && result.DiskStorageID == "":
 	case input.DiskPolicy == "keep" && result.Disk == "retained" && result.DiskPath == compute.SystemDiskPath(id) &&
-		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "":
+		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "" && result.DiskStorageID == "":
 	case input.DiskPolicy == "keep" && result.Disk == "retained" && result.DiskPath == "" &&
-		result.DiskVolume.Valid() && storage.ValidVMVolumeDataset(result.DiskDataset, id):
+		result.DiskVolume.Valid() && storage.ValidVMVolumeDataset(result.DiskDataset, id) && result.DiskStorageID == "":
+	case input.DiskPolicy == "keep" && result.Disk == "retained" && result.DiskPath == "" &&
+		result.DiskVolume == (storage.VMVolumeRef{}) && result.DiskDataset == "" && ValidID(result.DiskStorageID):
 	default:
 		return VMDeleteResult{}, ErrProtocol
 	}

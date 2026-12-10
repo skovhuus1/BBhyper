@@ -3,11 +3,13 @@ package compute
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
+
+	"virtualization-platform/backup-engine"
 )
 
 func VMBackupTrackingReady() bool { return backupCBTAvailable() }
@@ -17,53 +19,91 @@ func ReadBackupTracking(ctx context.Context, vm Definition) (BackupTrackingRepor
 }
 
 func readBackupTracking(ctx context.Context, vm Definition, definitions, state string) (BackupTrackingReport, error) {
-	report := BackupTrackingReport{VMID: vm.ID, State: BackupTrackingUnsupported}
-	if vm.ZFSVolume.Valid() || !backupCBTAvailable() {
-		return report, nil
-	}
+	var report BackupTrackingReport
 	err := WithDefinitionLock(ctx, definitions, false, func() error {
+		current, err := Load(definitions, vm.ID)
+		if err != nil {
+			return err
+		}
+		if current.Revision() != vm.Revision() || EnsureVMStorageMoveIdle(definitions, vm.ID) != nil {
+			return ErrBackupTrackingChanged
+		}
+		report = backupTrackingReport(vm, BackupTrackingUnsupported)
+		if vm.ZFSVolume.Valid() || !backupCBTAvailable() {
+			for index := range report.DataDisks {
+				report.DataDisks[index].State = BackupTrackingFullCopy
+			}
+			return nil
+		}
 		power, err := PowerState(ctx, vm.ID)
+		if err != nil {
+			return err
+		}
+		layout, err := InspectVMState(state, vm.ID)
 		if err != nil {
 			return err
 		}
 		switch power {
 		case "running", "paused":
-			err := withMonitor(ctx, SocketPath(vm.ID), func(m *qmp) error {
-				disk, err := qmpSystemDisk(m)
-				if err != nil {
-					return err
-				}
-				if disk.Image.Format != "qcow2" || disk.Image.Backing != nil {
-					return nil
-				}
-				report = inspectRuntimeBackupBitmaps(disk).report(vm)
-				return nil
+			return withMonitor(ctx, SocketPath(vm.ID), func(m *qmp) error {
+				report = inspectVMBackupTracking(ctx, vm, layout, m)
+				return ctx.Err()
 			})
-			return err
 		case "stopped":
-			layout, err := InspectVMState(state, vm.ID)
-			if err != nil {
-				return err
-			}
-			disk, err := openColdSystemDisk(ctx, vm, layout)
-			if errors.Is(err, ErrExportSource) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			defer disk.file.Close()
-			image, err := inspectBackupQCOW2(ctx, disk)
-			if err != nil {
-				return err
-			}
-			report = inspectStoredBackupBitmaps(image).report(vm)
-			return nil
+			report = inspectVMBackupTracking(ctx, vm, layout, nil)
+			return ctx.Err()
 		default:
 			return ErrPowerState
 		}
 	})
 	return report, err
+}
+
+func inspectVMBackupTracking(ctx context.Context, vm Definition, layout ManagedVMState, monitor *qmp) BackupTrackingReport {
+	bitmaps, err := inspectSystemBackupTracking(ctx, vm, layout, monitor)
+	var report BackupTrackingReport
+	switch {
+	case errors.Is(err, ErrBackupTrackingUnsupported), errors.Is(err, ErrExportSource):
+		report = backupTrackingReport(vm, BackupTrackingUnsupported)
+	case err != nil:
+		report = backupTrackingReport(vm, BackupTrackingUnavailable)
+	default:
+		report = bitmaps.report(vm)
+	}
+	readDataDiskTracking(ctx, &report, vm, layout, monitor)
+	return report
+}
+
+func inspectSystemBackupTracking(ctx context.Context, vm Definition, layout ManagedVMState, monitor *qmp) (backupBitmapInventory, error) {
+	if monitor != nil {
+		disk, err := qmpSystemDisk(monitor)
+		if err == nil && (disk.Image.Format != "qcow2" || disk.Image.Backing != nil) {
+			return backupBitmapInventory{}, ErrBackupTrackingUnsupported
+		}
+		return inspectRuntimeBackupBitmaps(disk), err
+	}
+	disk, err := openSystemDiskForBackupTracking(ctx, vm, layout)
+	if err != nil {
+		return backupBitmapInventory{}, err
+	}
+	defer disk.file.Close()
+	image, err := inspectBackupQCOW2(ctx, disk)
+	return inspectStoredBackupBitmaps(image), err
+}
+
+func openSystemDiskForBackupTracking(ctx context.Context, vm Definition, layout ManagedVMState) (openDiskImport, error) {
+	if vm.SystemDiskStorageID == "" {
+		return openColdSystemDisk(ctx, vm, layout)
+	}
+	if layout.diskPath != "" {
+		return openDiskImport{}, ErrVMStateLayout
+	}
+	store, err := backup.OpenVMSystemStoreForInspection(ctx, vm.SystemDiskStorageID)
+	if err != nil {
+		return openDiskImport{}, err
+	}
+	defer store.Close()
+	return backupTrackingDisk(openSystemDiskInStore(store, vm, os.O_RDONLY))
 }
 
 type backupBitmapInventory struct {
@@ -97,12 +137,17 @@ func inspectStoredBackupBitmaps(image diskImage) backupBitmapInventory {
 }
 
 func (bitmaps backupBitmapInventory) report(vm Definition) BackupTrackingReport {
-	report := BackupTrackingReport{VMID: vm.ID, State: backupTrackingState(bitmaps.active, len(bitmaps.names)-bitmaps.active)}
-	if len(bitmaps.names) != 0 {
-		slices.Sort(bitmaps.names)
-		report.ResetRevision = fmt.Sprintf("%x", sha256.Sum256([]byte(vm.Revision()+"\x00"+strings.Join(bitmaps.names, "\x00"))))
-	}
+	report := backupTrackingReport(vm, backupTrackingState(bitmaps.active, len(bitmaps.names)-bitmaps.active))
+	report.ResetRevision = bitmaps.revision(report.ConfigurationRevision)
 	return report
+}
+
+func (bitmaps backupBitmapInventory) revision(source string) string {
+	if len(bitmaps.names) == 0 {
+		return ""
+	}
+	slices.Sort(bitmaps.names)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(source+"\x00"+strings.Join(bitmaps.names, "\x00"))))
 }
 
 func backupTrackingState(active, unusable int) string {
@@ -116,17 +161,4 @@ func backupTrackingState(active, unusable int) string {
 	default:
 		return BackupTrackingUnconfigured
 	}
-}
-
-func managedBackupBitmap(name string) bool {
-	suffix, ok := strings.CutPrefix(name, "bbh-cbt-")
-	if !ok {
-		return false
-	}
-	namespace, id, ok := strings.Cut(suffix, "-")
-	if !ok || len(namespace) != 16 || !ValidID(id) {
-		return false
-	}
-	_, err := hex.DecodeString(namespace)
-	return err == nil
 }

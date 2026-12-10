@@ -89,7 +89,9 @@ func (s *Service) CopyPeerISO(ctx context.Context, organizationID, destinationID
 	if err := reserve(offer.SHA256, offer.Bytes); err != nil {
 		return media.Result{}, err
 	}
-	return destination.PullISO(ctx, destinationAgent, id, provider.ISOPeerPullFrom(name, offer), report)
+	input := provider.ISOPeerPullFrom(name, offer)
+	input.StorageID = source.DestinationStorageID
+	return destination.PullISO(ctx, destinationAgent, id, input, report)
 }
 
 func (s *Service) DownloadISO(ctx context.Context, organizationID, hostID, id string, request media.Request,
@@ -139,10 +141,14 @@ func (s *Service) ManageISOUpload(ctx context.Context, owner media.UploadOwner, 
 }
 
 func (s *Service) AppendISOUpload(ctx context.Context, owner media.UploadOwner, hostID, uploadID string, offset int64, chunk []byte) (media.UploadStatus, error) {
+	return s.AppendISOUploadAt(ctx, owner, hostID, uploadID, "", offset, chunk)
+}
+
+func (s *Service) AppendISOUploadAt(ctx context.Context, owner media.UploadOwner, hostID, uploadID, storageID string, offset int64, chunk []byte) (media.UploadStatus, error) {
 	client, agentID, err := s.connectAgent(ctx, s.db, owner.Organization, hostID)
 	if err != nil {
 		return media.UploadStatus{}, err
 	}
 	defer client.Close()
-	return client.AppendISOUpload(ctx, agentID, uploadID, owner, offset, chunk)
+	return client.AppendISOUploadAt(ctx, agentID, uploadID, owner, storageID, offset, chunk)
 }

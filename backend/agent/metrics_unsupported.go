@@ -10,7 +10,9 @@ import (
 
 func readMetricClock() metricClock { return metricClock{} }
 
-func hostCounters(metricClock, *int64) *MetricCounters { return nil }
+func hostCounters(metricClock, *int64, *DiskInventory) *MetricCounters { return nil }
+
+func datastoreCounters(metricClock, string, uint64) *MetricCounters { return nil }
 
 func vmCounters(metricClock, compute.Definition) *MetricCounters { return nil }
 

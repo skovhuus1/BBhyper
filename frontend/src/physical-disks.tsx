@@ -1,7 +1,10 @@
 import { PageSummary } from "./page-summary";
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, type Host, type Resource } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
+import MetricHistory from "./metric-history";
+import { LocalDatastoreControls } from "./local-datastore-controls";
+import { vmDiskLocations } from "./vm-disk-locations";
 
 type Disk = {
   id: string;
@@ -28,7 +31,12 @@ type HostDisks = {
   devices: Disk[];
 };
 
-export default function PhysicalDisks({ initialHost = "", language, t }: { initialHost?: string; language: Language; t: Translate }) {
+export default function PhysicalDisks({ initialHost = "", inventoryHosts, resources, canReadMetrics, storageCSRF, onVM, onQueued, language, t }: {
+  initialHost?: string; inventoryHosts: Host[]; resources: Resource[]; onVM: (id: string) => void; language: Language; t: Translate;
+  canReadMetrics: boolean;
+  storageCSRF?: string;
+  onQueued: (id: string) => void;
+}) {
   const [hosts, setHosts] = useState<HostDisks[]>();
   const [hostId, setHostId] = useState(initialHost);
   const [scanRevision, setScanRevision] = useState(0);
@@ -73,6 +81,19 @@ export default function PhysicalDisks({ initialHost = "", language, t }: { initi
   ].some(value => value?.toLocaleLowerCase(language).includes(diskSearch)));
   const selectedHost = shown?.find(host => host.hostId === selectedDisk?.hostId);
   const disk = selectedHost && visibleDisks(selectedHost).find(disk => disk.id === selectedDisk?.id);
+  const observedHost = inventoryHosts.find(host => host.id === selectedHost?.hostId);
+  const hostResource = resources.find(item => item.kind === "host" && item.hostId === selectedHost?.hostId);
+  const currentPlacement = disk && selectedHost && !selectedHost.stale && failure === null &&
+    observedHost?.status === "reachable" ? observedHost : undefined;
+  const devicePaths = disk ? [disk.device, ...(disk.namespaces ?? [])] : [];
+  const pools = currentPlacement ? (currentPlacement.capabilities.zfs?.pools ?? []).filter(pool =>
+    pool.backingDisks?.some(path => devicePaths.includes(path))) : [];
+  const localResources = currentPlacement ? resources.filter(item => item.hostId === currentPlacement.id && !item.stale) : [];
+  const localStores = localResources.filter(item => item.kind === "storage" &&
+    item.storageBacking?.disks?.some(path => devicePaths.includes(path)));
+  const workloads = localResources.filter(vm => vm.kind === "vm").flatMap(vm =>
+    vmDiskLocations(vm, observedHost, t).filter(location => location.disks.some(path => devicePaths.includes(path))).
+      map(location => ({ vm, location })));
   const healthOf = (host: HostDisks, disk: Disk) => host.stale || failure !== null ? null : disk.smartPassed;
   const capacity = (bytes?: number) => bytes ? amount.format(bytes / 2 ** 30) + " GiB" : unknown;
   const smart = (health: boolean | null) => <span className="status" data-state={health === true ? "available" : health === false ? "unavailable" : "unknown"}>
@@ -155,7 +176,7 @@ export default function PhysicalDisks({ initialHost = "", language, t }: { initi
     </div>
     {!!shown?.length && <aside className="surface disk-inspector" aria-label={t("Diskdetaljer", "Disk details")}>
       <header className="section-heading"><h2>{disk ? disk.device : t("Diskdetaljer", "Disk details")}</h2></header>
-      {disk && selectedHost ? <dl className="properties">
+      {disk && selectedHost ? <><dl className="properties">
         <dt>{t("Vært", "Host")}</dt><dd>{selectedHost.host}</dd>
         <dt>{t("Model", "Model")}</dt><dd>{disk.model || unknown}</dd>
         <dt>{t("Fysisk slot", "Physical slot")}</dt><dd>{disk.slot || unknown}</dd>
@@ -165,8 +186,26 @@ export default function PhysicalDisks({ initialHost = "", language, t }: { initi
         <dt>{t("Controller", "Controller")}</dt><dd>{disk.controller || unknown}</dd>
         <dt>{t("RAID-array", "RAID array")}</dt><dd>{disk.arrays?.join(", ") || unknown}</dd>
         <dt>SMART</dt><dd>{smart(healthOf(selectedHost,disk))}</dd>
-      </dl> : <p className="empty">{t("Vælg en disk eller en diskplads.", "Select a disk or a drive bay.")}</p>}
+      </dl>
+      <header className="section-heading"><h3>{t("Lagre og VM-diske", "Storage and VM disks")}</h3></header>
+      {currentPlacement && (pools.length > 0 || workloads.length > 0 || localStores.length > 0) ? <ul className="disk-usage-list">
+        {pools.map(pool => <li key={pool.guid ?? pool.name}><strong>{pool.name}</strong> · OpenZFS</li>)}
+        {localStores.map(store => <li key={store.id}><strong>{store.name === "ISO storage" ?
+          t("ISO-lager", "ISO storage") : store.name}</strong> · {t("Lokalt lager", "Local storage")}</li>)}
+        {workloads.map(({ vm, location }) => <li key={vm.id + "/" + location.id}>
+          <button type="button" className="workspace-link" onClick={() => onVM(vm.id)}>{vm.name}</button>
+          <span>{location.name} · {location.storage}</span>
+        </li>)}
+      </ul> : <p className="empty">{currentPlacement ?
+        t("Ingen tilknytninger er bekræftet for denne disk.", "No storage associations have been confirmed for this disk.") :
+        t("Aktuel lagerplacering afventer værten.", "Current storage placement is pending host observation.")}</p>}
+      {storageCSRF && currentPlacement?.capabilities.localDatastoreManagement &&
+        <LocalDatastoreControls key={currentPlacement.id + "/" + disk.id} hostId={currentPlacement.id}
+          paths={devicePaths} refresh={scanRevision} csrf={storageCSRF} onQueued={onQueued} t={t} />}
+      </> : <p className="empty">{t("Vælg en disk eller en diskplads.", "Select a disk or a drive bay.")}</p>}
     </aside>}
     </div>
+    {canReadMetrics && disk && hostResource && <MetricHistory key={hostResource.id + "/" + disk.id} embedded
+      resource={hostResource} disk={{ id: disk.id, name: disk.device }} language={language} t={t} />}
   </>;
 }

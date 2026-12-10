@@ -19,7 +19,7 @@ func (s *Service) CancelLiveVMStorageMove(ctx context.Context, actor auth.User, 
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var status string
 		var requested, committed bool
-		err := tx.QueryRow(ctx, `SELECT status, storage_move_cancel_requested, COALESCE(result ? 'sourceSealGuid',false)
+		err := tx.QueryRow(ctx, `SELECT status, storage_move_cancel_requested, COALESCE(result ?| ARRAY['sourceSealGuid','fileMove'],false)
 			FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 AND request->>'live'='true' FOR UPDATE`,
 			id, actor.OrganizationID, MoveVMStorage).Scan(&status, &requested, &committed)
 		switch {

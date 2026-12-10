@@ -23,6 +23,7 @@ type ISOPeerPull struct {
 	Origin      string   `json:"origin"`
 	Certificate string   `json:"certificate"`
 	Offer       ISOOffer `json:"offer"`
+	StorageID   string   `json:"storageId,omitempty"`
 }
 
 type isoOfferRevocation struct {
@@ -32,7 +33,7 @@ type isoOfferRevocation struct {
 func (i ISOPeerPull) valid() bool {
 	origin, err := NormalizeEndpoint(i.Origin)
 	return err == nil && origin == i.Origin && compute.ValidMediaName(i.Name) && i.Offer.valid() &&
-		i.Certificate != "" && len(i.Certificate) <= 64*1024
+		i.Certificate != "" && len(i.Certificate) <= 64*1024 && (i.StorageID == "" || ValidID(i.StorageID))
 }
 
 func (p *ISOPeer) register(mux *http.ServeMux, agentID string, importer *media.Downloader) {
@@ -76,7 +77,7 @@ func (p *ISOPeer) receive(agentID string, importer *media.Downloader) http.Handl
 		}
 		defer client.CloseIdleConnections()
 		streamISOResult(w, r, func(ctx context.Context, report func(media.Progress) error) (media.Result, error) {
-			result, err := importer.PullPeerISO(ctx, id, input.Name, input.Offer.SHA256, input.Origin+isoPeerPath+id, client, report)
+			result, err := importer.PullPeerISOTo(ctx, id, input.Name, input.Offer.SHA256, input.Origin+isoPeerPath+id, input.StorageID, client, report)
 			if err == nil && result.Bytes != input.Offer.Bytes {
 				return media.Result{}, media.Error{Code: "iso_checksum"}
 			}
@@ -162,7 +163,7 @@ func (c *Client) PullISO(ctx context.Context, agentID, id string, input ISOPeerP
 	if err != nil {
 		return media.Result{}, err
 	}
-	expected := media.Request{Name: input.Name, SHA256: input.Offer.SHA256, Temporary: true}
+	expected := media.Request{Name: input.Name, SHA256: input.Offer.SHA256, StorageID: input.StorageID, Temporary: true}
 	result, err := c.requestISOStream(request, expected, report)
 	if err == nil && (result.Bytes != input.Offer.Bytes || result.Policy == media.Temporary && result.CacheID == "") {
 		return media.Result{}, ErrProtocol

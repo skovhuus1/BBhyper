@@ -89,7 +89,7 @@ func (c *Client) ImportVM(ctx context.Context, agentID, id string, spec compute.
 	if err := c.jsonOperation(ctx, agentID, "/v1/disk-imports/"+id, spec, &result); err != nil {
 		return result, err
 	}
-	if !result.Valid(id, spec.Source) {
+	if !result.ValidFor(id, spec) {
 		return compute.VMImportStatus{}, ErrProtocol
 	}
 	return result, nil

@@ -8,12 +8,16 @@ import (
 	"time"
 )
 
-// ObserveVMVolumeAllocation reads usage in one OpenZFS listing. Unknown or
-// mismatched volumes are omitted so the inventory never reports them as empty.
-func ObserveVMVolumeAllocation(ctx context.Context, expected map[string]VMVolumeRef) map[string]uint64 {
-	usage := make(map[string]uint64, len(expected))
+type VMVolumeStorageObservation struct {
+	AllocatedBytes       *uint64
+	SnapshotDependencies DiskSnapshotDependencies
+}
+
+// ObserveVMVolumeStorage joins usage and dependencies to the verified volume.
+// Unknown or mismatched volumes are omitted from the inventory.
+func ObserveVMVolumeStorage(ctx context.Context, expected map[string]VMVolumeRef) map[string]VMVolumeStorageObservation {
 	if len(expected) == 0 {
-		return usage
+		return nil
 	}
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -31,31 +35,83 @@ func ObserveVMVolumeAllocation(ctx context.Context, expected map[string]VMVolume
 		}
 	}
 	if len(arguments) == 0 || !pools.Datasets {
-		return usage
+		return nil
 	}
 	zfs, err := exec.LookPath("zfs")
 	if err != nil {
-		return usage
+		return nil
 	}
 	output, err := runZFSQuery(probe, 2*time.Second, zfs, append(
-		[]string{"list", "-Hp", "-d", "1", "-t", "volume", "-o", "name,guid,usedbydataset," + vmVolumeOwner}, arguments...)...)
+		[]string{"list", "-Hp", "-d", "2", "-t", "volume,snapshot,bookmark", "-o",
+			"name,type,guid,usedbydataset," + vmVolumeOwner + ",clones,userrefs"}, arguments...)...)
 	if err != nil {
-		return usage
+		return nil
 	}
-	for line := range strings.SplitSeq(strings.TrimSuffix(string(output), "\n"), "\n") {
+	return parseVMVolumeStorage(string(output), expected, names)
+}
+
+func parseVMVolumeStorage(output string, expected map[string]VMVolumeRef, poolGUIDs map[string]string) map[string]VMVolumeStorageObservation {
+	usage := make(map[string]VMVolumeStorageObservation, len(expected))
+	dependencies := make(map[string]DiskSnapshotDependencies)
+	volumes := make(map[string]string, len(expected))
+	for line := range strings.SplitSeq(strings.TrimSuffix(output, "\n"), "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) != 4 {
-			continue
+		if len(fields) != 7 {
+			return nil
 		}
-		pool, _, found := strings.Cut(fields[0], "/")
-		id := fields[3]
-		if !found || !ValidVMVolumeDataset(fields[0], id) ||
-			expected[id] != (VMVolumeRef{PoolGUID: names[pool], VolumeGUID: fields[1]}) {
-			continue
+		name := fields[0]
+		switch fields[1] {
+		case "volume":
+			pool, _, found := strings.Cut(name, "/")
+			id := fields[4]
+			ref, known := expected[id]
+			if !known || !found || !ValidVMVolumeDataset(name, id) ||
+				ref != (VMVolumeRef{PoolGUID: poolGUIDs[pool], VolumeGUID: fields[2]}) {
+				continue
+			}
+			volumes[id] = name
+			observation := VMVolumeStorageObservation{}
+			if bytes, err := strconv.ParseUint(fields[3], 10, 64); err == nil {
+				observation.AllocatedBytes = &bytes
+			}
+			usage[id] = observation
+		case "snapshot", "bookmark":
+			separator := "@"
+			if fields[1] == "bookmark" {
+				separator = "#"
+			}
+			dataset, _, found := strings.Cut(name, separator)
+			if !found {
+				return nil
+			}
+			_, volume, _ := strings.Cut(dataset, "/")
+			id, named := strings.CutPrefix(volume, "bbhyper-vm-")
+			if _, known := expected[id]; !named || !known || !ValidVMVolumeDataset(dataset, id) {
+				continue
+			}
+			counts := dependencies[dataset]
+			if fields[1] == "bookmark" {
+				counts.Bookmarks++
+			} else {
+				counts.Snapshots++
+				if fields[5] != "-" {
+					counts.WithClones++
+				}
+				if holds, err := strconv.ParseUint(fields[6], 10, 64); err != nil {
+					return nil
+				} else if holds != 0 {
+					counts.WithHolds++
+				}
+			}
+			dependencies[dataset] = counts
+		default:
+			return nil
 		}
-		if bytes, err := strconv.ParseUint(fields[2], 10, 64); err == nil {
-			usage[id] = bytes
-		}
+	}
+	for id, name := range volumes {
+		observation := usage[id]
+		observation.SnapshotDependencies = dependencies[name]
+		usage[id] = observation
 	}
 	return usage
 }

@@ -22,20 +22,24 @@ func (s *Server) submitStorageMove(w http.ResponseWriter, r *http.Request, live 
 		return
 	}
 	var input struct {
-		ID                  string `json:"id"`
-		Revision            string `json:"revision"`
-		DestinationPoolGUID string `json:"destinationPoolGuid,omitempty"`
+		ID                   string `json:"id"`
+		Revision             string `json:"revision"`
+		DestinationPoolGUID  string `json:"destinationPoolGuid,omitempty"`
+		DestinationStorageID string `json:"destinationStorageId,omitempty"`
+		DataDiskID           string `json:"dataDiskId,omitempty"`
+		FileSource           bool   `json:"fileSource,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 4096) {
 		return
 	}
 	job, err := s.jobs.SubmitVMStorageMove(r.Context(), user, r.PathValue("id"), input.ID, jobs.VMStorageMoveRequest{
 		VMID: r.PathValue("vm"), Revision: input.Revision, DestinationPoolGUID: input.DestinationPoolGUID, Live: live,
+		DestinationStorageID: input.DestinationStorageID, DataDiskID: input.DataDiskID, FileSource: input.FileSource,
 	})
 	var vmError agent.VMError
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
-		writeError(w, http.StatusBadRequest, "invalid_vm_storage_move", "Provide a valid VM revision and a different destination pool.")
+		writeError(w, http.StatusBadRequest, "invalid_vm_storage_move", "Provide a valid VM revision and a different compatible destination.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_not_found", "The VM was not found.")
 	case errors.Is(err, jobs.ErrConflict):

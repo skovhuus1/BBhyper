@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"virtualization-platform/storage-engine"
 )
 
 func configuredISOStores(filename string) ([]ISOStore, error) {
@@ -44,6 +45,14 @@ func BrowseISO(ctx context.Context, request ISOLibraryRequest) (ISOLibraryResult
 	stores, err := configuredISOStores(ISOStoresFile)
 	if err != nil {
 		return ISOLibraryResult{}, err
+	}
+	mounted, _ := storage.LocalISOStores()
+	for _, item := range mounted {
+		dir, err := storage.OpenLocalISOStore(item.ID)
+		if err == nil {
+			dir.Close()
+			stores = append(stores, mountedISOStore(item.ID, item.Name))
+		}
 	}
 	return browseISOStores(ctx, stores, request)
 }
@@ -151,6 +160,13 @@ func findISOStore(stores []ISOStore, id string) (ISOStore, error) {
 }
 
 func openISODirectory(store ISOStore, folder string) (*os.File, error) {
+	if id, ok := managedISOStoreID(store.ID); ok {
+		root, err := storage.OpenLocalISOStore(id)
+		if err != nil {
+			return nil, errors.Join(ErrISOStore, err)
+		}
+		return openISOFolder(root, folder)
+	}
 	filesystem, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%w: open filesystem root: %v", ErrISOStore, err)
@@ -161,11 +177,15 @@ func openISODirectory(store ISOStore, folder string) (*os.File, error) {
 		return nil, fmt.Errorf("%w: open directory for storage %q: %v", ErrISOStore, store.ID, err)
 	}
 	root := os.NewFile(uintptr(fd), store.Directory)
+	return openISOFolder(root, folder)
+}
+
+func openISOFolder(root *os.File, folder string) (*os.File, error) {
 	if folder == "" {
 		return root, nil
 	}
 	defer root.Close()
-	fd, err = openISOPath(int(root.Fd()), folder, unix.O_RDONLY|unix.O_DIRECTORY)
+	fd, err := openISOPath(int(root.Fd()), folder, unix.O_RDONLY|unix.O_DIRECTORY)
 	if err != nil {
 		return nil, ErrISOFile
 	}
@@ -225,16 +245,23 @@ func OpenExternalISO(reference ExternalISO) (*os.File, error) {
 	if !reference.Valid() {
 		return nil, ErrISOSelection
 	}
-	stores, err := configuredISOStores(ISOStoresFile)
-	if err != nil {
-		return nil, err
-	}
-	store, err := findISOStore(stores, reference.Store)
+	store, err := lookupISOStore(reference.Store)
 	if err != nil {
 		return nil, err
 	}
 	file, _, err := openISOFromStore(store, reference.Path, reference.Revision)
 	return file, err
+}
+
+func lookupISOStore(id string) (ISOStore, error) {
+	if storageID, ok := managedISOStoreID(id); ok {
+		return mountedISOStore(storageID, ""), nil
+	}
+	stores, err := configuredISOStores(ISOStoresFile)
+	if err != nil {
+		return ISOStore{}, err
+	}
+	return findISOStore(stores, id)
 }
 
 func openISOFromStore(store ISOStore, relative, revision string) (*os.File, ISOEntry, error) {

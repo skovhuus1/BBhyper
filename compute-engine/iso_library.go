@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"virtualization-platform/storage-engine"
 )
 
 const (
@@ -41,7 +43,29 @@ func (s ExternalISO) Valid() bool {
 }
 
 func (ref ExternalISO) Removable() bool {
-	return ref.Store == "library" && ValidMediaName(ref.Path) && ref.Valid()
+	_, managed := managedISOStoreID(ref.Store)
+	return (ref.Store == "library" || managed) && ValidMediaName(ref.Path) && ref.Valid()
+}
+
+// LocalStorageID identifies managed local media. Ordinary library files use
+// the default storage and registered external shares have no local target.
+func (ref ExternalISO) LocalStorageID() string {
+	id, ok := managedISOStoreID(ref.Store)
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+const managedISOStorePrefix = "local-iso-"
+
+func managedISOStoreID(store string) (string, bool) {
+	id, ok := strings.CutPrefix(store, managedISOStorePrefix)
+	return id, ok && ValidID(id)
+}
+
+func mountedISOStore(id, name string) ISOStore {
+	return ISOStore{ID: managedISOStorePrefix + id, Name: name, Directory: storage.ManagedISOStorePath(id)}
 }
 
 type ISOStore struct {
@@ -106,7 +130,7 @@ func (r ISOLibraryResult) Valid(source ISOLibraryRequest) bool {
 		return len(r.Stores) == 0 && len(r.Entries) == 0 && r.Next == "" && r.File != nil &&
 			r.File.valid() && !r.File.Directory && strings.HasSuffix(source.FilePath, "/"+r.File.Path)
 	case source.Store == "":
-		if len(r.Entries) != 0 || r.File != nil || r.Next != "" || len(r.Stores) == 0 || len(r.Stores) > maxISOStores+1 {
+		if len(r.Entries) != 0 || r.File != nil || r.Next != "" || len(r.Stores) == 0 {
 			return false
 		}
 		seen := make(map[string]bool, len(r.Stores))
@@ -162,7 +186,7 @@ func readISOStores(config io.Reader) ([]ISOStore, error) {
 	seen := map[string]bool{"library": true}
 	shared := make(map[string]bool)
 	for _, store := range configured {
-		if !store.valid() || seen[store.ID] || store.SharedID != "" && shared[store.SharedID] {
+		if !store.valid() || strings.HasPrefix(store.ID, managedISOStorePrefix) || seen[store.ID] || store.SharedID != "" && shared[store.SharedID] {
 			return nil, ErrISOStore
 		}
 		stores = append(stores, store)

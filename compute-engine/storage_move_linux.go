@@ -88,6 +88,9 @@ func commitStorageMove(definitions string, current Definition, receipt StorageMo
 	}
 	current.StorageMove = receipt
 	current.ZFSVolume = receipt.Destination
+	if current.FileStorageMove.FileMove.DataDiskID == "" {
+		current.FileStorageMove = StorageMoveReceipt{}
+	}
 	return current, CommitEdit(definitions, current)
 }
 
@@ -119,7 +122,8 @@ func verifyStorageMoveDefinition(ctx context.Context, definitions string, vm Def
 	if !vm.ZFSVolume.Valid() {
 		return ErrStorageMoveUnsupported
 	}
-	if vm.StorageMove.OperationID != "" && !vm.StorageMove.SourceReleased {
+	if vm.StorageMove.OperationID != "" && !vm.StorageMove.SourceReleased ||
+		vm.FileStorageMove.OperationID != "" && !vm.FileStorageMove.SourceReleased {
 		return ErrStorageMoveConflict
 	}
 	if vm.StoragePolicy.Valid() && vm.StoragePolicy.Constraints != input.Requirements.VMStorageConstraints {

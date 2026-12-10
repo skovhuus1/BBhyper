@@ -19,7 +19,7 @@ func TestZFSBlockDeviceEligibilityProtectsExistingStorage(t *testing.T) {
 		{"unavailable", func(d *zfsBlockDevice) { d.MajorMinor = "" }},
 		{"in_use", func(d *zfsBlockDevice) { d.Mountpoints = []string{"/"} }},
 		{"in_use", func(d *zfsBlockDevice) { d.Mountpoints = []string{"[SWAP]"} }},
-		{"in_use", func(d *zfsBlockDevice) { d.Children = []struct{}{{}} }},
+		{"in_use", func(d *zfsBlockDevice) { d.Children = []zfsBlockDevice{{}} }},
 		{"nonlocal", func(d *zfsBlockDevice) { d.Transport = "iscsi" }},
 		{"too_small", func(d *zfsBlockDevice) { d.Size = 50 << 20 }},
 		{"unstable", func(d *zfsBlockDevice) { d.Serial = "" }},

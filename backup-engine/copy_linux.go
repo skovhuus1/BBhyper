@@ -90,7 +90,7 @@ func copyManagedPoint(ctx context.Context, config string, input CopyRequest) (Co
 			return CopyReceipt{}, err
 		}
 	}
-	if point.Manifest.Version == ChunkedVersion {
+	if point.Manifest.UsesChunkedStorage() {
 		if err := point.copyDiskChunks(ctx, stage); err != nil {
 			return CopyReceipt{}, err
 		}

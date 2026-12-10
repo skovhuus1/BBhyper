@@ -132,27 +132,52 @@ probe_network() {
 }
 if [ -f /etc/measure-data-disk-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
+    resize_probe=0
+    if /bin/busybox grep -qw bbh_data_growth=1 /proc/cmdline; then
+        resize_probe=1
+    fi
     probe_disk() {
         device=$1
         marker=$2
         prefix=$3
+        sector=${4:-0}
         [ -b "$device" ] || return 0
-        data=$(/bin/busybox dd if="$device" bs=20 count=1 2>/dev/null | /bin/busybox tr -d '\000')
+        data=$(/bin/busybox dd if="$device" bs=512 skip="$sector" count=1 2>/dev/null |
+            /bin/busybox head -c 20 | /bin/busybox tr -d '\000')
         if [ "$data" = "$marker" ]; then
             printf '%s_PRESENT %s\n' "$prefix" "$boot"
         elif [ -z "$data" ]; then
-            if printf '%s' "$marker" | /bin/busybox dd of="$device" bs=512 count=1 conv=sync 2>/dev/null; then
+            if printf '%s' "$marker" | /bin/busybox dd of="$device" bs=512 seek="$sector" count=1 conv=sync,notrunc 2>/dev/null; then
                 /bin/busybox sync
                 printf '%s_WRITTEN %s\n' "$prefix" "$boot"
             fi
         fi
     }
+    disk_for_slot() {
+        for block in /sys/class/scsi_device/*:0:"$1":0/device/block/sd*; do
+            if [ -e "$block" ]; then
+                printf '/dev/%s\n' "${block##*/}"
+                break
+            fi
+        done
+    }
     while true; do
-        if [ ! -b /dev/sda ]; then
+        first=$(disk_for_slot 1)
+        second=$(disk_for_slot 2)
+        if [ ! -b "$first" ]; then
             printf 'BBH_DISK_WAITING %s\n' "$boot"
         fi
-        probe_disk /dev/sda 'BBHyper data disk OK' BBH_DISK_DATA
-        probe_disk /dev/sdb 'BBHyper next disk OK' BBH_DISK_SECOND
+        probe_disk "$first" 'BBHyper data disk OK' BBH_DISK_DATA
+        probe_disk "$second" 'BBHyper next disk OK' BBH_DISK_SECOND
+        first_sys="/sys/class/block/${first##*/}"
+        if [ "$resize_probe" -eq 1 ] && [ -b "$first" ] && [ -r "$first_sys/size" ]; then
+            read -r sectors < "$first_sys/size"
+            if [ "$sectors" -eq 4194304 ]; then
+                probe_disk "$first" 'BBHyper grown blk OK' BBH_DISK_GROWTH 2097152
+            else
+                printf '1\n' > "$first_sys/device/rescan"
+            fi
+        fi
         probe_hardware
         probe_network
         /bin/busybox sleep 0.3

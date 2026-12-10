@@ -19,22 +19,28 @@ import (
 )
 
 type zfsBlockDevice struct {
-	KName       string     `json:"kname"`
-	Path        string     `json:"path"`
-	MajorMinor  string     `json:"maj:min"`
-	Type        string     `json:"type"`
-	Transport   string     `json:"tran"`
-	Size        uint64     `json:"size"`
-	ReadOnly    *bool      `json:"ro"`
-	Removable   *bool      `json:"rm"`
-	Model       string     `json:"model"`
-	Serial      string     `json:"serial"`
-	WWN         string     `json:"wwn"`
-	Mountpoints []string   `json:"mountpoints"`
-	Children    []struct{} `json:"children"`
+	KName       string           `json:"kname"`
+	Path        string           `json:"path"`
+	MajorMinor  string           `json:"maj:min"`
+	Type        string           `json:"type"`
+	Transport   string           `json:"tran"`
+	Size        uint64           `json:"size"`
+	ReadOnly    *bool            `json:"ro"`
+	Removable   *bool            `json:"rm"`
+	Model       string           `json:"model"`
+	Serial      string           `json:"serial"`
+	WWN         string           `json:"wwn"`
+	Mountpoints []string         `json:"mountpoints"`
+	Filesystem  string           `json:"fstype"`
+	UUID        string           `json:"uuid"`
+	Children    []zfsBlockDevice `json:"children"`
 }
 
 func readZFSPoolDisks(ctx context.Context, selected map[string]bool) (ZFSPoolCandidates, error) {
+	return readStorageCandidateDisks(ctx, selected, false)
+}
+
+func readStorageCandidateDisks(ctx context.Context, selected map[string]bool, allowBootIdentity bool) (ZFSPoolCandidates, error) {
 	list, err := exec.LookPath("lsblk")
 	if err != nil {
 		return ZFSPoolCandidates{}, ErrZFSPoolCreateUnsupported
@@ -54,6 +60,13 @@ func readZFSPoolDisks(ctx context.Context, selected map[string]bool) (ZFSPoolCan
 	links, err := diskIDLinks()
 	if err != nil {
 		return ZFSPoolCandidates{}, ErrZFSUnavailable
+	}
+	var bootID string
+	if allowBootIdentity {
+		bootID = readBlockValue("/proc/sys/kernel/random/boot_id")
+		if !localDatastoreUUID.MatchString(bootID) {
+			return ZFSPoolCandidates{}, ErrLocalDatastoreUnconfirmed
+		}
 	}
 	counts := make(map[string]int)
 	for _, block := range inventory.Devices {
@@ -88,7 +101,10 @@ func readZFSPoolDisks(ctx context.Context, selected map[string]bool) (ZFSPoolCan
 		disk := ZFSPoolDisk{ZFSPoolDiskRef: ZFSPoolDiskRef{ID: id, Revision: zfsDiskHash(id, "unverified")},
 			Device: block.Path, ByID: link, Model: model, Serial: serial, SizeBytes: block.Size}
 		disk.Blocked = block.createDisposition(link)
-		if disk.Blocked == "" && counts[block.unitIdentity()] > 1 {
+		if disk.Blocked == "unstable" && allowBootIdentity && link == "" && block.unitIdentity() == "" {
+			disk.Blocked = ""
+		}
+		if disk.Blocked == "" && block.unitIdentity() != "" && counts[block.unitIdentity()] > 1 {
 			disk.Blocked = "identity_conflict"
 		}
 		result.Disks = append(result.Disks, disk)
@@ -101,7 +117,7 @@ func readZFSPoolDisks(ctx context.Context, selected map[string]bool) (ZFSPoolCan
 			for index := range jobs {
 				disk := &result.Disks[index]
 				if disk.Blocked == "" {
-					checkZFSPoolDisk(ctx, wipefs, blocks[index], disk)
+					checkZFSPoolDisk(ctx, wipefs, blocks[index], disk, bootID)
 				}
 			}
 		})
@@ -116,7 +132,7 @@ dispatch:
 	}
 	close(jobs)
 	workers.Wait()
-	if ctx.Err() != nil || !result.Valid() {
+	if ctx.Err() != nil || !result.valid(!allowBootIdentity) {
 		return ZFSPoolCandidates{}, ErrZFSUnavailable
 	}
 	slices.SortFunc(result.Disks, func(a, b ZFSPoolDisk) int { return strings.Compare(a.Device, b.Device) })
@@ -154,7 +170,7 @@ func (b zfsBlockDevice) createDisposition(stable string) string {
 	}
 }
 
-func checkZFSPoolDisk(ctx context.Context, wipefs string, block zfsBlockDevice, disk *ZFSPoolDisk) {
+func checkZFSPoolDisk(ctx context.Context, wipefs string, block zfsBlockDevice, disk *ZFSPoolDisk, bootID string) {
 	sysfs := filepath.Join("/sys/class/block", block.KName)
 	sysDevice, err := filepath.EvalSymlinks(sysfs)
 	if err != nil {
@@ -196,12 +212,41 @@ func checkZFSPoolDisk(ctx context.Context, wipefs string, block zfsBlockDevice, 
 		disk.Blocked = "unavailable"
 		return
 	}
-	// With the exclusive probe held, inspect the opened disk through a stable
-	// descriptor. The argv contains no erase or force options.
+	signatures, err := probeBlockSignatures(ctx, wipefs, deviceFile)
+	if err != nil {
+		disk.Blocked = "unavailable"
+		return
+	}
+	currentSequence, ok := zfsDiskSequence(sysfs)
+	if !ok || currentSequence != sequence || !storageCandidateLinkMatches(*disk) {
+		disk.Blocked = "unstable"
+		return
+	}
+	disk.majorMinor, disk.sequence = block.MajorMinor, sequence
+	identity := []string{disk.ID, block.unitIdentity(), block.MajorMinor, sequence, fmt.Sprint(block.Size)}
+	if disk.ByID == "" {
+		identity = append(identity, bootID)
+	}
+	disk.Revision = zfsDiskHash(identity...)
+	if len(signatures) > 0 {
+		disk.Blocked = "signature"
+	}
+}
+
+func storageCandidateLinkMatches(disk ZFSPoolDisk) bool {
+	if disk.ByID == "" {
+		return true
+	}
+	current, err := filepath.EvalSymlinks(disk.ByID)
+	return err == nil && current == disk.Device
+}
+
+// Probe the pinned block device without erasing any signatures.
+func probeBlockSignatures(ctx context.Context, wipefs string, device *os.File) ([]string, error) {
 	probe, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(probe, wipefs, "--no-act", "--json", "--output", "TYPE", "--", "/proc/self/fd/3")
-	cmd.ExtraFiles = []*os.File{deviceFile}
+	cmd.ExtraFiles = []*os.File{device}
 	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	var content struct {
@@ -210,20 +255,13 @@ func checkZFSPoolDisk(ctx context.Context, wipefs string, block zfsBlockDevice, 
 		} `json:"signatures"`
 	}
 	if err != nil || json.Unmarshal(output, &content) != nil || content.Signatures == nil {
-		disk.Blocked = "unavailable"
-		return
+		return nil, errors.Join(ErrZFSUnavailable, err)
 	}
-	if len(content.Signatures) > 0 {
-		disk.Blocked = "signature"
-		return
+	types := make([]string, len(content.Signatures))
+	for i, signature := range content.Signatures {
+		types[i] = signature.Type
 	}
-	currentSequence, ok := zfsDiskSequence(sysfs)
-	currentLink, err := filepath.EvalSymlinks(disk.ByID)
-	if !ok || currentSequence != sequence || err != nil || currentLink != block.Path {
-		disk.Blocked = "unstable"
-		return
-	}
-	disk.Revision = zfsDiskHash(disk.ID, block.unitIdentity(), block.MajorMinor, sequence, fmt.Sprint(block.Size))
+	return types, nil
 }
 
 func zfsDiskSequence(sysfs string) (string, bool) {

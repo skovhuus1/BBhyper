@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"virtualization-platform/backup-engine"
+	"virtualization-platform/network-engine"
 )
 
 const (
@@ -24,6 +25,7 @@ var (
 	ErrVMDataDiskConflict    = errors.New("the running data disk does not match the saved attachment")
 	ErrVMDataDiskPending     = errors.New("the running VM has not confirmed the saved disk")
 	ErrVMDataDiskLocalOnly   = errors.New("local data disks are not transferable between cluster hosts")
+	ErrVMDataDiskUnavailable = errors.New("the saved data disk could not be opened")
 )
 
 // VMDataDisk identifies a managed QCOW2 disk independently of its guest target.
@@ -33,6 +35,8 @@ type VMDataDisk struct {
 	SizeGiB           uint64 `json:"sizeGiB"`
 	StorageID         string `json:"storageId,omitempty"`
 	StorageGeneration string `json:"storageGeneration,omitempty"`
+	Disconnected      bool   `json:"disconnected,omitempty"`
+	LastResizeID      string `json:"lastResizeId,omitempty"`
 }
 
 // VMDataDisks keeps the definition comparable and gives each drive a stable
@@ -55,6 +59,7 @@ func (disks VMDataDisks) Valid(vmID string) bool {
 
 func (d VMDataDisk) Valid() bool {
 	return ValidID(d.ID) && d.Slot >= 1 && d.Slot <= MaxVMDataDiskSlots && ValidDiskGiB(d.SizeGiB) &&
+		(d.LastResizeID == "" || ValidID(d.LastResizeID)) &&
 		(d.StorageID == "" || backup.ValidID(d.StorageID)) &&
 		(d.StorageGeneration == "" || d.StorageID != "" && ValidMediaDigest(d.StorageGeneration))
 }
@@ -73,12 +78,53 @@ func (disks VMDataDisks) mountedCount() int {
 	return count
 }
 
+// Boot only uses connected disks. Ownership, backup and cleanup still account
+// for all disks, including those omitted from the guest.
+func (disks VMDataDisks) bootMountedCount() int {
+	count := 0
+	for _, disk := range disks {
+		if disk.StorageID != "" && !disk.Disconnected {
+			count++
+		}
+	}
+	return count
+}
+
+func (disks VMDataDisks) hasDisconnected() bool {
+	for _, disk := range disks {
+		if disk.Disconnected {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Definition) setDataDiskConnectionVersion() {
+	switch {
+	case d.DataDisks.hasDisconnected():
+		// An older launcher must reject this definition rather than expose
+		// a disk the operator deliberately disconnected.
+		d.Version = DisconnectedDataDisksVersion
+	case d.Version != DisconnectedDataDisksVersion:
+		return
+	case d.AdditionalNetworkAdapters != "":
+		d.Version = MultipleNetworkAdaptersVersion
+	case d.GuestPolicy != (network.GuestPolicy{}):
+		d.Version = GuestPolicyVersion
+	case d.ZFSVolume.Valid():
+		d.Version = ZFSVolumeVersion
+	default:
+		d.Version = Version
+	}
+}
+
 func (d VMDataDisk) fileName() string { return backup.DataDiskName(d.ID) }
 
 func (d VMDataDisk) deviceID() string { return fmt.Sprintf("bbh-data-disk-%d", d.Slot) }
 func (d VMDataDisk) nodeName() string { return fmt.Sprintf("bbh-data-node-%d", d.Slot) }
 func (d VMDataDisk) fdSet() int       { return firstVMDataDiskFDSet + int(d.Slot) - 1 }
 func (d VMDataDisk) fdPath() string   { return "/dev/fdset/" + strconv.Itoa(d.fdSet()) }
+func (d VMDataDisk) mirrorFDSet() int { return d.fdSet() + MaxVMDataDiskSlots }
 func (d VMDataDisk) opaque() string   { return "bbh-data:" + d.ID }
 
 func (d VMDataDisk) blockOptions() (string, error) {

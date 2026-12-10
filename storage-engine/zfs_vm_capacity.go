@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"math"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -25,20 +26,27 @@ func WithVMVolumeCapacity(ctx context.Context, inventory ZFSInventory) ZFSInvent
 	if len(names) == 0 {
 		return inventory
 	}
-	capacity := zfsVMVolumeCapacity(ctx, names)
-	placement := observeZFSVMPlacement(ctx, names)
+	capacity := zfsVMVolumeSpace(ctx, names)
+	placement, backings := observeZFSVMTopology(ctx, names)
 	inventory.Pools = slices.Clone(inventory.Pools)
 	for i := range inventory.Pools {
 		pool := &inventory.Pools[i]
-		if available, eligible := capacity[pool.Name]; eligible && pool.Health == "ONLINE" && ValidZFSGUID(pool.GUID) {
-			pool.VMVolumeAvailableBytes = &available
+		pool.BackingDisks = backings[pool.Name]
+		if space, eligible := capacity[pool.Name]; eligible && pool.Health == "ONLINE" && ValidZFSGUID(pool.GUID) {
+			pool.VMVolumeAvailableBytes = &space.available
+			pool.VMVolumeCapacityBytes = &space.capacity
 			pool.VMPlacement = placement[pool.Name]
 		}
 	}
 	return inventory
 }
 
-func zfsVMVolumeCapacity(ctx context.Context, names []string) map[string]uint64 {
+type zfsVolumeSpace struct {
+	available uint64
+	capacity  uint64
+}
+
+func zfsVMVolumeSpace(ctx context.Context, names []string) map[string]zfsVolumeSpace {
 	zpool, err := exec.LookPath("zpool")
 	if err != nil {
 		return nil
@@ -51,7 +59,7 @@ func zfsVMVolumeCapacity(ctx context.Context, names []string) map[string]uint64 
 	if err != nil {
 		return nil
 	}
-	datasets, err := runZFSQuery(ctx, 3*time.Second, zfs, append([]string{"list", "-Hp", "-d", "0", "-t", "filesystem", "-o", "name,available,readonly"}, names...)...)
+	datasets, err := runZFSQuery(ctx, 3*time.Second, zfs, append([]string{"list", "-Hp", "-d", "0", "-t", "filesystem", "-o", "name,available,used,readonly"}, names...)...)
 	if err != nil {
 		return nil
 	}
@@ -62,14 +70,17 @@ func zfsVMVolumeCapacity(ctx context.Context, names []string) map[string]uint64 
 			readWrite[name] = true
 		}
 	}
-	available := make(map[string]uint64, len(readWrite))
+	spaces := make(map[string]zfsVolumeSpace, len(readWrite))
 	for line := range strings.SplitSeq(strings.TrimSpace(string(datasets)), "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) == 3 && readWrite[fields[0]] && fields[2] == "off" {
-			if bytes, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
-				available[fields[0]] = bytes
-			}
+		if len(fields) != 4 || !readWrite[fields[0]] || fields[3] != "off" {
+			continue
+		}
+		available, availableErr := strconv.ParseUint(fields[1], 10, 64)
+		used, usedErr := strconv.ParseUint(fields[2], 10, 64)
+		if availableErr == nil && usedErr == nil && used <= math.MaxUint64-available {
+			spaces[fields[0]] = zfsVolumeSpace{available: available, capacity: used + available}
 		}
 	}
-	return available
+	return spaces
 }

@@ -197,9 +197,10 @@ func withVerifiedBackupDiskView(ctx context.Context, point *backup.Point, diskID
 	}
 	format := "qcow2"
 	var file *os.File
-	if entry.Name == backup.DiskIndexName {
+	_, indexed := point.Manifest.IndexedDiskCapacity(entry.Name)
+	if indexed {
 		format = "raw"
-		file, err = point.MaterializeChunkedDisk(ctx, os.TempDir())
+		file, err = point.MaterializeDiskIndex(ctx, entry.Name, os.TempDir())
 	} else {
 		file, err = point.OpenVerified(ctx, entry)
 	}
@@ -229,7 +230,7 @@ func withVerifiedBackupDiskView(ctx context.Context, point *backup.Point, diskID
 	if err != nil {
 		return err
 	}
-	if entry.Name != backup.DiskIndexName {
+	if !indexed {
 		if err := backup.CheckFile(ctx, file, entry); err != nil {
 			return err
 		}

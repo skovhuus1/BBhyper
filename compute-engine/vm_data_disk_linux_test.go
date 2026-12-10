@@ -5,6 +5,7 @@ package compute
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,7 +14,50 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+func TestObserveVMDataDiskStorageAllocation(t *testing.T) {
+	dir := t.TempDir()
+	vm := NewID()
+	disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 16}
+	layout := ManagedVMState{Directory: true, directoryPath: dir}
+	path := filepath.Join(dir, disk.fileName())
+	var header [104]byte
+	copy(header[:4], "QFI\xfb")
+	binary.BigEndian.PutUint32(header[4:8], 3)
+	binary.BigEndian.PutUint32(header[20:24], 16)
+	binary.BigEndian.PutUint64(header[24:32], disk.SizeGiB<<30)
+	if err := os.WriteFile(path, header[:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(path, dataDiskIdentityAttribute, []byte(disk.ID), 0); err != nil {
+		t.Fatal(err)
+	}
+	observed := ObserveVMDataDiskStorage(t.Context(), vm, layout, disk)
+	allocated := observed.AllocatedBytes
+	if allocated == nil || *allocated <= 0 || uint64(*allocated) >= disk.SizeGiB<<30 {
+		t.Fatalf("allocation was not read from the sparse image: %v", allocated)
+	}
+	if observed.SnapshotDependencies == nil || observed.SnapshotDependencies.Snapshots != 0 {
+		t.Fatal("snapshot count was not confirmed as empty")
+	}
+	binary.BigEndian.PutUint32(header[60:64], 1)
+	binary.BigEndian.PutUint64(header[64:72], 1<<16)
+	if err := os.WriteFile(path, header[:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if incomplete := ObserveVMDataDiskStorage(t.Context(), vm, layout, disk); incomplete.SnapshotDependencies != nil {
+		t.Fatal("an incomplete snapshot table was reported as verified")
+	}
+	if err := unix.Setxattr(path, dataDiskIdentityAttribute, []byte(NewID()), 0); err != nil {
+		t.Fatal(err)
+	}
+	if changed := ObserveVMDataDiskStorage(t.Context(), vm, layout, disk); changed != (VMDiskObservation{}) {
+		t.Fatal("an image with a different disk identity was attributed to this VM disk")
+	}
+}
 
 func TestNativeVMDataDiskSystemdOwner(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_VM_DATA_DISK_SYSTEMD") != "1" || os.Geteuid() != 0 {
@@ -175,6 +219,17 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 			!observed.AttachedDataDisks[0] || !observed.AttachedDataDisks[1] {
 			t.Fatalf("runtime inventory missed attached resources: %+v, %v", observed, err)
 		}
+		if err := growRunningDataDisk(ctx, socket, file, disk, 2<<30, func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if after := waitDataDiskProbe(t, serial, "BBH_DISK_GROWTH_WRITTEN"); after != before {
+			t.Fatalf("disk expansion rebooted the Linux guest: %s vs %s", before, after)
+		}
+		disk.SizeGiB = 2
+		vm.DataDisks[0] = disk
+		if err := CommitEdit(definitions, vm); err != nil {
+			t.Fatal(err)
+		}
 		return before
 	})
 	saved, err := Load(definitions, vm.ID)
@@ -187,6 +242,9 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 		}
 		if after := waitDataDiskProbe(t, serial, "BBH_DISK_SECOND_PRESENT"); after == boot {
 			t.Fatal("expected a fresh boot with data from the second disk")
+		}
+		if after := waitDataDiskProbe(t, serial, "BBH_DISK_GROWTH_PRESENT"); after == boot {
+			t.Fatal("expected a fresh boot with data from the expanded area")
 		}
 		for _, expected := range []VMDataDisk{disk, second} {
 			observed, err := observeLiveDataDisk(ctx, socket, expected)
@@ -211,7 +269,7 @@ func TestNativeVMDataDiskHotplug(t *testing.T) {
 	if _, _, err := prepareVMDataDiskLaunch(nil, state, saved, 0, nil); !errors.Is(err, ErrVMDataDiskConflict) {
 		t.Fatalf("a replacement disk with the same filename must be refused: %v", err)
 	}
-	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux detected added vCPUs, RAM, a NIC and two disks in one boot and read both disks again after cold boot")
+	t.Log("BBHYPER_VM_LIVE_DATA_DISK_OK Linux detected new hardware in one boot and read back data written to the expanded region after cold boot")
 }
 
 func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, initrd, state string,
@@ -234,7 +292,8 @@ func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, 
 		t.Fatal(err)
 	}
 	defer closeVMDataDiskFiles(files)
-	args = append(args, "-kernel", kernel, "-initrd", initrd, "-append", "rdinit=/init console=ttyS0 loglevel=4 panic=-1 memhp_default_state=online")
+	args = append(args, "-kernel", kernel, "-initrd", initrd, "-append",
+		"rdinit=/init console=ttyS0 loglevel=4 panic=-1 memhp_default_state=online bbh_data_growth=1")
 	process, err := startQEMU(ctx, args, files...)
 	if err != nil {
 		t.Fatal(err)
@@ -253,12 +312,17 @@ func runDataDiskProbe(t *testing.T, ctx context.Context, vm Definition, kernel, 
 
 func waitDataDiskProbe(t *testing.T, serial *bufio.Scanner, marker string) string {
 	t.Helper()
+	var recent [8]string
+	count := 0
 	for serial.Scan() {
-		line := strings.Fields(serial.Text())
+		raw := serial.Text()
+		recent[count%len(recent)] = raw
+		count++
+		line := strings.Fields(raw)
 		if len(line) == 2 && line[0] == marker && ValidID(line[1]) {
 			return line[1]
 		}
 	}
-	t.Fatalf("Linux guest did not report %s: %v", marker, serial.Err())
+	t.Fatalf("Linux guest did not report %s: %v (last output: %q)", marker, serial.Err(), recent)
 	return ""
 }

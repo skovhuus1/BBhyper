@@ -8,6 +8,8 @@ func MoveStoppedVMStorage(context.Context, string, string, StorageMoveInput) (De
 	return Definition{}, ErrStorageMoveUnsupported
 }
 
+func VMFileStorageMoveReady() bool { return false }
+
 func VMStorageMoveReady() bool { return false }
 
 func EnsureVMStorageMoveIdle(string, string) error { return nil }

@@ -12,6 +12,12 @@ func ensureVMStorageMoveIdle(dir, id string) error {
 	if errors.Is(err, compute.ErrVMBackupReplacementInProgress) {
 		return VMError{Code: "backup_restore_replacement_in_progress"}
 	}
+	if errors.Is(err, compute.ErrDataDiskResizeInProgress) {
+		return VMError{Code: "vm_data_disk_resize_in_progress"}
+	}
+	if errors.Is(err, compute.ErrDataDiskRemovalInProgress) {
+		return VMError{Code: "vm_data_disk_remove_in_progress"}
+	}
 	if errors.Is(err, compute.ErrVMStorageMoveInProgress) {
 		return VMError{Code: "vm_storage_move_in_progress"}
 	}

@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type ISOJob, type WindowsOffer } from "./api";
 import { errorText, type Translate } from "./i18n";
+import { ISOStoreField } from "./iso-store-field";
 
-type Request = { id: string; offerId: string; language: string; url: string };
+type Request = { id: string; offerId: string; language: string; url: string; storageId?: string };
 
 export function WindowsMedia({ offers, hosts, initialHost, csrf, t, onQueued, onUpload }: {
   offers: WindowsOffer[];
@@ -31,10 +32,11 @@ export function WindowsMedia({ offers, hosts, initialHost, csrf, t, onQueued, on
     event.preventDefault();
     if (!host || !offer?.id || !selected || !address.trim() || busy.current) return;
     const url = address.trim();
+    const storageId = String(new FormData(event.currentTarget).get("iso-storage") ?? "") || undefined;
     const previous = pending.current;
     const request = previous?.host === host.id && previous.request.offerId === offer.id &&
-      previous.request.language === selected.name && previous.request.url === url ? previous.request :
-      { id: crypto.randomUUID(), offerId: offer.id, language: selected.name, url };
+      previous.request.language === selected.name && previous.request.url === url && previous.request.storageId === storageId ? previous.request :
+      { id: crypto.randomUUID(), offerId: offer.id, language: selected.name, url, storageId };
     pending.current = { host: host.id, request };
     busy.current = true;
     setSaving(true);
@@ -71,6 +73,7 @@ export function WindowsMedia({ offers, hosts, initialHost, csrf, t, onQueued, on
         {!host && <option value="">{t("Ingen vært med HTTPS-import", "No host with HTTPS import")}</option>}
         {supported.map(item => <option key={item.id} value={item.id}>{[item.datacenter, item.cluster, item.name].filter(Boolean).join(" / ")}</option>)}
       </select></label>
+      <ISOStoreField key={host?.id} host={host} t={t} />
       <p className="field-note full">
         <a href={offer.downloadPage} target="_blank" rel="noreferrer">{t("Åbn Microsofts ISO-download", "Open Microsoft ISO download")}</a>
         {" · "}{offer.evaluation

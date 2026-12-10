@@ -10,7 +10,7 @@ import (
 )
 
 func CheckVMVolumeStoragePolicy(ctx context.Context, vmID string, ref VMVolumeRef, bytes uint64, constraints VMStorageConstraints) error {
-	if !ref.Valid() || !validVMVolumeSize(bytes) || !constraints.Valid() {
+	if !ref.Valid() || !ValidVMVolumeSize(bytes) || !constraints.Valid() {
 		return ErrZFSChangeBlocked
 	}
 	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)
@@ -28,11 +28,11 @@ func CheckVMVolumeStoragePolicy(ctx context.Context, vmID string, ref VMVolumeRe
 }
 
 func (target vmVolumeTarget) checkCurrentStoragePolicy(ctx context.Context, constraints VMStorageConstraints, allocation uint64) error {
-	available, writable := zfsVMVolumeCapacity(ctx, []string{target.pool.Name})[target.pool.Name]
+	space, writable := zfsVMVolumeSpace(ctx, []string{target.pool.Name})[target.pool.Name]
 	if !writable {
 		return ErrZFSChangeBlocked
 	}
-	return target.checkStoragePolicy(ctx, constraints, available, allocation)
+	return target.checkStoragePolicy(ctx, constraints, space.available, allocation)
 }
 
 // Reserve the native space before changing the size. If interrupted after

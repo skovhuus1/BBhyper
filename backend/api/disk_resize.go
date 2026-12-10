@@ -34,7 +34,11 @@ func (s *Server) resizeVMDisk(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, jobs.ErrVMAmbiguous):
 		writeError(w, http.StatusConflict, "vm_power_ambiguous", "Select the specific host for this VM.")
 	case errors.Is(err, jobs.ErrPowerUnavailable):
-		writeError(w, http.StatusConflict, "vm_disk_resize_unsupported", "The host cannot extend the VM system disk.")
+		if input.DataDiskID != "" {
+			writeError(w, http.StatusConflict, "vm_data_disk_resize_unsupported", "The host cannot extend the selected VM data disk.")
+		} else {
+			writeError(w, http.StatusConflict, "vm_disk_resize_unsupported", "The host cannot extend the VM system disk.")
+		}
 	case err != nil:
 		s.internalError(w, "queue VM disk growth", err)
 	default:

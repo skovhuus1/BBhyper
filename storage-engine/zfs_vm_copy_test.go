@@ -1,8 +1,11 @@
 package storage
 
 import (
+	"bytes"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,5 +238,153 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if _, err := disk.ReadAt(actual, 4096); err != nil || string(actual) != contents {
 			t.Fatalf("source write after staging = %q, %v", actual, err)
 		}
+	})
+
+	t.Run("replicate-locally", func(t *testing.T) {
+		const vm = "309ff5c9-e169-45ba-a323-44f13690c935"
+		const replicaID = "778d427c-e2b1-4f69-8c6f-6ef8d45dbb86"
+		const staleOperation = "0a9c5e87-bf96-478d-bf5f-08fb684bc7e8"
+		const replicaSize = 1 << 30
+		sourceDataset := sourceName + "/bbhyper-vm-" + vm
+		run("zfs", "create", "-s", "-V", "1G", "-b", "16K", "-o", "volmode=dev", "-o", vmVolumeOwner+"="+vm, sourceDataset)
+		sourceRef := VMVolumeRef{PoolGUID: sourceGUID, VolumeGUID: run("zfs", "get", "-Hp", "-o", "value", "guid", sourceDataset)}
+		original, err := ReadVMVolume(ctx, vm, sourceRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write := func(offset int64, data []byte) {
+			t.Helper()
+			disk, err := OpenVMVolumeDevice(ctx, vm, original.Ref, replicaSize)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, writeErr := disk.WriteAt(data, offset)
+			if err := errors.Join(writeErr, disk.Sync(), disk.Close()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		contents := make([]byte, 2<<20)
+		if _, err := rand.Read(contents); err != nil {
+			t.Fatal(err)
+		}
+		write(0, contents)
+		first := LocalVMReplication{VMID: vm, ReplicaID: replicaID, OperationID: operation,
+			Source: original.Ref, DestinationPoolGUID: targetGUID}
+		firstSnapshot, err := PrepareLocalVMReplication(ctx, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := bytes.Repeat([]byte{27}, 16<<10)
+		write(4096, changed)
+		var firstPoint LocalVMReplicaPoint
+		if cli := os.Getenv("BBHYPER_TEST_REPLICATION_CLI"); cli != "" {
+			definition := "/etc/bbhyper/vms/" + vm + ".json"
+			file, err := os.OpenFile(definition, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(definition) })
+			_, err = fmt.Fprintf(file, `{"version":2,"id":%q,"name":"Local replica fixture","vcpus":1,"memoryMiB":384,"diskGiB":1,"zfsVolume":{"poolGuid":%q,"volumeGuid":%q}}`,
+				vm, sourceGUID, original.Ref.VolumeGUID)
+			if err := errors.Join(err, file.Close()); err != nil {
+				t.Fatal(err)
+			}
+			type cliResult struct {
+				output []byte
+				err    error
+			}
+			results := make(chan cliResult, 2)
+			for range 2 {
+				go func() {
+					output, err := exec.CommandContext(ctx, cli, "replicate-local-system-disk", "--vm", vm, "--replica", replicaID,
+						"--operation", operation, "--destination-pool", targetGUID).CombinedOutput()
+					results <- cliResult{output, err}
+				}()
+			}
+			var reused LocalVMReplicaPoint
+			for range 2 {
+				result := <-results
+				if result.err != nil {
+					t.Fatalf("replicate through the host CLI: %v: %s", result.err, result.output)
+				}
+				var receipt LocalVMReplicaPoint
+				if err := json.Unmarshal(result.output, &receipt); err != nil {
+					t.Fatal(err)
+				}
+				if receipt.Reused {
+					reused = receipt
+				} else {
+					firstPoint = receipt
+				}
+			}
+			if firstPoint.VolumeGUID == "" || reused.VMReplicationBase != firstPoint.VMReplicationBase || reused.StreamBytes != 0 {
+				t.Fatalf("concurrent CLI requests did not share one verified replication: %+v %+v", firstPoint, reused)
+			}
+		} else {
+			firstPoint, err = TransferLocalVMReplication(ctx, first, firstSnapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if firstPoint.Incremental || firstPoint.Reused || firstPoint.SnapshotGUID != firstSnapshot ||
+			firstPoint.StreamBytes < uint64(len(contents)) {
+			t.Fatalf("unexpected full replication receipt: %+v", firstPoint)
+		}
+		verifySnapshot := func(point LocalVMReplicaPoint, cloneVM string, expected []byte) {
+			t.Helper()
+			destination := targetName + "/bbhyper-replica-" + replicaID
+			snapshot := destination + "@" + first.snapshotTag(point.OperationID)
+			clone := targetName + "/bbhyper-vm-" + cloneVM
+			run("zfs", "clone", "-o", "volmode=dev", "-o", "readonly=on", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
+			ref := VMVolumeRef{PoolGUID: targetGUID, VolumeGUID: run("zfs", "get", "-Hp", "-o", "value", "guid", clone)}
+			disk, err := OpenVMVolumeForRead(ctx, cloneVM, ref, replicaSize)
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual := make([]byte, len(expected))
+			_, readErr := disk.ReadAt(actual, 0)
+			if err := errors.Join(readErr, disk.Close()); err != nil || !bytes.Equal(actual, expected) {
+				t.Fatalf("replica contents for checkpoint %s differ: %v", point.OperationID, err)
+			}
+		}
+		verifySnapshot(firstPoint, "56932e41-cf79-42f3-935e-4efb73b08113", contents)
+
+		second := first
+		second.OperationID = other
+		second.Base = &firstPoint.VMReplicationBase
+		secondSnapshot, err := PrepareLocalVMReplication(ctx, second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := TransferLocalVMReplication(ctx, second, firstSnapshot); !errors.Is(err, ErrVMReplicaChanged) {
+			t.Fatalf("wrong prepared checkpoint was accepted: %v", err)
+		}
+		if again, err := PrepareLocalVMReplication(ctx, second); err != nil || again != secondSnapshot {
+			t.Fatalf("retry changed the prepared checkpoint: %s %v", again, err)
+		}
+		secondPoint, err := TransferLocalVMReplication(ctx, second, secondSnapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !secondPoint.Incremental || secondPoint.Reused || secondPoint.VolumeGUID != firstPoint.VolumeGUID ||
+			secondPoint.StreamBytes == 0 || secondPoint.StreamBytes >= firstPoint.StreamBytes/4 {
+			t.Fatalf("expected a smaller incremental transfer on the same replica: full=%+v delta=%+v", firstPoint, secondPoint)
+		}
+		if replay, err := TransferLocalVMReplication(ctx, second, secondSnapshot); err != nil || !replay.Reused ||
+			replay.SnapshotGUID != secondSnapshot || replay.StreamBytes != 0 {
+			t.Fatalf("replayed replication did not reuse the completed snapshot: %+v %v", replay, err)
+		}
+		stale := second
+		stale.OperationID = staleOperation
+		if _, err := PrepareLocalVMReplication(ctx, stale); !errors.Is(err, ErrVMReplicationBase) {
+			t.Fatalf("an earlier base was accepted after the destination progressed: %v", err)
+		}
+		if snapshots := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); strings.Contains(snapshots, staleOperation) {
+			t.Fatal("declining a stale base left a source snapshot")
+		}
+		expected := bytes.Clone(contents)
+		copy(expected[4096:], changed)
+		verifySnapshot(secondPoint, "d9093df8-ef62-4773-8158-dd436420d1df", expected)
+		t.Logf("BBHYPER_LOCAL_ZFS_REPLICA verified two generations and reduced the native stream from %d to %d bytes", firstPoint.StreamBytes, secondPoint.StreamBytes)
 	})
 }

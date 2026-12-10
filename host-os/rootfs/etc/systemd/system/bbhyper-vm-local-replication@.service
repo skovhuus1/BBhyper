@@ -1,0 +1,16 @@
+[Unit]
+Description=BBHyper local VM disk replication %i
+AssertPathExists=!/run/bbh-update-reboot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=12h
+ExecStart=/usr/lib/bbhyper/bbhyper-compute vm-local-replication-job %i
+ProtectSystem=strict
+ReadWritePaths=/etc/bbhyper/vms/.local-replication-jobs /etc/bbhyper/vms/.local-replica-locks -/var/lib/private -/mnt/bbhyper-backup-volumes
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

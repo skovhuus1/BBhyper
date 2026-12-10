@@ -13,3 +13,7 @@ func ReadBackupTracking(_ context.Context, vm Definition) (BackupTrackingReport,
 func ResetBackupTracking(context.Context, string, BackupTrackingReset) (BackupTrackingReport, error) {
 	return BackupTrackingReport{}, ErrBackupTrackingUnsupported
 }
+
+func VMBackupTrackingWriteMount(context.Context, string, string) (string, error) {
+	return "", ErrBackupTrackingUnsupported
+}

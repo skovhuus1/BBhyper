@@ -26,7 +26,7 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	if input.NetworkRateOnly || input.NetworkEgressKBps != nil || input.NetworkPolicyOnly || input.GuestPolicy != nil ||
 		input.AdditionalNetworkAdapters != nil || input.NetworkAdapterSlot != 0 || input.NetworkHotplug != nil || input.LiveNetworkAdapter != nil ||
 		input.CPUHotplugCapacity != nil || input.LiveVCPUs != nil || input.MemoryHotplugCapacityMiB != nil || input.LiveMemoryMiB != nil ||
-		input.DataDiskController != nil || input.DataDiskGiB != nil {
+		input.DataDiskController != nil || input.DataDiskGiB != nil || input.DataDiskStorageID != "" {
 		writeError(w, http.StatusBadRequest, "invalid_vm_edit", "Use the dedicated network or hardware expansion request.")
 		return
 	}
@@ -44,6 +44,48 @@ func (s *Server) editVM(w http.ResponseWriter, r *http.Request) {
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
 		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: input.VMEdit})
 	s.writeVMEditResult(w, job, err)
+}
+
+func (s *Server) resumeVMDataDiskTransfer(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.edit")
+	if !ok {
+		return
+	}
+	switch err := s.jobs.ResumeVMDataDiskTransfer(r.Context(), user, r.PathValue("id")); {
+	case errors.Is(err, jobs.ErrDataDiskTransferPermission):
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to move VM storage is required.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The disk transfer was not found.")
+	case errors.Is(err, jobs.ErrDiskChangeResume):
+		writeError(w, http.StatusConflict, "vm_data_disk_transfer_resume_unavailable", "The disk transfer is not awaiting recovery.")
+	case errors.Is(err, jobs.ErrPowerBusy):
+		writeError(w, http.StatusConflict, "vm_power_busy", "The VM already has an active operation.")
+	case err != nil:
+		s.internalError(w, "resume VM data disk transfer", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) resumeVMDataDiskRemoval(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, "vms.edit")
+	if !ok {
+		return
+	}
+	switch err := s.jobs.ResumeVMDataDiskRemoval(r.Context(), user, r.PathValue("id")); {
+	case errors.Is(err, jobs.ErrDeleteDiskPermission):
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to delete VM disks is required.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "The disk removal was not found.")
+	case errors.Is(err, jobs.ErrDiskChangeResume):
+		writeError(w, http.StatusConflict, "vm_data_disk_remove_resume_unavailable", "The disk removal is not awaiting recovery.")
+	case errors.Is(err, jobs.ErrPowerBusy):
+		writeError(w, http.StatusConflict, "vm_power_busy", "The VM already has an active operation.")
+	case err != nil:
+		s.internalError(w, "resume VM data disk removal", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) editVMAdditionalNetworkAdapters(w http.ResponseWriter, r *http.Request) {
@@ -172,22 +214,30 @@ func (s *Server) editVMDataDisks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ID         string  `json:"id"`
-		Revision   string  `json:"revision"`
-		Controller *bool   `json:"controller"`
-		DiskGiB    *uint64 `json:"diskGiB"`
+		ID         string                          `json:"id"`
+		Revision   string                          `json:"revision"`
+		Controller *bool                           `json:"controller"`
+		DiskGiB    *uint64                         `json:"diskGiB"`
+		StorageID  string                          `json:"storageId,omitempty"`
+		Connection *agent.VMDataDiskConnectionEdit `json:"connection,omitempty"`
+		Transfer   *compute.VMDataDiskTransfer     `json:"transfer,omitempty"`
+		Removal    *compute.VMDataDiskRemoval      `json:"removal,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 1024) {
 		return
 	}
-	if (input.Controller == nil) == (input.DiskGiB == nil) {
+	edit := agent.VMEdit{
+		Revision: input.Revision, DataDiskController: input.Controller, DataDiskGiB: input.DiskGiB,
+		DataDiskStorageID: input.StorageID, DataDiskConnection: input.Connection,
+		DataDiskTransfer: input.Transfer, DataDiskRemoval: input.Removal,
+	}
+	if input.Controller == nil && input.DiskGiB == nil && input.Connection == nil && input.Transfer == nil && input.Removal == nil ||
+		!edit.Valid(r.PathValue("vm")) {
 		s.writeVMEditResult(w, jobs.Job{}, jobs.ErrInvalid)
 		return
 	}
 	job, err := s.jobs.SubmitEditVM(r.Context(), user, r.PathValue("id"), input.ID,
-		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: agent.VMEdit{
-			Revision: input.Revision, DataDiskController: input.Controller, DataDiskGiB: input.DiskGiB,
-		}})
+		jobs.VMEditRequest{VMID: r.PathValue("vm"), VMEdit: edit})
 	s.writeVMEditResult(w, job, err)
 }
 
@@ -225,6 +275,10 @@ func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err erro
 		writeError(w, http.StatusForbidden, "forbidden", "Permission to manage VM networks is required.")
 	case errors.Is(err, jobs.ErrDataDiskPermission):
 		writeError(w, http.StatusForbidden, "forbidden", "Permission to allocate VM disk capacity is required.")
+	case errors.Is(err, jobs.ErrDataDiskTransferPermission):
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to move VM storage is required.")
+	case errors.Is(err, jobs.ErrDeleteDiskPermission):
+		writeError(w, http.StatusForbidden, "forbidden", "Permission to delete VM disks is required.")
 	case errors.Is(err, jobs.ErrNotFound):
 		writeError(w, http.StatusNotFound, "vm_not_found", "The VM was not found.")
 	case errors.Is(err, jobs.ErrConflict):
@@ -241,6 +295,8 @@ func (s *Server) writeVMEditResult(w http.ResponseWriter, job jobs.Job, err erro
 		writeError(w, http.StatusConflict, vmError.Code, "The host cannot expose hardware virtualization to this VM.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_memory_balloon_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support dynamic VM memory.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_data_disk_storage_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected storage for the data disk is unavailable.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":
 		writeError(w, http.StatusNotFound, vmError.Code, "The storage policy is unavailable.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_changed":

@@ -65,6 +65,10 @@ func runLocalSystemService(ctx context.Context, stateDir string, input []byte, t
 			dispatch = append(dispatch, "--property=UMask=0077", "--expand-environment=no")
 		} else {
 			writable := append([]string{work}, sandbox.writablePaths...)
+			escape := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+			for i, path := range writable {
+				writable[i] = `"` + escape.Replace(path) + `"`
+			}
 			dispatch = append(dispatch, "--property=ProtectSystem=strict",
 				"--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK", "--property=ReadWritePaths="+strings.Join(writable, " "))
 		}

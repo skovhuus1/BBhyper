@@ -58,7 +58,7 @@ func zfsDiskRequest(d Definition) [sha256.Size]byte {
 }
 
 func vmDiskRequest(d Definition) [sha256.Size]byte {
-	if d.DataDisks.mountedCount() == 0 {
+	if d.DataDisks.bootMountedCount() == 0 && d.SystemDiskStorageID == "" {
 		return zfsDiskRequest(d)
 	}
 	return sha256.Sum256([]byte("bbhyper-vm-disks/v1/" + d.ID + "/" + d.Revision()))
@@ -113,7 +113,7 @@ func ServeZFSSystemDisk(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if request != vmDiskRequest(d) || !d.ZFSVolume.Valid() && d.DataDisks.mountedCount() == 0 {
+		if request != vmDiskRequest(d) || !d.ZFSVolume.Valid() && d.SystemDiskStorageID == "" && d.DataDisks.bootMountedCount() == 0 {
 			return errors.New("the requested disks do not match the VM definition")
 		}
 		return sendVMDefinitionDisks(ctx, conn, d)
@@ -132,9 +132,18 @@ func sendVMDefinitionDisks(ctx context.Context, conn *net.UnixConn, d Definition
 		if err := lockZFSSystemDisk(ctx, device); err != nil {
 			return err
 		}
+	} else if d.SystemDiskStorageID != "" {
+		file, err := openMountedSystemDisk(ctx, d, os.O_RDWR)
+		if err != nil {
+			return err
+		}
+		files = append(files, file)
+		if err := lockZFSSystemDisk(ctx, file); err != nil {
+			return err
+		}
 	}
 	for _, disk := range d.DataDisks {
-		if disk.StorageID == "" {
+		if disk.StorageID == "" || disk.Disconnected {
 			continue
 		}
 		file, err := openMountedVMDataDisk(ctx, d.ID, disk, os.O_RDWR)
@@ -289,8 +298,8 @@ func receiveVMDiskDescriptors(conn *net.UnixConn, count int) ([]*os.File, error)
 	return files, nil
 }
 
-func openZFSSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
-	if d.DataDisks.mountedCount() != 0 {
+func openSingleSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
+	if d.DataDisks.bootMountedCount() != 0 {
 		return nil, ErrVMDataDiskUnsupported
 	}
 	system, _, err := openVMDisks(ctx, d)
@@ -298,8 +307,8 @@ func openZFSSystemDisk(ctx context.Context, d Definition) (*os.File, error) {
 }
 
 func openVMDisks(ctx context.Context, d Definition) (*os.File, []*os.File, error) {
-	count := d.DataDisks.mountedCount()
-	if d.ZFSVolume.Valid() {
+	count := d.DataDisks.bootMountedCount()
+	if d.ZFSVolume.Valid() || d.SystemDiskStorageID != "" {
 		count++
 	}
 	socket, err := systemdDiskFD(zfsDiskSocket)
@@ -339,10 +348,15 @@ func openVMDisks(ctx context.Context, d Definition) (*os.File, []*os.File, error
 	if err != nil {
 		return nil, nil, err
 	}
-	if !d.ZFSVolume.Valid() {
+	switch {
+	case d.ZFSVolume.Valid():
+		err = storage.CheckVMVolumeDevice(files[0], d.SystemDiskBytes())
+	case d.SystemDiskStorageID != "":
+		err = verifyMountedSystemDiskDescriptor(files[0], d)
+	default:
 		return nil, files, nil
 	}
-	if err := storage.CheckVMVolumeDevice(files[0], d.SystemDiskBytes()); err != nil {
+	if err != nil {
 		closeVMDataDiskFiles(files)
 		return nil, nil, err
 	}

@@ -40,12 +40,14 @@ type ZFSPoolDiskRef struct {
 
 type ZFSPoolDisk struct {
 	ZFSPoolDiskRef
-	Device    string `json:"device"`
-	ByID      string `json:"byId,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Serial    string `json:"serial,omitempty"`
-	SizeBytes uint64 `json:"sizeBytes"`
-	Blocked   string `json:"blocked,omitempty"`
+	Device     string `json:"device"`
+	ByID       string `json:"byId,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Serial     string `json:"serial,omitempty"`
+	SizeBytes  uint64 `json:"sizeBytes"`
+	Blocked    string `json:"blocked,omitempty"`
+	majorMinor string
+	sequence   string
 }
 
 type ZFSPoolCandidates struct {
@@ -53,6 +55,10 @@ type ZFSPoolCandidates struct {
 }
 
 func (c ZFSPoolCandidates) Valid() bool {
+	return c.valid(true)
+}
+
+func (c ZFSPoolCandidates) valid(requireByID bool) bool {
 	if c.Disks == nil {
 		return false
 	}
@@ -65,7 +71,7 @@ func (c ZFSPoolCandidates) Valid() bool {
 		}
 		switch disk.Blocked {
 		case "":
-			if disk.ByID == "" || disk.SizeBytes < minZFSPoolDiskSize {
+			if (requireByID && disk.ByID == "") || disk.SizeBytes < minZFSPoolDiskSize {
 				return false
 			}
 		case "unstable", "nonlocal", "readonly", "removable", "too_small", "in_use", "signature", "unavailable", "identity_conflict":

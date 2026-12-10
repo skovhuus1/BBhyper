@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -14,11 +15,23 @@ import (
 )
 
 const transferRuntimeMarker = "/var/lib/bbhyper/content/.vm-transfer-v1"
+const localDatastoreGenerator = "/usr/lib/systemd/system-generators/bbh-local-datastores"
+
+// Only replace a known previously shipped unit. Local configurations may
+// include different write scopes and must continue to be operator-owned.
+var previousTransferUnits = map[string]string{
+	"/etc/systemd/system/bbhyper-vm-import@.service":            "458700aa6b781d00a2803c7be61b772cb25d1e1d932452b9e210c61a8b6eae1d",
+	"/etc/systemd/system/bbhyper-vm-storage-move@.service":      "ade61f25ada7f15c0ef8f886cc1d53b33312d645b404ca55d0a3d3c21f61716a",
+	"/etc/systemd/system/bbhyper-vm-local-replication@.service": "2aafb836560f13fcd3b7d641494413339109c2910f9d91ca627c74e072eeb94b",
+}
 
 var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-vm-import@.service",
 	"/etc/systemd/system/bbhyper-vm-export@.service",
 	"/etc/systemd/system/bbhyper-vm-storage-move@.service",
+	"/etc/systemd/system/bbhyper-vm-local-replication@.service",
+	"/etc/systemd/system/" + replicaRestoreCheckUnit + ".service",
+	"/etc/systemd/system/" + replicaNetworkExerciseUnit + ".service",
 	guestFilesystemUnitPath,
 	filesystemRestoreUnitPath,
 	"/etc/systemd/system/bbhyper-vm-disk.socket",
@@ -43,6 +56,8 @@ var transferRuntimePaths = []string{
 	"/etc/systemd/system/bbhyper-backup-copy@.service",
 	"/etc/systemd/system/bbhyper-backup-copy-remote@.service",
 	"/etc/systemd/system/bbh-backup-node.service",
+	"/etc/systemd/system/bbh-local-datastore-check@.service",
+	localDatastoreGenerator,
 	"/etc/tmpfiles.d/bbhyper-disk-import.conf",
 	"/etc/tmpfiles.d/bbhyper-recovery-downloads.conf",
 	"/etc/tmpfiles.d/bbhyper-disk-restore-downloads.conf",
@@ -68,7 +83,7 @@ func EnsureVMTransferRuntime(ctx context.Context) error {
 	defer cancel()
 	cmd := exec.CommandContext(prepare, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
 		"-p", "Type=oneshot", "-p", "TimeoutStartSec=14s", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
-		"-p", "ReadWritePaths=/etc/systemd/system /etc/tmpfiles.d /var/lib/bbhyper/content",
+		"-p", "ReadWritePaths=/etc/systemd/system /usr/lib/systemd/system-generators /etc/tmpfiles.d /var/lib/bbhyper/content",
 		"-p", "NoNewPrivileges=yes", "-p", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
 		"--", "/usr/lib/bbhyper/bbhyper-compute", "prepare-vm-transfer-runtime")
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -91,8 +106,18 @@ func PrepareVMTransferRuntime(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if err := installRuntimeFile(path, data, 0644); err != nil {
-				return err
+			mode := os.FileMode(0644)
+			if path == localDatastoreGenerator {
+				mode = 0755
+			}
+			var installErr error
+			if previousTransferUnit(path) {
+				installErr = writeRuntimeFile(path, data, mode, true)
+			} else {
+				installErr = installRuntimeFile(path, data, mode)
+			}
+			if installErr != nil {
+				return installErr
 			}
 		}
 		if err := os.Mkdir(DiskImportInbox, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -118,11 +143,24 @@ func vmTransferRuntimeReady() bool {
 		return false
 	}
 	for _, path := range transferRuntimePaths {
-		if runtimeFile(path) != nil {
+		if runtimeFile(path) != nil || previousTransferUnit(path) {
 			return false
 		}
 	}
 	return true
+}
+
+func previousTransferUnit(path string) bool {
+	expected, ok := previousTransferUnits[path]
+	if !ok || runtimeFile(path) != nil {
+		return false
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Size() > 4096 {
+		return false
+	}
+	current, err := os.ReadFile(path)
+	return err == nil && fmt.Sprintf("%x", sha256.Sum256(current)) == expected
 }
 
 func runtimeFile(path string) error {

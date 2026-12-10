@@ -222,7 +222,8 @@ func (s *Server) submitCatalogISOs(w http.ResponseWriter, r *http.Request) {
 			ID      string `json:"id"`
 			ImageID string `json:"imageId"`
 		} `json:"items"`
-		MiBPerSecond int64 `json:"mibPerSecond,omitempty"`
+		MiBPerSecond int64  `json:"mibPerSecond,omitempty"`
+		StorageID    string `json:"storageId,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 8192) {
 		return
@@ -251,7 +252,9 @@ func (s *Server) submitCatalogISOs(w http.ResponseWriter, r *http.Request) {
 	items := make([]jobs.ISOInput, 0, len(ids))
 	for _, item := range input.Items {
 		image := images[item.ImageID]
-		items = append(items, catalogISO(item.ID, image, input.MiBPerSecond, false))
+		request := catalogISO(item.ID, image, input.MiBPerSecond, false)
+		request.StorageID = input.StorageID
+		items = append(items, request)
 	}
 	data, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), items)
 	s.replyISOJobs(w, data, err)
@@ -273,6 +276,7 @@ func (s *Server) submitWindowsISO(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID string `json:"id"`
 		catalog.WindowsSelection
+		StorageID string `json:"storageId,omitempty"`
 	}
 	if !decodeBody(w, r, &input, 8192) {
 		return
@@ -290,6 +294,7 @@ func (s *Server) submitWindowsISO(w http.ResponseWriter, r *http.Request) {
 		ID: input.ID, Request: request,
 		Catalog: &jobs.CatalogOrigin{ID: offer.ID, Product: offer.Product, Version: offer.Version, Microsoft: true},
 	}
+	item.StorageID = input.StorageID
 	response, err := s.jobs.SubmitISOs(r.Context(), user, r.PathValue("id"), []jobs.ISOInput{item})
 	s.replyISOJobs(w, response, err)
 }
@@ -314,6 +319,8 @@ func (s *Server) replyISOJobs(w http.ResponseWriter, data []jobs.Job, err error)
 
 func replyISOInputError(w http.ResponseWriter, err media.Error) {
 	switch err.Code {
+	case "iso_storage_unavailable":
+		writeError(w, http.StatusConflict, err.Code, "The selected ISO datastore is unavailable on the destination host.")
 	case "iso_url_unavailable":
 		writeError(w, http.StatusConflict, err.Code, "The host does not support this URL import.")
 	case "iso_sha512_unavailable":

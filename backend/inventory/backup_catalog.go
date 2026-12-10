@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"net"
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backup-engine"
@@ -272,4 +273,31 @@ func (s *Service) CopyBackup(ctx context.Context, organization, host, job string
 	}
 	defer client.Close()
 	return client.CopyBackup(ctx, expected, job, input)
+}
+
+func (s *Service) CheckReplicaRestore(ctx context.Context, organization, host, job string, input backup.ReplicaRestoreCheckRequest) (backup.ReplicaRestoreCheckStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.ReplicaRestoreCheckStatus{}, err
+	}
+	defer client.Close()
+	return client.CheckReplicaRestore(ctx, expected, job, input)
+}
+
+func (s *Service) CheckReplicaNetwork(ctx context.Context, organization, host, job string, input backup.ReplicaNetworkExerciseRequest) (backup.ReplicaNetworkExerciseStatus, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return backup.ReplicaNetworkExerciseStatus{}, err
+	}
+	defer client.Close()
+	return client.CheckReplicaNetwork(ctx, expected, job, input)
+}
+
+func (s *Service) OpenReplicaExerciseParticipant(ctx context.Context, organization, host, session string) (net.Conn, error) {
+	client, expected, err := s.connectAgent(ctx, s.db, organization, host)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	return client.OpenReplicaExerciseParticipant(ctx, expected, session)
 }

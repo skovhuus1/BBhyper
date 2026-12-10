@@ -79,6 +79,7 @@ func (s *Service) BackupRestoreTarget(ctx context.Context, org, host string, inc
 			jsonb_path_exists(observed_state, '$.dataDisks[*].storageId ? (@ != "")')
 			FROM host_resources WHERE host_id=$1 AND kind='vm' AND present AND observation_valid
 			AND observed_state->>'status'='stopped' AND NOT observed_state @> '{"clustered":true}'
+			AND COALESCE(observed_state->>'systemDiskStorageId','')=''
 			AND NOT observed_state @> '{"protection":{"delete":true}}'
 			AND (NOT jsonb_path_exists(observed_state, '$.dataDisks[*].storageId ? (@ != "")') OR EXISTS (
 				SELECT 1 FROM host_connections h WHERE h.id=$1 AND h.capabilities @> '{"vmRestoreMountedReplace":true}'))

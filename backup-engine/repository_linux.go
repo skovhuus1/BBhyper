@@ -24,10 +24,12 @@ const (
 )
 
 var repositoryMarker = []byte("{\"format\":\"bbhyper-backup\",\"version\":1}\n")
+var replicaRepositoryMarker = []byte("{\"format\":\"bbhyper-local-disk-replica\",\"version\":1}\n")
 
 type Repository struct {
-	root *os.Root
-	dir  *os.File
+	root    *os.Root
+	dir     *os.File
+	replica bool
 }
 
 func Initialize(path string) error {
@@ -55,7 +57,7 @@ func initializeRepository(repository *Repository) error {
 		}
 		return fmt.Errorf("%w: initialize an empty private directory", ErrRepository)
 	}
-	err = publishMetadata(repository.dir, repositoryName, repositoryMarker)
+	err = publishMetadata(repository.dir, repositoryName, repository.formatMarker())
 	if errors.Is(err, os.ErrExist) {
 		return repository.checkFormat()
 	}
@@ -145,10 +147,17 @@ func (r *Repository) checkFormat() error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(data, repositoryMarker) {
+	if !bytes.Equal(data, r.formatMarker()) {
 		return ErrRepository
 	}
 	return nil
+}
+
+func (r *Repository) formatMarker() []byte {
+	if r.replica {
+		return replicaRepositoryMarker
+	}
+	return repositoryMarker
 }
 
 func (r *Repository) Close() {
@@ -188,7 +197,7 @@ func (r *Repository) lockReaders(operation int) (_ *os.File, err error) {
 		return nil, err
 	}
 	data, err := readMetadataFile(marker, 1024)
-	if err != nil || !bytes.Equal(data, repositoryMarker) {
+	if err != nil || !bytes.Equal(data, r.formatMarker()) {
 		return nil, ErrRepository
 	}
 	return marker, nil
@@ -203,17 +212,19 @@ func tryBackupLock(file *os.File, operation int) error {
 }
 
 type Stage struct {
-	repository    *Repository
-	root          *os.Root
-	dir           *os.File
-	lock          *os.File
-	id, name      string
-	sealed        bool
-	published     bool
-	chunkBytes    uint64
-	capacityBytes uint64
-	reservedBytes uint64
-	newChunks     []string
+	repository        *Repository
+	root              *os.Root
+	dir               *os.File
+	lock              *os.File
+	id, name          string
+	sealed            bool
+	published         bool
+	chunkBytes        uint64
+	chunkSourceBytes  uint64
+	chunkWrittenBytes uint64
+	capacityBytes     uint64
+	reservedBytes     uint64
+	newChunks         []string
 }
 
 // CheckpointNamespace scopes QEMU bitmap names to this repository. A moved
@@ -228,6 +239,12 @@ func (r *Repository) CheckpointNamespace() (string, error) {
 }
 
 func (s *Stage) ChunkedDiskStoredBytes() uint64 { return s.chunkBytes }
+
+// ChunkTransferBytes reports source bytes read for completed disk indexes and
+// the compressed bytes newly written to the chunk store in this transaction.
+func (s *Stage) ChunkTransferBytes() (source, written uint64) {
+	return s.chunkSourceBytes, s.chunkWrittenBytes
+}
 
 func (r *Repository) Begin(id string) (*Stage, error) {
 	return r.BeginWithContext(context.Background(), id)
@@ -442,7 +459,7 @@ func (r *Repository) openPointDirectory(id, name string) (_ *Point, err error) {
 		return nil, err
 	}
 	point := &Point{RecoveryPoint: RecoveryPoint{Manifest: manifest, SHA256: digest}, root: root, rawManifest: raw, dir: dir}
-	if manifest.Version == ChunkedVersion {
+	if manifest.UsesChunkedStorage() {
 		point.chunks, err = openChunkDirectory(r.root, chunkDirectory, false)
 		if err != nil {
 			return nil, fmt.Errorf("%w: open disk chunks: %w", ErrIntegrity, err)
@@ -521,8 +538,8 @@ func (r *Repository) List() ([]RecoveryPoint, error) {
 
 func (p *Point) Verify(ctx context.Context) error {
 	for _, entry := range p.Manifest.Files {
-		if entry.Name == DiskIndexName {
-			if err := p.readDiskChunks(ctx, func(int64, []byte) error { return nil }); err != nil {
+		if capacity, indexed := p.Manifest.IndexedDiskCapacity(entry.Name); indexed {
+			if err := p.readDiskChunks(ctx, entry.Name, capacity, func(int64, []byte) error { return nil }); err != nil {
 				return err
 			}
 			continue

@@ -21,6 +21,9 @@ type RestoreCheckOptions struct {
 	Timeout     time.Duration
 	Application string
 	Arguments   []string
+	withoutNIC  bool
+	runtimePath string
+	exercise    *restoredExerciseNetwork
 }
 
 func TestLocalBackupRestore(ctx context.Context, repository *backup.Repository, point *backup.Point, options RestoreCheckOptions) (backup.RestoreReport, error) {
@@ -69,6 +72,10 @@ func executeLocalRestoreCheck(ctx context.Context, point *backup.Point, parent, 
 	if err := os.Mkdir(work, 0700); err != nil {
 		return report, err
 	}
+	runtime := work
+	if options.runtimePath != "" {
+		runtime = options.runtimePath
+	}
 	defer func() {
 		removeErr := os.RemoveAll(work)
 		report.CleanupCompleted = removeErr == nil
@@ -77,14 +84,13 @@ func executeLocalRestoreCheck(ctx context.Context, point *backup.Point, parent, 
 			err = errors.Join(err, fmt.Errorf("remove restore check workspace: %w", removeErr))
 		}
 	}()
-
 	if _, err := restoreBackupFiles(ctx, point, vm, work, true, nil); err != nil {
 		return report, err
 	}
 	report.IntegrityVerified = true
 	guest, cancel := context.WithTimeout(ctx, options.Timeout)
 	defer cancel()
-	err = runRestoredGuestCheck(guest, vm, work, options, &report)
+	err = runRestoredGuestCheck(guest, vm, work, runtime, options, &report)
 	return report, err
 }
 
@@ -147,16 +153,45 @@ func lockRestoreCheckDirectory(path string) (*os.File, error) {
 	return dir, nil
 }
 
-func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, options RestoreCheckOptions, report *backup.RestoreReport) error {
-	if err := vm.checkNestedVirtualization(); err != nil {
-		return err
-	}
-	monitor := filepath.Join(work, "qmp.sock")
-	agent := guestAgentSocket(monitor)
-	vm.GuestAgentEnabled = true
-	args, err := qemuArguments(vm, filepath.Join(work, backup.DiskName), monitor, "", "kvm")
+func runRestoredGuestCheck(ctx context.Context, vm Definition, work, runtime string, options RestoreCheckOptions, report *backup.RestoreReport) error {
+	guest, err := launchRestoredTestGuest(ctx, vm, work, runtime, options)
 	if err != nil {
 		return err
+	}
+	defer guest.stop()
+	return guest.check(ctx, options, report, nil)
+}
+
+type restoredTestGuest struct {
+	monitor string
+	cancel  context.CancelFunc
+	done    chan struct{}
+	err     error // read only after done is closed
+}
+
+func (guest *restoredTestGuest) stop() {
+	guest.cancel()
+	<-guest.done
+}
+
+func (guest *restoredTestGuest) running(ctx context.Context) bool {
+	state, err := State(ctx, guest.monitor)
+	return err == nil && state.Running
+}
+
+func launchRestoredTestGuest(ctx context.Context, vm Definition, work, runtime string, options RestoreCheckOptions) (*restoredTestGuest, error) {
+	if err := vm.checkNestedVirtualization(); err != nil {
+		return nil, err
+	}
+	monitor := filepath.Join(runtime, "qmp.sock")
+	vm.GuestAgentEnabled = true
+	if options.withoutNIC || options.exercise != nil {
+		vm.NetworkVLAN = 0
+		vm.SetAdditionalNetworkAdapters("")
+	}
+	args, err := qemuArguments(vm, filepath.Join(work, backup.DiskName), monitor, "", "kvm")
+	if err != nil {
+		return nil, err
 	}
 	if vm.DataDiskController {
 		args = addQEMUDataDiskController(args)
@@ -169,15 +204,18 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 		}
 		args, err = appendQEMUDataDiskPath(args, disk, filepath.Join(work, disk.fileName()))
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	mac := network.MAC(vm.ID)
-	args = append(args,
-		"-netdev", "user,id=bbh-test,restrict=on,net=192.0.2.0/24,ipv6=off",
-		"-device", "virtio-net-pci,id=bbh-test-nic,netdev=bbh-test,mac="+mac,
-		"-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
-	)
+	if options.exercise != nil {
+		socket := strings.ReplaceAll(filepath.Join(options.exercise.directory, exerciseSocketName), ",", ",,")
+		args = append(args, "-netdev", "stream,id=bbh-test,server=off,addr.type=unix,addr.path="+socket,
+			"-device", string(vm.NICModel.Effective())+",id=bbh-test-nic,netdev=bbh-test,mac="+options.exercise.mac)
+	} else if !options.withoutNIC {
+		args = append(args, "-netdev", "user,id=bbh-test,restrict=on,net=192.0.2.0/24,ipv6=off",
+			"-device", "virtio-net-pci,id=bbh-test-nic,netdev=bbh-test,mac="+network.MAC(vm.ID))
+	}
+	args = append(args, "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
 	command := func(ctx context.Context, executable string, arguments ...string) *exec.Cmd {
 		sandbox := []string{
 			"--unshare-user", "--disable-userns", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts",
@@ -186,44 +224,54 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 			"--ro-bind", "/usr", "/usr",
 			"--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 			"--dev", "/dev", "--dev-bind", "/dev/kvm", "/dev/kvm", "--proc", "/proc", "--tmpfs", "/tmp",
-			"--bind", work, work, "--chdir", work, "--remount-ro", "/", "--", executable,
+			"--bind", work, work,
 		}
+		if runtime != work {
+			sandbox = append(sandbox, "--bind", runtime, runtime)
+		}
+		if options.exercise != nil {
+			// Bind only this segment's socket directory, never a sibling
+			// guest's guest-agent or QMP runtime directory.
+			directory := options.exercise.directory
+			sandbox = append(sandbox, "--ro-bind", directory, directory)
+		}
+		sandbox = append(sandbox, "--chdir", work, "--remount-ro", "/", "--", executable)
 		cmd := exec.CommandContext(ctx, diskConverter, append(sandbox, arguments...)...)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		return cmd
 	}
 	start := func(ctx context.Context) error { return command(ctx, QEMU, args...).Run() }
-	guest, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	var result error
+	lifetime, cancel := context.WithCancel(ctx)
+	guest := &restoredTestGuest{monitor: monitor, cancel: cancel, done: make(chan struct{})}
 	go func() {
+		defer close(guest.done)
 		if vm.GuestFirmware.TPM2 {
-			result = runWithGuestTPMCommand(guest, work, work, start, command)
+			guest.err = runWithGuestTPMCommand(lifetime, work, runtime, start, command)
 		} else {
-			result = start(guest)
+			guest.err = start(lifetime)
 		}
-		close(done)
 	}()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	return guest, nil
+}
+
+func (guest *restoredTestGuest) check(ctx context.Context, options RestoreCheckOptions, report *backup.RestoreReport, addressVerified *bool) error {
+	socket := guestAgentSocket(guest.monitor)
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("wait for the restored guest agent: %w", ctx.Err())
-		case <-done:
-			if result != nil {
-				return fmt.Errorf("the test VM stopped before boot verification: %w", result)
+		case <-guest.done:
+			if guest.err != nil {
+				return fmt.Errorf("the test VM stopped before boot verification: %w", guest.err)
 			}
 			return errors.New("the test VM stopped before boot verification")
 		case <-ticker.C:
 		}
 
 		attempt, stop := context.WithTimeout(ctx, 3*time.Second)
-		err := withGuestAgent(attempt, agent, func(client *guestAgent) error {
+		err := withGuestAgent(attempt, socket, func(client *guestAgent) error {
 			return client.call("guest-ping", nil, nil)
 		})
 		stop()
@@ -232,24 +280,34 @@ func runRestoredGuestCheck(ctx context.Context, vm Definition, work string, opti
 		}
 	}
 	report.GuestAgentVerified = true
-	state, err := State(ctx, monitor)
-	if err != nil || !state.Running {
+	if !guest.running(ctx) {
 		return errors.New("the test VM stopped before boot verification")
 	}
 	report.BootVerified = true
 	report.RestoreTested = true
-	if options.Application == "" {
-		return nil
+	if options.exercise != nil {
+		if err := options.exercise.waitForAddress(ctx, socket); err != nil {
+			report.ErrorCode = "vm_exercise_network_address"
+			return err
+		}
+		if addressVerified != nil {
+			*addressVerified = true
+		}
 	}
-	report.ApplicationHealthStatus = "failed"
-	if err := withGuestAgent(ctx, agent, func(client *guestAgent) error {
-		return verifyRestoreApplication(ctx, client, options.Application, options.Arguments)
-	}); err != nil {
-		return err
+	if options.Application != "" {
+		report.ApplicationHealthStatus = "failed"
+		if err := withGuestAgent(ctx, socket, func(client *guestAgent) error {
+			return verifyRestoreApplication(ctx, client, options.Application, options.Arguments)
+		}); err != nil {
+			return err
+		}
+		if !guest.running(ctx) {
+			return errors.New("the test VM stopped during the application check")
+		}
+		report.ApplicationHealthStatus = "passed"
 	}
-	if state, err := State(ctx, monitor); err != nil || !state.Running {
-		return errors.New("the test VM stopped during the application check")
+	if options.withoutNIC || options.exercise != nil {
+		report.ReadyAt = time.Now().UTC()
 	}
-	report.ApplicationHealthStatus = "passed"
 	return nil
 }

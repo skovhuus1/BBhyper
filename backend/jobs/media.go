@@ -44,6 +44,7 @@ type ISOPublicRequest struct {
 	Signature    *media.PublisherSignature `json:"publisherSignature,omitempty"`
 	MiBPerSecond int64                     `json:"mibPerSecond,omitempty"`
 	Temporary    bool                      `json:"temporary,omitempty"`
+	StorageID    string                    `json:"storageId,omitempty"`
 	Catalog      *CatalogOrigin            `json:"catalog,omitempty"`
 }
 
@@ -68,10 +69,11 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 		if request.Signature != nil && item.Catalog == nil {
 			return nil, ErrInvalid
 		}
-		if names[request.Name] {
+		key := request.StorageID + "/" + request.Name
+		if names[key] {
 			return nil, ErrInvalid
 		}
-		names[request.Name] = true
+		names[key] = true
 		requiresURLImport = requiresURLImport || request.Auth != nil || item.Catalog != nil && item.Catalog.Microsoft
 		requiresSHA512 = requiresSHA512 || request.SHA512 != ""
 		if signer := request.Signature.ExpectedSigner(); signer != "" && !slices.Contains(signers, signer) {
@@ -96,6 +98,9 @@ func (s *Service) SubmitISOs(ctx context.Context, actor auth.User, host string, 
 			return err
 		}
 		for _, item := range items {
+			if err := requireISOStore(ctx, tx, host, item.StorageID); err != nil {
+				return err
+			}
 			job, err := s.enqueueISO(ctx, tx, actor, host, item)
 			if err != nil {
 				return err
@@ -132,6 +137,23 @@ func requireISOURL(ctx context.Context, tx pgx.Tx, org, host string, vm bool) er
 	return nil
 }
 
+func requireISOStore(ctx context.Context, query rowQueryer, host, id string) error {
+	if id == "" {
+		return nil
+	}
+	var available bool
+	err := query.QueryRow(ctx, `SELECT status='reachable' AND capabilities @>
+		jsonb_build_object('localIsoStores', jsonb_build_array(jsonb_build_object('id',$2::text)))
+		FROM host_connections WHERE id=$1`, host, id).Scan(&available)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return media.Error{Code: "iso_storage_unavailable"}
+	}
+	return nil
+}
+
 func requireISOVerification(ctx context.Context, query rowQueryer, org, host string, sha512 bool, signers ...string) error {
 	if !sha512 && !slices.ContainsFunc(signers, func(signer string) bool { return signer != "" }) {
 		return nil
@@ -164,7 +186,7 @@ func publicISORequest(item ISOInput) (ISOPublicRequest, error) {
 		return ISOPublicRequest{}, err
 	}
 	return ISOPublicRequest{Name: item.Name, Source: source.Host, SHA256: item.SHA256, SHA512: item.SHA512, MiBPerSecond: item.MiBPerSecond,
-		Temporary: item.Temporary, Signature: item.Signature, Catalog: item.Catalog}, nil
+		Temporary: item.Temporary, StorageID: item.StorageID, Signature: item.Signature, Catalog: item.Catalog}, nil
 }
 
 func (s *Service) saveSource(ctx context.Context, tx pgx.Tx, id string, request media.Request, created bool) error {
@@ -260,7 +282,7 @@ func (s *Service) transferISO(ctx context.Context, job Job, lease string, reques
 	heartbeat := s.maintainLease(work, stop, job.ID, lease)
 	result, err := s.downloadISO(work, job.OrganizationID, job.HostID, job.ID,
 		media.Request{Name: request.Name, URL: source.URL, SHA256: request.SHA256, SHA512: request.SHA512, MiBPerSecond: request.MiBPerSecond,
-			Temporary: request.Temporary, Auth: source.Auth, Signature: request.Signature},
+			Temporary: request.Temporary, StorageID: request.StorageID, Auth: source.Auth, Signature: request.Signature},
 		func(progress media.Progress) error { return s.jobProgress(work, job.ID, lease, &progress) })
 	stop()
 	<-heartbeat

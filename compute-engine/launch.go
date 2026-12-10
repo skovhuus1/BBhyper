@@ -43,6 +43,11 @@ func Start(ctx context.Context, id string) error {
 		if err := definition.checkNestedVirtualization(); err != nil {
 			return err
 		}
+		if definition.SystemDiskStorageID != "" {
+			if err := VerifyMountedSystemDisk(ctx, definition); err != nil {
+				return err
+			}
+		}
 		if definition.UbuntuAutoinstall {
 			timeout = 2 * time.Minute
 		}
@@ -225,7 +230,7 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 		return err
 	}
 	disk := filepath.Join(state, "disk.qcow2")
-	if err := prepareGuestFirmware(state, d.GuestFirmware); err != nil {
+	if err := prepareLaunchFirmware(state, d); err != nil {
 		return err
 	}
 	if d.ImportedDisk == (ImportedDisk{}) && native == nil {
@@ -248,7 +253,7 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	mounted = nil
 	defer closeVMDataDiskFiles(dataFiles)
 	files = append(files, dataFiles...)
-	systemDisk := systemDiskLocation{file: disk, volume: d.ZFSVolume.VolumeGUID}
+	systemDisk := d.systemDiskLocation(disk)
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {
 			return runWithVMSettings(ctx, args, socket, systemDisk, d, files...)
@@ -286,9 +291,12 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	var diskJSON string
 	var err error
 	discard := "on"
-	if d.ZFSVolume.Valid() {
+	switch {
+	case d.ZFSVolume.Valid():
 		diskJSON, err = qemuBlock(systemDiskNode, "raw", "host_device", zfsSystemDiskPath, false, true)
-	} else {
+	case d.SystemDiskStorageID != "":
+		diskJSON, err = fileBlock(systemDiskNode, "qcow2", zfsSystemDiskPath, false, true)
+	default:
 		if !diskSupportsDiscard(disk) {
 			discard = "off"
 		}
@@ -412,6 +420,8 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	}
 	if d.ZFSVolume.Valid() {
 		args = append(args, "-add-fd", "fd="+strconv.Itoa(nextFD)+",set="+strconv.Itoa(zfsSystemDiskFDSet)+",opaque="+d.ZFSVolume.VolumeGUID)
+	} else if d.SystemDiskStorageID != "" {
+		args = append(args, "-add-fd", "fd="+strconv.Itoa(nextFD)+",set="+strconv.Itoa(zfsSystemDiskFDSet)+",opaque="+d.systemDiskIdentity())
 	}
 	return args, nil
 }

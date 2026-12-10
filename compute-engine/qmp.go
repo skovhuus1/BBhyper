@@ -15,6 +15,7 @@ import (
 type Status struct {
 	State              string                   `json:"status"`
 	Running            bool                     `json:"running"`
+	StorageFault       string                   `json:"storageFault,omitempty"`
 	SystemDiskDiscard  *bool                    `json:"systemDiskDiscard,omitempty"`
 	MemoryActualBytes  uint64                   `json:"memoryActualBytes,omitempty"`
 	ActualVCPUs        uint                     `json:"actualVcpus,omitempty"`
@@ -64,6 +65,7 @@ type qmpRequest struct {
 }
 
 type qmpFD struct {
+	FD     int    `json:"fd"`
 	Opaque string `json:"opaque"`
 }
 
@@ -108,6 +110,20 @@ func readState(ctx context.Context, socket string, observe runtimeObservation) (
 	err := withMonitor(ctx, socket, func(monitor *qmp) error {
 		if err := monitor.call("query-status", &state); err != nil {
 			return err
+		}
+		if state.State == "io-error" {
+			state.StorageFault = "io-error"
+			var devices []struct {
+				IOStatus string `json:"io-status"`
+			}
+			if err := monitor.call("query-block", &devices); err == nil {
+				for _, device := range devices {
+					if device.IOStatus == "nospace" {
+						state.StorageFault = "no-space"
+						break
+					}
+				}
+			}
 		}
 		if state.State != "running" && state.State != "paused" {
 			return nil

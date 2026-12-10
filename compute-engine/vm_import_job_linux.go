@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/network-engine"
 )
 
@@ -82,6 +84,14 @@ func PreviewVMImportExport(ctx context.Context, source VMImportExport) (DiskImpo
 	return previewOVFExport(ctx, diskImportOrigin{Path: filepath.Join(VMExportDirectory, source.ID+".ova"), Format: "ova", Export: source})
 }
 
+func VMMountedDiskImportReady() bool {
+	if !VMImportReady() || !mountedVMDataReady() {
+		return false
+	}
+	unit, err := os.ReadFile("/etc/systemd/system/" + importJobUnit + ".service")
+	return err == nil && strings.Contains(string(unit), "\nReadWritePaths=/etc/bbhyper/vms /var/lib/private -/mnt/bbhyper-backup-volumes\n")
+}
+
 func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImportStatus, error) {
 	if !spec.Valid(id) {
 		return VMImportStatus{}, ErrImportFormat
@@ -121,7 +131,7 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 		}
 		err = readPrivateJobRecord(importJobs, id+".result", &status)
 		if err == nil {
-			if !status.Valid(id, spec.Source) || (status.State != "completed" && status.State != "failed") {
+			if !status.ValidFor(id, spec) || (status.State != "completed" && status.State != "failed") {
 				return ErrImportConflict
 			}
 			if spec.Source.Export.HostID != "" {
@@ -136,6 +146,9 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 		}
 		if !VMImportReady() {
 			return ErrImportUnavailable
+		}
+		if spec.SystemDiskStorageID != "" && !VMMountedDiskImportReady() {
+			return ErrMountedSystemDisk
 		}
 		if export := spec.Source.Export; export.HostID != "" {
 			offset, err := archiveOffset(id, export.Artifact.Bytes)
@@ -172,7 +185,7 @@ func RunVMImportJob(ctx context.Context, id string) error {
 	}
 	var status VMImportStatus
 	if err := readPrivateJobRecord(importJobs, id+".result", &status); err == nil {
-		if !status.Valid(id, spec.Source) || (status.State != "completed" && status.State != "failed") {
+		if !status.ValidFor(id, spec) || (status.State != "completed" && status.State != "failed") {
 			return ErrImportConflict
 		}
 		return nil
@@ -198,7 +211,11 @@ func RunVMImportJob(ctx context.Context, id string) error {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	} else {
-		status = VMImportStatus{State: "completed", VMID: guest.ID, VirtualBytes: guest.ImportedDisk.VirtualBytes}
+		status = VMImportStatus{State: "completed", VMID: guest.ID, VirtualBytes: guest.ImportedDisk.VirtualBytes,
+			SystemDiskStorageID: guest.SystemDiskStorageID}
+	}
+	if !status.ValidFor(id, spec) {
+		return ErrImportConflict
 	}
 	return writePrivateJobRecord(importJobs, id+".result", status)
 }
@@ -229,6 +246,8 @@ func VMImportErrorCode(err error) string {
 		return "vm_nic_model_unavailable"
 	case errors.Is(err, ErrImportUnavailable), errors.Is(err, ErrRecoveryDiskInventoryUnavailable):
 		return "vm_import_unavailable"
+	case errors.Is(err, ErrMountedSystemDisk), errors.Is(err, backup.ErrLocalBackupStorage):
+		return "vm_import_datastore_unavailable"
 	case errors.Is(err, ErrImportChanged):
 		return "vm_import_changed"
 	case errors.Is(err, ErrImportSource), errors.Is(err, ErrRecoverySourceMissing):
@@ -258,12 +277,16 @@ func trustedImportDir(path string) bool {
 }
 
 func readPrivateJobRecord(dir, name string, value any) error {
+	return readPrivateJobRecordLimit(dir, name, value, 16*1024)
+}
+
+func readPrivateJobRecordLimit(dir, name string, value any, limit int64) error {
 	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 16*1024 || info.Mode().Perm()&0077 != 0 {
+	if !info.Mode().IsRegular() || info.Size() > limit || info.Mode().Perm()&0077 != 0 {
 		return ErrImportConflict
 	}
 	data, err := os.ReadFile(path)

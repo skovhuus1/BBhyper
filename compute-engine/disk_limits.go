@@ -64,7 +64,7 @@ func SetSystemDiskLimits(ctx context.Context, d Definition, limits DiskLimits) e
 	case "stopped", "failed":
 		return nil
 	case "running", "paused":
-		disk := systemDiskLocation{file: SystemDiskPath(d.ID), volume: d.ZFSVolume.VolumeGUID}
+		disk := d.systemDiskLocation(SystemDiskPath(d.ID))
 		return setLiveDiskLimits(ctx, SocketPath(d.ID), disk, limits, false)
 	default:
 		return ErrDiskLimitsTransition

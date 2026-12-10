@@ -62,88 +62,100 @@ type Detail struct {
 }
 
 type Service struct {
-	restoreBackup      func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
-	restoreBackupDisk  func(context.Context, string, string, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
-	prepareBackupFiles func(context.Context, string, string, string, backup.VerificationRequest) (backup.FilePreparationStatus, error)
-	checkBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
-	copyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
-	createBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
-	filesystemSnapshot func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
-	snapshotRestore    func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
-	snapshotCatalog    func(context.Context, string, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
-	verifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
-	retainBackups      func(context.Context, string, string, string, backup.RetentionRequest) (backup.RetentionStatus, error)
-	copyPeerISO        PeerISOCopy
-	deleteISO          DeleteISOOperation
-	db                 *pgxpool.Pool
-	vault              *secrets.Vault
-	createVM           func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
-	importVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
-	exportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
-	moveVMStorage      func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
-	downloadISO        func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
-	finishInstallation func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
-	cleanupISO         func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
-	verifyUbuntu       func(context.Context, string, string, string) (agent.UbuntuResult, error)
-	applyPortGroup     func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
-	applyGuestUplink   func(context.Context, string, string, string, network.UplinkPlan) (network.UplinkPlan, error)
-	applyVXLAN         func(context.Context, string, string, string, network.VXLANPlan) error
-	inspectVXLAN       func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
-	powerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
-	editVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
-	resizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
-	setVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
-	changeZFSDataset   func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
-	changeMultipath    func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
-	scrubZFS           func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
-	createZFSPool      func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
-	deleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
-	containerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
-	downloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
-	deliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
-	planUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
-	controlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
-	controlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
-	quorumMembership   func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
-	quorumProvision    func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	restoreBackup        func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	restoreBackupDisk    func(context.Context, string, string, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
+	prepareBackupFiles   func(context.Context, string, string, string, backup.VerificationRequest) (backup.FilePreparationStatus, error)
+	checkBackup          func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
+	checkReplicaRestore  func(context.Context, string, string, string, backup.ReplicaRestoreCheckRequest) (backup.ReplicaRestoreCheckStatus, error)
+	checkReplicaNetwork  func(context.Context, string, string, string, backup.ReplicaNetworkExerciseRequest) (backup.ReplicaNetworkExerciseStatus, error)
+	exerciseParticipant  exerciseParticipantDial
+	copyBackup           func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
+	createBackup         func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
+	filesystemSnapshot   func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
+	snapshotRestore      func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
+	snapshotCatalog      func(context.Context, string, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
+	verifyBackup         func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	retainBackups        func(context.Context, string, string, string, backup.RetentionRequest) (backup.RetentionStatus, error)
+	copyPeerISO          PeerISOCopy
+	deleteISO            DeleteISOOperation
+	db                   *pgxpool.Pool
+	vault                *secrets.Vault
+	createVM             func(context.Context, string, string, string, agent.VMRequest) (agent.VMResult, error)
+	importVM             func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	exportVM             func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	moveVMStorage        func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
+	replicateLocalDisk   func(context.Context, string, string, string, compute.LocalReplicationSpec) (compute.LocalReplicationStatus, error)
+	copyReplicaPoint     func(context.Context, string, string, string, string, agent.ReplicaPeerCopy) (agent.ReplicaPeerReceipt, error)
+	downloadISO          func(context.Context, string, string, string, media.Request, func(media.Progress) error) (media.Result, error)
+	finishInstallation   func(context.Context, string, string, string, agent.FinishInstallationInput) (agent.VMResult, error)
+	cleanupISO           func(context.Context, pgx.Tx, string, string, string, media.CacheReference) (media.CacheDisposition, error)
+	verifyUbuntu         func(context.Context, string, string, string) (agent.UbuntuResult, error)
+	applyPortGroup       func(context.Context, string, string, string, agent.PortGroupPlan) (agent.PortGroupPlan, error)
+	applyGuestUplink     func(context.Context, string, string, string, network.UplinkPlan) (network.UplinkPlan, error)
+	applyVXLAN           func(context.Context, string, string, string, network.VXLANPlan) error
+	inspectVXLAN         func(context.Context, string, string, string, uint16) (network.VXLANObservation, error)
+	powerVM              func(context.Context, string, string, string, agent.PowerInput, func(agent.ShutdownProgress)) (agent.VMResult, error)
+	editVM               func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	resizeVMDisk         func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
+	setVMDiskLimits      func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
+	changeZFSDataset     func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	changeMultipath      func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
+	scrubZFS             func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
+	createZFSPool        func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
+	changeLocalDatastore func(context.Context, string, string, string, storage.LocalDatastoreChange) (agent.LocalDatastoreResult, error)
+	deleteVM             func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	containerJob         func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	downloadUpdate       func(context.Context, string, string) (*update.StagedUpdate, error)
+	deliverUpdate        func(context.Context, string, string, string, string) (update.StagedUpdate, error)
+	planUpdate           func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	controlBootUpdate    func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
+	controlHostRestart   func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
+	quorumMembership     func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
+	quorumProvision      func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
 }
 
 type NativeWorkerOperations struct {
-	RestoreBackup      func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
-	RestoreBackupDisk  func(context.Context, string, string, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
-	PrepareBackupFiles func(context.Context, string, string, string, backup.VerificationRequest) (backup.FilePreparationStatus, error)
-	CheckBackup        func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
-	CopyBackup         func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
-	CreateBackup       func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
-	FilesystemSnapshot func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
-	SnapshotRestore    func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
-	SnapshotCatalog    func(context.Context, string, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
-	VerifyBackup       func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
-	RetainBackups      func(context.Context, string, string, string, backup.RetentionRequest) (backup.RetentionStatus, error)
-	ImportVM           func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
-	ExportVM           func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
-	MoveVMStorage      func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
-	CopyPeerISO        PeerISOCopy
-	DeleteISO          DeleteISOOperation
-	ApplyGuestUplink   func(context.Context, string, string, string, network.UplinkPlan) (network.UplinkPlan, error)
-	VXLAN              VXLANWorkerOperations
-	PowerVM            func(context.Context, string, string, string, agent.PowerInput) (agent.VMResult, error)
-	EditVM             func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
-	ResizeVMDisk       func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
-	SetVMDiskLimits    func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
-	ChangeZFSDataset   func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
-	ChangeMultipath    func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
-	ScrubZFS           func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
-	CreateZFSPool      func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
-	DeleteVM           func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
-	ContainerJob       func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
-	DownloadUpdate     func(context.Context, string, string) (*update.StagedUpdate, error)
-	DeliverUpdate      func(context.Context, string, string, string, string) (update.StagedUpdate, error)
-	PlanUpdate         func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
-	ControlBootUpdate  func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
-	ControlHostRestart func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
-	QuorumMembership   func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
-	QuorumProvision    func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
+	RestoreBackup          func(context.Context, string, string, string, backup.RestoreRequest) (backup.RestoreStatus, error)
+	RestoreBackupDisk      func(context.Context, string, string, string, backup.DiskRestoreRequest) (backup.DiskRestoreStatus, error)
+	PrepareBackupFiles     func(context.Context, string, string, string, backup.VerificationRequest) (backup.FilePreparationStatus, error)
+	CheckBackup            func(context.Context, string, string, string, backup.RestoreCheckRequest) (backup.RestoreCheckStatus, error)
+	CheckReplicaRestore    func(context.Context, string, string, string, backup.ReplicaRestoreCheckRequest) (backup.ReplicaRestoreCheckStatus, error)
+	CheckReplicaNetwork    func(context.Context, string, string, string, backup.ReplicaNetworkExerciseRequest) (backup.ReplicaNetworkExerciseStatus, error)
+	OpenReplicaParticipant exerciseParticipantDial
+	CopyBackup             func(context.Context, string, string, string, backup.CopyRequest) (backup.CopyStatus, error)
+	CreateBackup           func(context.Context, string, string, string, backup.CreationRequest) (backup.CreationStatus, error)
+	FilesystemSnapshot     func(context.Context, string, string, string, compute.FilesystemSnapshotRequest) (compute.FilesystemSnapshotStatus, error)
+	SnapshotRestore        func(context.Context, string, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)
+	SnapshotCatalog        func(context.Context, string, string, compute.FilesystemSnapshotCatalogQuery) (compute.FilesystemSnapshotCatalog, error)
+	VerifyBackup           func(context.Context, string, string, string, backup.VerificationRequest) (backup.VerificationStatus, error)
+	RetainBackups          func(context.Context, string, string, string, backup.RetentionRequest) (backup.RetentionStatus, error)
+	ImportVM               func(context.Context, string, string, string, compute.VMImportSpec) (compute.VMImportStatus, error)
+	ExportVM               func(context.Context, string, string, string, compute.VMExportSpec) (compute.VMExportStatus, error)
+	MoveVMStorage          func(context.Context, string, string, string, compute.StorageMoveSpec) (compute.StorageMoveStatus, error)
+	ReplicateLocalDisk     func(context.Context, string, string, string, compute.LocalReplicationSpec) (compute.LocalReplicationStatus, error)
+	CopyReplicaPoint       func(context.Context, string, string, string, string, agent.ReplicaPeerCopy) (agent.ReplicaPeerReceipt, error)
+	CopyPeerISO            PeerISOCopy
+	DeleteISO              DeleteISOOperation
+	ApplyGuestUplink       func(context.Context, string, string, string, network.UplinkPlan) (network.UplinkPlan, error)
+	VXLAN                  VXLANWorkerOperations
+	PowerVM                func(context.Context, string, string, string, agent.PowerInput, func(agent.ShutdownProgress)) (agent.VMResult, error)
+	EditVM                 func(context.Context, string, string, string, agent.VMEditInput) (agent.VMEditResult, error)
+	ResizeVMDisk           func(context.Context, string, string, string, agent.DiskResizeInput) (agent.DiskResizeResult, error)
+	SetVMDiskLimits        func(context.Context, string, string, string, agent.DiskLimitsInput) (agent.DiskLimitsResult, error)
+	ChangeZFSDataset       func(context.Context, string, string, string, storage.ZFSChange) (storage.ZFSChangeResult, error)
+	ChangeMultipath        func(context.Context, string, string, string, storage.MultipathPathChange) (storage.MultipathPathResult, error)
+	ScrubZFS               func(context.Context, string, string, string, string) (agent.ZFSScrubRun, error)
+	CreateZFSPool          func(context.Context, string, string, string, storage.ZFSPoolCreatePlan) (storage.ZFSPoolCreated, error)
+	ChangeLocalDatastore   func(context.Context, string, string, string, storage.LocalDatastoreChange) (agent.LocalDatastoreResult, error)
+	DeleteVM               func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error)
+	ContainerJob           func(context.Context, string, string, string, container.JobInput) (container.JobStatus, error)
+	DownloadUpdate         func(context.Context, string, string) (*update.StagedUpdate, error)
+	DeliverUpdate          func(context.Context, string, string, string, string) (update.StagedUpdate, error)
+	PlanUpdate             func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	ControlBootUpdate      func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
+	ControlHostRestart     func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
+	QuorumMembership       func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
+	QuorumProvision        func(context.Context, string, string, cluster.QuorumProvisionRequest) (cluster.QuorumProvisionResult, error)
 }
 
 func New(db *pgxpool.Pool, vault *secrets.Vault,
@@ -162,6 +174,9 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.restoreBackupDisk = native[0].RestoreBackupDisk
 		s.prepareBackupFiles = native[0].PrepareBackupFiles
 		s.checkBackup = native[0].CheckBackup
+		s.checkReplicaRestore = native[0].CheckReplicaRestore
+		s.checkReplicaNetwork = native[0].CheckReplicaNetwork
+		s.exerciseParticipant = native[0].OpenReplicaParticipant
 		s.copyBackup = native[0].CopyBackup
 		s.createBackup = native[0].CreateBackup
 		s.filesystemSnapshot = native[0].FilesystemSnapshot
@@ -172,6 +187,8 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.importVM = native[0].ImportVM
 		s.exportVM = native[0].ExportVM
 		s.moveVMStorage = native[0].MoveVMStorage
+		s.replicateLocalDisk = native[0].ReplicateLocalDisk
+		s.copyReplicaPoint = native[0].CopyReplicaPoint
 		s.applyGuestUplink = native[0].ApplyGuestUplink
 		s.applyVXLAN, s.inspectVXLAN = native[0].VXLAN.Apply, native[0].VXLAN.Inspect
 		s.powerVM = native[0].PowerVM
@@ -182,6 +199,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.changeMultipath = native[0].ChangeMultipath
 		s.scrubZFS = native[0].ScrubZFS
 		s.createZFSPool = native[0].CreateZFSPool
+		s.changeLocalDatastore = native[0].ChangeLocalDatastore
 		s.deleteVM = native[0].DeleteVM
 		s.containerJob = native[0].ContainerJob
 		s.downloadUpdate = native[0].DownloadUpdate
@@ -246,6 +264,9 @@ func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id stri
 		if err := requireVMPlacement(ctx, tx, hostID, request); err != nil {
 			return err
 		}
+		if err := requireISOStore(ctx, tx, hostID, request.ISOStorageID); err != nil {
+			return err
+		}
 		return CheckExternalISOVisible(ctx, tx, actor.OrganizationID, hostID, request.ExternalISO)
 	})
 	return job, err
@@ -281,6 +302,18 @@ func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request age
 	if request.MemoryBalloonMinimumMiB != 0 {
 		if err := requireVMMemoryBalloon(ctx, tx, host); err != nil {
 			return err
+		}
+	}
+	if request.SystemDiskStorageID != "" {
+		var offered bool
+		err := tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @>
+			jsonb_build_object('vmCreate', true, 'vmMountedSystemDisk', true, 'vmDataStores', jsonb_build_array(jsonb_build_object('id', $2::text)))
+			FROM host_connections WHERE id=$1`, host, request.SystemDiskStorageID).Scan(&offered)
+		if err != nil {
+			return err
+		}
+		if !offered {
+			return agent.VMError{Code: "vm_system_datastore_unavailable"}
 		}
 	}
 	if request.ZFSPoolGUID == "" || request.StoragePlacement != nil {

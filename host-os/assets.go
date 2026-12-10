@@ -15,10 +15,14 @@ import "embed"
 //go:embed rootfs/etc/systemd/system/bbhyper-backup-file-prepare@.service rootfs/etc/systemd/system/bbhyper-backup-file-expiry.service rootfs/etc/systemd/system/bbhyper-backup-file-expiry.timer
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-disk.socket rootfs/etc/systemd/system/bbhyper-vm-disk@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
+//go:embed rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
+//go:embed rootfs/etc/systemd/system/bbhyper-replica-restore-check@.service
+//go:embed rootfs/etc/systemd/system/bbhyper-replica-exercise@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-guest-filesystem@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-snapshot-restore@.service
 //go:embed rootfs/etc/systemd/system/bbh-backup-node.service
 //go:embed rootfs/etc/tmpfiles.d/bbhyper-recovery-downloads.conf
+//go:embed rootfs/etc/systemd/system/bbh-local-datastore-check@.service rootfs/usr/lib/systemd/system-generators/bbh-local-datastores
 var VMTransfer embed.FS
 
 // QuorumService lets an updated host install the same unit as a fresh ISO.

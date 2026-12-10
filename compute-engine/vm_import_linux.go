@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"virtualization-platform/network-engine"
@@ -92,11 +93,7 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		return Definition{}, err
 	}
 	request := fmt.Sprintf("%x", sha256.Sum256(encoded))
-	return provisionVMWithDisk(ctx, vm, request, definitions, state, groups, func(stage string) (DiskConversion, error) {
-		if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
-			return DiskConversion{}, err
-		}
-		target := filepath.Join(stage, "disk.qcow2")
+	return provisionImportedVM(ctx, vm, request, definitions, state, groups, func(target string) (DiskConversion, error) {
 		switch source.Format {
 		case "xva":
 			return convertXVA(ctx, source, target)
@@ -105,6 +102,25 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		default:
 			return convertDisk(ctx, source, target)
 		}
+	})
+}
+
+func provisionImportedVM(ctx context.Context, vm Definition, request, definitions, state, groups string, convert func(string) (DiskConversion, error)) (Definition, error) {
+	if vm.SystemDiskStorageID == "" {
+		return provisionVMWithDisk(ctx, vm, request, definitions, state, groups, func(stage string) (DiskConversion, error) {
+			if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+				return DiskConversion{}, err
+			}
+			return convert(filepath.Join(stage, "disk.qcow2"))
+		})
+	}
+	return provisionVMState(ctx, vm, request, definitions, state, groups, "", func(stage string) (Definition, error) {
+		return stageVMState(stage, func() (Definition, error) {
+			if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+				return Definition{}, err
+			}
+			return stageMountedImport(ctx, vm, request, stage, convert)
+		})
 	})
 }
 
@@ -159,6 +175,11 @@ func provisionVMState(ctx context.Context, vm Definition, request, definitions, 
 				}
 				if staged.ZFSVolume.Valid() {
 					err = errors.Join(err, discardRestoreVolume(ctx, staged))
+				}
+				if staged.SystemDiskStorageID != "" && staged.ImportedDisk.Request == request {
+					cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+					err = errors.Join(err, RemoveMountedSystemDisk(cleanup, staged))
+					cancel()
 				}
 				if staged.HasMountedDataDisks() {
 					err = errors.Join(err, discardUnpublishedMountedData(ctx, staged, request))
@@ -220,7 +241,7 @@ func provisionVMState(ctx context.Context, vm Definition, request, definitions, 
 
 func existingVMProvision(ctx context.Context, definitions, state, id, request, pool string) (Definition, error) {
 	if pool == "" {
-		return existingDiskImport(definitions, state, id, request)
+		return existingDiskImport(ctx, definitions, state, id, request)
 	}
 	retired, err := DefinitionRetired(definitions, id)
 	if err != nil {
@@ -243,7 +264,7 @@ func existingVMProvision(ctx context.Context, definitions, state, id, request, p
 	return existing, SyncDefinitions(definitions)
 }
 
-func existingDiskImport(definitions, state, id, request string) (Definition, error) {
+func existingDiskImport(ctx context.Context, definitions, state, id, request string) (Definition, error) {
 	retired, err := DefinitionRetired(definitions, id)
 	if err != nil {
 		return Definition{}, err
@@ -261,14 +282,14 @@ func existingDiskImport(definitions, state, id, request string) (Definition, err
 	if existing.ImportedDisk.Request != request {
 		return Definition{}, ErrImportConflict
 	}
-	layout, err := InspectVMState(state, id)
+	layout, err := InspectVMDisks(ctx, state, existing)
 	if err != nil {
 		return Definition{}, err
 	}
-	if !layout.Disk {
-		return Definition{}, errors.New("the imported system disk is missing")
+	if !layout.Disk || !layout.Directory {
+		return Definition{}, errors.New("the imported system disk or import state is missing")
 	}
-	if err := validateImportedDisk(filepath.Join(state, "private", "bbhyper-guest-"+id), existing); err != nil {
+	if err := validateImportedDisk(layout.directoryPath, existing); err != nil {
 		return Definition{}, err
 	}
 	return existing, SyncDefinitions(definitions)
@@ -305,8 +326,7 @@ func stageVMState(stage string, build func() (Definition, error)) (_ Definition,
 }
 
 func recordImportedDisk(vm Definition, request, stage string, disk DiskConversion) (Definition, error) {
-	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes, PackageFormat: disk.PackageFormat}
-	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
+	vm = withImportedDisk(vm, request, disk)
 	if err := vm.Validate(); err != nil {
 		return Definition{}, err
 	}
@@ -322,6 +342,12 @@ func recordImportedDisk(vm Definition, request, stage string, disk DiskConversio
 		return Definition{}, err
 	}
 	return vm, SyncDefinitions(stage)
+}
+
+func withImportedDisk(vm Definition, request string, disk DiskConversion) Definition {
+	vm.ImportedDisk = ImportedDisk{Request: request, SourceFormat: disk.SourceFormat, VirtualBytes: disk.VirtualBytes, PackageFormat: disk.PackageFormat}
+	vm.DiskGiB = vm.ImportedDisk.sizeGiB()
+	return vm
 }
 
 func requirePrivateVMStateRoot(path string) error {

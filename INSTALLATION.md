@@ -331,6 +331,24 @@ Både installationsværktøjet og agenten i den nye pakke skal understøtte kvit
 
 Værtsagenten aflæser diskene hvert andet minut. Oversigten viser Linux-software-RAID for de diske, hvor systemet rapporterer medlemskab. Til hardware-RAID viser den de enkelte drev, som `smartctl` kan finde via controlleren. Understøttelse af skjulte drev og fysiske slots afhænger af controller, driver og kabinet. Ved manglende kontakt vises det senest modtagne inventar med aktuel SMART-status som ukendt. [Linux RAID](https://www.kernel.org/doc/html/latest/admin-guide/md.html) [smartmontools](https://github.com/smartmontools/smartmontools/blob/main/src/smartctl.8.in)
 
+Vælg en disk for at se tilknyttede VM-diske og lagre. Med tilladelsen `metrics.read` vises også IOPS, overførselshastighed, gennemsnitlig svartid og diskens aktive tid. En disk bag en hardwarecontroller har kun målinger, hvis Linux eksponerer de nødvendige tællere. Ved genstart eller skift af enhed starter måleserien med en ny baseline. Diskens aktive tid vises for én blok­enhed ad gangen, mens CPU’ens I/O-ventetid fortsat vises i værtens overblik.
+
+Med `storage.local.manage` kan du vælge **Opret lokalt lager** på en verificeret tom disk. Angiv og bekræft lagernavnet. Værten formaterer disken som ext4 og monterer den under `/mnt/bbhyper-backup-volumes`. BBHyper verificerer filsystemets UUID før automatisk montering ved opstart. Vælg lageret som destination, når du tilføjer en VM-datadisk. **Afmontér lager** kræver et tomt lager. Afmontering bevarer det oprettede filsystem og dets UUID.
+
+Vælg **Tilslut eksisterende lager** for at montere en afmonteret lokal ext4- eller XFS-disk eller -partition med dens nuværende indhold. Knappen vises under den fysiske disk. Kontrollér enheden og UUID'et, vælg et lagernavn og bekræft det. BBHyper kontrollerer enhedens identitet og afviser filsystemer med dublerede UUID'er eller en enhed, der er kommet i brug. Eksisterende VM-imagefiler kan identificeres og importeres gennem VM-importen.
+
+Åbn **Lager** for at se registrerede lokale datastores, deres filsystem, kapacitet, ledige plads til filer og de bagvedliggende diske, som værten kan identificere. Vælg **Ydeevne** ud for lageret med tilladelsen `metrics.read`. Grafen bruger Linux-tællere for den monterede blok-enhed og viser IOPS, overførselshastighed, gennemsnitlig svartid, aktiv tid og kødybde. Du kan vælge periode og eksportere målingerne til CSV. Manglende tællere giver huller i historikken. Ved genmontering, genstart eller skift af enhed begynder en ny måleserie.
+
+**Ydeevne** på en ZFS-pulje viser OpenZFS' IOPS, overførselshastighed og gennemsnitlige svartid for læsning og skrivning. Agenten måler i intervaller på 30 sekunder. Køkurven viser antallet af ventende og aktive I/O-forespørgsler ved slutningen af hvert interval. Svartid vises, når OpenZFS har registreret I/O i den pågældende retning.
+
+Vælg lagernavnet under **Lager** for at se de registrerede VM-diske på det valgte lager. Listen viser VM, logisk diskstørrelse, observeret pladsforbrug, format, status og de bagvedliggende diske, som værten kan identificere. Vælg en disk for at åbne dens række under **VM → Lager** og se de handlinger, værten og dine rettigheder tillader.
+
+**Lokalt værtslager** viser kapacitet, forbrug og fri plads på filsystemet til VM’ernes system- og datadiskfiler. Under lagernavnet vises den samlede virtuelle tildeling, VM-diskenes observerede allokering og pladsen til nye diske. **Tildeling af lagerkapacitet** deler de registrerede VM-diskes logiske størrelse med det valgte lagers kapacitet. Over 100 procent vises som **Overprovisioneret**. OpenZFS bruger roddatasættets kapacitetsbudget efter redundans og eventuel kvote. Manglende kapacitets- eller diskmålinger fremgår af oversigten.
+
+Under diskformatet viser **VM → Lager** og det valgte lagers diskliste antallet af interne QCOW2-snapshots eller ZFS-snapshots. For ZFS vises også, hvor mange snapshots der har afhængige kloner eller slettebeskyttelse, samt volumenets bogmærker. Når værten ikke kan bekræfte diskens metadata, vises **Snapshotstatus ukendt**. Interne QCOW2-snapshots kræver, at VM’en stoppes før lagerflytning. De blokerer udvidelse og sletning af den enkelte datadisk. Gendannelsespunkter fra snapshotplaner findes fortsat under **VM → Snapshots**. [QCOW2-format](https://www.qemu.org/docs/master/interop/qcow2.html)
+
+I **Opret virtuel maskine** kan du vælge et monteret lokalt lager under **Systemdisk**. BBHyper opretter QCOW2-filen på det valgte lager og viser lagerets navn og observerede fysiske diske under **VM → Lager**. Værten skal kunne genfinde den samme disk ved opstart. Vælg **Gendan til ny VM** for en backup af en VM med systemdisk på monteret lager.
+
 ## Første VM gennem webpanelet
 Vælg **Opret VM** i driftsoversigten. Guiden samler navn og vært, installationsmedie, CPU og RAM, lager og netværk. **Opsummering** følger dine valg, også når du går tilbage til et tidligere trin. Under **Gennemgang** kan du sende oprettelsen. Har du valgt et medie, der skal hentes, kan du følge opgaven i **Seneste opgaver**. Vælg værten i inventartræet for at se dens egne ressourcer og målinger.
 
@@ -422,6 +440,10 @@ Det lokale bibliotek på `/var/lib/bbhyper/content/iso` er registreret automatis
 Oprettelse og opstart validerer den valgte filrevision. Hvis filen er udskiftet, skal du vælge den nye revision. Et eksternt medie forbindes direkte og skrivebeskyttet fra værtens lager. Frakobling og sletning af VM’en bevarer kildefilen. Med tilladelsen `vms.create` kan API-klienter bruge `POST /api/v1/hosts/{host}/iso-library` og sende den returnerede ISO-reference som `externalISO` ved VM-oprettelsen. [QEMUs filbeskrivelser](https://www.qemu.org/docs/master/system/invocation.html)
 
 ### Administrér ISO-biblioteket
+
+Vælg **Placering af ISO** i **Installationsmedier** eller VM-guiden for at gemme et nyt medie på et monteret lokalt lager. Listen viser lagerets navn, den fysiske disk, når værten kan identificere den, og ledig plads. Valget bruges ved upload, katalogdownload, overførsel fra en anden vært og download via URL. Permanente medier vises under det valgte lager i ISO-biblioteket. VM-indstillingerne viser lageret ved det tilsluttede installationsmedie. Hvis lageret bliver utilgængeligt, stopper hentning eller tilslutning med en fejl. Midlertidige filer ryddes op på det lager, hvor de blev oprettet.
+
+Afslut eller annullér ISO-overførsler, og fjern eller flyt ISO-filerne, før du frakobler lageret. Et lager, der kun indeholder afsluttede overførselskvitteringer, kan frakobles. Kvitteringerne ligger på disken og bevares ved genimport.
 
 Åbn **Installationsmedier → ISO-bibliotek**. Vælg datacenter, klynge, vært og lager. Du kan markere op til 30 ISO-filer ad gangen, fortsætte markeringen på tværs af mapper og kopiere de absolutte filstier. Den manuelle sti kontrolleres på den valgte vært, inden den føjes til markeringen.
 
@@ -571,9 +593,9 @@ Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne kon
 
 ## Tilslut QEMU Guest Agent
 
-Vælg **Tilslut QEMU Guest Agent** ved oprettelse eller under **Indstillinger → Redigér VM** på en stoppet VM. Den virtuelle kanal bliver tilgængelig ved næste start. Installér og aktivér QEMU Guest Agent i gæstens operativsystem. På Debian kan du installere pakken `qemu-guest-agent` og kontrollere tjenesten med `systemctl status qemu-guest-agent`.
+**Tilslut QEMU Guest Agent** er markeret som standard i VM-guiden, når værten understøtter kanalen. Du kan også vælge den under **Indstillinger → Rediger virtuel maskine** på en stoppet VM. Den virtuelle kanal bliver tilgængelig ved næste start. Installér QEMU Guest Agent i gæstens operativsystem. På Debian og Ubuntu installerer du pakken `qemu-guest-agent` og kan kontrollere tjenesten med `systemctl status qemu-guest-agent`.
 
-Under **Overblik** viser BBHyper, om gæsteagenten svarer. **Netværk** viser de IPv4- og IPv6-adresser, gæsteagenten rapporterer. Kontrollens svar kommer via en privat virtio-seriel sokkel på værten, også på en VM uden gæstenet. Adresserne opdateres, mens fanen er åben. Hvis gæsten svarer på statustjekket, men adresselisten er utilgængelig, vises begge resultater særskilt. [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-ga-ref.html)
+BBHyper registrerer den aktive gæsteagent via en privat virtio-seriel sokkel, også på en VM uden gæstenet. **Overblik**, **Netværk** og **Indstillinger** viser agentens status og den rapporterede version. **Netværk** viser IPv4- og IPv6-adresser ved det tilhørende virtuelle netkort. Hvor gæsteagenten endnu ikke rapporterer netkortet, kan adressen vises som **Observeret på værten**. Værten bruger netkortets MAC-adresse og nylige adresseobservationer fra netkortet eller den tilknyttede delte LAN-forbindelse. Der kan gå noget tid, før en stille VM sender trafik, som værten kan bruge til at vise adressen. [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-ga-ref.html)
 
 ## Se forbrugshistorik
 
@@ -598,6 +620,8 @@ Ved rotation opretter du et nyt token, opdaterer Prometheus og kontrollerer mål
 Vælg en VM i inventaret som superadministrator eller infrastrukturoperatør. Panelet viser handlingerne for den senest observerede tilstand. Værtsagenten kontrollerer tilstanden igen, før den udfører handlingen. Start bruger VM’ens egen systemd-tjeneste. Pause stopper de virtuelle CPU’er i hukommelsen, og **Fortsæt VM** genoptager dem.
 
 **Luk gæsten ned** beder QEMU Guest Agent om at lukke operativsystemet ned, når agenten svarer og understøtter kommandoen. Ellers bruger BBHyper ACPI. Opgaven afsluttes først, når værten observerer, at VM’en er stoppet. **Genstart (hård)** bruger QMP’s resetfunktion, og **Gennemtving stop** stopper VM-processen via systemd. Panelet kræver bekræftelse for begge handlinger. [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-ga-ref.html) [QEMU Machine Protocol](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)
+
+Nedlukningsopgaven viser 5 %, når BBHyper kontakter værten, og 10 %, når værten har registreret anmodningen. Når nedlukningen er sendt til gæsten, viser opgaven 15 % og afventer, at VM’en slukker. Den viser 100 %, når værten har bekræftet stoppet.
 
 Det versionerede API tager imod `POST /api/v1/vms/{vm}/start`, `/shutdown`, `/pause`, `/resume`, `/reboot` og `/force-stop`. Brug samme VM-UUID for hver sti. Send et nyt UUID i JSON-feltet `id`, og send `"confirmed": true` ved hård genstart eller tvunget stop. Ved flere mulige værter kan du angive værten via `POST /api/v1/hosts/{host}/vms/{vm}/power` med `id` og `action`. Mutationer kræver login, samme origin og sessionens CSRF-token. Ved HTTP 202 peger `Location` på opgaven.
 
@@ -723,6 +747,8 @@ Gem VM-id’et. Ved en afbrudt import skal du gentage samme kommando med samme i
 
 ### Importér en virtuel disk fra VM-guiden
 
+Vælg **Lager til den importerede disk** for at konvertere systemdisken direkte på et monteret lager. Du kan vælge lager for både enkeltstående diskfiler, VM-eksporter og diske fra gendannelsesoversigten. Importopgaven bekræfter den faktiske placering. Hvis mållageret forsvinder, stopper importen med en fejl. Kilden bevares.
+
 Placér en selvstændig RAW-, QCOW2-, VHD-, VHDX- eller VMDK-eksport i `/var/lib/bbhyper/content/disk-import` som en root-ejet fil, eksempelvis med filtilstand `0600`. Destinationsværten skal have `qemu-utils`, `bubblewrap` og BBHypers importtjeneste.
 
 1. Åbn **Opret VM** på destinationsværten. Vælg **Systemdisk → Importér eksisterende disk**.
@@ -784,11 +810,35 @@ Med tilladelsen `vms.disk.resize` kan API-klienter kalde `POST /api/v1/hosts/{ho
 
 ### Tilføj en lokal datadisk
 
-Åbn **VM → Lager → Datadiske** med tilladelserne `vms.edit` og `vms.disk.resize`. En lokalt ejet VM kan have op til otte ekstra QCOW2-diske. Angiv kapaciteten i GiB og vælg **Tilføj datadisk**. En stoppet VM tilslutter disken ved næste start. Vælg **Klargør live-tilslutning**, mens VM’en er stoppet, hvis den skal kunne tage imod sin første datadisk under drift. Start derefter VM’en. Under drift viser panelet **Tilsluttet**, når værten har bekræftet disken i QEMU. Klargør partitioner og filsystem inde i gæsten, når det er nødvendigt.
+Åbn **VM → Lager → Virtuelle diske** med tilladelserne `vms.edit` og `vms.disk.resize`. En lokalt ejet VM kan have op til otte ekstra QCOW2-diske. Angiv kapaciteten i GiB og vælg **Tilføj datadisk**. En stoppet VM tilslutter disken ved næste start. Vælg **Klargør live-tilslutning**, mens VM’en er stoppet, hvis den skal kunne tage imod sin første datadisk under drift. Start derefter VM’en. Under drift viser panelet **Tilsluttet**, når værten har bekræftet disken i QEMU. Klargør partitioner og filsystem inde i gæsten, når det er nødvendigt.
+
+Under **VM → Lager → Virtuelle diske** vises systemdisken sammen med eventuelle datadiske. Tabellen viser lageret, det monterede blokdevice og de bagvedliggende diske, hvor Linux kan identificere dem. ZFS-rækken viser de observerede lagermedlemmer for puljen. En controller kan skjule sine fysiske medlemmer, så et ukendt resultat må ikke bruges til at afgøre, om en disk kan fjernes. I **Fysiske diske** kan du åbne tilknyttede VM’er og se deres diske.
+
+Hvis værten har et kompatibelt monteret lager under `/mnt/bbhyper-backup-volumes`, kan du vælge det og se den ledige plads, når du tilføjer en datadisk. Værten kontrollerer lageridentiteten igen, før den publicerer diskfilen. Efter at VM’en er knyttet til disken, afvises et nyt forsøg, hvis disken er forsvundet eller lageret er udskiftet. En VM sat på pause af QEMU på grund af pladsmangel vises med **Disk fuld**.
 
 En kold VM-backup med en lokal QCOW2-systemdisk inkluderer datadiskene. En kold gendannelse som ny VM genskaber dem med egne disk-id’er. VM’er med lokale datadiske skal blive på den lokale vært. Brug kold backup og gendannelse til at kopiere diskene.
 
-Brug `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, inventarets konfigurationsrevision i `revision` og én af felterne `diskGiB` eller `controller`. Gentag samme opgave-id og værdier, hvis svaret udebliver.
+### Frakobl eller overdrag en datadisk
+
+For at tage en eksisterende datadisk ud af brug skal du stoppe VM’en, åbne **VM → Lager → Virtuelle diske** og vælge **Frakobl** ved disken. Du kan derefter starte VM’en uden datadisken. Disken bruger fortsat plads og tæller med blandt VM’ens otte diskpladser. Vælg **Tilslut igen**, mens VM’en er stoppet. Værten kontrollerer den gemte disk, inden den tilsluttes på samme SCSI-plads ved næste start. En kold backup medtager diskens data og dens tilslutningsstatus.
+
+VM’er med frakoblede datadiske bruger en nyere konfigurationsversion. Tilslut diskene igen før tilbagevenden til en BBHyper-udgave, der blev udgivet før funktionen.
+
+Stop begge VM’er og frakobl disken på kilde-VM’en for at overdrage den på samme vært. På mål-VM’en åbner du **Lager → Virtuelle diske → Tilslut eksisterende disk**. Vælg kilde-VM og disk, og tryk **Overdrag og tilslut**. Det kræver `vms.edit` og `vms.storage.move`. Disken beholder sit id, indhold og interne QCOW2-snapshots på samme skrivbare lager og bruger næste ledige SCSI-plads på mål-VM’en. Hvis en afbrydelse kræver genoptagelse, skal lageret være tilgængeligt, før du vælger **Genoptag diskoverdragelsen** i den samme opgave. Begge VM’er holdes stoppet, mens overdragelsen færdiggøres.
+
+### Udvid en datadisk
+
+Åbn **VM → Lager → Virtuelle diske**, og vælg **Udvid** ved den ønskede datadisk. Angiv den nye samlede størrelse i GiB. Handlingen kræver `vms.disk.resize` og understøtter selvstændige lokale QCOW2-datadiske uden interne snapshots. Udvidelsen kan gennemføres på en stoppet VM eller på en tilsluttet datadisk, mens VM’en kører.
+
+Kontrollér den bekræftede størrelse i **Opgaver**. Ved en afbrydelse kan du vælge **Genoptag diskudvidelse** i den samme opgave. Hvis den kørende VM's monitor bliver utilgængelig, kan du stoppe VM’en og genoptage opgaven med diskfilen som kilde. Udvid partitionen og filsystemet inde i gæsten, når det er nødvendigt.
+
+### Slet en datadisk
+
+Stop VM’en, og vælg **Frakobl** ved disken under **VM → Lager → Virtuelle diske**. Vælg derefter **Slet** på samme række, kontrollér SCSI-plads, størrelse og lager, og indtast VM’ens navn. Sletning fjerner permanent den valgte diskfil. Det kræver `vms.edit` og `vms.delete.disk`. VM’ens slettebeskyttelse og diskens interne snapshots blokerer handlingen.
+
+Hvis sletningen afbrydes, åbner du den samme opgave og vælger **Genoptag sletning af datadisk**. BBHyper holder VM’en stoppet, mens sletningen færdiggøres.
+
+API-klienter bruger `PATCH /api/v1/hosts/{host}/vms/{vm}/data-disks` med et nyt UUID i `id`, inventarets `revision` og én handling. Sletning angives som `removal` med `diskId` og `confirmName`. Oprettelse bruger `diskGiB` og kan angive `storageId` fra værtens `vmDataStores`. Gentag samme opgave-id og værdier ved mistet svar.
 
 ### Find VM-diske til gendannelse
 
@@ -832,9 +882,173 @@ API-klienter med `vms.disk.limits` kan kalde `POST /api/v1/hosts/{host}/vms/{vm}
 
 Vælg en VM i **Inventar**. **Systemdiskens kapacitet** viser den logiske størrelse i gæsten. **Optaget på værten** viser de fysisk allokerede blokke for den lokale QCOW2-fil inklusive metadata. Nye, endnu ikke oprettede diskfiler vises med nul optaget plads. Tynde diske optager plads på værten, efterhånden som gæsten skriver data.
 
+Brug **Lager → Flyt disk** på systemdisken eller den enkelte datadisk for at flytte en administreret QCOW2-disk til et andet monteret lokalt lager. Mållageret viser ledig plads. Mens VM’en kører, kopierer QEMU den aktive disk og samler de sidste ændringer op, inden VM’en kort sættes på pause for at skifte til målet. Opgaven viser fra- og tillager og kan genoptages efter en afbrydelse. Du kan annullere liveflytningen, indtil værtens skift er registreret. For en disk med interne snapshots skal VM’en stoppes. En offlineflytning kopierer hele QCOW2-filen inklusive dens interne snapshots.
+
+Systemdiske kan også flyttes mellem lokal QCOW2 og OpenZFS på samme vært. Ved offlineflytning mellem formater sammenligner QEMU det logiske diskindhold før skiftet. Ved liveflytning spejler QEMU disken i målets format. Diskens kapacitet skal være delelig med 16 KiB for et OpenZFS-volumen. Hvis disken har interne snapshots, ZFS-snapshots eller afhængige kloner, skal du vælge et lager med samme diskformat. En systemdisk, der er bundet af en OpenZFS-lagerpolitik, kan flyttes til en kompatibel OpenZFS-pulje.
+
+Importerede systemdiske bevarer den oprindelige importkvittering, og værten knytter den til den nye placering ved opstart. Datadiske kan flyttes mellem monterede lokale QCOW2-lagre.
+
+Ved flytning mellem kompatible QCOW2-lagre følger gyldige ændringskort med. Ved liveflytning overfører QEMU kortene under skiftet til måldisken. Næste backup kan genbruge det tidligere gendannelsespunkt i samme repository, når værten kan validere både diskens oprindelse og dens ændringskort. Hvis en af kontrollerne fejler, læses den pågældende disk fuldt. Et tvunget stop kan fjerne eller gøre kortene ugyldige, før QEMU har gemt dem.
+
+Når du udvider en QCOW2-disk, fjerner BBHyper sine egne ugyldige ændringskort på den valgte disk. Gyldige kort bevares. Næste backup læser den udvidede disk fuldt, når dens størrelse afviger fra det tidligere gendannelsespunkt. Hvis et ugyldigt kort fra et andet backupværktøj spærrer udvidelsen, skal du håndtere kortet i det værktøj, der oprettede det.
+
 Før første opstart måler BBHyper, hvor meget plads det tomme image kræver, og sammenligner med pladsen til den almindelige bruger på det valgte filsystem. Hvis pladsen er for lille, afviser værten handlingen, og **Opgaver** viser årsagen. Efter frigivelse af plads kan du starte den gemte VM igen.
 
 Når værten starter VM-processen, prøver BBHyper filsystemets evne til at frigive allokerede blokke i en midlertidig fil. Når lageret består prøven, kan gæsten sende TRIM eller discard gennem den virtuelle disk. Gæsten skal selv sende anmodningen, eksempelvis via `fstrim` på et Linux-filsystem. Inventarets `diskAllocatedBytes` viser det målte forbrug for den lokale fil, og `systemDiskDiscard` viser, om den kørende VM rapporterer funktionen aktiveret. [QEMUs diskindstillinger](https://www.qemu.org/docs/master/system/invocation.html)
+
+### Replikér en OpenZFS-systemdisk lokalt
+
+Åbn **VM → Lager → Lokal replikering** som lager-, datacenter-, klynge- eller superadministrator. Vælg en anden skrivbar OpenZFS-pulje på samme vært, og klik **Replikér systemdisk**. Første overførsel er fuld. Ved næste kørsel vælger BBHyper det senest bekræftede fælles snapshot for samme VM og målpulje. Lagerfanen viser opgavestatus, tidspunktet for kildens snapshot og antal sendte bytes.
+
+Hvis forbindelsen til panelet afbrydes, kan du sende den samme opgave igen. Brug **Genoptag** ved en opgave, der afventer bekræftelse. Hvis den fælles base er gået tabt, kan du vælge **Start en ny fuld replika**. Det opretter et separat volumen til den nye kopi.
+
+Vælg **Planlæg replikering** og angiv målpulje, interval og RPO-mål i minutter. En ny aktiv plan kan køre med det samme. Panelet viser det næste planlagte tidspunkt, det senest bekræftede kildesnapshot og **Faktisk RPO**, som er snapshotalderen målt på managementserveren. Bekræftede manuelle kørsler til samme pulje tæller med. Panelet markerer, når snapshotalderen overstiger RPO-målet.
+
+Under **Redigér plan** kan du fjerne markeringen i **Aktiv plan**. En køet opgave bliver afvist ved opstart, hvis planen er sat på pause i mellemtiden. Ved manglende kontakt venter planen på opdateret inventar. Hvis ejeren mister replikeringsrettigheden, sættes planen på pause, og en administrator med adgang kan aktivere den igen.
+
+En lokal administrator kan også køre replikeringen fra værtskonsollen. BBHyper tager et blokniveau-snapshot, som svarer til diskens tilstand ved et pludseligt stop. Replikaen modtager hvert punkt i et separat, skrivebeskyttet volumen.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute replicate-local-system-disk \
+  --vm "$VM_ID" --replica "$REPLICA_ID" --operation "$OPERATION_ID" \
+  --destination-pool "$DESTINATION_POOL_GUID"
+```
+
+Gem kvitteringen. Brug det samme replika-id og et nyt opgave-id ved næste overførsel. Brug `operationId`, `volumeGuid` og `snapshotGuid` fra den seneste bekræftede kvittering som fælles base.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute replicate-local-system-disk \
+  --vm "$VM_ID" --replica "$REPLICA_ID" --operation "$NEXT_OPERATION_ID" \
+  --destination-pool "$DESTINATION_POOL_GUID" \
+  --base-operation "$BASE_OPERATION_ID" --base-volume "$BASE_VOLUME_GUID" \
+  --base-snapshot "$BASE_SNAPSHOT_GUID"
+```
+
+En inkrementel overførsel sender blokkene, som OpenZFS har registreret som ændrede siden det fælles snapshot. Kvitteringen angiver tidspunktet for kildens snapshot og antallet af sendte bytes. Efter en afbrydelse kan du gentage den samme kommando med samme opgave-id. Et allerede bekræftet punkt returneres med `reused`. Hvis det fælles snapshot mangler eller destinationen har et nyere punkt, afviser BBHyper overførslen. Brug den senest bekræftede kvittering for den valgte replika. En ny fuld overførsel kræver et nyt replika-id. [OpenZFS send](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html), [OpenZFS receive](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-receive.8.html)
+
+### Replikér lokale QCOW2-diske
+
+Luk VM'en ned. Åbn **VM → Lager → Lokal replikering**, vælg et monteret, skrivbart mållager på et andet filsystem end VM'ens diske, og klik **Replikér VM-diske**. Følg opgaven i lagerfanen eller i **Opgaver**. Opgavedetaljerne viser antal diske kopieret fuldt og inkrementelt, replika-id og manifestets SHA-256. Hvis panelet mister svaret, brug **Send samme opgave igen**. Vælg **Start en ny fuld replika**, når du vil begynde en ny historik på samme lager.
+
+På en understøttet kørende VM viser lagerfanen **Replikér under drift**. Værten kontrollerer de faktiske disktilslutninger, før den starter kopieringen. Opgavedetaljerne viser, om punktet blev taget under drift.
+
+Vælg **Planlæg replikering** i samme fane for at angive mållager, interval og RPO-mål. Med **Tillad replikering under drift** kan planen køre, når både værten og VM’ens diskopsætning understøtter det. Ellers afventer planen, at værten bekræfter en stoppet VM. Planen viser alderen på det senest bekræftede replikapunkt fra en manuel eller planlagt opgave til samme mållager. Du kan sætte planen på pause i **Redigér plan**. En køet kørsel afvises, hvis planen er sat på pause, inden værtsopgaven er sendt.
+
+Fra værtskonsollen kan en administrator bruge samme replika-id og et nyt opgave-id for hver generation. Hvis forbindelsen afbrydes, gentag med samme opgave-id for at få den oprindelige kvittering.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute local-qcow2-replica sync \
+  --vm "$VM_ID" --replica "$REPLICA_ID" --destination-store "$STORE_ID" \
+  --operation "$OPERATION_ID"
+```
+
+Første kørsel aflæser hele systemdisken og datadiskene. Ved senere kørsler genbruger BBHyper uændrede blokke fra det seneste punkt. Hvis en disk har mistet sit ændringskort, læses den disk fuldt igen. Datadiske med interne snapshots kopieres som hele QCOW2-filer. Hver fuldført generation bliver liggende på mållageret. Kvitteringen angiver metoden pr. disk eller viser den fulde QCOW2-fil i manifestet. `chunkSourceBytes` tæller læste blokke for diskindekserne. `chunkWrittenBytes` tæller nye komprimerede blokke på målet.
+
+Brug `points` til at finde generationens id og SHA-256 og `restore` til at eksportere en verificeret disk til en ny, absolut `.qcow2`-sti. Tilføj `--disk "$DATA_DISK_ID"` for en datadisk. Eksporten registrerer og starter ingen VM.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute local-qcow2-replica points \
+  --vm "$VM_ID" --replica "$REPLICA_ID" --destination-store "$STORE_ID"
+
+sudo /usr/lib/bbhyper/bbhyper-compute local-qcow2-replica restore \
+  --vm "$VM_ID" --replica "$REPLICA_ID" --destination-store "$STORE_ID" \
+  --operation "$OPERATION_ID" --manifest-sha256 "$MANIFEST_SHA256" \
+  --output "$NEW_QCOW2_PATH"
+```
+
+Fra værtskonsollen kan du bruge `sync-live` i stedet for `sync` på en kørende BIOS-VM. Systemdisken og alle datadiske skal være tilsluttede QCOW2-filer uden backingfiler eller interne snapshots. Virtuel TPM og UEFI kræver fortsat, at VM’en stoppes. QEMU tager et fælles diskpunkt, som svarer til disktilstanden ved et pludseligt stop. VM’en kan fortsætte med at skrive under kopieringen. Mållageret skal have plads til de midlertidige diskfiler og det nye replikapunkt under kopieringen.
+
+Første livekørsel læser alle diskdata, og næste livekørsel kan genbruge uændrede blokke. Skal en enkelt disk læses fuldt igen, kan de øvrige stadig bruge deres ændringskort. Skift fra stoppet replikering til live kræver en fuld første livekørsel. [QEMU-dokumentation om ændringskort og backup](https://www.qemu.org/docs/master/interop/bitmaps.html)
+
+### Overfør et QCOW2-replikapunkt til en anden vært
+
+Brug en BBHyper-version med `local-qcow2-replica send` og `receive` på begge værter. Vælg et monteret, skrivbart datastore på målværten. Opret først replikapunktet på kilden, og læs punktets id og SHA-256 med `points`. Overfør det via SSH med en verificeret værtsnøgle og en administratorkonto, der kan køre modtagerkommandoen. Eksemplet køres i Bash på kilden efter konfiguration af SSH-værten `replica-target`.
+
+```bash
+set -o pipefail
+point=(--vm "$VM_ID" --replica "$REPLICA_ID" --operation "$OPERATION_ID"
+       --manifest-sha256 "$MANIFEST_SHA256")
+
+sudo /usr/lib/bbhyper/bbhyper-compute local-qcow2-replica send \
+  "${point[@]}" --destination-store "$SOURCE_REPLICA_STORE_ID" |
+  ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes replica-target \
+  sudo -n /usr/lib/bbhyper/bbhyper-compute local-qcow2-replica receive \
+  "${point[@]}" --destination-store "$TARGET_STORE_ID"
+```
+
+For næste overførsel vælger du det nye punkts id og SHA-256. Tilføj `--base-operation "$BASE_OPERATION_ID" --base-manifest-sha256 "$BASE_MANIFEST_SHA256"` til arrayet `point` med værdierne fra det senest bekræftede fælles punkt. Begge værter kontrollerer basens identitet. Kilden sender indeksene, nye komprimerede blokke og eventuelle hele QCOW2-filer fra punktet. Målværten kontrollerer også de genbrugte blokke, før punktet bliver synligt.
+
+Målværten svarer med punktets oprindelige tidspunkt, tidspunktet for bekræftelse og antallet af modtagne bytes. Ved afbrydelse kan du gentage med samme id og SHA-256. Hvis basen er væk, kan du gentage samme overførsel uden baseflag for at sende alle punktets data. På målværten kan du bruge `points` og `restore` til at vælge og eksportere en disk fra den bekræftede generation.
+
+### Replikér mellem værter fra webpanelet
+
+Åbn **VM → Lager → Replikering mellem værter**. Vælg et særskilt lager til kildepunktet, en anden BBHyper-vært og et mållager. **Replikér under drift** vises for en understøttet kørende QCOW2-VM. For en stoppet VM vælger du **Replikér til værten**. Handlingen kræver rettigheden `vms.storage.replicate.peer`, som følger med rollerne Superadministrator og Datacenteradministrator.
+
+Opgaven gemmer det forseglede kildepunkt, før den starter overførslen. En ny kørsel bruger det senest bekræftede fælles punkt. Ved manglende base sender BBHyper hele det samme kildepunkt. Hvis forbindelsen afbrydes, kan **Genoptag** fortsætte med samme opgave-id og kildepunkt. Kvitteringen viser mål, tidspunkt, manifest og modtagne bytes. VM’ens lagerfane måler RPO fra det nyeste bekræftede kildepunkt for det valgte mållager.
+
+Åbn **Planlagt replikering** i samme afsnit for at gemme interval og RPO-mål pr. VM, målvært og mållager. Aktivér livevalget for automatisk optagelse af en understøttet kørende QCOW2-VM. Planen venter på nedlukning, når VM’en kører og liveoptagelse er fravalgt eller utilgængelig. Den viser også ventestatus ved utilgængelige værter og lagre. Efter nedetid sættes én forfalden kørsel i kø, og næste tidspunkt beregnes ud fra den kørsel. RPO fortsætter med at ældes fra det senest bekræftede kildepunkt, også mens planen er sat på pause eller målet er utilgængeligt.
+
+Pause stopper et planlagt job, der endnu ikke er begyndt at optage. Jobkøen kontrollerer også planen, før den godkender overførsel af et kildepunkt. En godkendt overførsel kan fuldføres med samme opgave-id. Hvis planejeren mister replikeringsrettigheden, sættes planen på pause ved næste forfald. En bruger med replikeringsrettigheden kan aktivere den igen og bliver derefter planejer.
+
+Målværten skal kunne nå kildeagentens registrerede HTTPS-adresse. Management giver en fem minutter lang bevilling til at starte overførslen af ét punkt. Kilden kontrollerer målagentens certifikat og den særskilte adgangsnøgle. Begge værter bruger den eksisterende genstartsspærre, mens data overføres. SSH-registrerede værter med en ældre agentenhed skal have den opdaterede systemd-konfiguration for at annoncere denne kapabilitet.
+
+Det samme forløb bruger `POST /api/v1/hosts/{id}/vms/{vm}/peer-replications` med `id`, `revision`, `sourceStoreId`, `destinationHostId`, `destinationStoreId` og eventuelt `live` og `newReplica`. `GET` på samme sti viser historikken. Med begge destinations-id’er som forespørgselsparametre medfølger seneste bekræftede punkt og observeret RPO. Genoptag med `POST /api/v1/jobs/{id}/resume-peer-replication`.
+
+Hent planer med `GET /api/v1/hosts/{id}/vms/{vm}/peer-replication-plans`. Gem med `PUT` på samme sti efterfulgt af `/{destinationHostId}/{destinationStoreId}`. Angiv `sourceStoreId`, `enabled`, `intervalMinutes`, `rpoMinutes` og eventuelt `allowLive`. Ved redigering og pause skal `revision` matche den senest gemte plan.
+
+### Kør en isoleret øvelse fra et replikapunkt
+
+Åbn **Gendannelsescenter → Isolerede replikaøvelser**. Vælg et punkt, der er bekræftet af målværten, og klik **Start isoleret øvelse**. Tidsgrænsen dækker gæsteopstart og et eventuelt helbredstjek i gæsten. Opgaven viser resultatet, og gendannelsescenteret viser den seneste øvelse for hvert punkt. Hvis målværtens svar forsvinder, kan du sende samme øvelse igen med dens oprindelige opgave-id. En uafklaret øvelse kan genoptages fra opgavedetaljerne.
+
+Adgang kræver `vms.recovery.exercise`, som følger med rollerne Superadministrator og Datacenteradministrator. Management læser målvært, lager og manifest fra den bekræftede replikaoverførsel. En vært behandler én køet eller uafklaret replikaøvelse ad gangen.
+
+Hent punkter med `GET /api/v1/recovery/replica-points`. Start en øvelse med `POST /api/v1/recovery/replica-points/{point}/exercises` med `id`, `timeoutSeconds` og eventuelt `application` og `arguments`. Brug `POST /api/v1/jobs/{id}/resume-replica-exercise` til en uafklaret opgave.
+
+#### Kør fra målværtens konsol
+
+Kør kommandoen som administrator på målværten. Brug `pointId` og `manifestSha256` fra den bekræftede overførsel, og vælg et nyt øvelses-id med `CHECK_ID=$(cat /proc/sys/kernel/random/uuid)`. Gentag kommandoen med samme id og argumenter for at hente status eller det gemte resultat.
+
+```bash
+sudo /usr/lib/bbhyper/bbhyper-compute local-qcow2-replica check \
+  --vm "$VM_ID" --replica "$REPLICA_ID" --destination-store "$STORE_ID" \
+  --operation "$POINT_ID" --manifest-sha256 "$MANIFEST_SHA256" \
+  --check-id "$CHECK_ID" --timeout 120
+```
+
+Jobbet gendanner diskkopier på mållageret og starter gæsten uden virtuelle netkort i et isoleret netværksnavnerum. Gæsten skal have QEMU-gæsteagenten installeret. Tilføj `--application` og et gentaget `--argument` for at køre et helbredstjek inde i gæsten. Diskenes midlertidige kopier fjernes efter øvelsen.
+
+`actualRpoSeconds` måler punktets alder, da gendannelsen startede. `actualRtoSeconds` måler tiden fra gendannelsens start til bekræftet opstart og bestået helbredstjek, når et tjek er angivet. Et fejlet helbredstjek gemmer opstartsstatus og fejlkode uden at registrere gendannelsen som klar.
+
+#### Kør flere gæster på et fælles isoleret øvelsesnet
+
+Brug målværtens konsol, når flere replikerede gæster på samme vært skal kunne nå hinanden under en øvelse. Kør kommandoen som administrator med en ny øvelses-UUID og planen som JSON på standardinput. Gentag med samme id og samme JSON for at læse status eller den gemte rapport.
+
+```bash
+EXERCISE_ID=$(cat /proc/sys/kernel/random/uuid)
+sudo /usr/lib/bbhyper/bbhyper-compute replica-network-exercise "$EXERCISE_ID" < exercise.json
+```
+
+`exercise.json` har en liste `vms` i opstartsrækkefølge. Angiv `vmId`, `replicaId`, `storeId`, `pointId` og `manifestSha256` fra den bekræftede overførsel samt `timeoutSeconds` for hver VM. Angiv også `segment` og den forventede `ipv4` med præfikslængde. Gæster på samme segment skal have hver sin IPv4-adresse i samme subnet. Angiv `dependsOn` som en liste over tidligere VM-id’er og eventuelt `application` og `arguments` til et helbredstjek i gæsten.
+
+Gæsterne skal have QEMU-gæsteagenten installeret, så værten kan bekræfte deres adresse. Med `configureIpv4: true` indstiller BBHyper adressen gennem `ip` inde i den midlertidige Linux-gæst. Ellers skal gæstens gemte konfiguration give den forventede adresse. Segmenterne bruger lokale Unix-stik og har ingen uplinks til værtens netværk. En bestået gæst bliver kørende, så senere gæster kan kontrollere de tjenester, de afhænger af.
+
+Rapporten viser RPO ud fra det ældste valgte punkt og RTO fra øvelsens start til den sidste bekræftede gæst, inklusive dens eventuelle helbredstjek. Det kræver, at alle bekræftede gæster stadig kører. BBHyper afslutter gæsterne og fjerner deres midlertidige diske efter øvelsen. Ved en afbrudt kørsel genbruger værten samme id og rydder de efterladte arbejdsfiler fra det id før næste forsøg.
+
+### Afprøv en gendannelsesplan for flere VM’er
+
+Åbn **Gendannelsescenter → Gendannelsesplaner → Ny gendannelsesplan**. Vælg primær og sekundær lokation og indtast målene for RPO og RTO. Tilføj VM’erne med deres målværter og mållagre. Justér rækkefølgen og vælg, hvilke tidligere VM’er en VM kræver. For hver VM kan du angive en tidsgrænse og et helbredstjek i gæsten.
+
+Slå **Planlæg replikering** til på trinnet med lokationer og mål. Angiv intervallet i minutter, og vælg, om planen må replikere en kørende VM, når værten og diskene understøtter det. Vælg kildelager for hver VM. Brug **Tilføj VM uden replikapunkt** for at vælge kildens VM, målvært og mållager, før den første replika findes. Planens oversigt viser næste forsøg, seneste bekræftede punkt, alder i forhold til planens RPO-mål og den seneste replikeringsopgave. En øvelse kan begynde, når hvert valgt lager har et bekræftet punkt.
+
+Gendannelsesplanen kan overtage en pauseret replikeringsplan for samme VM og mållager. Hvis en aktiv selvstændig plan eller en anden gendannelsesplan allerede styrer målet, viser guiden konflikten ved gemning. Under **VM → Lager** vises ejeren af administrerede replikeringsplaner. Slå **Planlæg replikering** fra, eller fjern VM’en, for at sætte de berørte replikeringsplaner på pause. Bekræftede replikapunkter forbliver tilgængelige. Ændringer af automatisk replikering kræver `vms.storage.replicate.peer`.
+
+Slå **Brug isoleret øvelsesnet** til på trinnet med VM’er. Vælg målvært og mållager for hver VM, og udfyld segment og IPv4-adresse med præfikslængde. Ved flere målværter skal værtsagenten på hver af dem understøtte øvelser på tværs af værter. Gæster på samme segment skal have unikke IPv4-adresser i samme subnet. **Indstil adressen i Linux-gæsten** beder QEMU-gæsteagenten om at sætte adressen i testkopien. Uden dette valg bekræfter gæsteagenten adressen fra gæstens egen konfiguration.
+
+Vælg **Afprøv planen isoleret** for at gemme planens aktuelle revision og det senest bekræftede replikapunkt for hver VM. Senere ændringer i planen og nye replikapunkter bruges først i næste øvelse. På øvelsesnettet kan en afhængig gæst kontakte en tjeneste, der er bekræftet klar på samme segment. På tværs af værter går trafikken gennem de godkendte værtsforbindelser. Øvelsessegmenterne har ingen uplinks. Opgaven reserverer alle målværter og viser dem i øvelseshistorikken. Ved tab af en værtsforbindelse stoppes øvelsen. **Genoptag øvelse** kører igen med de samme replikapunkter og det samme opgave-id. Planer uden øvelsesnet gendanner og afslutter hver testgæst uden netkort, før den næste starter. Fejl i en krævet VM får de afhængige testgæster til at blive sprunget over.
+
+Planens målte RPO er alderen på det ældste valgte punkt ved øvelsens start. Ved fælles øvelsesnet måles RTO fra øvelsesjobbets start til den sidste bekræftede gæst, inklusive eventuelt helbredstjek. Management bruger sit eget ur til den fælles måling, når flere værter deltager. RTO vises for øvelser, hvor alle VM’er har bestået. Øvelsen gennemføres også, når det valgte replikapunkt overskrider målet for RPO. Øvelseshistorikken viser hvert trin, bekræftede øvelsesadresser og en genvej til opgaven.
+
+Hent planer med `GET /api/v1/recovery/plans`, og gem med `PUT /api/v1/recovery/plans/{plan}` med `config` og den seneste `revision` ved redigering. Brug `replication` med `enabled`, `intervalMinutes` og eventuelt `allowLive` samt `sourceStoreId` for hver VM ved automatisk replikering. Hent replikeringsstatus med `GET /api/v1/recovery/plans/{plan}/replication`. Gem `exerciseNetwork` med `segment`, `ipv4` og eventuelt `configureIpv4` for hver VM, som skal bruge det fælles net. Brug `POST /api/v1/recovery/plans/{plan}/runs` med `id` og `revision` til at starte øvelsen. Hent historik med `GET` på samme sti og trin med `GET /api/v1/recovery/plan-runs/{run}`. En kørsel med øvelsesnet viser `networkJobId` til den fælles testopgave. Adgang kræver `vms.recovery.exercise`.
 
 ### Slet en virtuel maskine
 
@@ -1503,13 +1717,17 @@ Registreringen gemmer en privat konfiguration på værten og det samme UUID på 
 
 Under **Backupopgaver** kan du vælge en stoppet VM og trykke **Opret backup**. Handlingen kræver `backups.create`. Værten kontrollerer VM’ens revision og stoptilstand og offentliggør først punktet, når disk, manifest og firmware er gemt. Historikken viser status, backupfilernes størrelse og det færdige gendannelsespunkt.
 
-På en vært med QEMU og en lokal QCOW2-systemdisk tager det første backupjob en fuld backup. Senere job læser de ændrede blokke, når værten kan validere ændringskortet for det seneste gendannelsespunkt i samme repository. Et manglende eller ugyldigt kort udløser en fuld scanning. Backupmotoren komprimerer diskblokkene og genbruger identiske blokke i samme repository. Vælg **Lager** på VM’en for at se ændringssporingen, eller åbn **Gendannelsespunkter** for at se, om en kørsel var fuld eller inkrementel. Den signerede, offline opdatering bruger værtens eksisterende QEMU-installation til at læse kortet.
+På en vært med QEMU og en lokal QCOW2-systemdisk tager det første backupjob en fuld backup. Senere job læser de ændrede blokke, når værten kan validere ændringskortet for det seneste gendannelsespunkt i samme repository. Et manglende eller ugyldigt kort udløser en fuld scanning. Backupmotoren komprimerer diskblokkene og genbruger identiske blokke i samme repository. Åbn **Gendannelsespunkter** for at se, om en kørsel var fuld eller inkrementel. Den signerede offlineopdatering bruger værtens eksisterende QEMU-installation til at læse kortet.
+
+Under **VM → Lager → Virtuelle diske** vises **CBT** på hver diskrække. Backupjob for en VM med QCOW2-systemdisk bruger separate ændringskort til systemdisken og de enkelte selvstændige QCOW2-datadiske. En ændring på én disk kan derfor udløse fuld læsning af den disk, mens en anden disk fortsætter inkrementelt. Ændringskortet kræver et tilsvarende gendannelsespunkt i samme repository. Datadiske med interne snapshots gemmes som fulde QCOW2-kopier. VM’er med en OpenZFS-systemdisk bruger den fulde diskbackup.
+
+Gendannelsespunkter med komprimerede datadiske bruger backupformat version 3. BBHyper kan fortsat læse punkter i version 1 og 2. Brug en version af BBHyper med støtte til version 3 til at gendanne eller verificere de nye punkter, også når de ligger i et eksternt krypteret arkiv.
 
 #### Nulstil ændringssporing
 
-Åbn **VM → Lager → Nulstil ændringssporing**, og vælg **Bekræft nulstilling**. Handlingen kræver backuprettigheder og en tilsluttet vært. Den understøtter lokale QCOW2-systemdiske på både stoppede og kørende VM’er. BBHyper fjerner sine egne backupkort for den valgte disk. Næste backup bruger en fuld læsning, og eksisterende gendannelsespunkter kan fortsat bruges.
+Åbn **VM → Lager → Virtuelle diske**, vælg **Nulstil ændringssporing** på den ønskede disks række, og vælg **Bekræft nulstilling**. Handlingen kræver backuprettigheder og en tilsluttet vært. Den er tilgængelig for understøttede QCOW2-systemdiske og selvstændige datadiske med ændringskort, også på monterede lokale lagre. BBHyper fjerner sine egne backupkort på den valgte disk via QEMU ved live drift eller direkte fra diskfilen, når disken er frakoblet eller VM’en er stoppet. Næste backup læser den valgte disk fuldt. Andre diske kan fortsætte inkrementelt, og eksisterende gendannelsespunkter kan fortsat bruges.
 
-BBHyper registrerer anmodningen og resultatet i revisionsloggen. Hvis ændringskortene er ændret, siden du åbnede bekræftelsen, viser panelet den aktuelle status, så du kan tage stilling igen.
+BBHyper registrerer anmodningen og resultatet i revisionsloggen med den berørte disks id for en datadisk og VM’ens id for systemdisken. Hvis diskens ændringskort eller VM-konfiguration er ændret, siden du åbnede bekræftelsen, viser panelet den aktuelle status, så du kan tage stilling igen.
 
 Vælg **Kontrollér backup** for at sætte en integritetskontrol i kø. Handlingen kræver `backups.verify`. Værten kontrollerer den valgte version af manifestet og alle dets deklarerede filer. Historikken under punktet viser køstatus, eventuel fejl og hvor mange filer der blev verificeret. En bestået integritetskontrol vises særskilt fra gendannelsestestens opstart og applikationskontrol.
 

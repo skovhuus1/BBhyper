@@ -20,16 +20,19 @@ func growStoppedZFSSystemDisk(context.Context, Definition, uint64) error {
 }
 
 func openVMDisks(ctx context.Context, d Definition) (*os.File, []*os.File, error) {
-	if d.DataDisks.mountedCount() != 0 {
+	if d.DataDisks.bootMountedCount() != 0 {
 		return nil, nil, ErrVMDataDiskUnsupported
 	}
-	device, err := openZFSSystemDisk(ctx, d)
+	device, err := openSingleSystemDisk(ctx, d)
 	return device, nil, err
 }
 
-func openZFSSystemDisk(_ context.Context, d Definition) (*os.File, error) {
+func openSingleSystemDisk(_ context.Context, d Definition) (*os.File, error) {
 	if d.ZFSVolume.Valid() {
 		return nil, storage.ErrZFSUnavailable
+	}
+	if d.SystemDiskStorageID != "" {
+		return nil, ErrMountedSystemDisk
 	}
 	return nil, nil
 }

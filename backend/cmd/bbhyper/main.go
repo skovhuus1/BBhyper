@@ -100,26 +100,32 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	jobService := jobs.New(db, vault, inventoryService.CreateVM, inventoryService.DownloadISO,
 		inventoryService.FinishInstallation, inventoryService.CleanupISO, inventoryService.VerifyUbuntu, inventoryService.ApplyPortGroup,
 		jobs.NativeWorkerOperations{PowerVM: inventoryService.PowerVM, EditVM: inventoryService.EditVM, ResizeVMDisk: inventoryService.ResizeVMDisk,
-			ImportVM:           inventoryService.ImportVM,
-			ExportVM:           inventoryService.ExportVM,
-			MoveVMStorage:      inventoryService.MoveVMStorage,
-			VerifyBackup:       inventoryService.VerifyBackup,
-			RetainBackups:      inventoryService.RunBackupRetention,
-			CreateBackup:       inventoryService.CreateBackup,
-			FilesystemSnapshot: inventoryService.FilesystemSnapshot,
-			SnapshotRestore:    inventoryService.RestoreFilesystemSnapshot,
-			SnapshotCatalog:    inventoryService.FilesystemSnapshotCatalog,
-			RestoreBackup:      inventoryService.RestoreBackup,
-			RestoreBackupDisk:  inventoryService.RestoreBackupDisk,
-			PrepareBackupFiles: inventoryService.PrepareBackupFiles,
-			CheckBackup:        inventoryService.CheckBackup,
-			CopyBackup:         inventoryService.CopyBackup,
-			SetVMDiskLimits:    inventoryService.SetVMDiskLimits, DeleteVM: inventoryService.DeleteVM,
-			ChangeZFSDataset: inventoryService.ChangeZFSDataset,
-			ChangeMultipath:  inventoryService.ChangeMultipathPath,
-			ScrubZFS:         inventoryService.ScrubZFS,
-			CreateZFSPool:    inventoryService.CreateZFSPool,
-			ContainerJob:     inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
+			ImportVM:               inventoryService.ImportVM,
+			ExportVM:               inventoryService.ExportVM,
+			MoveVMStorage:          inventoryService.MoveVMStorage,
+			ReplicateLocalDisk:     inventoryService.ReplicateLocalDisk,
+			CopyReplicaPoint:       inventoryService.CopyReplicaPoint,
+			VerifyBackup:           inventoryService.VerifyBackup,
+			RetainBackups:          inventoryService.RunBackupRetention,
+			CreateBackup:           inventoryService.CreateBackup,
+			FilesystemSnapshot:     inventoryService.FilesystemSnapshot,
+			SnapshotRestore:        inventoryService.RestoreFilesystemSnapshot,
+			SnapshotCatalog:        inventoryService.FilesystemSnapshotCatalog,
+			RestoreBackup:          inventoryService.RestoreBackup,
+			RestoreBackupDisk:      inventoryService.RestoreBackupDisk,
+			PrepareBackupFiles:     inventoryService.PrepareBackupFiles,
+			CheckBackup:            inventoryService.CheckBackup,
+			CheckReplicaRestore:    inventoryService.CheckReplicaRestore,
+			CheckReplicaNetwork:    inventoryService.CheckReplicaNetwork,
+			OpenReplicaParticipant: inventoryService.OpenReplicaExerciseParticipant,
+			CopyBackup:             inventoryService.CopyBackup,
+			SetVMDiskLimits:        inventoryService.SetVMDiskLimits, DeleteVM: inventoryService.DeleteVM,
+			ChangeZFSDataset:     inventoryService.ChangeZFSDataset,
+			ChangeMultipath:      inventoryService.ChangeMultipathPath,
+			ScrubZFS:             inventoryService.ScrubZFS,
+			CreateZFSPool:        inventoryService.CreateZFSPool,
+			ChangeLocalDatastore: inventoryService.ChangeLocalDatastore,
+			ContainerJob:         inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
 			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, CopyPeerISO: inventoryService.CopyPeerISO,
 			ControlHostRestart: inventoryService.ControlHostRestart,
 			QuorumMembership:   inventoryService.ChangeQuorumMembership,
@@ -148,11 +154,13 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { notificationService.Run(pollContext, logger) })
 	workers.Go(func() {
 		jobService.Run(pollContext, logger,
-			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.MoveVMStorage, jobs.DeleteVM, jobs.ChangeContainer,
+			jobs.CheckReplicaRestore,
+			jobs.CheckReplicaNetwork,
+			jobs.CreateVM, jobs.ImportVM, jobs.ExportVM, jobs.PowerVM, jobs.EditVM, jobs.ResizeVMDisk, jobs.SetVMDiskLimits, jobs.MoveVMStorage, jobs.ReplicateLocalDisk, jobs.ReplicatePeerDisk, jobs.DeleteVM, jobs.ChangeContainer,
 			jobs.DownloadISO, jobs.DeleteISO, jobs.DownloadUpdate, jobs.DeliverUpdate, jobs.PlanUpdate, jobs.PrepareUpdate,
 			jobs.BootUpdate, jobs.RestartHost, jobs.ChangeQuorumMembership, jobs.ProvisionQuorumMember, jobs.FinishInstallation, jobs.CreateVMWithMedia, jobs.VerifyBackup, jobs.RetainBackups, jobs.CreateBackup, jobs.FilesystemSnapshot, jobs.FilesystemSnapshotRestore, jobs.RestoreBackup, jobs.RestoreBackupDisk, jobs.PrepareBackupFiles, jobs.CheckBackup, jobs.CopyBackup,
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.CreateSharedPortGroup, jobs.ChangeGuestUplink,
-			jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath)
+			jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath, jobs.ChangeLocalDatastore)
 	})
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })
@@ -162,6 +170,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		jobService.RunBackupRetentionPolicies(pollContext, logger, inventoryService.PreviewBackupRetention)
 	})
 	workers.Go(func() { jobService.RunFilesystemSnapshotPlans(pollContext, logger) })
+	workers.Go(func() { jobService.RunLocalReplicationPlans(pollContext, logger) })
+	workers.Go(func() { jobService.RunPeerReplicationPlans(pollContext, logger) })
+	workers.Go(func() { jobService.RunRecoveryPlanExercises(pollContext, logger) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {
 		stopPolling()

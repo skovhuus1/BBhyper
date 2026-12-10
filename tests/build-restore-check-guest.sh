@@ -13,13 +13,35 @@ mkdir -p "$root"/{bin,dev,etc,lib/modules,proc,sys,run,sbin} "$boot/grub"
 install -m 0644 /etc/os-release "$root/etc/os-release"
 mknod -m 0600 "$root/dev/console" c 5 1
 mknod -m 0666 "$root/dev/null" c 1 3
-install -m 0755 /usr/bin/busybox "$root/bin/busybox"
+
+copy_libraries() {
+    local binary=$1 dependencies libraries library
+    if ! dependencies=$(LC_ALL=C ldd "$binary" 2>&1); then
+        if [[ $dependencies == *"not a dynamic executable"* || $dependencies == *"statically linked"* ]]; then
+            return 0
+        fi
+        printf '%s\n' "$dependencies" >&2
+        return 1
+    fi
+    libraries=$(awk '
+        $2 == "=>" && $3 == "not" { print $0 > "/dev/stderr"; missing = 1 }
+        $1 ~ /^\// { print $1 }
+        $3 ~ /^\// { print $3 }
+        END { exit missing }
+    ' <<< "$dependencies")
+    while IFS= read -r library; do
+        [[ -n $library ]] && install -Dm0755 "$library" "$root$library"
+    done <<< "$libraries"
+    return 0
+}
+
+busybox=/usr/bin/busybox
+install -m 0755 "$busybox" "$root/bin/busybox"
+copy_libraries "$busybox"
 ln -s busybox "$root/bin/sh"
 agent=/usr/sbin/qemu-ga
 install -Dm0755 "$agent" "$root$agent"
-while read -r library; do
-    install -Dm0755 "$library" "$root$library"
-done < <(ldd "$agent" | awk '$1 ~ /^\// {print $1} $3 ~ /^\// {print $3}')
+copy_libraries "$agent"
 
 modules=(virtio_pci virtio_console virtio_net)
 grub_options=(--directory=/usr/lib/grub/i386-pc)
@@ -51,9 +73,8 @@ if [[ ${BBHYPER_TEST_GUEST_FILESYSTEM_FIRMWARE:-0} == 1 ]]; then
     test -n "$tpm_driver"
     install -Dm0755 "$tpm_tool" "$root$tpm_tool"
     install -Dm0755 "$tpm_driver" "$root$tpm_driver"
-    while read -r library; do
-        install -Dm0755 "$library" "$root$library"
-    done < <(ldd "$tpm_tool" "$tpm_driver" | awk 'NF > 1 && $1 ~ /^\// {print $1} $3 ~ /^\// {print $3}')
+    copy_libraries "$tpm_tool"
+    copy_libraries "$tpm_driver"
     cat > "$root/bin/test-snapshot-firmware" <<'EOF'
 #!/bin/sh
 set -eu

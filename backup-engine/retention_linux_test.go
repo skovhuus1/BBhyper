@@ -105,7 +105,7 @@ func TestCollectUnreferencedChunks(t *testing.T) {
 		t.Fatalf("expected three shared live objects and one orphan, got %d", count)
 	}
 
-	index, _, err := opened.openDiskIndex(ctx)
+	index, _, err := opened.openDiskIndex(ctx, DiskIndexName, opened.Manifest.VirtualBytes)
 	if err != nil {
 		t.Fatal(err)
 	}

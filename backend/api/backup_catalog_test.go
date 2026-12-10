@@ -124,6 +124,7 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 	var verifyCalls atomic.Int32
 	var createCalls atomic.Int32
 	var resetTrackingCalls atomic.Int32
+	resetDiskID := compute.NewID()
 	var snapshotCalls atomic.Int32
 	var snapshotRestoreCalls atomic.Int32
 	var snapshotSourceStopped atomic.Bool
@@ -291,6 +292,14 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			}
 			if input.Revision != vmRevision {
 				return compute.BackupTrackingReport{}, agent.VMError{Code: "vm_backup_tracking_changed"}
+			}
+			if input.DiskID != "" {
+				if input.DiskID != resetDiskID {
+					return compute.BackupTrackingReport{}, agent.VMError{Code: "vm_backup_tracking_changed"}
+				}
+				return compute.BackupTrackingReport{VMID: vmID, State: compute.BackupTrackingActive,
+					ConfigurationRevision: vmRevision, ResetRevision: vmRevision,
+					DataDisks: []compute.DataDiskBackupTracking{{DiskID: resetDiskID, State: compute.BackupTrackingUnconfigured}}}, nil
 			}
 			return compute.BackupTrackingReport{VMID: vmID, State: compute.BackupTrackingUnconfigured}, nil
 		},
@@ -835,6 +844,22 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		organization, owner.ID, vmID).Scan(&auditResults))
 	if strings.Join(auditResults, ",") != "confirmed,rejected" {
 		t.Fatalf("tracking reset was not audited: %v", auditResults)
+	}
+	dataReset := compute.BackupTrackingReset{DiskID: resetDiskID, Revision: vmRevision, Confirmed: true}
+	postPath(resetURL, readOnlySession, dataReset, true, http.StatusForbidden)
+	postPath(resetURL, backupSession, dataReset, false, http.StatusForbidden)
+	postPath(resetURL, backupSession, compute.BackupTrackingReset{DiskID: vmID, Revision: vmRevision, Confirmed: true}, true, http.StatusBadRequest)
+	resetReport = compute.BackupTrackingReport{}
+	must(json.Unmarshal(mutate(http.MethodPost, resetURL, backupSession, dataReset, true, http.StatusOK), &resetReport))
+	if resetTrackingCalls.Load() != 3 || !resetReport.ConfirmsReset(vmID, resetDiskID) || resetReport.State != compute.BackupTrackingActive {
+		t.Fatalf("unexpected selected disk reset dispatches or response: %d %+v", resetTrackingCalls.Load(), resetReport)
+	}
+	var dataAudit string
+	must(db.QueryRow(ctx, `SELECT result FROM audit_logs
+		WHERE organization_id=$1 AND actor_id=$2 AND subject_id=$3 AND action='vm.data_disk.backup_tracking.reset'`,
+		organization, owner.ID, resetDiskID).Scan(&dataAudit))
+	if dataAudit != "confirmed" {
+		t.Fatalf("selected disk reset was not confirmed in audit: %s", dataAudit)
 	}
 	schedulesURL := "/api/v1/hosts/" + host + "/backup-check-schedules"
 	scheduleURL := catalogURL + "/" + repositoryID + "/check-schedules/" + vmID

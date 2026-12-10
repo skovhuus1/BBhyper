@@ -19,6 +19,8 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+var errBackupInstallationInProgress = errors.New("complete the VM installation before making a cold backup")
+
 type backupSourceFile struct {
 	file *os.File
 	name string
@@ -97,7 +99,7 @@ func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository,
 	}
 	defer stage.Close()
 	if allowChunked && backupCBTAvailable() {
-		point, err := backupChunkedVM(ctx, repository, stage, vmID, id, definitions, state, expected)
+		point, err := backupChunkedVM(ctx, repository, stage, vmID, id, definitions, state, expected, nil)
 		if !errors.Is(err, errBackupChunkedUnavailable) {
 			return point, err
 		}
@@ -130,7 +132,7 @@ func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository,
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
-	files, err := copyBackupState(ctx, stage, source, diskEntry)
+	files, err := copyBackupState(ctx, stage, source, diskEntry, nil)
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
@@ -165,7 +167,7 @@ func backupLocalVMWithPolicy(ctx context.Context, repository *backup.Repository,
 	return point, nil
 }
 
-func copyBackupState(ctx context.Context, stage *backup.Stage, source *backupSource, diskEntry backup.File) ([]backup.File, error) {
+func copyBackupState(ctx context.Context, stage *backup.Stage, source *backupSource, diskEntry backup.File, indexedData map[string]backup.File) ([]backup.File, error) {
 	if source.vm.GuestFirmware.TPM2 {
 		if err := stage.Root().Mkdir(backup.TPMDirectory, 0700); err != nil {
 			return nil, err
@@ -173,6 +175,10 @@ func copyBackupState(ctx context.Context, stage *backup.Stage, source *backupSou
 	}
 	files := []backup.File{diskEntry}
 	for _, file := range source.files {
+		if index, saved := indexedData[file.name]; saved {
+			files = append(files, index)
+			continue
+		}
 		if err := copyBackupFile(ctx, stage.Root(), file.name, file.file, file.info.Size); err != nil {
 			return nil, err
 		}
@@ -209,7 +215,7 @@ func captureBackupSource(ctx context.Context, definitions, state, vmID string, p
 		return nil, ErrPowerState
 	}
 	if vm.UbuntuAutoinstall {
-		return nil, errors.New("complete the VM installation before making a cold backup")
+		return nil, errBackupInstallationInProgress
 	}
 	layout, err := InspectVMState(state, vmID)
 	if err != nil {
@@ -245,11 +251,11 @@ func openStoppedVMSource(ctx context.Context, vm Definition, layout ManagedVMSta
 		if disk == (VMDataDisk{}) {
 			continue
 		}
-		if !layout.Directory {
-			return nil, ErrVMStateLayout
-		}
 		var file *os.File
 		if disk.StorageID == "" {
+			if !layout.Directory {
+				return nil, ErrVMStateLayout
+			}
 			file, err = openVMDataDiskWithAccess(layout.directoryPath, disk, os.O_RDONLY)
 		} else {
 			file, err = openMountedVMDataDisk(ctx, vm.ID, disk, os.O_RDONLY)
@@ -421,31 +427,13 @@ type backupDiskOutput struct {
 }
 
 func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, capacity uint64, output backupDiskOutput) (DiskConversion, error) {
-	if entry.Name == backup.DiskIndexName {
+	if _, indexed := point.Manifest.IndexedDiskCapacity(entry.Name); indexed {
 		root, name, err := openDiskConversionTarget(output.path)
 		if err != nil {
 			return DiskConversion{}, err
 		}
 		defer root.Close()
-		directory, err := root.Open(".")
-		if err != nil {
-			return DiskConversion{}, err
-		}
-		defer directory.Close()
-		file, err := point.MaterializeChunkedDisk(ctx, fmt.Sprintf("/proc/self/fd/%d", directory.Fd()))
-		if err != nil {
-			return DiskConversion{}, err
-		}
-		defer file.Close()
-		var info unix.Stat_t
-		if err := unix.Fstat(int(file.Fd()), &info); err != nil {
-			return DiskConversion{}, err
-		}
-		source := diskConverterInput(file, info)
-		source.format, source.driver, source.managedSnapshots = "raw", "raw", false
-		source.prepareOutput = output.prepare
-		source.checkBeforePublish = output.confirm
-		return convertOpenDiskAt(ctx, source, capacity, root, name)
+		return restoreIndexedBackupDisk(ctx, point, entry, capacity, root, name, output)
 	}
 	file, err := point.OpenVerified(ctx, entry)
 	if err != nil {
@@ -468,6 +456,38 @@ func restoreBackupDisk(ctx context.Context, point *backup.Point, entry backup.Fi
 	}
 	source.prepareOutput = output.prepare
 	return convertOpenDisk(ctx, source, capacity, output.path)
+}
+
+func restoreIndexedBackupDisk(ctx context.Context, point *backup.Point, entry backup.File, capacity uint64,
+	root *os.Root, name string, output backupDiskOutput) (DiskConversion, error) {
+	directory, err := root.Open(".")
+	if err != nil {
+		return DiskConversion{}, err
+	}
+	defer directory.Close()
+	file, err := point.MaterializeDiskIndex(ctx, entry.Name, fmt.Sprintf("/proc/self/fd/%d", directory.Fd()))
+	if err != nil {
+		return DiskConversion{}, err
+	}
+	defer file.Close()
+	var info unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+		return DiskConversion{}, err
+	}
+	source := diskConverterInput(file, info)
+	source.format, source.driver, source.managedSnapshots = "raw", "raw", false
+	source.prepareOutput = output.prepare
+	source.checkBeforePublish = output.confirm
+	return convertOpenDiskAt(ctx, source, capacity, root, name)
+}
+
+func restoreIndexedDataDisk(ctx context.Context, point *backup.Point, entry backup.File, disk VMDataDisk, root *os.Root) error {
+	_, err := restoreIndexedBackupDisk(ctx, point, entry, disk.SizeGiB<<30, root, disk.fileName(), backupDiskOutput{
+		prepare: func(file *os.File) error {
+			return unix.Fsetxattr(int(file.Fd()), dataDiskIdentityAttribute, []byte(disk.ID), unix.XATTR_CREATE)
+		},
+	})
+	return err
 }
 
 func restoreLocalVMBackup(ctx context.Context, point *backup.Point, options BackupRestoreOptions, definitions, state, groups string) (Definition, error) {
@@ -582,7 +602,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 			return Definition{}, backup.ErrIntegrity
 		}
 	}
-	if efi != (original.GuestFirmware.Mode == FirmwareUEFI) || !backupDataDisksMatch(original.DataDisks, point.Manifest.Files) {
+	if efi != (original.GuestFirmware.Mode == FirmwareUEFI) || !backupDataDisksMatch(original.DataDisks, point.Manifest) {
 		return Definition{}, backup.ErrIntegrity
 	}
 	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity,
@@ -598,6 +618,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 			continue
 		}
 		disk.ID = restoredDataDiskID(options.VMID, disk.ID)
+		disk.LastResizeID = ""
 		disk.StorageID = options.DataStorageID
 		disk.StorageGeneration = ""
 		vm.DataDisks[slot] = disk
@@ -614,6 +635,7 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 		return Definition{}, err
 	}
 	vm.SetAdditionalNetworkAdapters(additional)
+	vm.setDataDiskConnectionVersion()
 	vm.NetworkGeneration = options.NetworkGeneration
 	if vm.NetworkVLAN != 0 && vm.NetworkGeneration == "" {
 		group, err := network.Group(groups, vm.NetworkVLAN)
@@ -631,22 +653,24 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	return vm, nil
 }
 
-func backupDataDisksMatch(disks VMDataDisks, files []backup.File) bool {
-	remaining := make(map[string]bool)
+func backupDataDisksMatch(disks VMDataDisks, manifest backup.Manifest) bool {
+	saved, err := manifest.DataDiskSummaries()
+	if err != nil {
+		return false
+	}
+	for _, disk := range saved {
+		configured := disks[disk.Slot-1]
+		if configured.ID != disk.ID || configured.SizeGiB != disk.SizeGiB {
+			return false
+		}
+	}
+	count := 0
 	for _, disk := range disks {
 		if disk != (VMDataDisk{}) {
-			remaining[disk.fileName()] = true
+			count++
 		}
 	}
-	for _, file := range files {
-		if backup.ValidDataDiskName(file.Name) {
-			if !remaining[file.Name] {
-				return false
-			}
-			delete(remaining, file.Name)
-		}
-	}
-	return len(remaining) == 0
+	return len(saved) == count
 }
 
 func restoredDataDiskID(vmID, sourceID string) string {
@@ -659,18 +683,22 @@ func restoredDataDiskID(vmID, sourceID string) string {
 func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition, stage string, restoreSystem bool, mounted mountedDataTargets) (DiskConversion, error) {
 	var original Definition
 	if err := json.Unmarshal(point.Manifest.Definition, &original); err != nil ||
-		!backupDataDisksMatch(original.DataDisks, point.Manifest.Files) {
+		!backupDataDisksMatch(original.DataDisks, point.Manifest) {
 		return DiskConversion{}, backup.ErrIntegrity
 	}
 	dataDisks := make(map[string]VMDataDisk)
 	for slot, disk := range original.DataDisks {
 		if disk != (VMDataDisk{}) {
 			expected := vm.DataDisks[slot]
-			if !expected.Valid() || expected.Slot != disk.Slot || expected.SizeGiB != disk.SizeGiB ||
+			if !expected.Valid() || expected.Slot != disk.Slot || expected.SizeGiB != disk.SizeGiB || expected.Disconnected != disk.Disconnected ||
 				expected.ID != restoredDataDiskID(vm.ID, disk.ID) {
 				return DiskConversion{}, backup.ErrIntegrity
 			}
-			dataDisks[disk.fileName()] = expected
+			entry, _, err := point.Manifest.DiskFile(disk.ID)
+			if err != nil {
+				return DiskConversion{}, err
+			}
+			dataDisks[entry.Name] = expected
 		}
 	}
 	root, err := os.OpenRoot(stage)
@@ -695,12 +723,30 @@ func restoreBackupFiles(ctx context.Context, point *backup.Point, vm Definition,
 			}
 			continue
 		}
+		disk, isData := dataDisks[entry.Name]
+		if _, indexed := point.Manifest.IndexedDiskCapacity(entry.Name); indexed {
+			if !isData {
+				return DiskConversion{}, backup.ErrIntegrity
+			}
+			if disk.StorageID != "" {
+				target := mounted[disk.mountedLocation()]
+				if target == nil {
+					return DiskConversion{}, ErrVMDataDiskConflict
+				}
+				err = target.stageIndexedDisk(ctx, point, entry, disk)
+			} else {
+				err = restoreIndexedDataDisk(ctx, point, entry, disk, root)
+			}
+			if err != nil {
+				return DiskConversion{}, err
+			}
+			continue
+		}
 		file, err := point.OpenVerified(ctx, entry)
 		if err != nil {
 			return DiskConversion{}, err
 		}
 		target := entry.Name
-		disk, isData := dataDisks[entry.Name]
 		if isData && disk.StorageID != "" {
 			target := mounted[disk.mountedLocation()]
 			if target == nil {

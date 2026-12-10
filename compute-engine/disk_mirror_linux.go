@@ -14,11 +14,14 @@ type mirrorDisk struct {
 	Node   string
 	Set    int
 	Volume string
+	File   string `json:",omitempty"`
+	Format string `json:",omitempty"`
 }
 
 type systemDiskMirror struct {
 	Job            string
 	Source, Target mirrorDisk
+	DataDisk       VMDataDisk `json:",omitzero"`
 }
 
 func mirrorJobID(operation string) string { return "bbh-" + operation }
@@ -86,7 +89,7 @@ func (mirror systemDiskMirror) pivotPaused(ctx context.Context, socket string) e
 			if state.State != "paused" || state.Running {
 				return errDiskMirrorUnconfirmed
 			}
-			disk, err := qmpSystemDisk(m)
+			disk, err := mirror.attachedDisk(m)
 			if err != nil {
 				return err
 			}
@@ -136,6 +139,20 @@ func (mirror systemDiskMirror) pivotPaused(ctx context.Context, socket string) e
 	}
 }
 
+func (mirror systemDiskMirror) attachedDisk(m *qmp) (blockMedium, error) {
+	if mirror.DataDisk == (VMDataDisk{}) {
+		return qmpSystemDisk(m)
+	}
+	disk, err := m.attachedDataDisk(mirror.DataDisk)
+	if err != nil {
+		return blockMedium{}, err
+	}
+	if disk == nil {
+		return blockMedium{}, errDiskMirrorUnconfirmed
+	}
+	return *disk, nil
+}
+
 func qmpSystemDisk(m *qmp) (blockMedium, error) {
 	var devices []blockDevice
 	if err := m.call("query-block", &devices); err != nil {
@@ -158,10 +175,16 @@ func qmpSystemDisk(m *qmp) (blockMedium, error) {
 }
 
 func (disk mirrorDisk) matches(medium blockMedium) bool {
-	return medium.Name == disk.Node && medium.File == disk.path()
+	return medium.Name == disk.Node && medium.File == disk.path() &&
+		(disk.Format == "" || medium.Image.Format == disk.Format)
 }
 
 func (disk mirrorDisk) verifyDescriptor(m *qmp) error {
+	if disk.File != "" {
+		// Path-based system disks have no transferable descriptor in QEMU.
+		// The caller binds the exact managed path to its journaled file.
+		return nil
+	}
 	present, err := disk.descriptorPresent(m)
 	if !present && err == nil {
 		return errDiskMirrorUnconfirmed
@@ -170,6 +193,9 @@ func (disk mirrorDisk) verifyDescriptor(m *qmp) error {
 }
 
 func (disk mirrorDisk) descriptorPresent(m *qmp) (bool, error) {
+	if disk.File != "" {
+		return false, nil
+	}
 	fds, present, err := m.fdSet(disk.Set)
 	if err != nil || !present {
 		return false, err

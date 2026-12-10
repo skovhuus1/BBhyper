@@ -91,7 +91,13 @@ func validateImportedDisk(state string, vm Definition) error {
 		}
 		return errors.New("the VM state is reserved for an imported system disk")
 	}
-	original, err := readImportedDiskReceipt(state, vm.ID, vm.ImportedDisk.Request)
+	var original Definition
+	var err error
+	if vm.SystemDiskStorageID != "" || vm.ZFSVolume.Valid() {
+		original, err = readImportReceiptMetadata(state, vm.ID, vm.ImportedDisk.Request)
+	} else {
+		original, err = readImportedDiskReceipt(state, vm.ID, vm.ImportedDisk.Request)
+	}
 	if err != nil {
 		return err
 	}
@@ -108,14 +114,30 @@ func readImportedDiskReceipt(dir, id, request string) (Definition, error) {
 	if err := requireImportedDisk(filepath.Join(dir, "disk.qcow2")); err != nil {
 		return Definition{}, err
 	}
+	return readImportReceiptMetadata(dir, id, request)
+}
+
+func readImportReceiptMetadata(dir, id, request string) (Definition, error) {
+	if err := requireImportDirectory(dir); err != nil {
+		return Definition{}, err
+	}
 	receipt := filepath.Join(dir, importReceipt)
 	info, err := os.Lstat(receipt)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16*1024 || info.Mode().Perm()&0077 != 0 {
 		return Definition{}, errors.New("the VM state does not have a valid import receipt")
 	}
-	data, err := os.ReadFile(receipt)
+	file, err := os.Open(receipt)
 	if err != nil {
 		return Definition{}, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return Definition{}, errors.New("the VM import receipt changed while opening")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 16*1024+1))
+	if err != nil || len(data) > 16*1024 {
+		return Definition{}, errors.Join(ErrImportConflict, err)
 	}
 	var vm Definition
 	if json.Unmarshal(data, &vm) != nil || vm.Validate() != nil || vm.ID != id || vm.ImportedDisk.Request != request {

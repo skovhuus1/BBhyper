@@ -166,7 +166,10 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 	must(err)
 	defer repository.Close()
 
-	vm := Definition{Version: Version, ID: NewID(), Name: "Offline CBT fixture", VCPUs: 1, MemoryMiB: 384, DiskGiB: 1}
+	vm := Definition{Version: DisconnectedDataDisksVersion, ID: NewID(), Name: "Offline CBT fixture", VCPUs: 1,
+		MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	extra := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1, Disconnected: true}
+	vm.DataDisks[0] = extra
 	must(Save(definitions, vm))
 	private := filepath.Join(state, "private", "bbhyper-guest-"+vm.ID)
 	must(os.MkdirAll(private, 0700))
@@ -180,6 +183,9 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 	run(imageTool, "create", "-f", "qcow2", systemDisk, "1G")
 	must(os.Chmod(systemDisk, 0600))
 	must(os.Chown(systemDisk, 65534, 65534))
+	must(provisionVMDataDisk(ctx, private, extra))
+	extraPath := filepath.Join(private, extra.fileName())
+	run("/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 55 18M 64k", extraPath)
 	namespace, err := repository.CheckpointNamespace()
 	must(err)
 	prefix := "bbh-cbt-" + namespace + "-"
@@ -205,12 +211,22 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 			t.Fatalf("unexpected QEMU bitmaps: %+v", image.FormatSpecific.Data.Bitmaps)
 		}
 	}
-	checkTracking := func(want string) {
+	checkTracking := func(want, wantData string) {
 		t.Helper()
 		report, err := readBackupTracking(ctx, vm, definitions, state)
 		must(err)
-		if !report.Valid(vm.ID) || report.State != want {
-			t.Fatalf("tracking state is %+v, want %s", report, want)
+		if !report.Valid(vm.ID) || report.State != want || report.ConfigurationRevision != vm.Revision() ||
+			len(report.DataDisks) != 1 || report.DataDisks[0].DiskID != extra.ID || report.DataDisks[0].State != wantData ||
+			(report.DataDisks[0].ResetRevision != "") != (wantData == BackupTrackingActive || wantData == BackupTrackingNeedsFull) {
+			t.Fatalf("tracking state is %+v, want %s for the system disk and %s for the data disk", report, want, wantData)
+		}
+	}
+	checkDataMode := func(point backup.RecoveryPoint, mode, base string) {
+		t.Helper()
+		extraEntry, found := point.Manifest.ChunkedDataDisks[extra.ID]
+		if !found || point.Manifest.Version != backup.MultiDiskVersion || extraEntry.Mode != mode ||
+			extraEntry.BasePointID != base || extraEntry.SourceIdentity == "" || extraEntry.VirtualBytes != extra.SizeGiB<<30 {
+			t.Fatalf("unexpected data disk checkpoint: %+v", extraEntry)
 		}
 	}
 	restore := func(candidate backup.RecoveryPoint, name string) {
@@ -225,14 +241,33 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 		run(imageTool, "compare", "-f", "qcow2", "-F", "qcow2", systemDisk, target)
 	}
 
-	checkTracking(BackupTrackingUnconfigured)
+	stale := vm
+	stale.Name += " previous"
+	if _, err := readBackupTracking(ctx, stale, definitions, state); !errors.Is(err, ErrBackupTrackingChanged) {
+		t.Fatalf("unexpected report for a stale definition: %v", err)
+	}
+	checkTracking(BackupTrackingUnconfigured, BackupTrackingUnconfigured)
 	first := create(NewID(), backup.FullDiskBackup, "")
+	checkDataMode(first, backup.FullDiskBackup, "")
 	checkBitmaps(first.Manifest.ID, "")
-	checkTracking(BackupTrackingActive)
+	checkTracking(BackupTrackingActive, BackupTrackingActive)
 	run("/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 23 2M 64k", systemDisk)
+	run("/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 66 40M 64k", extraPath)
 	incremental := create(NewID(), backup.IncrementalDiskBackup, first.Manifest.ID)
+	checkDataMode(incremental, backup.IncrementalDiskBackup, first.Manifest.ID)
 	checkBitmaps(incremental.Manifest.ID, first.Manifest.ID)
 	restore(incremental, "incremental-restore")
+	point, err := repository.OpenPoint(incremental.Manifest.ID)
+	must(err)
+	extraRestore := filepath.Join(state, "extra-restore.qcow2")
+	_, err = RestoreBackupDisk(ctx, point, extra.ID, extraRestore)
+	must(err)
+	restored, err := restoreLocalVMBackup(ctx, point, BackupRestoreOptions{VMID: NewID()}, definitions, state, t.TempDir())
+	must(err)
+	point.Close()
+	run(imageTool, "compare", "-f", "qcow2", "-F", "qcow2", extraPath, extraRestore)
+	restoredData := filepath.Join(state, "private", "bbhyper-guest-"+restored.ID, restored.DataDisks[0].fileName())
+	run(imageTool, "compare", "-f", "qcow2", "-F", "qcow2", extraPath, restoredData)
 
 	run("/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 31 10M 64k", systemDisk)
 	replayed := create(incremental.Manifest.ID, backup.IncrementalDiskBackup, first.Manifest.ID)
@@ -240,33 +275,71 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 		t.Fatal("backup retry replaced the previously captured point")
 	}
 	run(imageTool, "bitmap", "--disable", "-f", "qcow2", systemDisk, prefix+incremental.Manifest.ID)
-	checkTracking(BackupTrackingNeedsFull)
+	checkTracking(BackupTrackingNeedsFull, BackupTrackingActive)
 	fallback := create(NewID(), backup.FullDiskBackup, "")
+	checkDataMode(fallback, backup.IncrementalDiskBackup, incremental.Manifest.ID)
 	checkBitmaps(fallback.Manifest.ID, incremental.Manifest.ID)
-	checkTracking(BackupTrackingActive)
+	checkTracking(BackupTrackingActive, BackupTrackingActive)
 	restore(fallback, "fallback-restore")
 
-	run(imageTool, "bitmap", "--add", "--enable", "-f", "qcow2", systemDisk, "unrelated-bitmap")
+	run(imageTool, "bitmap", "--add", "--enable", "-f", "qcow2", extraPath, "unrelated-data-bitmap")
 	tracking, err := readBackupTracking(ctx, vm, definitions, state)
+	must(err)
+	dataReset := BackupTrackingReset{DiskID: extra.ID, Revision: tracking.DataDisks[0].ResetRevision, Confirmed: true}
+	for _, invalid := range []BackupTrackingReset{
+		{DiskID: extra.ID, Revision: tracking.ResetRevision, Confirmed: true},
+		{Revision: dataReset.Revision, Confirmed: true},
+	} {
+		if _, err := resetBackupTracking(ctx, vm.ID, definitions, state, invalid); !errors.Is(err, ErrBackupTrackingChanged) {
+			t.Fatalf("another disk's revision was accepted: %v", err)
+		}
+	}
+	for range 2 {
+		report, err := resetBackupTracking(ctx, vm.ID, definitions, state, dataReset)
+		must(err)
+		if !report.ConfirmsReset(vm.ID, extra.ID) || report.State != BackupTrackingActive || report.ResetRevision != tracking.ResetRevision {
+			t.Fatalf("offline data reset changed the system status or left a data bitmap: %+v", report)
+		}
+	}
+	dataFile, dataStat, err := openImportDisk(extraPath)
+	must(err)
+	dataImage, err := inspectBackupQCOW2(ctx, diskConverterInput(dataFile, dataStat))
+	must(dataFile.Close())
+	must(err)
+	if !hasBackupBitmap(dataImage, "unrelated-data-bitmap") {
+		t.Fatal("data reset removed an unrelated bitmap")
+	}
+	dataResetPoint := create(NewID(), backup.IncrementalDiskBackup, fallback.Manifest.ID)
+	checkDataMode(dataResetPoint, backup.FullDiskBackup, "")
+	if _, err := resetBackupTracking(ctx, vm.ID, definitions, state, dataReset); !errors.Is(err, ErrBackupTrackingChanged) {
+		t.Fatalf("a stale data reset could remove a newly created bitmap: %v", err)
+	}
+
+	run(imageTool, "bitmap", "--add", "--enable", "-f", "qcow2", systemDisk, "unrelated-bitmap")
+	tracking, err = readBackupTracking(ctx, vm, definitions, state)
 	must(err)
 	reset := BackupTrackingReset{Revision: tracking.ResetRevision, Confirmed: true}
 	mustReset := func(request BackupTrackingReset) {
 		t.Helper()
 		report, err := resetBackupTracking(ctx, vm.ID, definitions, state, request)
 		must(err)
-		if !report.Valid(vm.ID) || report.State != BackupTrackingUnconfigured {
+		if !report.Valid(vm.ID) || report.State != BackupTrackingUnconfigured ||
+			len(report.DataDisks) != 1 || report.DataDisks[0] != (DataDiskBackupTracking{DiskID: extra.ID, State: BackupTrackingUnavailable}) {
 			t.Fatalf("reset did not return unconfigured: %+v", report)
 		}
 	}
 	mustReset(reset)
 	mustReset(reset)
-	checkTracking(BackupTrackingUnconfigured)
+	checkTracking(BackupTrackingUnconfigured, BackupTrackingActive)
 	run("/usr/bin/qemu-io", "-f", "qcow2", "-c", "write -P 42 14M 64k", systemDisk)
+	run(imageTool, "bitmap", "--disable", "-f", "qcow2", extraPath, prefix+dataResetPoint.Manifest.ID)
+	checkTracking(BackupTrackingUnconfigured, BackupTrackingNeedsFull)
 	afterReset := create(NewID(), backup.FullDiskBackup, "")
+	checkDataMode(afterReset, backup.FullDiskBackup, "")
 	if _, err := resetBackupTracking(ctx, vm.ID, definitions, state, reset); !errors.Is(err, ErrBackupTrackingChanged) {
 		t.Fatalf("a retry of an old reset was allowed to remove a new bitmap: %v", err)
 	}
-	checkBitmaps(afterReset.Manifest.ID, fallback.Manifest.ID)
+	checkBitmaps(afterReset.Manifest.ID, dataResetPoint.Manifest.ID)
 	restore(afterReset, "reset-restore")
 	previous, err := repository.OpenPoint(incremental.Manifest.ID)
 	must(err)
@@ -304,7 +377,7 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 	tracking, err = readBackupTracking(ctx, vm, definitions, state)
 	must(err)
 	mustReset(BackupTrackingReset{Revision: tracking.ResetRevision, Confirmed: true})
-	checkTracking(BackupTrackingUnconfigured)
+	checkTracking(BackupTrackingUnconfigured, BackupTrackingActive)
 	must(withMonitor(ctx, socket, func(m *qmp) error { return m.call("quit", nil) }))
 	if err := qemu.Wait(); err != nil {
 		t.Fatalf("could not stop QEMU: %s (%v)", qemuLog.String(), err)
@@ -317,4 +390,12 @@ func TestNativeScheduledBackupCBT(t *testing.T) {
 	if len(inspectStoredBackupBitmaps(image).names) != 0 || !hasBackupBitmap(image, "unrelated-bitmap") {
 		t.Fatalf("reset touched an unrelated bitmap or left a BBHyper bitmap: %+v", image.FormatSpecific.Data.Bitmaps)
 	}
+	run(imageTool, "snapshot", "-c", "keep-existing", extraPath)
+	checkTracking(BackupTrackingUnconfigured, BackupTrackingFullCopy)
+	withSnapshot := create(NewID(), backup.FullDiskBackup, "")
+	entry, _, err := withSnapshot.Manifest.DiskFile(extra.ID)
+	if err != nil || withSnapshot.Manifest.Version != backup.ChunkedVersion || entry.Name != extra.fileName() {
+		t.Fatalf("data disk with internal snapshots was not saved as a full QCOW2 copy: %+v, %v", entry, err)
+	}
+	t.Log("verified offline data reset, stale and cross-disk rejection, independent full fallback, single and whole-VM restore, and full QCOW2 copy for snapshots")
 }

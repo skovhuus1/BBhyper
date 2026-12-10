@@ -173,10 +173,10 @@ func offsiteArchiveSizeBound(manifest Manifest) uint64 {
 	size := uint64(maxManifest + (128 << 10))
 	for _, entry := range manifest.Files {
 		size = addArchiveSize(size, uint64(entry.Bytes)+1024)
-	}
-	if manifest.Version == ChunkedVersion {
-		chunks := (manifest.VirtualBytes + DiskChunkBytes - 1) / DiskChunkBytes
-		size = addArchiveSize(size, chunks*(maxStoredChunk+1024))
+		if capacity, indexed := manifest.IndexedDiskCapacity(entry.Name); indexed {
+			chunks := (capacity + DiskChunkBytes - 1) / DiskChunkBytes
+			size = addArchiveSize(size, chunks*(maxStoredChunk+1024))
+		}
 	}
 	return addArchiveSize(size, size/1024)
 }

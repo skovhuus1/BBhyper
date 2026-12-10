@@ -26,21 +26,39 @@ func requestLiveStorageCancellation(ctx context.Context, jobDir, definitions str
 	} else if input.Generation != saved.Generation {
 		return ErrStorageMoveConflict
 	}
-	move, err := readLiveStorageMove(definitions, input.VMID, input.StorageMoveInput)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := verifyStorageMoveCancelable(definitions, input); err != nil {
 		return err
-	}
-	vm, err := Load(definitions, input.VMID)
-	if err != nil {
-		return err
-	}
-	if move.Switching || vm.StorageMove.OperationID == input.OperationID {
-		return ErrLiveStorageMoveCommitted
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return savePrivateJobRecord(jobDir, "request.json", input, true)
+}
+
+func verifyStorageMoveCancelable(definitions string, input StorageMoveSpec) error {
+	vm, err := Load(definitions, input.VMID)
+	if err != nil {
+		return err
+	}
+	var switching bool
+	var receipt StorageMoveReceipt
+	if input.UsesFileMove() {
+		move, err := readLocalMove(definitions, input)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		switching, receipt = move.Switching, vm.FileStorageMove
+	} else {
+		move, err := readLiveStorageMove(definitions, input.VMID, input.StorageMoveInput)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		switching, receipt = move.Switching, vm.StorageMove
+	}
+	if switching || receipt.OperationID == input.OperationID {
+		return ErrLiveStorageMoveCommitted
+	}
+	return nil
 }
 
 func runLiveStorageMove(ctx context.Context, jobDir string, input StorageMoveSpec) (Definition, error) {

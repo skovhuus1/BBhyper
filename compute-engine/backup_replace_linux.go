@@ -197,7 +197,7 @@ func checkBackupReplacementTarget(ctx context.Context, vm Definition, state stri
 	switch {
 	case vm.Protection.Delete:
 		return errBackupTargetProtected
-	case vm.Clustered(), vm.UbuntuAutoinstall, vm.HasMountedDataDisks() && !mountedVMDataReady():
+	case vm.Clustered(), vm.UbuntuAutoinstall, vm.SystemDiskStorageID != "", vm.HasMountedDataDisks() && !mountedVMDataReady():
 		return errBackupTargetLayout
 	}
 	if err := requireBackupReplacementStopped(ctx, vm.ID, power, false); err != nil {

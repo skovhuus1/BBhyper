@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	UploadChunkBytes = 4 << 20
-	MaxUploadBytes   = 64 << 30
-	UploadTimeout    = 10 * time.Minute
-	uploadDirectory  = ".uploads"
-	uploadLifetime   = 24 * time.Hour
-	maxActiveUploads = 8
+	UploadChunkBytes    = 4 << 20
+	UploadStorageHeader = "Upload-Storage"
+	MaxUploadBytes      = 64 << 30
+	UploadTimeout       = 10 * time.Minute
+	uploadDirectory     = ".uploads"
+	uploadLifetime      = 24 * time.Hour
+	maxActiveUploads    = 8
 )
 
 type UploadOwner struct {
@@ -32,13 +33,17 @@ type UploadOwner struct {
 func (o UploadOwner) Valid() bool { return compute.ValidID(o.Organization) && compute.ValidID(o.User) }
 
 type UploadRequest struct {
-	Action string `json:"action"`
-	Name   string `json:"name,omitempty"`
-	Size   int64  `json:"size,omitempty"`
-	SHA256 string `json:"sha256,omitempty"`
+	Action    string `json:"action"`
+	Name      string `json:"name,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	SHA256    string `json:"sha256,omitempty"`
+	StorageID string `json:"storageId,omitempty"`
 }
 
 func (r UploadRequest) Valid() bool {
+	if r.StorageID != "" && !compute.ValidID(r.StorageID) {
+		return false
+	}
 	switch r.Action {
 	case "begin":
 		return compute.ValidMediaName(r.Name) && r.Size >= 17*2048 && r.Size <= MaxUploadBytes &&
@@ -62,6 +67,7 @@ func (s UploadStatus) Valid() bool {
 		return false
 	}
 	return s.Result == nil || (s.Offset == s.Size && s.Result.Bytes == s.Size && compute.ValidMediaName(s.Result.Name) &&
+		(s.Result.StorageID == "" || compute.ValidID(s.Result.StorageID)) &&
 		ValidChecksum(s.Result.SHA256) && s.Result.Policy == Permanent && s.Result.CacheID == "")
 }
 
@@ -80,19 +86,24 @@ func (d *Downloader) ManageUpload(ctx context.Context, id string, owner UploadOw
 		return UploadStatus{}, Error{Code: "host_busy"}
 	}
 	defer d.upload.Unlock()
-	root, err := d.openUploadRoot()
+	target, closeTarget, err := d.openTarget(ctx, request.StorageID, request.Action == "begin")
+	if err != nil {
+		return UploadStatus{}, err
+	}
+	defer closeTarget()
+	root, err := target.openUploadRoot()
 	if err != nil {
 		return UploadStatus{}, err
 	}
 	defer root.Close()
 	record, err := ownedUpload(root, id, owner)
 	if request.Action == "begin" && errors.Is(err, Error{Code: "iso_upload_missing"}) {
-		return d.beginUpload(root, id, owner, request)
+		return target.beginUpload(root, id, owner, request)
 	}
 	if err != nil {
 		return UploadStatus{}, err
 	}
-	if request.Action == "begin" && request != record.Request {
+	if request.StorageID != record.Request.StorageID || request.Action == "begin" && request != record.Request {
 		return UploadStatus{}, Error{Code: "iso_conflict"}
 	}
 	if record.Status.Result != nil || request.Action == "begin" {
@@ -108,14 +119,24 @@ func (d *Downloader) ManageUpload(ctx context.Context, id string, owner UploadOw
 }
 
 func (d *Downloader) AppendUpload(ctx context.Context, id string, owner UploadOwner, offset int64, chunk []byte) (UploadStatus, error) {
-	if !compute.ValidID(id) || !owner.Valid() || offset < 0 || offset%UploadChunkBytes != 0 || len(chunk) == 0 || len(chunk) > UploadChunkBytes {
+	return d.AppendUploadAt(ctx, id, owner, "", offset, chunk)
+}
+
+func (d *Downloader) AppendUploadAt(ctx context.Context, id string, owner UploadOwner, storageID string, offset int64, chunk []byte) (UploadStatus, error) {
+	if !compute.ValidID(id) || !owner.Valid() || offset < 0 || offset%UploadChunkBytes != 0 || len(chunk) == 0 ||
+		len(chunk) > UploadChunkBytes || storageID != "" && !compute.ValidID(storageID) {
 		return UploadStatus{}, Error{Code: "invalid_iso_upload"}
 	}
 	if !d.upload.TryLock() {
 		return UploadStatus{}, Error{Code: "host_busy"}
 	}
 	defer d.upload.Unlock()
-	root, err := d.openUploadRoot()
+	target, closeTarget, err := d.openTarget(ctx, storageID, false)
+	if err != nil {
+		return UploadStatus{}, err
+	}
+	defer closeTarget()
+	root, err := target.openUploadRoot()
 	if err != nil {
 		return UploadStatus{}, err
 	}
@@ -123,6 +144,9 @@ func (d *Downloader) AppendUpload(ctx context.Context, id string, owner UploadOw
 	record, err := ownedUpload(root, id, owner)
 	if err != nil {
 		return UploadStatus{}, err
+	}
+	if record.Request.StorageID != storageID {
+		return UploadStatus{}, Error{Code: "iso_conflict"}
 	}
 	state := record.Status
 	if offset >= state.Size || offset > state.Offset || int64(len(chunk)) != min(UploadChunkBytes, state.Size-offset) {
@@ -141,7 +165,7 @@ func (d *Downloader) AppendUpload(ctx context.Context, id string, owner UploadOw
 		}
 		return state, nil
 	}
-	space, err := d.availableSpace()
+	space, err := target.availableSpace()
 	if err != nil {
 		return UploadStatus{}, err
 	}
@@ -206,7 +230,8 @@ func readUpload(root *os.Root, id string) (uploadRecord, error) {
 	decoder := json.NewDecoder(io.LimitReader(file, 8192))
 	if decoder.Decode(&record) != nil || decoder.Decode(new(any)) != io.EOF || !record.Owner.Valid() ||
 		record.Request.Action != "begin" || !record.Request.Valid() || record.Request.Size != record.Status.Size ||
-		!record.Status.Valid() || record.Updated.IsZero() {
+		!record.Status.Valid() || record.Updated.IsZero() ||
+		(record.Status.Result != nil && record.Status.Result.StorageID != record.Request.StorageID) {
 		return uploadRecord{}, Error{Code: "iso_storage_unavailable"}
 	}
 	return record, nil
@@ -307,6 +332,7 @@ func finishUpload(ctx context.Context, root *os.Root, id string, record uploadRe
 		return UploadStatus{}, err
 	}
 	result.Name, result.Policy, result.Verified = record.Request.Name, Permanent, record.Request.SHA256 != ""
+	result.StorageID = record.Request.StorageID
 	record.Status.Result = &result
 	status, err := saveUpload(root, id, record)
 	if err != nil {

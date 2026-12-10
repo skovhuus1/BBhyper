@@ -181,6 +181,8 @@
 .workspace-link:hover { text-decoration: underline; }
 .status[data-state="reachable"], .status[data-state="running"], .status[data-state="completed"] { border-color: color-mix(in srgb, var(--positive) 26%, var(--positive-bg)); }
 .status[data-state="failed"], .status[data-state="unreachable"] { border-color: color-mix(in srgb, var(--negative) 35%, var(--negative-bg)); }
+.status[data-state="storage-full"], .status[data-state="storage-error"] { color: var(--negative); background: var(--negative-bg); }
+.status[data-state="storage-full"] i, .status[data-state="storage-error"] i { background: currentColor; }
 .job-table-progress { display: inline-flex; gap: .45rem; align-items: center; white-space: nowrap; }
 .job-table-progress progress { width: 4.5rem; height: .5rem; accent-color: var(--accent); }
 .jobs-list .status[data-state="completed"] { color: var(--positive); background: var(--positive-bg); }
@@ -527,8 +529,10 @@
 .metrics-overview .metrics-stale { margin: 0; }
 .metrics-overview .metric-chart { background: var(--panel); padding: 0; overflow: hidden; }
 .metrics-overview .metric-chart figcaption { background: var(--soft); padding: .58rem .8rem; border-bottom: 1px solid var(--line); }
-.metrics-overview .metric-plot { display: grid; grid-template-columns: 4.8rem minmax(0, 1fr); margin: .55rem .65rem 0; }
-.metrics-overview .metric-plot canvas { height: clamp(8rem, 15vh, 12rem); margin: 0; }
+.metric-chart[data-detailed="true"] .metric-plot { display: grid; grid-template-columns: 4.8rem minmax(0, 1fr); margin-top: .45rem; }
+.metric-chart[data-detailed="true"] .metric-plot canvas { margin: 0; }
+.metrics-overview .metric-chart[data-detailed="true"] .metric-plot { margin: .55rem .65rem 0; }
+.metrics-overview .metric-plot canvas { height: clamp(8rem, 15vh, 12rem); }
 .metrics-overview .metrics-history-grid[data-single="true"] canvas { height: clamp(13rem, 34vh, 22rem); }
 .metric-scale {
   display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
@@ -548,7 +552,7 @@
   .metrics-overview .page-tabs button { padding-inline: .5rem; }
   .monitoring-picker { flex-basis: 100%; }
   .monitoring-picker label { max-width: none; }
-  .metrics-overview .metric-plot { grid-template-columns: 4.45rem minmax(0, 1fr); }
+  .metric-chart[data-detailed="true"] .metric-plot { grid-template-columns: 4.45rem minmax(0, 1fr); }
   .metric-ticks :is(:nth-child(2), :nth-child(4)) { display: none; }
 }
 .workspace > .metrics-embedded { width: auto; max-width: none; }
@@ -755,6 +759,12 @@
 .disk-bay[aria-pressed="true"], .disk-bay:hover { border-color: var(--accent); background: var(--selection); }
 .disk-inspector .properties { padding-inline: .75rem; }
 .disk-inspector .properties dd { overflow-wrap: anywhere; min-width: 0; }
+.disk-management-form, .disk-management-row { padding: .65rem .75rem; }
+.disk-management-form { display: grid; gap: .65rem; }
+.disk-management-form label, .disk-management-row small { display: block; }
+.disk-management-form label input { display: block; margin-top: .25rem; width: 100%; }
+.disk-management-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; }
+.disk-management-row small { color: var(--muted); }
 @media (max-width: 65rem) { .physical-disks-workspace { grid-template-columns: minmax(0, 1fr); } }
 
 .account-layout .properties dd { overflow-wrap: anywhere; min-width: 0; }
@@ -768,6 +778,9 @@
 .role-permissions label { display: flex; align-items: start; gap: .55rem; overflow-wrap: anywhere; }
 .role-permissions label[hidden] { display: none; }
 .role-permissions input { flex: 0 0 auto; }
+.disk-usage-list { display: grid; gap: .55rem; margin: 0; padding: .65rem .75rem; list-style: none; }
+.disk-usage-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; }
+.disk-usage-list li span { color: var(--muted); overflow-wrap: anywhere; }
 
 .workspace-panel-stack { display: grid; gap: .75rem; }
 .vm-configuration-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: .75rem; }

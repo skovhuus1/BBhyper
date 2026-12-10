@@ -29,6 +29,9 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-disk.socket" \
     "$stage/etc/systemd/system/bbhyper-vm-disk@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-storage-move@.service" \
+    "$stage/etc/systemd/system/bbhyper-vm-local-replication@.service" \
+    "$stage/etc/systemd/system/bbhyper-replica-restore-check@.service" \
+    "$stage/etc/systemd/system/bbhyper-replica-exercise@.service" \
     "$stage/etc/systemd/system/bbhyper-guest-filesystem@.service" \
     "$stage/etc/systemd/system/bbhyper-snapshot-restore@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-verify@.service" \
@@ -51,6 +54,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-copy@.service" \
     "$stage/etc/systemd/system/bbhyper-backup-copy-remote@.service" \
     "$stage/etc/systemd/system/bbh-backup-node.service" \
+    "$stage/etc/systemd/system/bbh-local-datastore-check@.service" \
+    "$stage/usr/lib/systemd/system-generators/bbh-local-datastores" \
     "$stage/etc/systemd/system/bbh-guest-internet.service" \
     "$stage/etc/systemd/system/bbh-quorum.service" \
     "$stage/etc/systemd/system/bbh-ha-heartbeat.service" \
@@ -72,6 +77,7 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/tmpfiles.d/bbhyper-disk-restore-downloads.conf" \
     "$stage/etc/tmpfiles.d/bbhyper-vm-restore-downloads.conf"
 rmdir --ignore-fail-on-non-empty -- "$stage/etc/tmpfiles.d"
+rmdir --ignore-fail-on-non-empty -- "$stage/usr/lib/systemd/system-generators" "$stage/usr/lib/systemd"
 # The installer, local menu and OpenSSH setup depend on packages delivered by the full ISO.
 # Keep the update readable by previously shipped updaters.
 rm -- "$stage/etc/default/grub.d/60-bbhyper.cfg" \

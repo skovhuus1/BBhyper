@@ -15,6 +15,23 @@ import (
 // The volume lease also prevents a managed start from writing to a zvol during
 // conversion. The caller holds the shared definition lock while checking power.
 func openColdSystemDisk(ctx context.Context, vm Definition, layout ManagedVMState) (openDiskImport, error) {
+	if vm.SystemDiskStorageID != "" {
+		if layout.diskPath != "" {
+			return openDiskImport{}, ErrVMStateLayout
+		}
+		file, err := openMountedSystemDisk(ctx, vm, os.O_RDONLY)
+		if err != nil {
+			return openDiskImport{}, err
+		}
+		var info unix.Stat_t
+		if err := unix.Fstat(int(file.Fd()), &info); err != nil {
+			file.Close()
+			return openDiskImport{}, err
+		}
+		source := diskConverterInput(file, info)
+		source.managedSnapshots = true
+		return source, nil
+	}
 	if !vm.ZFSVolume.Valid() {
 		if !layout.Disk {
 			return openDiskImport{}, ErrExportSource

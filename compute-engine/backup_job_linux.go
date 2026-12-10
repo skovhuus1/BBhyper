@@ -11,6 +11,10 @@ import (
 )
 
 func dispatchBackupJob[T any, R any](ctx context.Context, parent, unit, id string, input T, pending R, validResult func(R) bool) (R, error) {
+	return dispatchBackupJobLimit(ctx, parent, unit, id, input, pending, validResult, 16*1024)
+}
+
+func dispatchBackupJobLimit[T any, R any](ctx context.Context, parent, unit, id string, input T, pending R, validResult func(R) bool, limit int64) (R, error) {
 	var result R
 	if !ValidID(id) {
 		return result, ErrBackupJobConflict
@@ -33,7 +37,7 @@ func dispatchBackupJob[T any, R any](ctx context.Context, parent, unit, id strin
 	}
 	err := WithDefinitionLock(ctx, dir, true, func() error {
 		var saved T
-		switch err := readPrivateJobRecord(dir, "request.json", &saved); {
+		switch err := readPrivateJobRecordLimit(dir, "request.json", &saved, limit); {
 		case errors.Is(err, os.ErrNotExist):
 			if err := writePrivateJobRecord(dir, "request.json", input); err != nil {
 				return err
@@ -43,7 +47,7 @@ func dispatchBackupJob[T any, R any](ctx context.Context, parent, unit, id strin
 		case !reflect.DeepEqual(saved, input):
 			return ErrBackupJobConflict
 		}
-		if err := readPrivateJobRecord(dir, "result.json", &result); err == nil {
+		if err := readPrivateJobRecordLimit(dir, "result.json", &result, limit); err == nil {
 			if !validResult(result) {
 				return ErrBackupJobConflict
 			}
@@ -64,20 +68,26 @@ func dispatchBackupJob[T any, R any](ctx context.Context, parent, unit, id strin
 func runBackupJob[T any, R any](ctx context.Context, parent, id string, validInput func(T) bool, validResult func(T, R) bool,
 	run func(T) (R, error),
 ) error {
+	return runBackupJobLimit(ctx, parent, id, validInput, validResult, run, 16*1024)
+}
+
+func runBackupJobLimit[T any, R any](ctx context.Context, parent, id string, validInput func(T) bool, validResult func(T, R) bool,
+	run func(T) (R, error), limit int64,
+) error {
 	dir := filepath.Join(parent, id)
 	if !ValidID(id) || !trustedImportDir(parent) || !trustedImportDir(dir) {
 		return ErrBackupJobUnavailable
 	}
 	return WithDefinitionLock(ctx, parent, true, func() error {
 		var input T
-		if err := readPrivateJobRecord(dir, "request.json", &input); err != nil {
+		if err := readPrivateJobRecordLimit(dir, "request.json", &input, limit); err != nil {
 			return err
 		}
 		if !validInput(input) {
 			return ErrBackupJobConflict
 		}
 		var status R
-		if err := readPrivateJobRecord(dir, "result.json", &status); err == nil {
+		if err := readPrivateJobRecordLimit(dir, "result.json", &status, limit); err == nil {
 			if !validResult(input, status) {
 				return ErrBackupJobConflict
 			}

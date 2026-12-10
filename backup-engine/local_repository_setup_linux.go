@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"virtualization-platform/storage-engine"
 )
 
 type localBackupStorage struct {
@@ -20,6 +20,7 @@ type localBackupStorage struct {
 	path        string
 	fingerprint string
 	mountID     string
+	inspectOnly bool
 }
 
 func LocalBackupStorageChoices(ctx context.Context) ([]LocalBackupStorage, error) {
@@ -35,8 +36,12 @@ func LocalBackupStorageChoices(ctx context.Context) ([]LocalBackupStorage, error
 }
 
 func localBackupStorageChoices(ctx context.Context) ([]localBackupStorage, error) {
+	return scanLocalBackupStorage(ctx, false)
+}
+
+func scanLocalBackupStorage(ctx context.Context, inspectOnly bool) ([]localBackupStorage, error) {
 	result := []localBackupStorage{}
-	if local, err := readLocalBackupStorage(localBackupRoot, "BBHyper"); err == nil {
+	if local, err := readLocalBackupStorage(localBackupRoot, "BBHyper", inspectOnly); err == nil {
 		result = append(result, local)
 	}
 	file, err := os.Open("/proc/self/mountinfo")
@@ -44,10 +49,10 @@ func localBackupStorageChoices(ctx context.Context) ([]localBackupStorage, error
 		return nil, err
 	}
 	defer file.Close()
-	return addLocalBackupVolumes(ctx, file, localBackupVolumes, result)
+	return addLocalBackupVolumes(ctx, file, localBackupVolumes, result, inspectOnly)
 }
 
-func addLocalBackupVolumes(ctx context.Context, mounts io.Reader, volumes string, result []localBackupStorage) ([]localBackupStorage, error) {
+func addLocalBackupVolumes(ctx context.Context, mounts io.Reader, volumes string, result []localBackupStorage, inspectOnly bool) ([]localBackupStorage, error) {
 	reader := bufio.NewScanner(mounts)
 	reader.Buffer(make([]byte, 4096), 128<<10)
 	seen := make(map[string]bool)
@@ -65,7 +70,7 @@ func addLocalBackupVolumes(ctx context.Context, mounts io.Reader, volumes string
 		if filepath.Dir(location) != volumes || seen[location] {
 			continue
 		}
-		if entry, err := readLocalBackupStorage(location, filepath.Base(location)); err == nil {
+		if entry, err := readLocalBackupStorage(location, filepath.Base(location), inspectOnly); err == nil {
 			// A covered mount may precede the live mount at the same path.
 			if parts[0] != entry.mountID {
 				continue
@@ -78,25 +83,25 @@ func addLocalBackupVolumes(ctx context.Context, mounts io.Reader, volumes string
 	return result, reader.Err()
 }
 
-func readLocalBackupStorage(location, name string) (localBackupStorage, error) {
+func readLocalBackupStorage(location, name string, inspectOnly bool) (localBackupStorage, error) {
 	file, err := openLocalStorageDirectory(location)
 	if err != nil {
 		return localBackupStorage{}, err
 	}
 	defer file.Close()
-	identity, stat, err := localFilesystem(file, false)
+	identity, stat, err := localFilesystem(file, inspectOnly)
 	if err != nil {
 		return localBackupStorage{}, err
 	}
-	id := sha256.Sum256(fmt.Appendf(nil, "%s\n%s", location, identity))
 	choice := LocalBackupStorage{
-		ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16]), Name: name,
+		ID: storage.LocalMountedStorageID(location, identity), Name: name,
 		CapacityBytes: stat.Blocks * uint64(stat.Bsize), FreeBytes: stat.Bavail * uint64(stat.Bsize),
 	}
 	if !choice.Valid() {
 		return localBackupStorage{}, ErrLocalBackupStorage
 	}
-	return localBackupStorage{LocalBackupStorage: choice, path: location, fingerprint: identity, mountID: backupDirectoryMountID(file)}, nil
+	return localBackupStorage{LocalBackupStorage: choice, path: location, fingerprint: identity,
+		mountID: backupDirectoryMountID(file), inspectOnly: inspectOnly}, nil
 }
 
 func openLocalStorageDirectory(location string) (*os.File, error) {
@@ -120,8 +125,7 @@ func localFilesystem(directory *os.File, allowReadOnly bool) (string, unix.Statf
 	if stat.Bsize <= 0 || (!allowReadOnly && stat.Flags&unix.ST_RDONLY != 0) {
 		return "", stat, ErrLocalBackupStorage
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%v", stat.Type, stat.Fsid))
-	return fmt.Sprintf("%x", sum), stat, nil
+	return storage.LocalFilesystemFingerprint(stat), stat, nil
 }
 
 func pickLocalBackupStorage(ctx context.Context, request LocalRepositoryRequest) (localBackupStorage, error) {
@@ -139,10 +143,14 @@ func pickLocalBackupStorage(ctx context.Context, request LocalRepositoryRequest)
 }
 
 func findLocalBackupStorage(ctx context.Context, id string, external bool) (localBackupStorage, error) {
+	return lookupLocalBackupStorage(ctx, id, external, false)
+}
+
+func lookupLocalBackupStorage(ctx context.Context, id string, external, inspectOnly bool) (localBackupStorage, error) {
 	if !ValidID(id) {
 		return localBackupStorage{}, ErrLocalBackupStorage
 	}
-	choices, err := localBackupStorageChoices(ctx)
+	choices, err := scanLocalBackupStorage(ctx, inspectOnly)
 	if err != nil {
 		return localBackupStorage{}, err
 	}
@@ -159,7 +167,7 @@ func (storage localBackupStorage) open() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	fingerprint, _, err := localFilesystem(directory, false)
+	fingerprint, _, err := localFilesystem(directory, storage.inspectOnly)
 	if err != nil || fingerprint != storage.fingerprint ||
 		(storage.ExternalDrive && (backupDirectoryMountID(directory) != storage.mountID || !verifiedExternalBackupMount(storage.path, directory))) {
 		directory.Close()

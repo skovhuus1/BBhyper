@@ -27,6 +27,9 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
 }) {
   const { status, report } = useVMGuestAgent(vm, host, t);
   const iso = vm.externalISO?.path ?? vm.iso;
+  const isoStorageId = vm.isoStorageId ?? vm.externalISO?.store.match(/^local-iso-(.+)$/)?.[1];
+  const isoDatastore = host?.capabilities.localIsoStores?.find(store => store.id === isoStorageId);
+  const isoStorageLabel = isoDatastore?.name ?? (isoStorageId && t("Lager utilgængeligt", "Datastore unavailable"));
   const currentOrder = bootDevices(vm.bootOrder || (iso ? "cdrom,disk,network" : "disk,cdrom,network"));
   const unknown = t("Ukendt", "Unknown");
   const balloon = vm.memoryBalloon;
@@ -43,7 +46,7 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
       </header>
       <ol className="vm-boot-devices">{currentOrder.map(device => <li key={device}>
         <span>{bootDeviceName(device, t)}</span>
-        {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}</small>}
+        {device === "cdrom" && <small>{iso ?? t("Intet medie", "No media")}{iso && isoStorageLabel && " · " + isoStorageLabel}</small>}
         {device === "network" && <small>{vm.bootOrder ? network : t("Deaktiveret i automatisk rækkefølge", "Disabled in automatic order")}</small>}
       </li>)}</ol>
     </section>

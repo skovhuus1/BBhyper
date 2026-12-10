@@ -27,20 +27,23 @@ import (
 )
 
 type Linux struct {
-	AgentID       string
-	Version       string
-	UpdateInstall *update.NodeInstallReceipt
-	BootUpdates   bool
-	BootReboot    bool
-	HostRestart   bool
-	HostConsole   bool
-	ISOPeer       bool
-	Disks         *DiskMonitor
+	AgentID        string
+	Version        string
+	UpdateInstall  *update.NodeInstallReceipt
+	BootUpdates    bool
+	BootReboot     bool
+	HostRestart    bool
+	HostConsole    bool
+	ISOPeer        bool
+	Disks          *DiskMonitor
+	GuestIPs       *network.GuestAddressMonitor
+	ZFSPerformance *ZFSPerformanceMonitor
 }
 
 type observations struct {
-	runtime   Runtime
-	resources []Resource
+	runtime    Runtime
+	resources  []Resource
+	incomplete bool
 }
 
 func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
@@ -64,13 +67,13 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	multipathLUNs := make(chan storage.MultipathInventory, 1)
 	clock := readMetricClock()
 	if guestRuntime {
-		go func() { virtualMachines <- readQEMU(ctx, hostname, clock) }()
+		go func() { virtualMachines <- readQEMU(ctx, hostname, clock, l.GuestIPs) }()
 		go func() { containers <- readLXC(ctx, hostname, clock) }()
 	} else {
 		virtualMachines <- observations{}
 		containers <- observations{}
 	}
-	go func() { storagePools <- readStorage(l.AgentID, hostname) }()
+	go func() { storagePools <- readStorage(l.AgentID, hostname, clock, guestRuntime) }()
 	go func() { multipathLUNs <- storage.ObserveMultipath(ctx) }()
 	go func() {
 		pools := storage.ObserveZFS(ctx)
@@ -87,14 +90,19 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	if pressure, err := os.ReadFile("/proc/pressure/memory"); err == nil {
 		host.MemoryPressure = memoryStallAverage(string(pressure))
 	}
-	host.Metrics = hostCounters(clock, host.MemoryBytes)
+	disks := l.Disks.inventory()
+	host.Metrics = hostCounters(clock, host.MemoryBytes, disks)
 	qemu, localStorage, lxc := <-virtualMachines, <-storagePools, <-containers
 	zfs := <-zfsPools
 	multipath := <-multipathLUNs
+	if host.Metrics != nil {
+		host.Metrics.ZFSPerformance = l.ZFSPerformance.inventory(zfs)
+	}
 	result := Snapshot{
 		Protocol: ProtocolVersion, AgentID: l.AgentID, SystemUUID: nodejoin.SystemUUID(), Hostname: hostname, Version: l.Version, Kernel: strings.TrimSpace(string(kernel)),
 		Capabilities: Capabilities{InstallationRole: role, KVMDevice: guestRuntime && err == nil && device.Mode()&os.ModeCharDevice != 0, QEMU: qemu.runtime, Storage: localStorage.runtime, LXC: lxc.runtime, ZFS: &zfs},
-		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: l.Disks.inventory(),
+		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: disks,
+		StorageInventoryIncomplete: localStorage.incomplete,
 	}
 	result.Capabilities.HostHardware = readHostHardware(clock)
 	result.Capabilities.Multipath = &multipath
@@ -117,6 +125,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	if guestRuntime {
+		result.Capabilities.LocalDatastoreManagement = storage.LocalDatastoreReady()
 		result.Capabilities.RecoveryDiskInventory = true
 		result.Capabilities.RecoveryDiskAnalysis = true
 		result.Capabilities.RecoveryDiskFileBrowse = compute.RecoveryDiskFileBrowserReady()
@@ -132,13 +141,21 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.VMCreate = qemu.runtime.Available
 	if result.Capabilities.VMCreate {
+		result.Capabilities.VMHostStorage = vmHostStorage("/var/lib")
 		result.Capabilities.VMCreateSATA = true
 		result.Capabilities.VMModernCPU = compute.VMModernCPUAvailable()
 		result.Capabilities.GuestFirmware = compute.AvailableGuestFirmware()
 		result.Capabilities.VMGuestAgent = true
+		result.Capabilities.VMObservedIPs = l.GuestIPs != nil
 		result.Capabilities.VMMemoryBalloon = true
 		result.Capabilities.VMMemoryHotplug = result.Capabilities.KVMDevice
 		result.Capabilities.VMDataDisks = result.Capabilities.KVMDevice
+		result.Capabilities.VMDataDiskConnection = result.Capabilities.VMDataDisks
+		result.Capabilities.VMDataDiskTransfer = result.Capabilities.VMDataDiskConnection
+		if result.Capabilities.VMDataDisks {
+			result.Capabilities.VMDataStores, _ = compute.VMDataStores(ctx)
+			result.Capabilities.VMMountedSystemDisk = len(result.Capabilities.VMDataStores) != 0
+		}
 		result.Capabilities.VMCPUHotplug = result.Capabilities.KVMDevice
 		result.Capabilities.VMBootOrder = true
 		result.Capabilities.VMProtection = true
@@ -149,13 +166,21 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMNICModels = compute.AvailableVMNICModels(ctx)
 		result.Capabilities.VMNestedVirtualization = compute.VMSupportedNestedVirtualization()
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
+		result.Capabilities.VMMountedDiskImport = result.Capabilities.VMMountedSystemDisk && compute.VMMountedDiskImportReady()
 		result.Capabilities.VMImportModernCPU = result.Capabilities.VMDiskImport && result.Capabilities.VMModernCPU
 		result.Capabilities.RecoveryDiskImport = result.Capabilities.RecoveryDiskInventory && result.Capabilities.VMDiskImport
 		result.Capabilities.VMPackageImport = result.Capabilities.VMDiskImport
 		result.Capabilities.VMXVAImport = result.Capabilities.VMPackageImport
 		result.Capabilities.VMExport = compute.VMExportReady()
+		result.Capabilities.VMFileStorageMove = result.Capabilities.VMMountedSystemDisk && compute.VMFileStorageMoveReady()
 		result.Capabilities.VMStorageMove = zfs.Datasets && compute.ZFSSystemDiskReady() && compute.VMStorageMoveReady()
+		result.Capabilities.VMLocalReplication = zfs.Datasets && compute.ZFSSystemDiskReady() && compute.LocalReplicationReady()
+		result.Capabilities.VMQCOW2Replication = result.Capabilities.VMDataDisks && compute.LocalQCOW2ReplicationReady()
+		result.Capabilities.VMLiveQCOW2Replication = result.Capabilities.VMQCOW2Replication
+		result.Capabilities.VMQCOW2ReplicaPeer = result.Capabilities.VMQCOW2Replication &&
+			len(result.Capabilities.VMDataStores) != 0 && replicaPeerReady()
 		result.Capabilities.VMStorageLiveMove = result.Capabilities.VMStorageMove
+		result.Capabilities.VMMixedStorageMove = result.Capabilities.VMStorageMove && compute.VMFileStorageMoveReady()
 		result.Capabilities.VMBackup = compute.VMBackupReady()
 		result.Capabilities.VMBackupTracking = result.Capabilities.VMBackup && compute.VMBackupTrackingReady()
 		result.Capabilities.VMFilesystemSnapshots = compute.VMFilesystemSnapshotsReady()
@@ -174,6 +199,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.BackupDiskRestoreStorage = result.Capabilities.BackupDiskRestore && compute.BackupDiskRestoreStorageReady()
 		result.Capabilities.BackupDiskRestoreOffsite = result.Capabilities.BackupDiskRestore && compute.BackupDiskRestoreOffsiteReady()
 		result.Capabilities.VMBackupCheck = compute.VMBackupCheckReady()
+		result.Capabilities.VMReplicaRestoreCheck = compute.VMReplicaRestoreCheckReady()
+		result.Capabilities.VMReplicaNetworkExercise = compute.VMReplicaNetworkExerciseReady()
+		result.Capabilities.VMReplicaExerciseStream = compute.VMReplicaExerciseParticipantReady()
 		result.Capabilities.VMBackupCheckSchedule = result.Capabilities.VMBackupCheck
 		result.Capabilities.VMBackupRemoteCheck = compute.VMBackupRemoteCheckReady()
 		result.Capabilities.VMExportImport = result.Capabilities.VMPackageImport && result.Capabilities.VMExport
@@ -183,6 +211,10 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMPower = result.Capabilities.VMCreate
 	result.Capabilities.VMEdit = result.Capabilities.VMCreate
 	result.Capabilities.VMDiskResize = result.Capabilities.VMCreate
+	if result.Capabilities.VMDataDisks && compute.VMDataDiskToolsReady() {
+		result.Capabilities.VMDataDiskResize = true
+		result.Capabilities.VMDataDiskRemoval = result.Capabilities.VMDataDiskConnection
+	}
 	result.Capabilities.VMDiskLimits = result.Capabilities.VMCreate
 	result.Capabilities.VMDelete = result.Capabilities.VMCreate
 	result.Capabilities.ContainerManagement = lxc.runtime.Available && container.JobReady()
@@ -197,6 +229,9 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.ISOURL = result.Capabilities.ISOImport
 	result.Capabilities.ISOSHA512 = result.Capabilities.ISOImport
 	if result.Capabilities.ISOImport {
+		if storage.LocalDatastoreReady() {
+			result.Capabilities.LocalISOStores, _ = storage.LocalISOStores()
+		}
 		_, verifierErr := exec.LookPath("gpgv")
 		result.Capabilities.ISOPublisherSignature = verifierErr == nil
 		if result.Capabilities.ISOPublisherSignature {
@@ -279,7 +314,7 @@ func memoryStallAverage(data string) *float64 {
 	return nil
 }
 
-func readQEMU(ctx context.Context, hostname string, clock metricClock) observations {
+func readQEMU(ctx context.Context, hostname string, clock metricClock, guestIPs *network.GuestAddressMonitor) observations {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	version, err := exec.CommandContext(ctx, compute.QEMU, "--version").Output()
@@ -306,7 +341,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			expectedVolumes[machine.ID] = machine.ZFSVolume
 		}
 	}
-	nativeAllocation := storage.ObserveVMVolumeAllocation(ctx, expectedVolumes)
+	nativeStorage := storage.ObserveVMVolumeStorage(ctx, expectedVolumes)
 	for _, machine := range machines {
 		state, _ := compute.ObserveVMRuntime(ctx, machine)
 		if ctx.Err() != nil {
@@ -315,7 +350,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		cores := float64(machine.VCPUs)
 		status := domainState(state.State)
 		switch {
-		case (status == "stopped" || status == "unknown") && failed[machine.ID]:
+		case (status == "stopped" || status == "unknown") && state.StorageFault == "" && failed[machine.ID]:
 			status = "crashed"
 		case status == "stopped" && failed == nil:
 			status = "unknown"
@@ -324,15 +359,28 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		if status == "running" || status == "suspended" {
 			metrics = vmCounters(clock, machine)
 		}
-		var allocated *int64
+		var systemDisk compute.VMDiskObservation
+		var layout compute.ManagedVMState
+		var layoutErr error
+		var systemDiskUnavailable bool
+		if !machine.ZFSVolume.Valid() || machine.DataDisks != (compute.VMDataDisks{}) {
+			layout, layoutErr = compute.InspectVMState("/var/lib", machine.ID)
+		}
 		if machine.ZFSVolume.Valid() {
-			if used, ok := nativeAllocation[machine.ID]; ok {
-				allocated = sizeBytes(used, 1)
+			if observed, ok := nativeStorage[machine.ID]; ok {
+				if observed.AllocatedBytes != nil {
+					systemDisk.AllocatedBytes = sizeBytes(*observed.AllocatedBytes, 1)
+				}
+				systemDisk.SnapshotDependencies = &observed.SnapshotDependencies
 			}
-		} else if layout, err := compute.InspectVMState("/var/lib", machine.ID); err == nil {
-			allocated = layout.DiskAllocatedBytes
+		} else if machine.SystemDiskStorageID != "" {
+			disk, err := compute.InspectVMDisks(ctx, "/var/lib", machine)
+			systemDiskUnavailable = err != nil
+			systemDisk = disk.SystemDisk
+		} else if layoutErr == nil {
+			systemDisk = layout.SystemDisk
 			if !layout.Disk {
-				allocated = new(int64)
+				systemDisk.AllocatedBytes = new(int64)
 			}
 		}
 		var ubuntuPhase string
@@ -348,6 +396,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			}
 		}
 		var mtu int
+		var observedIPs []string
 		var linkUp, policyActive *bool
 		if machine.NetworkVLAN != 0 && (status == "running" || status == "suspended") {
 			if tap, err := net.InterfaceByName(network.TapName(machine.ID)); err == nil {
@@ -356,6 +405,9 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 					policyActive = new(network.GuestPolicyObserved(ctx, machine.ID, machine.GuestPolicy))
 				}
 				linkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
+				if *linkUp && status == "running" {
+					observedIPs = guestIPs.Addresses(machine.ID, tap.Index, machine.NetworkVLAN)
+				}
 			}
 		}
 		var additional []VMNetworkAdapterResource
@@ -366,6 +418,9 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 				if tap, err := net.InterfaceByName(network.TapName(portID)); err == nil {
 					resource.MTU = tap.MTU
 					resource.LinkUp = new(tap.Flags&(net.FlagUp|net.FlagRunning) == net.FlagUp|net.FlagRunning)
+					if *resource.LinkUp && status == "running" {
+						resource.ObservedIPs = guestIPs.Addresses(portID, tap.Index, adapter.VLAN)
+					}
 					if adapter.Policy != (network.GuestPolicy{}) {
 						resource.PolicyActive = new(network.GuestPolicyObserved(ctx, portID, adapter.Policy))
 					}
@@ -376,23 +431,39 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 		var dataDisks []VMDataDiskResource
 		for slot, disk := range machine.DataDisks {
 			if disk != (compute.VMDataDisk{}) {
-				dataDisks = append(dataDisks, VMDataDiskResource{VMDataDisk: disk, Attached: state.AttachedDataDisks[slot]})
+				observed := compute.ObserveVMDataDiskStorage(ctx, machine.ID, layout, disk)
+				dataDisks = append(dataDisks, VMDataDiskResource{
+					VMDataDisk: disk, Attached: state.AttachedDataDisks[slot],
+					Backing: observed.Backing, AllocatedBytes: observed.AllocatedBytes,
+					SnapshotDependencies: observed.SnapshotDependencies,
+				})
 			}
 		}
 		diskBus := machine.DiskBus
 		if diskBus == "" {
 			diskBus = compute.DiskBusVirtIO
 		}
+		liveEligible := machine.LiveQCOW2ReplicaConfigured() &&
+			(systemDisk.SnapshotDependencies == nil || systemDisk.SnapshotDependencies.Snapshots == 0) &&
+			!slices.ContainsFunc(dataDisks, func(disk VMDataDiskResource) bool {
+				return status == "running" && !disk.Attached || disk.SnapshotDependencies != nil && disk.SnapshotDependencies.Snapshots != 0
+			})
 		result.resources = append(result.resources, Resource{
 			Kind: "vm", ExternalID: machine.ID, Name: machine.Name, Node: hostname, Status: status,
 			CPUCapacity: &cores, TotalMemory: sizeBytes(machine.MemoryMiB, 1<<20), TotalDisk: sizeBytes(machine.SystemDiskBytes(), 1),
 			MemoryBalloon: machine.MemoryBalloon, MemoryActualBytes: state.MemoryActualBytes,
 			MemoryHotplug: machine.MemoryHotplug, InstalledMemoryMiB: state.InstalledMemoryMiB,
-			DiskAllocatedBytes: allocated, SystemDiskDiscard: state.SystemDiskDiscard, SystemDiskBus: diskBus,
+			DiskAllocatedBytes: systemDisk.AllocatedBytes, SystemDiskDiscard: state.SystemDiskDiscard, SystemDiskBus: diskBus,
 			DataDisks: dataDisks, DataDiskController: machine.DataDiskController, Clustered: machine.Clustered(),
 			SystemDiskZFSPoolGUID: machine.ZFSVolume.PoolGUID,
+			SystemDiskStorageID:   machine.SystemDiskStorageID,
+			SystemDiskUnavailable: systemDiskUnavailable,
+			SystemDiskBacking:     systemDisk.Backing,
+			SystemDiskSnapshots:   systemDisk.SnapshotDependencies,
+			QCOW2LiveEligible:     liveEligible,
+			StorageFault:          state.StorageFault,
 			StoragePolicy:         machine.StoragePolicy,
-			ISO:                   machine.ISO, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
+			ISO:                   machine.ISO, ISOStorageID: machine.ISOStorageID, ExternalISO: machine.ExternalISO, ISOSHA256: machine.ISOSHA256, ISOTemporary: machine.ISOTemporary,
 			InstallationFinished:      machine.FinishedInstallation != (compute.ISOAttachment{}),
 			ISOCanPin:                 machine.ISOCacheID != "",
 			UbuntuInstallPhase:        ubuntuPhase,
@@ -406,6 +477,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 			GuestPolicyActive:         policyActive,
 			NetworkMTU:                mtu,
 			NetworkLinkUp:             linkUp,
+			NetworkObservedIPs:        observedIPs,
 			Paused:                    state.State == "paused",
 			ConfigurationRevision:     machine.Revision(),
 			GuestFirmware:             machine.GuestFirmware,
@@ -426,25 +498,45 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock) observati
 	return result
 }
 
-func readStorage(agentID, hostname string) observations {
-	return storageDirectory(agentID, hostname, compute.MediaDir)
+func readStorage(agentID, hostname string, clock metricClock, guestRuntime bool) observations {
+	result := storageDirectory(agentID, hostname, compute.MediaDir)
+	if guestRuntime {
+		datastores, err := storage.ObserveLocalDatastoreUsage()
+		if err != nil {
+			result.incomplete = true
+		}
+		for _, datastore := range datastores {
+			resource := Resource{Kind: "storage", ExternalID: datastore.ID, Node: hostname, Name: datastore.Name,
+				Status: "unavailable", StorageFilesystem: datastore.Filesystem}
+			if datastore.Total != nil {
+				resource.Status = "available"
+				resource.DiskBytes, resource.TotalDisk, resource.StorageFreeBytes = datastore.Used, datastore.Total, datastore.Free
+				resource.StorageBacking = datastore.Backing
+				resource.StorageVMStoreID = datastore.VMStoreID
+				resource.Metrics = datastoreCounters(clock, datastore.DeviceNumber, datastore.MountID)
+			}
+			result.resources = append(result.resources, resource)
+		}
+	}
+	return result
 }
 
 func storageDirectory(agentID, hostname, directory string) observations {
 	id := sha256.Sum256([]byte("bbhyper-storage:" + agentID + ":" + directory))
 	id[6] = id[6]&0x0f | 0x80
 	id[8] = id[8]&0x3f | 0x80
-	storage := Resource{
+	resource := Resource{
 		Kind: "storage", ExternalID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16]),
 		Name: "ISO storage", Node: hostname, Status: "unavailable",
 	}
 	if info, err := os.Stat(directory); err == nil && info.IsDir() {
-		storage.DiskBytes, storage.TotalDisk = diskUsage(directory)
+		resource.DiskBytes, resource.TotalDisk = diskUsage(directory)
+		resource.StorageBacking = storage.FileBlockBacking(info)
 	}
-	if storage.TotalDisk != nil {
-		storage.Status = "available"
+	if resource.TotalDisk != nil {
+		resource.Status = "available"
 	}
-	return observations{runtime: Runtime{Available: true}, resources: []Resource{storage}}
+	return observations{runtime: Runtime{Available: true}, resources: []Resource{resource}}
 }
 
 func failedVMServices(ctx context.Context) map[string]bool {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
+	"virtualization-platform/storage-engine"
 )
 
 type DiskRestoreStorage struct {
@@ -26,6 +27,9 @@ func OpenDiskRestoreStorage(ctx context.Context, id string, create bool) (DiskRe
 func openDiskRestoreStorage(storage localBackupStorage, create bool) (DiskRestoreStorage, error) {
 	directory, err := openManagedStorageDirectory(storage, DiskRestoreDirectory, create)
 	if err != nil {
+		if !errors.Is(err, ErrLocalBackupStorage) {
+			err = errors.Join(ErrLocalBackupStorage, err)
+		}
 		return DiskRestoreStorage{}, err
 	}
 	return DiskRestoreStorage{Dir: directory, Name: storage.Name, Path: filepath.Join(storage.path, DiskRestoreDirectory)}, nil
@@ -47,11 +51,38 @@ func VMDataStoreChoices(ctx context.Context) ([]LocalBackupStorage, error) {
 
 // OpenVMDataStore pins the private VM disk directory on a mounted local datastore.
 func OpenVMDataStore(ctx context.Context, id string, create bool) (*os.File, error) {
-	storage, err := findLocalBackupStorage(ctx, id, false)
+	return openVMStore(ctx, id, ".bbhyper-vm-data-disks", create, false)
+}
+
+func OpenVMSystemStore(ctx context.Context, id string, create bool) (*os.File, error) {
+	return openVMStore(ctx, id, storage.LocalVMSystemDirectory, create, false)
+}
+
+func OpenVMDataStoreForInspection(ctx context.Context, id string) (*os.File, error) {
+	return openVMStore(ctx, id, ".bbhyper-vm-data-disks", false, true)
+}
+
+func OpenVMSystemStoreForInspection(ctx context.Context, id string) (*os.File, error) {
+	return openVMStore(ctx, id, storage.LocalVMSystemDirectory, false, true)
+}
+
+// VMStoreWriteMount returns the verified datastore mount for a worker's
+// write allowlist. Binding a child file would break the disk opener's
+// verification that the file is on the datastore's own mount.
+func VMStoreWriteMount(ctx context.Context, id string) (string, error) {
+	store, err := findLocalBackupStorage(ctx, id, false)
+	if err != nil || store.path == localBackupRoot {
+		return "", errors.Join(ErrLocalBackupStorage, err)
+	}
+	return store.path, nil
+}
+
+func openVMStore(ctx context.Context, id, directory string, create, inspectOnly bool) (*os.File, error) {
+	storage, err := lookupLocalBackupStorage(ctx, id, false, inspectOnly)
 	if err != nil || storage.path == localBackupRoot {
 		return nil, errors.Join(ErrLocalBackupStorage, err)
 	}
-	return openManagedStorageDirectory(storage, ".bbhyper-vm-data-disks", create)
+	return openManagedStorageDirectory(storage, directory, create)
 }
 
 func openManagedStorageDirectory(storage localBackupStorage, name string, create bool) (*os.File, error) {
@@ -65,6 +96,11 @@ func openManagedStorageDirectory(storage localBackupStorage, name string, create
 	}
 	directory, err := openLocalRepositoryDirectory(root, name, create)
 	if err != nil {
+		// Once the mount is pinned, an absent managed directory proves
+		// there are no files here. Failure to open the mount does not.
+		if !create && errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
 		return nil, errors.Join(ErrLocalBackupStorage, err)
 	}
 	var stat unix.Stat_t

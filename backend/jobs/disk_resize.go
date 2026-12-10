@@ -22,10 +22,15 @@ type DiskResizeRequest struct {
 }
 
 func (s *Service) SubmitDiskResize(ctx context.Context, actor auth.User, hostID, id string, input DiskResizeRequest) (Job, error) {
-	if !agent.ValidID(id) || !agent.ValidID(input.VMID) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid() {
+	if !agent.ValidID(id) || !agent.ValidID(input.VMID) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid() ||
+		input.DataDiskID == input.VMID {
 		return Job{}, ErrInvalid
 	}
-	return s.submitVMChange(ctx, actor, hostID, id, input.VMID, ResizeVMDisk, "vmDiskResize", input)
+	capability := "vmDiskResize"
+	if input.DataDiskID != "" {
+		capability = "vmDataDiskResize"
+	}
+	return s.submitVMChange(ctx, actor, hostID, id, input.VMID, ResizeVMDisk, capability, input)
 }
 
 func (s *Service) ResumeDiskResize(ctx context.Context, actor auth.User, id string) error {
@@ -33,6 +38,10 @@ func (s *Service) ResumeDiskResize(ctx context.Context, actor auth.User, id stri
 }
 
 func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kind string) error {
+	return s.resumeScopedDiskChange(ctx, actor, id, kind, "")
+}
+
+func (s *Service) resumeScopedDiskChange(ctx context.Context, actor auth.User, id, kind, editField string) error {
 	if !agent.ValidID(id) {
 		return ErrNotFound
 	}
@@ -41,8 +50,9 @@ func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kin
 		var fromExport, fromRecovery bool
 		err := tx.QueryRow(ctx, `SELECT status,kind='vm.import' AND request->'source'->'export' IS NOT NULL,
 			kind='vm.import' AND request->'source'->'recovery' IS NOT NULL
-			FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3 FOR UPDATE`,
-			id, actor.OrganizationID, kind).Scan(&status, &fromExport, &fromRecovery)
+			FROM jobs WHERE id=$1 AND organization_id=$2 AND kind=$3
+			AND (kind<>'vm.edit' OR request ? $4::text) FOR UPDATE`,
+			id, actor.OrganizationID, kind, editField).Scan(&status, &fromExport, &fromRecovery)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -59,9 +69,9 @@ func (s *Service) resumeDiskChange(ctx context.Context, actor auth.User, id, kin
 			return ErrDiskChangeResume
 		}
 		_, err = tx.Exec(ctx, `UPDATE jobs SET status='queued',error_code='',attempts=0,finished_at=NULL,available_at=now(),
-			started_at=CASE WHEN kind IN ('vm.import','vm.export') THEN NULL ELSE started_at END WHERE id=$1`, id)
+			started_at=CASE WHEN kind IN ('vm.import','vm.export','vm.storage.replicate','vm.storage.replicate-peer','vm.replica.check','vm.replica.network-check') THEN NULL ELSE started_at END WHERE id=$1`, id)
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
+		if errors.As(err, &pgErr) && (pgErr.ConstraintName == "jobs_active_vm_change" || pgErr.ConstraintName == "jobs_active_peer_replica_target") {
 			return ErrPowerBusy
 		}
 		if err != nil {

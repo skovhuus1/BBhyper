@@ -1,8 +1,10 @@
 import { PageSections, PageSummary } from "./page-summary";
 import { useEffect, useId, useRef, useState } from "react";
-import { api, type Host, type QuorumRecovery, type QuorumRecoveryVM } from "./api";
+import { api, type Host, type QuorumRecovery, type QuorumRecoveryVM, type Resource } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import RecoveryDisks from "./recovery-disks";
+import { ReplicaExercises } from "./replica-exercises";
+import { RecoveryPlans } from "./recovery-plans";
 
 const states: Record<QuorumRecoveryVM["state"], [string, string, string]> = {
   "awaiting-recovery": ["Afventer genregistrering", "Awaiting registration", "unknown"],
@@ -18,18 +20,21 @@ const messages: Record<"inactive" | "unconfigured" | "importing" | "administrato
 };
 const pageSize = 25;
 
-export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDisks, language, t, csrf, recoveryCSRF, onQueued }: {
-  hosts: Host[]; loaded: boolean; canReadQuorum: boolean; canReadDisks: boolean; language: Language; t: Translate; csrf?: string;
-  recoveryCSRF?: string; onQueued: (jobId: string) => void;
+export default function RecoveryCenter({ hosts, resources, loaded, canReadQuorum, canReadDisks, language, t, csrf, recoveryCSRF,
+  canExerciseReplicas, canScheduleReplication, showExerciseJob, onQueued }: {
+  hosts: Host[]; resources: Resource[]; loaded: boolean; canReadQuorum: boolean; canReadDisks: boolean; language: Language; t: Translate; csrf?: string;
+  recoveryCSRF?: string; canExerciseReplicas: boolean; canScheduleReplication: boolean; showExerciseJob?: (jobId: string) => void; onQueued: (jobId: string) => void;
 }) {
   const hostPicker = useId();
   const [selected, setSelected] = useState("");
-  const host = hosts.find(item => item.id === selected) ?? hosts.find(item => item.status === "reachable") ?? hosts[0];
+  const showHostTools = canReadQuorum || canReadDisks;
+  const host = showHostTools ? hosts.find(item => item.id === selected) ?? hosts.find(item => item.status === "reachable") ?? hosts[0] : undefined;
   const format = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
   return <>
     <header className="page-heading recovery-heading">
       <div><h1>{t("Gendannelsescenter", "Recovery Center")}</h1>
-        <p>{t("Kontrollér ejerskab og find bevarede VM-diske efter et driftsudfald.",
+        <p>{canExerciseReplicas ? t("Afprøv gendannelse fra bekræftede replikapunkter.",
+          "Exercise recovery from confirmed replica points.") : t("Kontrollér ejerskab og find bevarede VM-diske efter et driftsudfald.",
           "Verify ownership and locate retained VM disks after an outage.")}</p></div>
       {host && <div className="recovery-host-picker">
         <label htmlFor={hostPicker}>{t("Aflæs fra vært", "Observe from host")}</label>
@@ -38,16 +43,22 @@ export default function RecoveryCenter({ hosts, loaded, canReadQuorum, canReadDi
         </select>
       </div>}
     </header>
-    {host && <PageSections label={t("Gendannelsesafsnit", "Recovery sections")} items={[
-      ...(canReadQuorum ? [{ id: "recovery-quorum", label: t("Ejerskab og quorum", "Ownership and quorum") }] : []),
-      ...(canReadDisks && host.capabilities.recoveryDiskInventory ? [{ id: "recovery-retained-disks", label: t("Bevarede diske", "Retained disks") }] : []),
+    {(host || canExerciseReplicas) && <PageSections label={t("Gendannelsesafsnit", "Recovery sections")} items={[
+      ...(canExerciseReplicas ? [{ id: "recovery-plans", label: t("Gendannelsesplaner", "Recovery plans") }] : []),
+      ...(canExerciseReplicas ? [{ id: "recovery-replica-exercises", label: t("Isolerede replikaøvelser", "Isolated replica exercises") }] : []),
+      ...(host && canReadQuorum ? [{ id: "recovery-quorum", label: t("Ejerskab og quorum", "Ownership and quorum") }] : []),
+      ...(canReadDisks && host?.capabilities.recoveryDiskInventory ? [{ id: "recovery-retained-disks", label: t("Bevarede diske", "Retained disks") }] : []),
     ]} />}
+    {canExerciseReplicas && <>
+      <RecoveryPlans csrf={csrf} showJob={showExerciseJob} hosts={hosts} resources={resources} canScheduleReplication={canScheduleReplication} t={t} />
+      <ReplicaExercises csrf={csrf} showJob={showExerciseJob} t={t} />
+    </>}
     {host && <PageSummary label={t("Gendannelsesoverblik", "Recovery overview")} items={[
       {label:t("Aktiv vært", "Selected host"), value:host.name, icon:"host"},
       {label:t("Værtsforbindelse", "Host connection"), value:host.status === "reachable" ? t("Forbundet", "Reachable") : t("Utilgængelig", "Unreachable"), icon:"pulse"},
       {label:t("Diskgenfinding", "Disk discovery"), value:host.capabilities.recoveryDiskInventory ? t("Understøttet", "Supported") : t("Utilgængelig", "Unavailable"), icon:"storage"},
     ]} />}
-    {!host && <p className="empty" role="status">{loaded ?
+    {showHostTools && !host && <p className="empty" role="status">{loaded ?
       t("Tilslut en vært for at læse gendannelsesstatus.", "Connect a host to read recovery status.") :
       t("Henter værter…", "Loading hosts…")}</p>}
     {host && canReadQuorum && <div className="page-section-target" tabIndex={-1} id="recovery-quorum">

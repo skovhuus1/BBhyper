@@ -35,9 +35,15 @@ loop:
     movw $0x3f8, %dx
     inb %dx, %al
     xorb %ah, %ah
+    movb disk, %dl
+    # Bit 7 selects the other drive in the two-disk test guest.
+    testb $0x80, %al
+    jz write_sector
+    xorb $1, %dl
+    andb $0x7f, %al
+write_sector:
     # The BIOS writes the supplied value to LBA 8 using this sector buffer.
     movw %ax, 0x8000
-    movb disk, %dl
     movw $packet, %si
     movb $0x43, %ah
     int $0x13

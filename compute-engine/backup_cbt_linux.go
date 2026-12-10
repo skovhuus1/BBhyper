@@ -20,7 +20,8 @@ func backupCBTAvailable() bool {
 	return runtimeFile(guestFilesystemNBD) == nil && runtimeFile(diskConverter) == nil
 }
 
-func backupChunkedVM(ctx context.Context, repository *backup.Repository, stage *backup.Stage, vmID, id, definitions, state, expected string) (backup.RecoveryPoint, error) {
+func backupChunkedVM(ctx context.Context, repository *backup.Repository, stage *backup.Stage, vmID, id, definitions, state, expected string,
+	checkSource func(*backupSource) error) (backup.RecoveryPoint, error) {
 	var source *backupSource
 	if err := WithDefinitionLock(ctx, definitions, false, func() error {
 		var err error
@@ -32,6 +33,11 @@ func backupChunkedVM(ctx context.Context, repository *backup.Repository, stage *
 	defer source.close()
 	if expected != "" && expected != source.vm.Revision() {
 		return backup.RecoveryPoint{}, ErrBackupSourceChanged
+	}
+	if checkSource != nil {
+		if err := checkSource(source); err != nil {
+			return backup.RecoveryPoint{}, err
+		}
 	}
 	if source.disk.driver != "qcow2" {
 		return backup.RecoveryPoint{}, errBackupChunkedUnavailable
@@ -53,13 +59,25 @@ func backupChunkedVM(ctx context.Context, repository *backup.Repository, stage *
 	}
 	prefix := "bbh-cbt-" + namespace + "-"
 	currentBitmap := prefix + id
-	sourceIdentity := backupDiskIdentity(source.disk)
+	sourceIdentity := backupCheckpointIdentity(source.disk, vmID, "")
+	base := latestVMBackupPoint(repository, source.vm.ID)
+	if base != nil {
+		defer base.Close()
+	}
 
-	diskEntry, baseID, err := writeChunkedSystemDisk(ctx, repository, stage, source, image, prefix, sourceIdentity)
+	diskEntry, baseID, err := writeChunkedSystemDisk(ctx, stage, source, image, prefix, sourceIdentity, base)
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
-	files, err := copyBackupState(ctx, stage, source, diskEntry)
+	checkpoints, err := writeChunkedDataDisks(ctx, stage, source, base, prefix)
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	indexedData := make(map[string]backup.File, len(checkpoints))
+	for _, checkpoint := range checkpoints {
+		indexedData[source.files[checkpoint.fileIndex].name] = checkpoint.entry
+	}
+	files, err := copyBackupState(ctx, stage, source, diskEntry, indexedData)
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
@@ -75,16 +93,26 @@ func backupChunkedVM(ctx context.Context, repository *backup.Repository, stage *
 		Version: backup.ChunkedVersion, ID: id, VMID: vmID, Definition: metadata,
 		VirtualBytes: capacity, Files: files, ChunkedDisk: info,
 	}
+	if len(checkpoints) > 0 {
+		manifest.Version = backup.MultiDiskVersion
+		manifest.ChunkedDataDisks = make(map[string]backup.ChunkedDataDisk, len(checkpoints))
+	}
 	var point backup.RecoveryPoint
 	err = WithDefinitionLock(ctx, definitions, true, func() error {
+		if checkSource != nil {
+			if err := checkSource(source); err != nil {
+				return err
+			}
+		}
 		var err error
-		point, err = publishChunkedBackup(ctx, stage, source, image, prefix, currentBitmap, sourceIdentity, definitions, state, manifest)
+		point, err = publishChunkedBackup(ctx, stage, source, image, checkpoints,
+			prefix, currentBitmap, sourceIdentity, definitions, state, manifest)
 		return err
 	})
 	return point, err
 }
 
-func publishChunkedBackup(ctx context.Context, stage *backup.Stage, source *backupSource, image diskImage,
+func publishChunkedBackup(ctx context.Context, stage *backup.Stage, source *backupSource, image diskImage, checkpoints []dataBackupCheckpoint,
 	prefix, bitmap, sourceIdentity, definitions, state string, manifest backup.Manifest) (backup.RecoveryPoint, error) {
 	stable, err := captureBackupSource(ctx, definitions, state, source.vm.ID, source)
 	if err != nil {
@@ -100,9 +128,20 @@ func publishChunkedBackup(ctx context.Context, stage *backup.Stage, source *back
 	// bitmap starts later than the captured disk data.
 	checkpointErr := armBackupBitmap(ctx, source.disk, image, bitmap)
 	if checkpointErr == nil {
-		manifest.ChunkedDisk.SourceIdentity = sourceIdentity
+		identity, err := armBackupCheckpointIdentity(source.disk, source.vm.ID, "", sourceIdentity)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "could not record backup checkpoint identity:", err)
+		}
+		manifest.ChunkedDisk.SourceIdentity = identity
 	} else {
 		fmt.Fprintln(os.Stderr, "could not arm backup bitmap:", checkpointErr)
+	}
+	for _, checkpoint := range checkpoints {
+		metadata, err := checkpoint.arm(ctx, source, bitmap)
+		if err != nil {
+			return backup.RecoveryPoint{}, err
+		}
+		manifest.ChunkedDataDisks[checkpoint.id] = metadata
 	}
 	if err := ctx.Err(); err != nil {
 		return backup.RecoveryPoint{}, err
@@ -111,7 +150,9 @@ func publishChunkedBackup(ctx context.Context, stage *backup.Stage, source *back
 	if err != nil {
 		return backup.RecoveryPoint{}, err
 	}
-	same = source.matchesVMState(current) && backupDiskIdentity(current.disk) == sourceIdentity
+	same = source.matchesVMState(current) && backupDiskIdentity(current.disk) == backupDiskIdentity(source.disk) &&
+		(manifest.ChunkedDisk.SourceIdentity == "" ||
+			backupCheckpointIdentity(current.disk, source.vm.ID, "") == manifest.ChunkedDisk.SourceIdentity)
 	current.close()
 	if !same {
 		return backup.RecoveryPoint{}, ErrBackupSourceChanged
@@ -127,6 +168,11 @@ func publishChunkedBackup(ctx context.Context, stage *backup.Stage, source *back
 	if manifest.ChunkedDisk.SourceIdentity != "" {
 		retireBackupBitmaps(ctx, source.disk, image, prefix, bitmap)
 	}
+	for _, checkpoint := range checkpoints {
+		if manifest.ChunkedDataDisks[checkpoint.id].SourceIdentity != "" {
+			retireBackupBitmaps(ctx, checkpoint.source, checkpoint.image, prefix, bitmap)
+		}
+	}
 	return point, nil
 }
 
@@ -139,11 +185,11 @@ func inspectBackupQCOW2(ctx context.Context, disk openDiskImport) (diskImage, er
 	return sandbox.inspectDisk(ctx, []*os.File{disk.file}, "qcow2", importSource, importSource, true)
 }
 
-func writeChunkedSystemDisk(ctx context.Context, repository *backup.Repository, stage *backup.Stage, source *backupSource,
-	image diskImage, prefix, sourceIdentity string) (backup.File, string, error) {
-	base := findBackupBitmapBase(repository, source.vm, image, prefix, sourceIdentity)
-	if base != nil {
-		defer base.Close()
+func writeChunkedSystemDisk(ctx context.Context, stage *backup.Stage, source *backupSource,
+	image diskImage, prefix, sourceIdentity string, base *backup.Point) (backup.File, string, error) {
+	if sourceIdentity != "" && base != nil && base.Manifest.UsesChunkedStorage() && base.Manifest.VirtualBytes == source.vm.SystemDiskBytes() &&
+		base.Manifest.ChunkedDisk != nil && base.Manifest.ChunkedDisk.SourceIdentity == sourceIdentity &&
+		hasBackupBitmap(image, prefix+base.Manifest.ID) {
 		entry, err := writeSystemDiskView(ctx, stage, source, base, prefix+base.Manifest.ID)
 		if err == nil {
 			return entry, base.Manifest.ID, nil
@@ -157,18 +203,17 @@ func writeChunkedSystemDisk(ctx context.Context, repository *backup.Repository, 
 	return entry, "", err
 }
 
-func findBackupBitmapBase(repository *backup.Repository, vm Definition, image diskImage, prefix, sourceIdentity string) *backup.Point {
+func latestVMBackupPoint(repository *backup.Repository, vmID string) *backup.Point {
 	points, err := repository.List()
 	if err != nil {
 		return nil
 	}
 	for _, recovery := range points {
 		m := recovery.Manifest
-		if m.VMID != vm.ID {
+		if m.VMID != vmID {
 			continue
 		}
-		if m.Version != backup.ChunkedVersion || m.VirtualBytes != vm.SystemDiskBytes() || m.ChunkedDisk == nil ||
-			m.ChunkedDisk.SourceIdentity != sourceIdentity || !hasBackupBitmap(image, prefix+m.ID) {
+		if !m.UsesChunkedStorage() {
 			return nil
 		}
 		point, err := repository.OpenPoint(m.ID)
@@ -190,6 +235,7 @@ func hasBackupBitmap(image diskImage, name string) bool {
 }
 
 func writeSystemDiskView(ctx context.Context, stage *backup.Stage, source *backupSource, base *backup.Point, bitmap string) (backup.File, error) {
+	capacity := source.vm.SystemDiskBytes()
 	view, err := openBackupDiskView(ctx, source.disk, bitmap)
 	if err != nil {
 		if base == nil && ctx.Err() == nil {
@@ -198,15 +244,7 @@ func writeSystemDiskView(ctx context.Context, stage *backup.Stage, source *backu
 		return backup.File{}, err
 	}
 	defer view.Close()
-	capacity := source.vm.SystemDiskBytes()
-	var changed []backup.DiskRange
-	if base != nil {
-		changed, err = view.ranges(bitmap, capacity)
-		if err != nil {
-			return backup.File{}, err
-		}
-	}
-	reader, err := openBackupNBD(ctx, view.socket, capacity)
+	reader, changed, err := backupViewReader(ctx, view, capacity, bitmap)
 	if err != nil {
 		return backup.File{}, err
 	}

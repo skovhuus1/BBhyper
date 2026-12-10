@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -54,6 +55,51 @@ func TestVMDataDiskEditResumesTheReservedSlot(t *testing.T) {
 	stale.OperationID = compute.NewID()
 	if _, err := planLocalVMDataDisk(vm, stale); !errors.Is(err, VMError{Code: "vm_revision_changed"}) {
 		t.Fatalf("new operation at stale revision returned %v", err)
+	}
+}
+
+func TestVMDataDiskConnectionEditRevision(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires the Linux disk configuration path")
+	}
+	dir := t.TempDir()
+	vm := compute.Definition{Version: compute.Version, ID: compute.NewID(), Name: "Data disk guest",
+		VCPUs: 1, MemoryMiB: 384, DiskGiB: 1, DataDiskController: true}
+	disk := compute.VMDataDisk{ID: compute.NewID(), Slot: 1, SizeGiB: 4}
+	vm.DataDisks[0] = disk
+	if err := compute.Save(dir, vm); err != nil {
+		t.Fatal(err)
+	}
+	input := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: vm.Revision(),
+		DataDiskConnection: &VMDataDiskConnectionEdit{DiskID: disk.ID, Action: "disconnect"}}}
+	if !input.Valid(vm.ID) {
+		t.Fatal("the dedicated connection edit was rejected")
+	}
+	invalid := input
+	invalid.DataDiskGiB = new(uint64(4))
+	if invalid.Valid(vm.ID) {
+		t.Fatal("the connection edit accepted a second change")
+	}
+	active := func(context.Context, string) (string, error) { return "running", nil }
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, active, nil); !errors.Is(err, VMError{Code: "vm_edit_active"}) {
+		t.Fatalf("connection edit on a running VM returned %v", err)
+	}
+	stopped := func(context.Context, string) (string, error) { return "stopped", nil }
+	result, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, nil)
+	if err != nil || result.Revision == input.Revision {
+		t.Fatalf("disconnect failed: %+v, %v", result, err)
+	}
+	replayed, err := editVMDefinition(t.Context(), dir, vm.ID, input, active, nil)
+	if err != nil || replayed != result {
+		t.Fatalf("retry after start did not receive the confirmed result: %+v, %v", replayed, err)
+	}
+	input.DataDiskConnection = &VMDataDiskConnectionEdit{DiskID: disk.ID, Action: "connect"}
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, nil); !errors.Is(err, VMError{Code: "vm_edit_conflict"}) {
+		t.Fatalf("changing a saved request returned %v", err)
+	}
+	input.OperationID = compute.NewID()
+	if _, err := editVMDefinition(t.Context(), dir, vm.ID, input, stopped, nil); !errors.Is(err, VMError{Code: "vm_revision_changed"}) {
+		t.Fatalf("a fresh request with a stale revision returned %v", err)
 	}
 }
 

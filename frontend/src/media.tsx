@@ -5,6 +5,7 @@ import { CatalogImports } from "./catalog";
 import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { ISOBrowser } from "./iso-library";
+import { ISOStoreField } from "./iso-store-field";
 
 type Input = ISOURLRequest & { id: string; mibPerSecond?: number };
 
@@ -90,7 +91,7 @@ function UploadImports({ hosts, initialHost, csrf, t }: MediaProps) {
         <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
         {supported.map(host => <option key={host.id} value={host.id}>{[host.datacenter, host.cluster, host.name].filter(Boolean).join(" / ")}</option>)}
       </select></label>
-      {target && csrf && <ISOUpload key={target.id} hostID={target.id} csrf={csrf} t={t} />}
+      {target && csrf && <ISOUpload key={target.id} hostID={target.id} host={target} csrf={csrf} t={t} />}
     </div>
   </section>;
 }
@@ -110,6 +111,7 @@ function URLImports({ hosts, initialHost, csrf, t, onQueued }: MediaProps) {
     if (!pending.current) {
       const inputs = new FormData(form);
       const auth = readISOURLAuth(inputs);
+      const storageId = String(inputs.get("iso-storage") ?? "") || undefined;
       const rate = Number(inputs.get("rate"));
       const lines = String(inputs.get("sources") ?? "").trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       const items: Input[] = [];
@@ -128,7 +130,7 @@ function URLImports({ hosts, initialHost, csrf, t, onQueued }: MediaProps) {
           return;
         }
         origin = parsed.origin;
-        items.push({ id: crypto.randomUUID(), url, name, sha256, auth, mibPerSecond: rate || undefined });
+        items.push({ id: crypto.randomUUID(), url, name, sha256, auth, storageId, mibPerSecond: rate || undefined });
       }
       if (items.length < 1 || items.length > 30 || !hostID) {
         setError(new RequestError(400,"invalid_iso"));
@@ -164,6 +166,7 @@ function URLImports({ hosts, initialHost, csrf, t, onQueued }: MediaProps) {
             <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
             {hosts.map(host => <option key={host.id} value={host.id}>{[host.datacenter,host.cluster,host.name].filter(Boolean).join(" / ")}</option>)}
           </select></label>
+          <ISOStoreField key={hostID} host={hosts.find(host => host.id === hostID)} t={t} />
           <label>{t("Hastighed pr. download (MiB/s)", "Speed per download (MiB/s)")}<input type="number" name="rate" min={0} max={10000} placeholder={t("Ubegrænset", "Unlimited")} /></label>
           <label className="full">{t("Downloadadresser", "Download URLs")}
             <textarea name="sources" rows={6} required aria-describedby="iso-input-help" spellCheck={false} />

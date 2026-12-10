@@ -71,7 +71,7 @@ func observeLiveDataDisk(ctx context.Context, socket string, disk VMDataDisk) (l
 	return state, err
 }
 
-func (m *qmp) dataDiskRuntime(disk VMDataDisk) (liveDataDiskState, error) {
+func (m *qmp) dataDiskRuntime(disk VMDataDisk, alternativeSizes ...uint64) (liveDataDiskState, error) {
 	var state liveDataDiskState
 	var runtime Status
 	if err := m.call("query-status", &runtime); err != nil {
@@ -81,5 +81,5 @@ func (m *qmp) dataDiskRuntime(disk VMDataDisk) (liveDataDiskState, error) {
 		return state, ErrVMDataDiskInactive
 	}
 
-	return m.dataDiskLayout(disk)
+	return m.dataDiskLayout(disk, alternativeSizes...)
 }

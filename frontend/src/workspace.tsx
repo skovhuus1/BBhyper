@@ -8,17 +8,18 @@ import Storage from "./storage";
 import { CreateVM, FinishVMInstallation, Jobs, RecentJobs, portGroupLabel } from "./vms";
 import { powerActionName, powerActionsFor, VMPower } from "./vm-power";
 import { VMEdit } from "./vm-edit";
-import { VMGuestAgent } from "./vm-guest-agent";
+import { useVMGuestAgent, vmNetworkAddresses } from "./vm-guest-agent";
 import { VMNetworkDetails } from "./vm-network-details";
 import { VMSettingsDetails } from "./vm-settings-details";
 import { VMMemoryTarget } from "./vm-memory-target";
 import { VMMemoryHotplug } from "./vm-memory-hotplug";
 import { VMCPUHotplug } from "./vm-cpu-hotplug";
-import { VMBackupTracking } from "./vm-backup-tracking";
 import { VMExport } from "./vm-export";
 import { VMDiskResize } from "./vm-disk-resize";
 import { VMDataDisks } from "./vm-data-disks";
 import { VMStorageMove } from "./vm-storage-move";
+import { VMLocalReplication } from "./vm-local-replication";
+import { VMPeerReplication } from "./vm-peer-replication";
 import { DiskLimitValues, VMDiskLimits } from "./vm-disk-limits";
 import { VMDelete } from "./vm-delete";
 import { ContainerControls, ContainerCreation } from "./containers";
@@ -68,6 +69,7 @@ const statusLabels: Record<string, [string, string]> = {
   reachable: ["Forbundet", "Reachable"], unreachable: ["Utilgængelig", "Unreachable"],
   running: ["Kører", "Running"], stopped: ["Stoppet", "Stopped"], suspended: ["Suspenderet", "Suspended"], paused: ["På pause", "Paused"],
   stopping: ["Lukker ned", "Shutting down"], crashed: ["Styrtet", "Crashed"],
+  "storage-full": ["Disk fuld", "Disk full"], "storage-error": ["Diskfejl", "Disk error"],
   online: ["Online", "Online"], offline: ["Offline", "Offline"], unknown: ["Ukendt", "Unknown"],
   available: ["Tilgængeligt", "Available"], unavailable: ["Utilgængeligt", "Unavailable"],
 };
@@ -87,7 +89,9 @@ function formatTime(value: string | null, language: Language, timeOnly = false) 
 }
 
 function statusOf(resource: Resource) {
-  return resource.stale ? "unknown" : resource.paused ? "paused" : resource.status;
+  if (resource.stale) return "unknown";
+  if (resource.storageFault) return resource.storageFault === "no-space" ? "storage-full" : "storage-error";
+  return resource.paused ? "paused" : resource.status;
 }
 
 function isActive(resource: Resource) {
@@ -137,7 +141,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canOpenHostConsole = user.permissions.includes("hosts.console.root");
   const canManageQuorum = user.permissions.includes("clusters.quorum.manage");
   const canReadRecoveryDisks = user.permissions.includes("backups.restore");
-  const canOpenRecovery = canRead && (canManageQuorum || canReadRecoveryDisks);
+  const canExerciseReplicas = user.permissions.includes("vms.recovery.exercise");
+  const canOpenRecovery = canExerciseReplicas || (canRead && (canManageQuorum || canReadRecoveryDisks));
   const canInspectNodes = user.permissions.includes("nodes.preflight");
   const canReadDisks = user.permissions.includes("hardware.disks.read");
   const canEnrollNodes = user.permissions.includes("nodes.enroll");
@@ -152,6 +157,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canMoveLiveVMStorage = user.permissions.includes("vms.storage.live_move");
   const canSetVMDiskLimits = user.permissions.includes("vms.disk.limits");
   const canManageZFS = user.permissions.includes("storage.zfs.manage");
+  const canManageLocalDatastores = user.permissions.includes("storage.local.manage");
   const canManageMultipath = user.permissions.includes("storage.multipath.manage");
   const canDeleteVM = user.permissions.includes("vms.delete");
   const canDeleteDisk = user.permissions.includes("vms.delete.disk");
@@ -187,7 +193,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [selectedID, setSelectedID] = useState("");
   const [consoleHost, setConsoleHost] = useState<Pick<Host, "id" | "name">>();
   const [updateFocus, setUpdateFocus] = useState<{ hostId: string }>();
-  const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest }>();
+  const [vmWindow, setVMWindow] = useState<{ id: string; view: VMView; power?: PowerRequest; diskId?: string }>();
   const [networkSetup, setNetworkSetup] = useState<{ vmID: string; hostID: string; previousView: View }>();
   const [networkJobs, setNetworkJobs] = useState(() => new Map<string, string>());
   const [resourceMenu, setResourceMenu] = useState<{ kind: "vm" | "host"; id: string; x: number; y: number; trigger: HTMLElement }>();
@@ -389,10 +395,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     window.history.back();
   }
 
-  function openVM(id: string, view: VMView = "details", power?: PowerRequest) {
+  function openVM(id: string, view: VMView = "details", power?: PowerRequest, diskId?: string) {
     if (jobID) clearJobNavigation();
     setResourceMenu(undefined);
-    setVMWindow({ id, view, power });
+    setVMWindow({ id, view, power, diskId });
   }
 
   function openPortGroups(vm: Resource) {
@@ -563,7 +569,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     </TreeBranch>;
   }
 
-  function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false) {
+  function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false, diskId?: string) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
     const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
@@ -576,7 +582,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               selectView={inWorkspace && selected ? view => openVM(selected.id, view) : undefined}
               canOpenConsole={canOpenConsole}
               canReadMetrics={canReadMetrics}
-              backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
               networkRateCSRF={canManagePortGroups ? csrf : undefined} networkEditCSRF={canEditVM ? csrf : undefined}
               networkJobID={selected && networkJobs.get(selected.id)}
               openNetworkJob={canReadJobs ? showJob : undefined} refreshInventory={refreshInventory}
@@ -606,13 +611,26 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               exportAction={canExportVM && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmExport ?
                 <VMExport vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               dataDiskAction={mode === "storage" && selected?.kind === "vm" ?
-                <VMDataDisks vm={selected} host={selectedHost} csrf={canEditVM ? csrf : undefined}
-                  canAllocate={canResizeVMDisk} t={t} onQueued={showJob} /> : null}
+                <VMDataDisks vm={selected} host={selectedHost} hostVMs={hostVMs} csrf={canEditVM ? csrf : undefined}
+                  canAllocate={canResizeVMDisk} canDeleteDisk={canDeleteDisk}
+                  moveCSRF={(selected.status === "running" ? canMoveLiveVMStorage : canMoveVMStorage) ? csrf : undefined}
+                  resizeCSRF={canResizeVMDisk ? csrf : undefined}
+                  backupResetCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
+                  selectedDiskId={diskId} t={t} onQueued={showJob} /> : null}
               resizeDiskAction={canResizeVMDisk && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskResize ?
                 <VMDiskResize vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               storageMoveAction={diskMove && selected && selectedHost ?
                 <VMStorageMove key={diskMove} vm={selected} host={selectedHost} csrf={csrf} t={t} onQueued={showJob}
                   initiallyOpen={mode === "storage"} live={diskMove === "live"} /> : null}
+              localReplicationAction={mode === "storage" && user.permissions.includes("vms.storage.replicate") &&
+                selected?.kind === "vm" && selectedHost && (selected.systemDiskZfsPoolGuid ?
+                  selectedHost.capabilities.vmLocalReplication : selectedHost.capabilities.vmQcow2Replication) ?
+                <VMLocalReplication key={selected.id} vm={selected} host={selectedHost} csrf={csrf} t={t}
+                  onJob={canReadJobs ? showJob : undefined} /> : null}
+              peerReplicationAction={mode === "storage" && user.permissions.includes("vms.storage.replicate.peer") &&
+                selected?.kind === "vm" && selectedHost ?
+                <VMPeerReplication key={selected.id} vm={selected} host={selectedHost} hosts={hosts} csrf={csrf} t={t}
+                  onJob={canReadJobs ? showJob : undefined} /> : null}
               diskLimitsAction={canSetVMDiskLimits && selected?.kind === "vm" && selectedHost?.status === "reachable" && selectedHost.capabilities.vmDiskLimits ?
                 <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
@@ -639,9 +657,15 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   </>;
 
   function storageMoveMode(vm: Resource | undefined, host: Host | undefined) {
-    if (vm?.kind !== "vm" || vm.stale || !vm.systemDiskZfsPoolGuid || host?.status !== "reachable") return undefined;
-    if (canMoveLiveVMStorage && host.capabilities.vmStorageLiveMove && vm.status === "running") return "live";
-    if (canMoveVMStorage && host.capabilities.vmStorageMove && (vm.status === "stopped" || vm.status === "failed")) return "offline";
+    if (vm?.kind !== "vm" || vm.stale || host?.status !== "reachable") return undefined;
+    const local = !vm.clustered && !vm.systemDiskUnavailable &&
+      (vm.systemDiskZfsPoolGuid ? host.capabilities.vmMixedStorageMove && host.capabilities.vmFileStorageMove && !vm.storagePolicy :
+        host.capabilities.vmFileStorageMove || host.capabilities.vmMixedStorageMove);
+    const zfs = Boolean(vm.systemDiskZfsPoolGuid);
+    if (canMoveLiveVMStorage && (local || zfs && host.capabilities.vmStorageLiveMove) &&
+      vm.status === "running" && !vm.paused) return "live";
+    if (canMoveVMStorage && (local || zfs && host.capabilities.vmStorageMove) &&
+      (vm.status === "stopped" || vm.status === "failed")) return "offline";
     return undefined;
   }
 
@@ -1012,11 +1036,15 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               onSelect={showJob} onAll={() => navigate("jobs", scope)} />} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}
-            canReadRecoveryDisks={canReadRecoveryDisks} recoveryCSRF={recoveryCSRF}
+            onOpenVM={(id, diskId) => openVM(id, "storage", undefined, diskId)}
+            canReadMetrics={canReadMetrics} canReadRecoveryDisks={canReadRecoveryDisks} recoveryCSRF={recoveryCSRF}
             recoveryAnalysisCSRF={canReadRecoveryDisks ? csrf : undefined}
             policyCSRF={canManageZFS ? csrf : undefined} multipathCSRF={canManageMultipath && canReadJobs ? csrf : undefined} onQueued={showJob} /> :
           view === "disks" && canReadDisks ? <Suspense fallback={<p className="empty" role="status">{t("Henter diskinventar…", "Loading disk inventory…")}</p>}>
-            <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""} language={language} t={t} />
+            <PhysicalDisks key={scope.kind === "host" ? scope.id : ""} initialHost={scope.kind === "host" ? scope.id : ""}
+              inventoryHosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
+              storageCSRF={canManageLocalDatastores && canReadJobs ? csrf : undefined}
+              onVM={id => openVM(id, "storage")} onQueued={showJob} language={language} t={t} />
           </Suspense> :
           view === "media" && (canImport || canDeleteISO) ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable")}
             initialHost={scopeHost?.id ?? ""} canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
@@ -1032,9 +1060,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               } : undefined} />
           </Suspense> :
           view === "recovery" && canOpenRecovery ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser gendannelsescenter…", "Loading Recovery Center…")}</p>}>
-            <RecoveryCenter hosts={hosts} loaded={data !== null} canReadQuorum={canManageQuorum}
-              canReadDisks={canReadRecoveryDisks} language={language} t={t} csrf={csrf}
-              recoveryCSRF={recoveryCSRF} onQueued={showJob} />
+            <RecoveryCenter hosts={hosts} resources={inventory.resources} loaded={data !== null} canReadQuorum={canRead && canManageQuorum}
+              canReadDisks={canRead && canReadRecoveryDisks} language={language} t={t} csrf={csrf}
+              recoveryCSRF={recoveryCSRF} canExerciseReplicas={canExerciseReplicas}
+              canScheduleReplication={user.permissions.includes("vms.storage.replicate.peer")}
+              showExerciseJob={canReadJobs ? showJob : undefined} onQueued={showJob} />
           </Suspense> :
           view === "monitor" && canReadMetrics && canRead ?
             <Monitoring hosts={hosts} resources={scoped} language={language} t={t}
@@ -1072,9 +1102,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               view === "updates" ? t("Tilbage til opdateringer", "Back to updates") : t("Tilbage", "Back")}
             canManagePortGroups={canManagePortGroups} canCreateVM={canCreateVM} canExportVM={canExportVM} canDeleteVM={canDeleteVM} canDeleteDisk={canDeleteDisk} canDeleteISO={canDeleteISO} canResizeVMDisk={canResizeVMDisk}
             canSetVMDiskLimits={canSetVMDiskLimits} canMoveVMStorage={canMoveVMStorage} canMoveLiveVMStorage={canMoveLiveVMStorage}
-            canManageZFS={canManageZFS} canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
+            canTransferVMDataDisk={canEditVM && canMoveVMStorage} canRemoveVMDataDisk={canEditVM && canDeleteDisk}
+            canManageZFS={canManageZFS} canManageLocalDatastores={canManageLocalDatastores}
+            canManageMultipath={canManageMultipath} canManageContainers={canManageContainers}
             canUsePrivilegedContainers={canUsePrivilegedContainers} canManageQuorum={canManageQuorum}
-            canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")} csrf={csrf}
+            canManageSnapshots={user.permissions.includes("backups.create")} canRestoreSnapshots={user.permissions.includes("backups.restore")}
+            canExerciseReplicas={canExerciseReplicas} csrf={csrf}
             onImportExport={canRead ? (hostID, exportID) => {
               chooseScope(all);
               setShowVM({hostID, exportID});
@@ -1098,7 +1131,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             scheduleCSRF={user.permissions.includes("backups.create") ? csrf : undefined}
             restoreCSRF={user.permissions.includes("backups.restore") ? csrf : undefined}
             openJob={canReadJobs ? showJob : undefined} />
-        </Suspense> : windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
+        </Suspense> : windowVM ? renderDetails(windowVM, vmWindow.view, vmWindow.power, true, vmWindow.diskId) : <p className="empty" role="status">{t("VM’en findes ikke længere i inventaret.", "The VM is no longer in the inventory.")}</p>}
       {contextMenu}
     </VMWindow>}
   </div>;
@@ -1263,9 +1296,14 @@ function VMWindow({ title, placement, children, t, onClose, onMenu, view, status
   if (showSnapshots || active === "snapshots") tabs.push({ view: "snapshots", label: t("Snapshots", "Snapshots"), icon: "storage" });
   useLayoutEffect(() => {
     const element = dialog.current;
-    element?.showModal();
-    element?.querySelector<HTMLButtonElement>('#vm-tab-network[aria-selected="true"]')?.focus();
-    return () => { element?.close(); };
+    if (!element) return;
+    const trigger = document.activeElement;
+    element.showModal();
+    element.querySelector<HTMLButtonElement>('#vm-tab-network[aria-selected="true"]')?.focus();
+    return () => {
+      element.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, []);
   function contextMenu(event: MouseEvent) {
     const target = event.target;
@@ -1386,7 +1424,7 @@ function VMWorkspacePanel({ title, children, actions, icon, toolbar }: {
   </section>;
 }
 
-function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, dataDiskAction, resizeDiskAction, storageMoveAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, backupResetCSRF, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
+function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, dataDiskAction, resizeDiskAction, storageMoveAction, localReplicationAction, peerReplicationAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
   powerAction?: ReactNode;
@@ -1399,11 +1437,12 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   dataDiskAction?: ReactNode;
   resizeDiskAction?: ReactNode;
   storageMoveAction?: ReactNode;
+  localReplicationAction?: ReactNode;
+  peerReplicationAction?: ReactNode;
   diskLimitsAction?: ReactNode;
   deleteAction?: ReactNode;
   canOpenConsole: boolean;
   canReadMetrics: boolean;
-  backupResetCSRF?: string;
   networkRateCSRF?: string;
   networkEditCSRF?: string;
   networkJobID?: string;
@@ -1415,6 +1454,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
 }) {
   const [consoleKind, setConsoleKind] = useState<ConsoleKind | undefined>(mode === "console" ? "graphical" : undefined);
   const [showHistory, setShowHistory] = useState(mode === "history");
+  const guest = useVMGuestAgent((mode === "details" || !selectView) && resource?.kind === "vm" ? resource : undefined, host, t);
   if (!resource) return <aside className="surface detail" aria-label={t("Detaljer", "Details")}>
     <header className="section-heading"><h2>{t("Detaljer", "Details")}</h2></header>
     <p className="empty">{t("Vælg en ressource i inventaret.", "Choose a resource in the inventory.")}</p>
@@ -1474,22 +1514,27 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
         vm={resource} host={host} network={networkLabel} portGroup={portGroup} t={t}
         editConnection={networkEditAction}
         rateCSRF={networkRateCSRF} editCSRF={networkEditCSRF} onQueued={onNetworkQueued}
-        jobID={networkJobID} openJob={openNetworkJob} onSettled={refreshInventory} />
+        jobID={networkJobID} openJob={openNetworkJob} onSettled={refreshInventory}
+        openSettings={() => selectView("configuration")} />
     </VMWorkspacePanel>;
   }
   if (selectView && mode === "storage") {
     return <VMWorkspacePanel title={t("Diske og medier", "Disks and media")}>
+      {!resource.stale && resource.storageFault && <p className="error" role="alert">
+        {resource.storageFault === "no-space" ?
+          t("VM’en er sat på pause, fordi lageret er fuldt.", "The VM is paused because its storage is full.") :
+          t("VM’en er sat på pause efter en lagerfejl.", "The VM is paused after a storage error.")}
+      </p>}
+      {dataDiskAction}
       <dl className="properties">
-        <dt>{t("Systemdiskens kapacitet", "System disk capacity")}</dt><dd>{resource.totalDisk === undefined ? "—" : units(resource.totalDisk)}</dd>
-        {host?.capabilities.vmBackupTracking && <VMBackupTracking key={resource.hostId + "/" + resource.externalId} vm={resource} host={host} csrf={backupResetCSRF} t={t} />}
-        {resource.diskAllocatedBytes !== undefined && <><dt>{t("Optaget på værten", "Allocated on host")}</dt><dd>{allocation(resource.diskAllocatedBytes)}</dd></>}
         {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt><dd>{resource.storagePolicy.name}</dd></>}
         <dt>{t("Tilsluttet ISO", "Attached ISO")}</dt><dd className="digest">{resource.externalISO?.path ?? resource.iso ?? "—"}</dd>
         {resource.diskLimits && <DiskLimitValues limits={resource.diskLimits} t={t} />}
       </dl>
-      {dataDiskAction}
       {(resizeDiskAction || storageMoveAction || diskLimitsAction || installationAction) &&
         <div className="vm-workspace-tools">{resizeDiskAction}{storageMoveAction}{diskLimitsAction}{installationAction}</div>}
+      {localReplicationAction}
+      {peerReplicationAction}
     </VMWorkspacePanel>;
   }
   const ubuntuPhases: Record<string, [string, string]> = {
@@ -1509,6 +1554,8 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   }
   if (selectView && isVM) {
     const openConsole = () => selectView("console");
+    const ip = vmNetworkAddresses(resource, host, guest.report);
+    const guestIPs = [...new Set([ip.primary, ...ip.additional].flatMap(adapter => adapter.addresses))];
     return <div className="vm-overview-grid" data-console={showConsole}>
       <div className="vm-overview-column">
         {showConsole && <VMWorkspacePanel title={t("Grafisk konsol", "Graphical console")} icon="remote"
@@ -1535,6 +1582,8 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
             <dl className="properties">
               <dt>{t("Portgruppe", "Port group")}</dt><dd>{networkLabel}</dd>
               <dt>{t("MAC-adresse", "MAC address")}</dt><dd className="mono">{resource.networkMac ?? "—"}</dd>
+              <dt>{t("IP-adresser", "IP addresses")}</dt>
+              <dd className="mono">{guestIPs.join(", ") || "—"}</dd>
             </dl>
           </VMWorkspacePanel>
         </div>
@@ -1554,7 +1603,9 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
             <dt>vCPU</dt><dd>{resource.actualVcpus ?? resource.cpuCapacity ?? "—"}</dd>
             <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
             <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}{resource.guestFirmware?.secureBoot ? " · Secure Boot" : ""}</dd>
-            {host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} />}
+            {host?.capabilities.vmGuestAgent && <>
+              <dt>{t("Gæsteagent", "Guest agent")}</dt><dd>{guest.status}{guest.report?.agentVersion && " · " + guest.report.agentVersion}</dd>
+            </>}
             {host && <><dt>{t("Placering", "Location")}</dt><dd>{host.datacenter} / {host.name}</dd></>}
             <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt, language)}</dd>
           </dl>
@@ -1603,7 +1654,10 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
       {resource.containerManaged && <><dt>{t("Rettigheder i gæsten", "Guest privileges")}</dt>
         <dd>{resource.containerPrivileged ? t("Privilegeret", "Privileged") : t("Uprivilegeret", "Unprivileged")}</dd></>}
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
-      {isVM && host?.capabilities.vmGuestAgent && <VMGuestAgent vm={resource} host={host} t={t} />}
+      {isVM && host?.capabilities.vmGuestAgent && <>
+        <dt>{t("Gæsteagent", "Guest agent")}</dt>
+        <dd>{guest.status}{guest.report?.agentVersion && " · " + guest.report.agentVersion}</dd>
+      </>}
       {resource.kind === "vm" && <><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></>}
       {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>
         <dd>{resource.storagePolicy.name} · {t("revision", "revision")} {resource.storagePolicy.revision}</dd></>}

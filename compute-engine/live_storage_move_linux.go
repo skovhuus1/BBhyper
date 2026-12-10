@@ -34,7 +34,13 @@ func EnsureVMStorageMoveIdle(definitions, id string) error {
 	_, err := os.Lstat(filepath.Join(definitions, liveMoveName(id)))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return nil
+		if err := ensureDataDiskTransferIdle(definitions, id); err != nil {
+			return err
+		}
+		if err := ensureDataDiskRemovalIdle(definitions, id); err != nil {
+			return err
+		}
+		return ensureDataDiskResizeIdle(definitions, id)
 	case err != nil:
 		return err
 	default:

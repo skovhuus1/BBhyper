@@ -99,7 +99,7 @@ func TestNativeVMBackup(t *testing.T) {
 		t.Fatalf("an interrupted backup affected an existing point: %d points, %v", len(list), err)
 	}
 	expected := backupRestorePoint(t, repository, pointID)
-	if !backupDataDisksMatch(original.DataDisks, expected.Manifest.Files) {
+	if !backupDataDisksMatch(original.DataDisks, expected.Manifest) {
 		t.Fatal("the recovery point did not include the new data disk")
 	}
 	if err := expected.Verify(ctx); err != nil {

@@ -27,8 +27,8 @@ func diskChunkArchiveName(id chunkID) string {
 	return "chunks/" + hex.EncodeToString(id[:])
 }
 
-func writeOffsiteDiskChunks(ctx context.Context, archive *tar.Writer, point *Point) error {
-	return point.transferDiskChunks(ctx, func(id chunkID, _ int, compressed []byte) error {
+func writeArchiveDiskChunks(ctx context.Context, archive *tar.Writer, point *Point, base map[chunkID]int) error {
+	return point.transferDiskChunks(ctx, base, func(id chunkID, _ int, compressed []byte) error {
 		if err := writeOffsiteHeader(archive, diskChunkArchiveName(id), int64(len(compressed))); err != nil {
 			return err
 		}
@@ -37,7 +37,7 @@ func writeOffsiteDiskChunks(ctx context.Context, archive *tar.Writer, point *Poi
 	})
 }
 
-func readOffsiteDiskChunks(ctx context.Context, archive *tar.Reader, index io.Reader, virtualBytes uint64, stage *Stage) error {
+func readArchiveDiskChunks(ctx context.Context, archive *tar.Reader, index io.Reader, capacities []uint64, stage *Stage, base *Point, baseChunks map[chunkID]int) error {
 	var store *os.Root
 	if stage != nil {
 		var err error
@@ -54,10 +54,19 @@ func readOffsiteDiskChunks(ctx context.Context, archive *tar.Reader, index io.Re
 	defer decoder.Close()
 	buffer := make([]byte, DiskChunkBytes)
 	seen := make(map[chunkID]int)
-	return walkDiskIndex(ctx, index, virtualBytes, func(_ int64, length int, id chunkID) error {
+	receive := func(_ int64, length int, id chunkID) error {
 		if previousLength, ok := seen[id]; ok {
 			if previousLength != length {
 				return ErrIntegrity
+			}
+			return nil
+		}
+		seen[id] = length
+		if baseChunks[id] == length {
+			// A referenced base block must still be readable and correct at the
+			// destination, even when the expected manifest is already present.
+			if _, err := loadDiskChunk(base.chunks, decoder, id, length, buffer); err != nil {
+				return errors.Join(ErrIntegrity, err)
 			}
 			return nil
 		}
@@ -78,7 +87,12 @@ func readOffsiteDiskChunks(ctx context.Context, archive *tar.Reader, index io.Re
 				return err
 			}
 		}
-		seen[id] = length
 		return nil
-	})
+	}
+	for _, bytes := range capacities {
+		if err := walkDiskIndex(ctx, index, bytes, receive); err != nil {
+			return err
+		}
+	}
+	return nil
 }

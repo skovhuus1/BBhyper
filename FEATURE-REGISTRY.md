@@ -33,6 +33,7 @@ Native virtualisering af Windows og Linux.
 - Verificerede versioner — BBHyper 0.1.0-dev.154 på Debian 13 med direkte KVM, Windows Server 2025 Standard Evaluation 24H2 (26100.32230)
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/3)
 - Verifikationsbevis — CI 46516600518 oprettede disk og verificerede pause og genoptagelse i QEMU under både TCG og KVM.
+- Verifikationsbevis — På Gamer-PC’en fjernede en isoleret KVM-vært en valgt, frakoblet QCOW2-datadisk efter genoptagelse. Prøven afviste sletning af en tilsluttet disk, en disk med interne snapshots og en erstatningsfil. Systemdiskens SHA-256 og den efterfølgende VM-start blev verificeret. En særskilt prøve fjernede en datadisk med VM’ens filrettigheder på lokalt værtslager. PostgreSQL 17 verificerede sletterettighed og genoptagelse af samme opgave.
 - Verifikationsbevis — Motorprøven på BB kontrollerede, at flere VM-netkort får særskilte QEMU-enheder, og at den primære MAC, PXE-prioritet og definition bevares. Den videre native prøve og migrationsforløbet følges i #278.
 - Verifikationsbevis — CI 46527156111 bootede en BIOS-testgæst fra BBHypers skrivebeskyttede ISO-drev og læste gæstens serielle output med både TCG og KVM.
 - Verifikationsbevis — CI 46529991347 oprettede og startede en VM via management på den offlineinstallerede vært og verificerede aktiv QMP-tilstand efter genstart af management.
@@ -108,6 +109,8 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/6)
 - Verifikationsbevis — Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.
+- Verifikationsbevis — TestNativeManagedISODatastore på Gamer-PC’en importerede en separat ext4-testdisk. En HTTPS-testdownload og en permanent upload lå begge på den valgte disk. QEMU startede fra den midlertidige ISO. Efter frakobling fjernede cacheoprydningen den midlertidige fil, og den permanente upload beholdt sine bytes og var synlig i ISO-biblioteket.
+- Verifikationsbevis — Samme native prøve afviste frakobling med en uafsluttet upload og med en aktiv ISO-skrivelås. Da kun afsluttede upload- og downloadkvitteringer var tilbage, kunne det valgte lager frakobles og genimporteres med samme UUID. Begge kvitteringer beholdt deres bytes.
 - Verifikationsbevis — Transporttest afbrød HTTPS download og genoptog fra den bevarede byteposition. Forkert SHA256 og indgreb i et eksisterende ISO blev afvist.
 - Verifikationsbevis — Lokal liveprøve verificerede signaturer og opslag af 12 tilgængelige amd64-medier fra Ubuntu 22.04, 24.04 og 26.04 LTS samt Debian 13.
 - Verifikationsbevis — En liveprøve verificerede signaturer, SHA-256 og filstørrelser for seks officielle Fedora 44- og 45-ISO'er. Chrome køsatte Server DVD og Workstation Live ISO samlet og brugte Server Netinstallation i VM-guiden med simuleret nodehåndtering.
@@ -139,7 +142,7 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 
 **Acceptkriterier**
 
-- Find Ubuntu 24.04 automatisk og download flere valgte medier. Afvis forkert checksum. Afprøv upload, URL, filsti og filbrowser. Genbrug en aktiv ISO og ryd kun platformejede midlertidige filer efter verificeret installation.
+- Find Ubuntu 24.04 automatisk og download flere valgte medier. Afvis forkert checksum. Afprøv upload, URL, filsti og filbrowser. Vælg et særskilt fysisk lager til ISO via katalog, URL, upload og kildevært. Kontrollér placering og tilslutning efter genstart, og bekræft fejl ved utilgængeligt lager. Genbrug en aktiv ISO og ryd kun platformejede midlertidige filer efter verificeret installation.
 
 ## 006 · Cloud-init
 
@@ -199,7 +202,7 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 **Acceptkriterier**
 
-- Importér testgæster fra VMware, XCP-ng, Proxmox og Hyper-V gennem dokumenterede formater eller API’er. Verificér boot, disksnapshotkæde, CPU, RAM og netværk, og sammenlign kilderne før og efter.
+- Importér testgæster fra VMware, XCP-ng, Proxmox og Hyper-V gennem dokumenterede formater eller API’er. Verificér boot, disksnapshotkæde, CPU, RAM og netværk, og sammenlign kilderne før og efter. Importér til et monteret destinationslager, og kontrollér placering og genstart efter flytning til et andet lager. Afvis manglende eller forkert importkvittering samt et frakoblet destinationslager.
 
 ## 009 · Eksport
 
@@ -429,6 +432,7 @@ Lokal storage med checksums, komprimering og redundans.
 - Verifikationsbevis — CI 47671027964 installerede den signerede Debian-standardprofil med BBHypers offlineværktøj. Installationen leverede zpool og et OpenZFS-modul til 6.12.118+deb13-amd64 og bekræftede, at den nye kernel kræver en genstart.
 - Verifikationsbevis — CI 47679359347 installerede og genstartede alle fire værtsroller offline. Alt-i-én-værten oprettede et OpenZFS-spejl med et komprimeret datasæt og genimporterede samme pulje-GUID. Prøven bekræftede forskellige OpenZFS-værts-id'er og RAID 1-opstart med hvert systemmedlem via BIOS og UEFI i QEMU.
 - Verifikationsbevis — Chrome-prøven mod et isoleret API-fixture viste pulje-GUID og kapacitet, bevarede ukendt kapacitet for en fejlramt pulje, skiftede sundhed til ukendt ved forældet værtskontakt og verificerede værtsfilter, dansk og engelsk samt skjult navigation for en rolle uden inventaradgang.
+- Verifikationsbevis — Den monterede OpenZFS-prøve i en isoleret KVM-vært på Gamer-PC’en aflæste et administreret volumen med et snapshot, en afhængig klon, slettebeskyttelse og et bogmærke. Samme volumen rapporterede nul afhængigheder efter oprydning. Chrome med simuleret API knyttede oplysningerne til den valgte systemdisk.
 
 **Acceptkriterier**
 
@@ -478,6 +482,7 @@ Dynamisk fysisk allokering.
 - Verifikationsbevis — Samme kørsel bootede det offlineinstallerede appliance. En tmpfs på 128 KiB gav vm_disk_capacity gennem det installerede HTTPS-API. Samme VM startede efter genopretning af lageret, og inventaret rapporterede 1 GiB logisk kapacitet, fysisk allokering og aktiv discard.
 - Verifikationsbevis — På en isoleret Debian 13-vært oprettede diskprovisioneringen et image på 1 GiB med 8 MiB ledig plads. Imaget optog 200.704 byte. Prøven med 128 KiB ledig plads afviste oprettelsen og bevarede en eksisterende fil.
 - Verifikationsbevis — En Chrome-prøve med BBHypers webpanel, det migrerede databaseskema og en testagent viste kapacitet, fysisk lagerforbrug og TRIM-status fra HTTPS-inventaret.
+- Verifikationsbevis — På Gamer-PC’ens isolerede KVM-installation rapporterede agentprøven kapacitet og fri plads fra den særskilte VM-mappe. OpenZFS-målingen stemte med de aflæste værdier for roddatasættet under en kvote. Chrome med simuleret API viste logisk tildeling, observeret allokering og 116 procent tildeling på det valgte lager. To lagre med samme navn viste hver deres data på dansk desktop og engelsk mobil.
 
 **Acceptkriterier**
 
@@ -528,16 +533,19 @@ Model, serienummer, placering og SMART-status.
 - Implementering — In development
 - Test — SATA, NVMe, Linux RAID1 og ukendt SMART er afprøvet i QEMU. Sammenligning af fysiske slots og drev bag hardware-RAID med fysisk inventar afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
-- Kompatibilitet — OS- og hardwareadgang til SMART og diskslots
+- Kompatibilitet — OS- og hardwareadgang til SMART, diskslots og bloktællere
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/28)
 - Verifikationsbevis — smartctl 7.4 rapporterede model og serienummer og et bestået SMART-resultat for SATA- og NVMe-testdiskene. Linux-agentens test afviste at udlede SMART fra standby, kommunikationsfejl eller ufuldstændig JSON.
 - Verifikationsbevis — En Debian 13-vært rapporterede to SATA-diske i et Linux RAID1-array, en NVMe-enhed og en VirtIO-disk via mTLS. PostgreSQL og webpanelet viste de rapporterede værdier. Ved afbrudt kontakt beholdt panelet diskidentiteten og viste SMART som ukendt.
 - Verifikationsbevis — Chrome og HTTPS-API'et gav Storage Administrator adgang til diskoversigten og afviste den for Read Only.
+- Verifikationsbevis — En disponibel KVM-vært på Gamer-PC’en importerede en ext4-partition og rapporterede både partition og fysisk disk. Agenten registrerede direkte læsning og skrivning på partitionen, viste lageret som utilgængeligt efter afmontering og skiftede måleseriens identitet efter genmontering.
+- Verifikationsbevis — KVM-prøven viste, at det registrerede ext4-lager og VM-lagervælgeren rapporterede samme placerings-id før og efter genmontering. PostgreSQL bevarede den kendte placering under afmontering, men afviste at overføre den til et nyt montagenavn.
+- Verifikationsbevis — Go-prøven læste optagne blokke fra en sparsom testfil med QCOW2-header og afviste filen efter ændring af diskidentiteten. Chrome viste adskilte disklister for to enslydende lagre og åbnede den valgte datadisk og dens liveflyttehandling med simulerede API-svar.
 
 **Acceptkriterier**
 
-- Sammenlign model, serienummer, placering og SMART med fysisk inventar for enkeltstående og RAID-tilknyttede diske. Vis ukendte værdier ved manglende adgang.
+- Sammenlign model, serienummer, placering og SMART med fysisk inventar for enkeltstående og RAID-tilknyttede diske. Sammenlign VM-diskes og ISO-lagerets viste placering med værtens aktive enheder. Vælg to særskilte monterede lagre til en systemdisk og en datadisk. Kontrollér placering og indhold efter genstart, og prøv VM-opstart med systemdiskens lager frakoblet. Importér et eksisterende ext4- eller XFS-filsystem med kendt indhold, og kontrollér UUID og filernes kontrolsummer efter genstart. Efterlign en dubleret UUID eller en partition monteret af en anden tjeneste og kontrollér, at den ikke kan importeres. Kontrollér IOPS, gennemstrømning og svartid ved målt diskaktivitet. Vis ukendte værdier ved manglende adgang og afvis rater hen over en udskiftning.
 
 ## 028 · Multipath
 
@@ -583,7 +591,7 @@ Automatisk placering og flytning efter politikker og kapacitet.
 Udvidelse af virtuelle diske under drift, hvor understøttet.
 
 - Implementering — Implemented
-- Test — Udvidelse af en lokal, selvstændig QCOW2-systemdisk er verificeret på Debian 13 med QEMU og KVM. Webpanelets rettigheder, opgavekø og genoptagelse er også afprøvet.
+- Test — Udvidelse af lokale, selvstændige QCOW2-system- og datadiske er verificeret med QEMU og KVM. En Linux-gæst skrev i det udvidede område på sin datadisk og læste dataene efter genstart. Den samme diskudvidelse kan genoptages fra opgavekøen efter en afbrydelse.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Gæstedisk, diskformat, hypervisor og lager understøtter udvidelse
 - Rolle — Storage Administrator
@@ -592,10 +600,13 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 - Verifikationsbevis — En Linux-gæst i QEMU med TCG observerede en udvidelse fra 1 til 2 GiB via QMP uden genstart. Gæsten læste sine data tilbage fra den oprindelige disk og læste også en ny skrivning tilbage fra det udvidede område.
 - Verifikationsbevis — GitHub-kørsel 46784926043 med commit f6a1d17 bekræftede samme kapacitet og bevarede data fra en Linux-gæst i KVM. Prøven afviste en disksti uden for den forventede VM-konfiguration og forsøg på at gøre disken mindre. Det offlineinstallerede appliance gennemførte udvidelse gennem HTTPS, opgavekø og værtsagent og genbrugte det afsluttede opgave-id.
 - Verifikationsbevis — En Chrome-prøve med HTTPS, migrationsskema og testagent bekræftede lageradministratorens rettighed, afslag til brugeren med læseadgang, blokering af en konkurrerende opgave og genoptagelse med samme opgave-id.
+- Verifikationsbevis — På Gamer-PC’en udvidede TestNativeMountedVMDiskMoves datadisken fra 1 til 2 GiB under drift efter en lagerflytning. QEMU beholdt proces og SCSI-plads. Prøven afviste udvidelse med et internt snapshot og genoptog en stoppet udvidelse til 3 GiB efter en afbrudt konfigurationsopdatering. Systemdiskens kapacitet blev bevaret.
+- Verifikationsbevis — TestNativeVMDataDiskHotplug på Gamer-PC’en skrev i datadiskens nye område i den kørende Linux-gæst og læste de samme data efter kold genstart. Chrome afprøvede valg af den enkelte datadisk på dansk desktop og engelsk mobil. PostgreSQL 17 afprøvede værtens understøttelse og opgavekøens disk-id.
+- Verifikationsbevis — På en isoleret dev.158-vært med den nye compute-kode tvang TestNativeMountedVMDiskMoves QEMU til at efterlade ugyldige ændringskort. Datadisken voksede både stoppet og under drift, og systemdisken voksede under drift. En fremmed ugyldig bitmap blokerede udvidelsen, et gyldigt fremmed kort blev bevaret, og datadiskens næste backup læste den fuldt, mens systemdisken fortsatte inkrementelt.
 
 **Acceptkriterier**
 
-- Udvid en testdisk på en kørende VM. Verificér ny kapacitet og bevarede data fra gæsten samt afvisning af en ikke-understøttet udvidelse.
+- Udvid en testdisk på en kørende VM. Verificér ny kapacitet og bevarede data fra gæsten samt afvisning af en ikke-understøttet udvidelse. Kontrollér, at udvidelse efter et tvunget stop bevarer gyldige ændringskort, at næste backup kan læse den udvidede disk fuldt, og at et ugyldigt kort fra et andet værktøj spærrer udvidelsen.
 
 ## 031 · Distributed Virtual Switch
 
@@ -817,7 +828,7 @@ Flyt aktive VM'er mellem kompatible hosts.
 Flyt virtuelle diske mellem storage under drift.
 
 - Implementering — Implemented
-- Test — Liveflytning og annullering er verificeret med en skrivende QEMU-gæst på administrerede OpenZFS-puljer på samme vært.
+- Test — Liveflytning og annullering er verificeret mellem OpenZFS-puljer. Flytning mellem diskformater og flytning af system- og datadiske mellem monterede lagre er verificeret offline og med en skrivende QEMU-gæst på samme vært.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Understøttede lagerpar og QEMU block jobs
 - Rolle — Cluster Administrator
@@ -828,10 +839,16 @@ Flyt virtuelle diske mellem storage under drift.
 - Verifikationsbevis — PostgreSQL 17 på buildbærbaren afprøvede kø, annullering, genoptaget oprydning og en annullering modtaget efter diskskiftets start.
 - Verifikationsbevis — Chrome med et isoleret API afprøvede start via højreklik, puljevalg og bekræftet annullering i opgavevisningen.
 - Verifikationsbevis — GitHub-kørsel 47566586639 kontrollerede, at en kold diskflytning bevarede VM’ens to netkort, og at en live diskflytning bevarede de samme to aktive Open vSwitch-porte og den gemte konfiguration.
+- Verifikationsbevis — TestNativeSystemDiskMovesBetweenFormats på Gamer-PC’en kørte de nye compute- og systemd-filer på en isoleret dev.158-installation. Prøven bestod med begge flytteretninger mellem monteret ext4/QCOW2 og et rigtigt OpenZFS-volumen, både offline og under drift. QEMU beholdt samme proces. Efter genstart skrev gæsten igen, og SHA-256 for testdata stemte. Prøven afviste begge snapshottyper og en tildelt ZFS-lagerpolitik.
+- Verifikationsbevis — TestNativeMountedVMDiskMoves på Gamer-PC’en flyttede en systemdisk og en datadisk offline mellem monterede ext4-lagre med identiske QCOW2-filer og bevarede interne snapshots. Begge diske blev flyttet tilbage under drift med samme QEMU-proces og SCSI-adresse. Kildediskene blev frigivet, og testen verificerede gæstens skrivninger og testdata på begge måldiske efter genstart. Diskinventaret viste antallet af interne snapshots før og efter hver offlineflytning.
+- Verifikationsbevis — Den samme native prøve startede gæsten med en frakoblet datadisk på et afmonteret lager. Efter genmontering tilsluttede den datadisken med uændret id, SCSI-plads og SHA-256. Den kolde backups kilde inkluderede den frakoblede disk.
+- Verifikationsbevis — På Gamer-PC’en genoptog TestNativeMountedVMDiskMoves en afbrudt overdragelse af en datadisk mellem to stoppede VM’er. Begge starter var spærret, indtil overdragelsen var afsluttet. QEMU startede mål-VM’en med samme QCOW2-inode, disk-id, SHA-256 og internt snapshot på samme ext4-lager. PostgreSQL 17 og Chrome afprøvede adgangskontrol, valg af kilde og genoptagelse af samme opgave.
+- Verifikationsbevis — Den native prøve på Gamer-PC’en genoptog et live formatskift fra to gemte tilstande tæt på diskskiftet. Systemd genoptog jobbet med samme id og gemte placeringen eller frigav kilden efter behov. QEMU beholdt samme proces, gæsten skrev videre, og genforsøg returnerede samme kvittering. Begge forsøg afviste annullering efter QEMU havde skiftet disk.
+- Verifikationsbevis — Annulleringsprøven på Gamer-PC’en fjernede et synkroniseret OpenZFS-spejl før diskskiftet og bevarede gæstens skrivninger på kilden. Ved bortfald af mållageret beholdt jobbet sin identitet og ventede med at bekræfte annulleringen. Efter genmontering fjernede samme job den foreløbige QCOW2-fil.
 
 **Acceptkriterier**
 
-- Flyt en aktiv disk mellem kompatible puljer, mens gæsten skriver. Verificér checksum og datakonsistens samt fortsat drift ved annullering.
+- Flyt en aktiv systemdisk mellem kompatible OpenZFS-puljer og flyt en systemdisk og en datadisk mellem monterede lokale lagre, mens gæsten skriver. Kontrollér korrekt disk og lager efter pivot og genstart. Verificér datakonsistens, bevaret SCSI-adresse, afbrudt cutover, annullering og genoptagelse. Kontrollér, at offlineflytning bevarer interne QCOW2-snapshots. Flyt en systemdisk begge veje mellem QCOW2 og OpenZFS offline og under drift. Sammenlign diskindholdet, kontrollér genstart fra målet og bekræft, at snapshots og uforenelige lagerpolitikker forhindrer et skift mellem formater.
 
 ## 043 · Dynamic load balancing
 
@@ -1063,46 +1080,78 @@ Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
 Inkrementel replikering af lokale VM-diske.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Manuel og planlagt lokal replikering er verificeret gennem PostgreSQL, agent og systemd for OpenZFS-systemdiske, stoppede QCOW2-VM'er og kompatible kørende BIOS-VM'er. Lagerfanen er verificeret med et simuleret API. Virtuel TPM, UEFI, frakoblede datadiske og QCOW2 med interne snapshots eller backingfiler kræver stoppet VM.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, ZFS
 - Kompatibilitet — ZFS eller anden backend med valideret inkrementel ændringsregistrering
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/55)
+- Verifikationsbevis — På en isoleret dev.158-vært med OpenZFS 2.3.9 afprøvede TestNativeZFSVolumeCopy to samtidige konsolkald mod samme replikapunkt. Ét kald overførte den fulde disk, og det andet genbrugte kvitteringen. Den næste inkrementelle overførsel sendte 20.528 bytes mod 2.139.944 bytes ved første overførsel. Prøven læste begge generationers diskdata tilbage, verificerede snapshot-GUID'erne og afviste en forældet base uden at oprette et nyt kildesnapshot.
+- Verifikationsbevis — TestNativeLocalReplicationQueue gennemførte fuld og inkrementel replikering på Gamer-PC’en gennem PostgreSQL-køen, agentdispatch og systemd. Den genbrugte volumen og job-id, afviste en konkurrerende opgave og skjulte historikken for en anden organisation. Chrome med simuleret API kontrollerede valg af målpulje, genafsendelse og rettigheder i lagerfanen på dansk desktop og engelsk mobil.
+- Verifikationsbevis — To samtidige planlæggere oprettede én inkrementel opgave på den isolerede vært. Prøven målte RPO fra det bekræftede kildesnapshot, afviste en køet opgave efter pause og satte planen på pause ved tilbagekaldt adgang. Chrome med simuleret API afprøvede planens interval, RPO-mål, pause og visning af overskredet RPO.
+- Verifikationsbevis — På Gamer-PC’ens isolerede dev.158-vært brugte TestNativeMountedVMDiskMoves værtskommandoen til QCOW2-replikering mellem to ext4-filsystemer. Kildelæsningen faldt fra 2 GiB til 8 MiB efter ændring af begge diske. Eksport af begge diske matchede kilden. Prøven læste den tidligere generation, afviste et forkert manifest og samme filsystem, genbrugte job-id og læste kun datadisken fuldt efter tab af dens ændringskort.
+- Verifikationsbevis — TestNativeLocalReplicationQueue/QCOW2 opgraderede den tidligere systemd-enhed og gennemførte to opgaver via PostgreSQL og værtsagenten. Første opgave læste 1 GiB og næste 4 MiB. Den eksporterede disk matchede kilden. En kørende VM og kildelageret blev afvist. Chrome med simuleret API prøvede valg af lager og genafsendelse af samme job på dansk desktop og engelsk mobil, samt blokering for kørende VM'er.
+- Verifikationsbevis — QCOW2-planen i TestNativeLocalReplicationQueue ventede på nedlukning og på et manglende mållager. Efter nedlukning køede planlæggeren én inkrementel kørsel, som læste 4 MiB. Prøven målte RPO fra både et manuelt og et planlagt bekræftet punkt, afviste den køede opgave efter pause og deaktiverede planen ved tilbagekaldt adgang. Chrome med simuleret API viste ventende nedlukning, overskredet RPO og pause på dansk og engelsk.
+- Verifikationsbevis — TestNativeMountedVMDiskMoves/live_QCOW2_replica kørte sync-live på Gamer-PC’ens isolerede KVM-vært. System- og datadisken gav korrekte sektorer fra begge generationer, herunder en overskrivning med nul. Anden kørsel læste 8 MiB af de midlertidige kopier. Efter tab af datadiskens ændringskort blev kun den disk læst fuldt. Genafsendelse returnerede det samme manifest, og QEMU beholdt samme proces-id.
+- Verifikationsbevis — TestNativeLocalReplicationQueue/QCOW2 gennemførte manuel og planlagt livekørsel gennem den installerede systemd-enhed. Prøven afviste en stoppet VM til manuel livekørsel, en vært uden liveunderstøttelse og en uegnet kørende VM. Den planlagte kørsel brugte det eksisterende replikapunkt, opdaterede RPO, og den eksporterede disk indeholdt de forventede bytes. VM’en beholdt samme QEMU-proces.
 
 **Acceptkriterier**
 
-- Replikér en disk lokalt, skriv kendte blokke, mål ændringsmængden i næste overførsel og verificér replikaens data og kæde.
+- Replikér en disk lokalt, skriv kendte blokke, mål ændringsmængden i næste overførsel og verificér replikaens data og kæde. Afprøv QCOW2 med system- og datadisk på et separat målfilsystem, genbrug af opgave-id og fuld læsning af den enkelte disk ved tab af ændringskort. Afprøv generering af flere punkter for en kørende VM, kontrollér en overskrivning med nul i den gendannede disk og bekræft uændret QEMU-proces. Afprøv manuelt livevalg, planens tilvalg, pause, tilbagekaldte rettigheder og måling af RPO fra det senest bekræftede replikapunkt.
 
 ## 055 · Cross-site replication
 
 Replikering mellem geografiske lokationer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Manuel SSH-overførsel er verificeret på to isolerede BBHyper-værter. Manuel og planlagt replikering med direkte mTLS, liveoptagelse og RPO-måling er verificeret på én isoleret BBHyper-installation med to agentidentiteter, to registrerede datacentre og separate lagre. Automatisk failover og afprøvning over en geografisk adskilt forbindelse afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, replication-target
 - Kompatibilitet — To adskilte lokationer med krypteret dataforbindelse og replikerbare medier
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/56)
+- Verifikationsbevis — TestDiskReplicaTransfer verificerede system- og datadisk i begge generationer, afviste forkert eller beskadiget base og bekræftede atomisk publicering efter en afbrydelse.
+- Verifikationsbevis — To isolerede dev.158-installationer på Gamer-PC’en med den nye compute-binær kørte send, receive, points og restore over SSH med verificeret værtsnøgle. Det andet punkt brugte 13.405 bytes efter 4.213.341 bytes for det første. En afbrudt overførsel gjorde intet punkt synligt. Genforsøg bevarede tidspunkt og manifest, og QEMU læste de forventede blokke fra begge diske på målværten.
+- Verifikationsbevis — TestNativeReplicaPeerTransfer på Gamer-PC’ens isolerede dev.158-installation brugte produktionshandlere med to mTLS-agentidentiteter og to ext4-lagre. Prøven afviste forkert certifikat og adgangsnøgle, udløbne og tilbagekaldte bevillinger, forkert punkt og reservation af genstart. En afbrudt overførsel efterlod intet ekstra punkt. Samme id gav en verificeret generation efter genforsøg, og gentagelse markerede samme generation som genbrugt. Begge diske beholdt de forventede data.
+- Verifikationsbevis — TestNativePeerReplicationQueue på Gamer-PC’en brugte PostgreSQL, den installerede systemd-enhed, en kørende QEMU-gæst og to mTLS-agentidentiteter. Efter afbrudt overførsel genstartede arbejderen og sendte det gemte kildepunkt uden ny optagelse. RPO blev først opdateret efter kvitteringen. Ved manglende base sendte jobbet hele samme kildepunkt, og en tilbagekaldt rettighed standsede et køet job før optagelse. Første overførsel brugte 2.114.141 bytes og den næste 13.917 bytes. Gendannede systemdiske indeholdt de forventede bytes, og gæstens proces-id blev bevaret.
+- Verifikationsbevis — Chrome-prøven med et simuleret API dækkede dansk desktop og engelsk mobil, udelukkede kildens diske og fyldt mållager, blokerede opstart til en utilgængelig vært, viste målets seneste RPO og genbrugte job-id efter mistet svar.
+- Verifikationsbevis — Den planlagte kørsel i TestNativePeerReplicationQueue brugte to samtidige planlæggere mod PostgreSQL 17. Planen ventede på stoppet VM og frisk målkontakt, oprettede én køpost, afviste forældet redigering, stoppede en køet opgave efter pause og deaktiverede planen efter tilbagekaldt adgang. Efter aktivering gennemførte køen inkrementel livekopiering og målte RPO efter målets mTLS-kvittering.
+- Verifikationsbevis — Chrome på dansk desktop og engelsk mobil afprøvede interval, RPO-mål, livevalg, pause og bevaret visning af overskredet RPO, inklusive pause da kilden ikke længere annoncerede replikering.
 
 **Acceptkriterier**
 
-- Replikér en VM under drift, simuler tab og genopretning af forbindelsen og verificér konsistent recovery point samt faktisk RPO.
+- Replikér en VM under drift, simuler tab og genopretning af forbindelsen og verificér konsistent recovery point samt faktisk RPO. Kontrollér både system- og datadisk, genbrug af blokke fra en fælles verificeret base, binding til målagentens certifikat og en kvittering fra målværten. Afprøv samme måls planlagte replikering med to samtidige planlæggere, pause, tilbagekaldt adgang og et målt RPO fra den senest bekræftede overførsel.
 
 ## 056 · Recovery plans
 
 Testbare failover-planer med opstartsafhængigheder.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Gendannelsesguiden kan planlægge replikering med lagervalg før første punkt og gennemføre et isoleret øvelsesnet på én eller flere kompatible målværter. PostgreSQL og to mTLS-testagenter har verificeret værtsreservation, genoptagelse, afhængigheder og målinger med forskellige værtsure. To KVM-gæster på testværten i separate værtsmiljøer har bekræftet reel trafik, isolation og oprydning. Samlet validering på to fysiske værter og produktionsfailover afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, replication, network-isolation
 - Kompatibilitet — Isoleret testnet, recovery points og replikerede eller gendannede gæster
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/57)
+- Verifikationsbevis — TestNativeReplicaRestoreCheck på Gamer-PC’en afprøvede CLI, installeret systemd-enhed, et administreret ext4-lager og en reel KVM-gæst. Gæsten bestod et helbredstjek gennem QEMU-gæsteagenten med kun loopback. Øvelsen målte RPO på 75 sekunder og RTO på 173 sekunder, afviste forkert manifest, genbrugte samme rapport og fjernede testdiskene efter både verificeret opstart og timeout.
+- Verifikationsbevis — TestReplicaExerciseAPI brugte PostgreSQL 17 og en mTLS-testagent til at afprøve organisationsgrænser, CSRF, tilbagekaldt rolle, binding til målværtens kvittering, utilgængelig vært, samtidighed, genoptagelse og RPO og RTO i resultatet.
+- Verifikationsbevis — Chrome med simuleret API afprøvede dansk desktop og engelsk mobil, utilgængelige mål, helbredstjek, genafsendelse med samme opgave-id og målinger både i jobdetaljerne og gendannelsescenteret.
+- Verifikationsbevis — TestReplicaExerciseAPI/recovery_plan afprøvede to samtidige planlæggere, genstart med samme job-id, uændret planrevision og replikapunkt efter redigering, målt RPO og RTO samt overspring af en afhængig VM efter fejl. En uafhængig VM gennemførte stadig.
+- Verifikationsbevis — Chrome kontrollerede guiden med to VM’er på dansk desktop og engelsk mobil, inklusive lokationer og mållager, rækkefølge, afhængighed, helbredstjek, genafsendelse med samme øvelses-id og målinger i historikken.
+- Verifikationsbevis — TestReplicaExerciseSegmentIsolation bekræftede, at et Ethernet-broadcast når porte på det samme øvelsesnet og ikke et andet segment. Prøven bestod med Go-racedetektoren på Gamer-PC’en.
+- Verifikationsbevis — Den installerede systemd-prøve TestNativeReplicaNetworkExercise på en disponibel dev.158-installation afviste et forkert replikamanifest, sprang den afhængige gæst over og ryddede arbejdsfilerne. Det positive forløb standsede i SeaBIOS i det ekstra KVM-lag.
+- Verifikationsbevis — TestNativeReplicaNetworkExercise bestod på 30,28 sekunder på testværtens KVM, hvor forsøgsprogrammet startede den almindelige gendannelsesworker direkte i private mount-, proces- og netværksnavnerum. Prøven bekræftede begge adresser, trafik mellem afhængige gæster, afvisning af trafik uden for øvelsesnettet, RPO på 77 sekunder, RTO på 25 sekunder, genbrug af rapporten, fravær i inventaret, oprydning og uændrede replikapunkter.
+- Verifikationsbevis — TestReplicaExerciseAPI/recovery_plan/exercise_network kørte mod PostgreSQL 17.12 og en mTLS-testagent. Prøven afviste ugyldig mapping, manglende værtsunderstøttelse og adgang fra en anden organisation, håndhævede én aktiv replikaøvelse per vært og bevarede id og mapping ved genoptagelse efter udløbet lease. Den gemte testagentens RPO på 60 sekunder og RTO på 8 sekunder.
+- Verifikationsbevis — Chrome-prøven med simuleret API bestod på dansk desktop og engelsk mobil. Guiden gemte IPv4-adresser, segment og afhængighed, genbrugte kørslens id efter mistet svar og åbnede den fælles opgave fra historikken.
+- Verifikationsbevis — TestReplicaExerciseAPI/scheduled_recovery_replication brugte PostgreSQL 17.12 til at kontrollere aktiv konflikt, overtagelse af pauseret plan-id, køsætning af første replika, intervalændring, rettigheder og frigivelse ved pause. Chrome kontrollerede interval og valg af kildelager og VM før første replikapunkt.
+- Verifikationsbevis — TestReplicaExerciseParticipantStream bekræftede klientcertifikat, værts-id, én samtidig session, kontroltrafik og Ethernet på 65.536 bytes over agentens mTLS-forbindelse.
+- Verifikationsbevis — TestNativeReplicaExerciseParticipant bestod på 23,95 sekunder på testværten med KVM og private mount-, proces- og netværksnavnerum. Gæsten svarede på ARP gennem værtskanalen. Afslutning og tab af forbindelsen fjernede arbejdsdiskene, og replikapunktets integritet blev bekræftet.
+- Verifikationsbevis — Den midlertidige systemd-enhed startede på en disponibel dev.158-installation, tog imod en lokal Unix-forbindelse, afviste en opstartskommando før initialisering og fjernede sit runtime-bibliotek.
+- Verifikationsbevis — TestReplicaExerciseAPI/recovery_plan/exercise_across_hosts bestod på 25,02 sekunder med PostgreSQL 17.12 og to mTLS-testagenter. Den afprøvede reservation af begge værter, fornyelse af kølås, tab af en vært, genbrug af opgave-id og frosne punkter, forskellige ure og overspring efter fejlet helbredstjek eller en stoppet afhængighed.
+- Verifikationsbevis — To gendannede KVM-gæster på testværten brugte separate mount-, proces- og netværksnavnerum og ext4-lagre. Den anden gæsts helbredstjek nåede den første via management og afviste trafik uden for øvelsesnettet. RPO var 76 sekunder og RTO 23 sekunder. Replikapunkter og oprydning blev kontrolleret.
+- Verifikationsbevis — Chrome-prøven viste workflowet med to kompatible målværter på dansk desktop og engelsk mobil, udelod en inkompatibel ekstra vært og viste begge værter i den fælles opgave.
 
 **Acceptkriterier**
 
-- Byg en plan med afhængigheder og netværksmapping. Kør en isoleret øvelse, bekræft opstartsorden og mål opnået RPO og RTO.
+- Byg en plan med afhængigheder og netværksmapping. Afprøv valg af replikeringsinterval, kildelager og mållager før første replikapunkt. Kontrollér køsætning, rettigheder, konflikter med eksisterende planer og pause. Kør en isoleret øvelse, bekræft opstartsorden og mål opnået RPO og RTO. Bekræft, at afhængige gæster kan nå hinanden på de angivne øvelsesadresser, og at trafik ikke forlader det valgte segment. Kontrollér en enkelt replikeret gæst fra et præcist manifest, gæstens helbredstjek, uændrede kildedata, oprydning og genbrug af rapporten ved genafsendelse. Bestil øvelsen fra gendannelsescenteret, følg den i opgavekøen, og bekræft organisation, adgang og binding til målværtens kvittering. Genstart planlæggeren, redigér planen under en øvelse, og kontrollér bevaret revision, valgte replikapunkter og afhængigheder ved fejl.
 
 ## 057 · Quorum og fencing
 
@@ -1221,7 +1270,7 @@ Automatiske snapshots med retention.
 CBT, deduplikering og komprimering.
 
 - Implementering — Implemented
-- Test — Lokale QCOW2-backupjob bruger vedvarende ændringskort med automatisk fuld fallback. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede diskblokke. Forløbet er verificeret gennem management-API’et og den installerede værtsagent på en disponibel QEMU-installation. En manuel nulstilling er afprøvet med QEMU og med management-API’ets rettighedskontrol og revisionslog.
+- Test — Backupjob for en VM med QCOW2-systemdisk bruger separate ændringskort og fuld fallback pr. understøttet disk. Nulstilling kan vælges pr. disk. Datadiske med interne snapshots gemmes som fulde QCOW2-filer. Repositorylaget gemmer, kopierer og gendanner komprimerede, deduplikerede blokke. Flere diske i samme punkt er verificeret med den native backupmotor, arkivimport og gendannelse på en disponibel vært.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization
 - Kompatibilitet — Valid QEMU-dirty-bitmap eller backend med dokumenterede ændringsdata
 - Rolle — Backup Administrator
@@ -1235,10 +1284,14 @@ CBT, deduplikering og komprimering.
 - Verifikationsbevis — Manuel nulstilling i #194 bevarede et fremmed ændringskort og tidligere gendannelsespunkter, afviste en forældet nulstilling efter nye kort og udløste en fuld backup på næste kørsel. Den native test brugte en stoppet og en kørende QEMU-VM, og PostgreSQL-prøven verificerede autorisation og revisionslog.
 - Verifikationsbevis — En Chromium-prøve mod en disponibel installeret vært verificerede, at Annullér ikke sender en ændring, og at bekræftelse nulstiller sporingen og giver én revisionspost. Derefter gennemførte værten en fuld backup og gendannede disk, EFI og TPM med samme indhold som kilden.
 - Verifikationsbevis — En disponibel, installeret dev.113-vært på buildbærbaren modtog den signerede dev.116-testpakke gennem sin eksisterende updater. Værten krævede godkendelse af konfigurationsændringer og startede på dev.116 uden libnbd-bin. Backup gennem den installerede agent var inkrementel efter en kendt diskændring og faldt sikkert tilbage til fuld backup efter invalidation. QEMU sammenlignede begge diske med kilden, og EFI og TPM matchede byte for byte.
+- Verifikationsbevis — På Gamer-PC’ens isolerede vært gendannede samme gendannelsespunkt den inkrementelle QCOW2-systemdisk og den fulde kopi af en frakoblet datadisk. QEMU sammenlignede diskindholdet med begge kilder. mTLS-testen bevarede disk-id og kopitype. Chrome med simuleret API viste status ved hver disk og bekræftede systemdiskens nulstilling på dansk desktop og engelsk mobil.
+- Verifikationsbevis — Den native flerdisksprøve på Gamer-PC’en gendannede en inkrementel datadisk enkeltvis og som del af en ny VM. Afvisning af systemdiskens ændringskort udløste fuld backup af systemdisken, mens datadisken forblev inkrementel. Et internt snapshot udløste fuld QCOW2-kopi af datadisken. Repositoryprøven læste kun det ændrede blokinterval, importerede det krypterede arkiv uden basispunkt og verificerede data igen efter blokoprydning.
+- Verifikationsbevis — Den installerede systemd-vært på Gamer-PC’en nulstillede en monteret QCOW2-datadisk offline og via QMP under drift. Begge nulstillinger bevarede systemdiskens ændringskort. Backupprøven verificerede fuld læsning af den nulstillede disk samtidig med fortsat inkrementel backup af systemdisken. PostgreSQL-prøven verificerede rettigheder, CSRF og revisionsloggen for det berørte disk-id. Chrome med simuleret API verificerede valget og bekræftelsen på dansk desktop og engelsk mobil.
+- Verifikationsbevis — På en isoleret KVM-vært med to monterede ext4-lagre fortsatte begge QCOW2-diske inkrementelt efter offline- og liveflytning. QEMU sammenlignede gendannelserne med kilderne. En kopieret markør blev afvist på en ny inode. En beskadiget markør udløste en fuld læsning af den berørte disk og satte derefter en ny sporingsidentitet.
 
 **Acceptkriterier**
 
-- Kør fuld og inkrementel backup, ændr kendte blokke, bekræft deduplikering og komprimering og sammenlign gendannede data. Invalider CBT og verificér sikker fuld fallback.
+- Kør fuld og inkrementel backup, ændr kendte blokke, bekræft deduplikering og komprimering og sammenlign gendannede data. Nulstil én QCOW2-datadisk, kontrollér revisionsloggen og verificér, at den anden disk fortsætter inkrementelt. Flyt QCOW2-system- og datadiske mellem kompatible lagre offline og under drift. Sammenlign inkrementelle gendannelser og verificér fuld fallback ved en ugyldig sporingsidentitet.
 
 ## 063 · Backup verification
 
@@ -1805,6 +1858,10 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 - Verifikationsbevis — PGlite beregnede 12,5 % og 0 % fra Linux-tællere i testdata. Chrome viste den CPU-vægtede værdi i begge sprog og en tankestreg ved manglende eller forældede data.
 - Verifikationsbevis — Chromium på BB afprøvede fire grafer, tastaturbetjent tidsmarkør, valg af vært, VM og periode, forældelsesmarkering og CSV med de viste målinger. Prøven kørte på dansk desktop og engelsk mobil med simuleret management-API.
 - Verifikationsbevis — Den udvidede Chromium-prøve i begge sprog afgrænsede klynger og værter efter datacenter, beholdt den valgte VM hvor den stadig var tilgængelig og hentede historik for den nye vært med den bevarede måleperiode.
+- Verifikationsbevis — PostgreSQL 17 beregnede IOPS, overførselshastighed, latenstid, aktiv tid og kødybde fra særskilte datastoretællere. En ufuldstændig lagerobservation bevarede lageret med forældet status. Skift af tællerkilde gav ingen rate på tværs af skiftet, og en anden organisation fik afvist opslaget.
+- Verifikationsbevis — Chrome-prøven viste de fem lagergrafer og kontrollerede aksernes placering, periodevalg, CSV og tastaturfokus på dansk desktop og engelsk mobil. Browseren brugte simulerede API-svar.
+- Verifikationsbevis — OpenZFS 2.3.9 målte 1.252 skrivninger i sekundet, 24.378.237 byte/s og 0,133 ms gennemsnitlig skrivesvartid på et filbaseret testspejl i KVM på Gamer-PC’en.
+- Verifikationsbevis — PostgreSQL 17 gemte særskilte IOPS-, overførsels-, svartids- og kømålinger for to ZFS-puljer. En måling, som blev modtaget i to værtsforespørgsler, indgik én gang. Chrome åbnede den valgte puljes grafer og eksporterede ventende og aktive I/O-forespørgsler i hver sin kolonne på dansk desktop og engelsk mobil.
 
 **Acceptkriterier**
 

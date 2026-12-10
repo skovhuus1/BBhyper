@@ -335,6 +335,28 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .recovery-heading { flex-wrap: wrap; }
 .recovery-host-picker { display: grid; gap: .3rem; max-width: 100%; }
 .recovery-host-picker select { min-width: 0; max-width: 100%; }
+.replica-exercise-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .75rem; padding: .8rem; }
+.replica-exercise-layout td small { display: block; color: var(--muted); }
+.replica-exercise-detail { display: grid; align-content: start; gap: .55rem; min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: .4rem; }
+.replica-exercise-detail h3, .replica-exercise-detail p { margin: 0; }
+.replica-exercise-detail form { padding: 0; }
+.replica-exercise-detail label { display: grid; min-width: 0; gap: .3rem; }
+.replica-exercise-detail details > label { margin-top: .55rem; }
+@media (max-width: 850px) { .replica-exercise-layout { grid-template-columns: minmax(0, 1fr); } }
+.recovery-plan-layout { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr); gap: .75rem; padding: .8rem; }
+.recovery-plan-layout aside { display: grid; align-content: start; gap: .35rem; min-width: 0; }
+.recovery-plan-layout aside button[aria-pressed="true"] { background: var(--selection, #123c57); }
+.recovery-plan-editor, .recovery-plan-runs { display: grid; gap: .65rem; min-width: 0; }
+.recovery-plan-editor { padding: .8rem; }
+.recovery-plan-editor h3, .recovery-plan-editor p { margin: 0; }
+.recovery-plan-fields { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: end; }
+.recovery-plan-fields label, .recovery-plan-runs label { display: grid; min-width: 0; gap: .3rem; }
+.recovery-plan-order, .recovery-plan-vms { display: grid; gap: .4rem; margin: 0; padding-inline-start: 1.4rem; }
+.recovery-plan-vms > li { padding: .45rem; border: 1px solid var(--line); border-radius: .4rem; overflow-wrap: anywhere; }
+.recovery-plan-vms details, .recovery-plan-vms details > div { margin-block-start: .45rem; }
+.recovery-plan-order small { display: block; }
+.recovery-plan-dependency { display: flex; align-items: center; gap: .35rem; }
+@media (max-width: 720px) { .recovery-plan-layout { grid-template-columns: minmax(0, 1fr); } }
 .quorum-recovery-table td small { display: block; margin-top: .18rem; white-space: nowrap; }
 .quorum-summary > p { padding: .85rem .85rem 0; }
 .quorum-status-heading { flex-wrap: wrap; }
@@ -353,11 +375,24 @@ tbody tr[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--se
 .detail-vm-tools-body { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .42rem; padding: .55rem .65rem; border-top: 1px solid var(--line); }
 .detail-vm-tools-body > .vm-edit-controls { padding: 0; }
 .detail-vm-tools-body form, .detail-vm-tools-body .installation-confirmation { width: 100%; }
+.vm-local-replication { display: grid; min-width: 0; gap: .75rem; margin: .75rem 0 0; padding: .8rem; }
+.vm-local-replication h3 { margin: 0; }
+.vm-local-replication form { max-width: 28rem; justify-items: start; }
+.vm-local-replication label:has(select) { display: grid; width: 100%; }
+.vm-local-replication select { width: 100%; }
+.vm-local-replication .table-scroll { min-width: 0; overflow-x: auto; }
+.vm-local-replication .field-note { display: block; }
+.vm-replication-plans { display: grid; gap: .6rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.vm-replication-plans > h4 { margin: 0; }
+.vm-replication-plans > button { justify-self: start; }
+.vm-replication-plan { display: grid; gap: .55rem; padding: .65rem; border: 1px solid var(--line); border-radius: .4rem; }
+.vm-replication-plan .properties { margin: 0; }
 .properties { margin: 0; padding: .57rem .8rem; border-block: 1px solid var(--line); display: grid; grid-template-columns: minmax(4.5rem,auto) minmax(0,1fr); gap: .47rem .6rem; font-size: .77rem; }
 .properties dt { color: var(--muted); }
 .properties dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .backup-tracking-status, .backup-tracking-confirmation { display: grid; justify-items: start; gap: .45rem; }
 .backup-tracking-confirmation > div { display: flex; flex-wrap: wrap; gap: .4rem; }
+.vm-disk-table .backup-tracking-status { margin-top: .35rem; max-width: 17rem; }
 .utilization { display: grid; gap: .56rem; padding: .64rem .8rem; }
 .utilization h3 { color: var(--muted); font-size: .74rem; font-weight: 690; }
 .utilization-label { display: flex; justify-content: space-between; gap: .35rem; align-items: baseline; font-size: .72rem; font-variant-numeric: tabular-nums; }
@@ -402,6 +437,13 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
   --metric-memoryBytes: #7650b5;
   --metric-diskReadBytesPerSecond: #007ca6;
   --metric-diskWriteBytesPerSecond: #22834f;
+  --metric-diskReadIOPS: var(--metric-diskReadBytesPerSecond);
+  --metric-diskWriteIOPS: var(--metric-diskWriteBytesPerSecond);
+  --metric-diskReadLatencyMs: var(--metric-diskReadBytesPerSecond);
+  --metric-diskWriteLatencyMs: var(--metric-diskWriteBytesPerSecond);
+  --metric-diskBusyPercent: var(--metric-memoryBytes);
+  --metric-poolPendingIO: var(--metric-memoryBytes);
+  --metric-poolActiveIO: var(--metric-diskReadBytesPerSecond);
   --metric-receiveBytesPerSecond: #007f88;
   --metric-sendBytesPerSecond: #7650b5;
   min-width: 0; margin: 0; padding: .67rem .75rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--soft);
@@ -423,8 +465,11 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .metrics-values dt::before { display: inline-block; width: .56rem; height: .16rem; margin: 0 .35rem .15rem 0; background: var(--series-color, var(--selection-ink)); content: ""; }
 .metrics-values [data-channel="cpuPercent"] { --series-color: var(--metric-cpuPercent); }
 .metrics-values [data-channel="memoryBytes"] { --series-color: var(--metric-memoryBytes); }
-.metrics-values [data-channel="diskReadBytesPerSecond"] { --series-color: var(--metric-diskReadBytesPerSecond); }
-.metrics-values [data-channel="diskWriteBytesPerSecond"] { --series-color: var(--metric-diskWriteBytesPerSecond); }
+.metrics-values :is([data-channel="diskReadBytesPerSecond"], [data-channel="diskReadIOPS"], [data-channel="diskReadLatencyMs"]) { --series-color: var(--metric-diskReadBytesPerSecond); }
+.metrics-values :is([data-channel="diskWriteBytesPerSecond"], [data-channel="diskWriteIOPS"], [data-channel="diskWriteLatencyMs"]) { --series-color: var(--metric-diskWriteBytesPerSecond); }
+.metrics-values [data-channel="diskBusyPercent"] { --series-color: var(--metric-diskBusyPercent); }
+.metrics-values [data-channel="poolPendingIO"] { --series-color: var(--metric-poolPendingIO); }
+.metrics-values [data-channel="poolActiveIO"] { --series-color: var(--metric-poolActiveIO); }
 .metrics-values [data-channel="receiveBytesPerSecond"] { --series-color: var(--metric-receiveBytesPerSecond); }
 .metrics-values [data-channel="sendBytesPerSecond"] { --series-color: var(--metric-sendBytesPerSecond); }
 .metrics-values dd, .metrics-time-control time { margin: 0; font-variant-numeric: tabular-nums; }
@@ -482,15 +527,28 @@ progress::-moz-progress-bar { background: var(--meter-active); border-radius: 1r
 .vm-memory-target label { display: grid; flex: 1 1 9rem; gap: .35rem; min-width: 0; font-size: .78rem; }
 .vm-memory-target input { min-width: 0; width: 100%; margin: 0; }
 .vm-memory-target .error { width: 100%; }
-.vm-data-disks-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.vm-data-disks-list li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1.5fr); align-items: baseline; gap: .45rem .8rem; padding: .65rem .8rem; border-top: 1px solid var(--line); font-size: .82rem; }
-.vm-data-disks-list li span:last-child { overflow-wrap: anywhere; }
+.vm-disk-table td small { display: block; color: var(--muted); }
+.vm-disk-table td code { display: block; overflow-wrap: anywhere; }
+.vm-disk-table td { min-width: 6rem; }
+.datastore-vm-disks { container-type: inline-size; margin-top: .75rem; border-top: 1px solid var(--line); }
+.datastore-vm-disks h3 { font-size: .94rem; }
+.datastore-vm-disks .page-summary { margin: .65rem .8rem; }
+@container (min-width: 22.25rem) and (max-width: 39rem) {
+  .datastore-vm-disks .page-summary-item dt { min-block-size: 2lh; }
+}
+@container (max-width: 39rem) {
+  .datastore-vm-disks .update-table tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .datastore-vm-disks .update-table th[scope="row"] { grid-column: 1 / -1; min-width: 0; padding: 0; border: 0; background: transparent; }
+  .datastore-vm-disks .update-table td { min-width: 0; overflow-wrap: anywhere; }
+}
 .vm-data-disk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; padding: .65rem .8rem; border-top: 1px solid var(--line); }
+.vm-data-disk-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.vm-data-disk-transfer { border-top: 1px solid var(--line); }
+.vm-data-disk-transfer summary { cursor: pointer; padding: .65rem .8rem; }
+.vm-data-disk-transfer > p { margin: 0; padding: 0 .8rem .65rem; }
 .vm-data-disks .vm-memory-target small { flex: 1 0 100%; }
 .vm-data-disks > p { margin: .65rem .8rem; }
 @media (max-width: 520px) {
-  .vm-data-disks-list li { grid-template-columns: minmax(0, 1fr) max-content; }
-  .vm-data-disks-list li span:last-child { grid-column: 1 / -1; }
 }
 .vm-edit-fields.vm-start-settings { border-top: 1px solid var(--line); padding-block-start: .65rem; }
 .vm-start-settings legend { padding-inline-end: .55rem; font-weight: 600; }

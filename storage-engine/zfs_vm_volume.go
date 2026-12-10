@@ -151,7 +151,7 @@ func (target vmVolumeTarget) parse(output, expectedGUID string) (VMVolume, error
 	size, sizeErr := strconv.ParseUint(props["volsize"].value, 10, 64)
 	allocated, allocationErr := strconv.ParseUint(props["usedbydataset"].value, 10, 64)
 	readOnly := props["readonly"].value
-	if sizeErr != nil || !validVMVolumeSize(size) || allocationErr != nil || (readOnly != "on" && readOnly != "off") {
+	if sizeErr != nil || !ValidVMVolumeSize(size) || allocationErr != nil || (readOnly != "on" && readOnly != "off") {
 		return VMVolume{}, ErrZFSUnavailable
 	}
 	restore := props[vmVolumeRestore]
@@ -168,7 +168,7 @@ func (target vmVolumeTarget) parse(output, expectedGUID string) (VMVolume, error
 	}, nil
 }
 
-func validVMVolumeSize(bytes uint64) bool {
+func ValidVMVolumeSize(bytes uint64) bool {
 	return bytes != 0 && bytes%vmVolumeBlockSize == 0
 }
 
@@ -207,6 +207,34 @@ func CreateVMRestoreVolume(ctx context.Context, vmID, poolGUID string, bytes uin
 	return createVMVolume(ctx, vmID, poolGUID, bytes, nil, identity)
 }
 
+// CreateMixedMoveVolume reserves one volume for the verified move request.
+func CreateMixedMoveVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, identity string, constraints VMStorageConstraints) (VMVolume, error) {
+	if !validVMRestoreIdentity(identity) || !constraints.Valid() {
+		return VMVolume{}, ErrZFSChangeBlocked
+	}
+	return createVMVolume(ctx, vmID, poolGUID, bytes, &constraints, identity)
+}
+
+// ReadMixedMoveVolume recognizes an uncommitted volume even if the worker
+// stopped between OpenZFS creating it and the job recording its GUID.
+func ReadMixedMoveVolume(ctx context.Context, vmID, poolGUID, identity string) (VMVolume, error) {
+	if !validVMRestoreIdentity(identity) {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	target, err := findVMVolumeTarget(ctx, poolGUID, vmID)
+	if err != nil {
+		return VMVolume{}, err
+	}
+	volume, err := target.read(ctx, "")
+	if err != nil {
+		return VMVolume{}, err
+	}
+	if volume.RestoreIdentity != identity || volume.ReadOnly {
+		return VMVolume{}, ErrVMVolumeChanged
+	}
+	return volume, nil
+}
+
 func validVMRestoreIdentity(value string) bool {
 	if len(value) != 64 || strings.ToLower(value) != value {
 		return false
@@ -216,7 +244,7 @@ func validVMRestoreIdentity(value string) bool {
 }
 
 func createVMVolume(ctx context.Context, vmID, poolGUID string, bytes uint64, constraints *VMStorageConstraints, restore string) (VMVolume, error) {
-	if !validVMVolumeSize(bytes) {
+	if !ValidVMVolumeSize(bytes) {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
 	target, err := findVMVolumeTarget(ctx, poolGUID, vmID)
@@ -230,15 +258,15 @@ func (target vmVolumeTarget) create(ctx context.Context, bytes uint64, constrain
 	created := false
 	volume, err := target.read(ctx, "")
 	if errors.Is(err, ErrVMVolumeNotFound) {
-		available, writable := zfsVMVolumeCapacity(ctx, []string{target.pool.Name})[target.pool.Name]
+		space, writable := zfsVMVolumeSpace(ctx, []string{target.pool.Name})[target.pool.Name]
 		if target.pool.Health != "ONLINE" || !writable {
 			return VMVolume{}, ErrZFSChangeBlocked
 		}
-		if available < bytes {
+		if space.available < bytes {
 			return VMVolume{}, ErrVMVolumeCapacity
 		}
 		if constraints != nil {
-			if err := target.checkStoragePolicy(ctx, *constraints, available, bytes); err != nil {
+			if err := target.checkStoragePolicy(ctx, *constraints, space.available, bytes); err != nil {
 				return VMVolume{}, err
 			}
 		}
@@ -268,11 +296,11 @@ func (target vmVolumeTarget) create(ctx context.Context, bytes uint64, constrain
 		return VMVolume{}, ErrVMVolumeChanged
 	}
 	if constraints != nil {
-		available, writable := zfsVMVolumeCapacity(ctx, []string{target.pool.Name})[target.pool.Name]
+		space, writable := zfsVMVolumeSpace(ctx, []string{target.pool.Name})[target.pool.Name]
 		if !writable {
 			return VMVolume{}, ErrZFSChangeBlocked
 		}
-		if err := target.checkStoragePolicy(ctx, *constraints, available, 0); err != nil {
+		if err := target.checkStoragePolicy(ctx, *constraints, space.available, 0); err != nil {
 			// A volume from a previous attempt may already contain VM data.
 			if created && (errors.Is(err, ErrVMVolumeCapacity) || errors.Is(err, ErrVMStoragePolicyMismatch)) {
 				if cleanup := target.destroy(ctx, volume.Ref.VolumeGUID); cleanup != nil {
@@ -322,7 +350,7 @@ func GrowVMVolumeForPolicy(ctx context.Context, vmID string, ref VMVolumeRef, fr
 }
 
 func growVMVolume(ctx context.Context, vmID string, ref VMVolumeRef, from, to uint64, constraints *VMStorageConstraints) (VMVolume, error) {
-	if !ref.Valid() || !validVMVolumeSize(from) || !validVMVolumeSize(to) || to <= from {
+	if !ref.Valid() || !ValidVMVolumeSize(from) || !ValidVMVolumeSize(to) || to <= from {
 		return VMVolume{}, ErrZFSChangeBlocked
 	}
 	target, err := findVMVolumeTarget(ctx, ref.PoolGUID, vmID)

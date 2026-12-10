@@ -13,41 +13,70 @@ import (
 )
 
 func systemDiskMirrorPlan(ctx context.Context, socket, operation, source, target string) (systemDiskMirror, error) {
-	if !ValidID(operation) || source == "" || target == "" || source == target {
+	if source == "" || source == target {
 		return systemDiskMirror{}, ErrStorageMoveConflict
 	}
-	var plan systemDiskMirror
+	return planDiskMirror(ctx, socket, operation, VMDataDisk{}, mirrorDisk{Volume: source},
+		mirrorDisk{Volume: target}, zfsSystemDiskFDSet, mirrorSpareFDSet)
+}
+
+// planDiskMirror selects the device by its stable guest identity. The two
+// descriptor slots belong exclusively to that disk and alternate per move.
+func planDiskMirror(ctx context.Context, socket, operation string, data VMDataDisk,
+	source, target mirrorDisk, primary, spare int,
+) (systemDiskMirror, error) {
+	if !ValidID(operation) || target.Volume == "" || (data != (VMDataDisk{}) && !data.Valid()) ||
+		(source.File == "") == (source.Volume == "") {
+		return systemDiskMirror{}, ErrStorageMoveConflict
+	}
+	plan := systemDiskMirror{Job: operation, DataDisk: data}
 	err := withMonitor(ctx, socket, func(m *qmp) error {
-		attached, err := qmpSystemDisk(m)
+		attached, err := plan.attachedDisk(m)
 		if err != nil {
 			return err
 		}
-		set, ok := strings.CutPrefix(attached.File, "/dev/fdset/")
-		if !ok || attached.Name == "" {
+		if attached.Name == "" || attached.Image.Backing != nil {
 			return errDiskMirrorUnconfirmed
 		}
-		active, err := strconv.Atoi(set)
-		if err != nil || (active != zfsSystemDiskFDSet && active != mirrorSpareFDSet) {
+		source.Node, target.Set = attached.Name, primary
+		if source.File == "" {
+			fdset, ok := mirrorDescriptorSet(attached.File)
+			if !ok || (fdset != primary && fdset != spare) {
+				return errDiskMirrorUnconfirmed
+			}
+			source.Set, target.Set = fdset, primary+spare-fdset
+		} else if attached.Name != systemDiskNode || data != (VMDataDisk{}) {
 			return errDiskMirrorUnconfirmed
 		}
-		current := mirrorDisk{Node: attached.Name, Set: active, Volume: source}
-		if !current.matches(attached) {
+		if !source.matches(attached) {
 			return errDiskMirrorUnconfirmed
 		}
-		if err := current.verifyDescriptor(m); err != nil {
+		if err := source.verifyDescriptor(m); err != nil {
 			return err
 		}
-		// QEMU caps a block-node name at 31 characters. Ownership is also
-		// checked against the exact volume GUID stored on the descriptor.
-		targetNode := "move-" + strings.ReplaceAll(operation, "-", "")[:24]
-		if targetNode == current.Node {
+		// QEMU caps a block-node name at 31 characters.
+		target.Node = "move-" + strings.ReplaceAll(operation, "-", "")[:24]
+		if target.Node == source.Node {
 			return errDiskMirrorUnconfirmed
 		}
-		spare := zfsSystemDiskFDSet + mirrorSpareFDSet - active
-		plan = systemDiskMirror{Job: operation, Source: current, Target: mirrorDisk{Node: targetNode, Set: spare, Volume: target}}
+		plan.Source, plan.Target = source, target
 		return nil
 	})
 	return plan, err
+}
+
+func dataDiskMirrorPlan(ctx context.Context, socket, operation string, disk VMDataDisk) (systemDiskMirror, error) {
+	identity := mirrorDisk{Volume: disk.opaque(), Format: "qcow2"}
+	return planDiskMirror(ctx, socket, operation, disk, identity, identity, disk.fdSet(), disk.mirrorFDSet())
+}
+
+func mirrorDescriptorSet(path string) (int, bool) {
+	value, ok := strings.CutPrefix(path, "/dev/fdset/")
+	if !ok {
+		return 0, false
+	}
+	set, err := strconv.Atoi(value)
+	return set, err == nil && strconv.Itoa(set) == value
 }
 
 // startTransfer can be retried after any acknowledged or unacknowledged QMP
@@ -57,7 +86,7 @@ func (mirror systemDiskMirror) startTransfer(ctx context.Context, socket, fileDr
 ) error {
 	var present bool
 	if err := withMonitor(ctx, socket, func(m *qmp) error {
-		if err := mirror.Source.verifyAttached(m); err != nil {
+		if err := mirror.verifyAttached(m, mirror.Source); err != nil {
 			return err
 		}
 		var err error
@@ -75,12 +104,16 @@ func (mirror systemDiskMirror) startTransfer(ctx context.Context, socket, fileDr
 		}
 		defer file.Close()
 	}
-	options, err := qemuBlock(mirror.Target.Node, "raw", fileDriver, mirror.Target.path(), false, discard)
+	format := mirror.Target.Format
+	if format == "" {
+		format = "raw"
+	}
+	options, err := qemuBlock(mirror.Target.Node, format, fileDriver, mirror.Target.path(), false, discard)
 	if err != nil {
 		return err
 	}
 	return withMonitor(ctx, socket, func(m *qmp) error {
-		if err := mirror.Source.verifyAttached(m); err != nil {
+		if err := mirror.verifyAttached(m, mirror.Source); err != nil {
 			return err
 		}
 		job, active, err := mirror.findJob(m)
@@ -134,7 +167,7 @@ func (mirror systemDiskMirror) waitTransferReady(ctx context.Context, socket str
 		if job.Status != "ready" {
 			return false, nil
 		}
-		return true, errors.Join(mirror.Source.verifyAttached(m), mirror.Target.verifyDescriptor(m))
+		return true, errors.Join(mirror.verifyAttached(m, mirror.Source), mirror.Target.verifyDescriptor(m))
 	})
 }
 
@@ -143,7 +176,7 @@ func (mirror systemDiskMirror) waitTransferReady(ctx context.Context, socket str
 func (mirror systemDiskMirror) cancelTransfer(ctx context.Context, socket string) error {
 	sent := false
 	return observeMirror(ctx, socket, func(m *qmp) (bool, error) {
-		if err := mirror.Source.verifyAttached(m); err != nil {
+		if err := mirror.verifyAttached(m, mirror.Source); err != nil {
 			return false, err
 		}
 		job, active, err := mirror.findJob(m)
@@ -168,7 +201,7 @@ func (mirror systemDiskMirror) cancelTransfer(ctx context.Context, socket string
 // It releases the QEMU handles to the old volume before ZFS can remove it.
 func (mirror systemDiskMirror) finishTransfer(ctx context.Context, socket string) error {
 	return withMonitor(ctx, socket, func(m *qmp) error {
-		if err := mirror.Target.verifyAttached(m); err != nil {
+		if err := mirror.verifyAttached(m, mirror.Target); err != nil {
 			return err
 		}
 		job, active, err := mirror.findJob(m)
@@ -201,7 +234,7 @@ func (disk mirrorDisk) detach(m *qmp) error {
 		return err
 	}
 	if node {
-		if !descriptor {
+		if !descriptor && disk.File == "" {
 			return errDiskMirrorUnconfirmed
 		}
 		if err := m.callWith("blockdev-del", map[string]string{"node-name": disk.Node}, nil); err != nil {
@@ -214,10 +247,15 @@ func (disk mirrorDisk) detach(m *qmp) error {
 	return nil
 }
 
-func (disk mirrorDisk) path() string { return "/dev/fdset/" + strconv.Itoa(disk.Set) }
+func (disk mirrorDisk) path() string {
+	if disk.File != "" {
+		return disk.File
+	}
+	return "/dev/fdset/" + strconv.Itoa(disk.Set)
+}
 
-func (disk mirrorDisk) verifyAttached(m *qmp) error {
-	attached, err := qmpSystemDisk(m)
+func (mirror systemDiskMirror) verifyAttached(m *qmp, disk mirrorDisk) error {
+	attached, err := mirror.attachedDisk(m)
 	if err != nil {
 		return err
 	}

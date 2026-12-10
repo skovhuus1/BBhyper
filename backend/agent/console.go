@@ -27,6 +27,14 @@ func (c *Client) OpenConsole(ctx context.Context, agentID, vmID string, kind Con
 }
 
 func (c *Client) dialConsole(ctx context.Context, agentID, path string) (*websocket.Conn, error) {
+	ws, err := c.dialAgentWebSocket(ctx, agentID, path)
+	if err == nil {
+		ws.SetReadLimit(ConsoleMessageLimit)
+	}
+	return ws, err
+}
+
+func (c *Client) dialAgentWebSocket(ctx context.Context, agentID, path string) (*websocket.Conn, error) {
 	// Scope the timeout to the handshake. The client timeout must not follow the upgraded stream.
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -44,7 +52,6 @@ func (c *Client) dialConsole(ctx context.Context, agentID, path string) (*websoc
 		}
 		return nil, err
 	}
-	ws.SetReadLimit(ConsoleMessageLimit)
 	return ws, nil
 }
 

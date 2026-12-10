@@ -20,7 +20,9 @@ type ZFSPool struct {
 	AllocatedBytes         *uint64         `json:"allocatedBytes,omitempty"`
 	FreeBytes              *uint64         `json:"freeBytes,omitempty"`
 	VMVolumeAvailableBytes *uint64         `json:"vmVolumeAvailableBytes,omitempty"`
+	VMVolumeCapacityBytes  *uint64         `json:"vmVolumeCapacityBytes,omitempty"`
 	VMPlacement            *ZFSVMPlacement `json:"vmPlacement,omitempty"`
+	BackingDisks           []string        `json:"backingDisks,omitempty"`
 }
 
 type ZFSInventory struct {
@@ -53,10 +55,13 @@ func (i ZFSInventory) Valid() bool {
 	names := make(map[string]bool, len(i.Pools))
 	ids := make(map[string]bool, len(i.Pools))
 	for _, p := range i.Pools {
-		if !zfsPoolName.MatchString(p.Name) || !zfsPoolHealth.MatchString(p.Health) || names[p.Name] {
+		if !zfsPoolName.MatchString(p.Name) || !zfsPoolHealth.MatchString(p.Health) || names[p.Name] || !ValidBackingDisks(p.BackingDisks) {
 			return false
 		}
 		if p.VMVolumeAvailableBytes != nil && (!i.Datasets || p.GUID == "" || p.Health != "ONLINE") {
+			return false
+		}
+		if p.VMVolumeCapacityBytes != nil && (p.VMVolumeAvailableBytes == nil || *p.VMVolumeCapacityBytes < *p.VMVolumeAvailableBytes) {
 			return false
 		}
 		if p.VMPlacement != nil && (!i.VMPolicies || p.VMVolumeAvailableBytes == nil || p.VMPlacement.VdevFailures > MaxVdevFailures) {

@@ -75,6 +75,43 @@ func TestNativeRestoreVMWithMountedDataDisks(t *testing.T) {
 	}
 	storeID := choices[store].ID
 
+	t.Run("provision-selected-mount", func(t *testing.T) {
+		vm := Definition{Version: Version, ID: NewID(), Name: "Mounted data disk", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1, DataDiskController: true}
+		generation := strings.Repeat("a", 64)
+		disk := VMDataDisk{ID: NewID(), Slot: 1, SizeGiB: 1, StorageID: storeID, StorageGeneration: generation}
+		definitions := t.TempDir()
+		if err := Save(definitions, vm); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := recordLocalVMDataDisk(ctx, definitions, "", vm, disk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := RemoveMountedVMDataDisks(ctx, saved); err != nil {
+				t.Error(err)
+			}
+		}()
+		path := filepath.Join(mount, ".bbhyper-vm-data-disks", vm.ID+"-"+generation, disk.fileName())
+		before, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := recordLocalVMDataDisk(ctx, definitions, "", saved, disk); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.Stat(path)
+		if err != nil || !os.SameFile(before, after) {
+			t.Fatalf("replay changed the existing image: %v", err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := recordLocalVMDataDisk(ctx, definitions, "", saved, disk); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("retry must fail after the registered disk goes missing, got %v", err)
+		}
+	})
+
 	path := filepath.Join(base, "backup")
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
@@ -240,7 +277,25 @@ func stageMountedDataTestBackup(t *testing.T, ctx context.Context, path string, 
 		}
 		return entry
 	}
-	files := []backup.File{writeQCOW(boot, backup.DiskName)}
+	indexed := os.Getenv("BBHYPER_TEST_MOUNTED_INDEXED_DATA") == "1"
+	version := backup.Version
+	chunked := make(map[string]backup.ChunkedDataDisk)
+	var files []backup.File
+	if indexed {
+		version = backup.MultiDiskVersion
+		file, err := os.Open(boot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, err := stage.WriteChunkedDisk(ctx, source.ID, source.SystemDiskBytes(), file, nil, nil)
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, entry)
+	} else {
+		files = append(files, writeQCOW(boot, backup.DiskName))
+	}
 	var raw [MaxVMDataDiskSlots]string
 	for slot, disk := range source.DataDisks {
 		if disk == (VMDataDisk{}) {
@@ -251,15 +306,30 @@ func stageMountedDataTestBackup(t *testing.T, ctx context.Context, path string, 
 			t.Fatal(err)
 		}
 		run("truncate", "-s", "1G", raw[slot])
-		files = append(files, writeQCOW(raw[slot], disk.fileName()))
+		if indexed && len(chunked) == 0 {
+			file, err := os.Open(raw[slot])
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry, stored, err := stage.WriteChunkedDataDisk(ctx, source.ID, disk.ID, disk.SizeGiB<<30, file, nil, nil)
+			file.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			chunked[disk.ID] = backup.ChunkedDataDisk{VirtualBytes: disk.SizeGiB << 30,
+				ChunkedDisk: backup.ChunkedDisk{Mode: backup.FullDiskBackup, StoredBytes: stored}}
+			files = append(files, entry)
+		} else {
+			files = append(files, writeQCOW(raw[slot], disk.fileName()))
+		}
 	}
 	metadata, err := json.Marshal(source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	point, err := stage.Seal(backup.Manifest{
-		Version: backup.Version, ID: pointID, VMID: source.ID, CreatedAt: time.Now().UTC(),
-		Definition: metadata, VirtualBytes: source.SystemDiskBytes(), Files: files,
+		Version: version, ID: pointID, VMID: source.ID, CreatedAt: time.Now().UTC(),
+		Definition: metadata, VirtualBytes: source.SystemDiskBytes(), Files: files, ChunkedDataDisks: chunked,
 	})
 	if err != nil {
 		t.Fatal(err)

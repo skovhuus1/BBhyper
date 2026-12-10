@@ -22,10 +22,16 @@ func (input PowerInput) Valid() bool {
 }
 
 type powerReceipt struct {
-	VMID      string              `json:"vmId"`
-	Action    compute.PowerAction `json:"action"`
-	State     string              `json:"state,omitempty"`
-	ErrorCode string              `json:"errorCode,omitempty"`
+	VMID              string              `json:"vmId"`
+	Action            compute.PowerAction `json:"action"`
+	State             string              `json:"state,omitempty"`
+	ErrorCode         string              `json:"errorCode,omitempty"`
+	ShutdownRequested bool                `json:"shutdownRequested,omitempty"`
+}
+
+type ShutdownProgress struct {
+	Accepted  bool `json:"accepted"`
+	Requested bool `json:"requested"`
 }
 
 func (l Linux) PowerVM(ctx context.Context, id string, input PowerInput) (VMResult, error) {
@@ -45,13 +51,31 @@ func (l Linux) PowerVM(ctx context.Context, id string, input PowerInput) (VMResu
 	} else if err != nil {
 		return VMResult{}, err
 	}
-	return powerWithReceipt(ctx, filepath.Join(compute.DefinitionsDir, ".power"), id, input, compute.PowerState, compute.ChangePower)
+	return powerWithReceipt(ctx, filepath.Join(compute.DefinitionsDir, ".power"), id, input, compute.PowerState, compute.ChangePowerWithShutdownNotice)
+}
+
+func (l Linux) ShutdownProgress(_ context.Context, id string, input PowerInput) (ShutdownProgress, error) {
+	if !ValidID(id) || !input.Valid() || input.Action != compute.PowerShutdown {
+		return ShutdownProgress{}, VMError{"invalid_vm_power"}
+	}
+	data, err := os.ReadFile(filepath.Join(compute.DefinitionsDir, ".power", input.OperationID+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return ShutdownProgress{}, nil
+	}
+	if err != nil {
+		return ShutdownProgress{}, err
+	}
+	var receipt powerReceipt
+	if json.Unmarshal(data, &receipt) != nil || receipt.VMID != id || receipt.Action != input.Action {
+		return ShutdownProgress{}, VMError{"vm_power_conflict"}
+	}
+	return ShutdownProgress{Accepted: true, Requested: receipt.ShutdownRequested}, nil
 }
 
 // The agent serializes requests through the VM operation slot. The receipt must
 // be on stable storage before any action can reach systemd or QMP.
 func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
-	observe func(context.Context, string) (string, error), change func(context.Context, string, compute.PowerAction) (string, error),
+	observe func(context.Context, string) (string, error), change func(context.Context, string, compute.PowerAction, func()) (string, error),
 ) (VMResult, error) {
 	if err := os.Mkdir(dir, 0700); err == nil {
 		if err := compute.SyncDefinitions(filepath.Dir(dir)); err != nil {
@@ -93,7 +117,12 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 		if err := saveOperationRecord(filename, receipt); err != nil {
 			return VMResult{}, err
 		}
-		state, err := change(ctx, id, input.Action)
+		state, err := change(ctx, id, input.Action, func() {
+			receipt.ShutdownRequested = true
+			// A temporary progress recording failure must not resend or
+			// interrupt the guest shutdown. The final receipt is still required.
+			_ = saveOperationRecord(filename, receipt)
+		})
 		switch code := vmStartCapacityCode(err); {
 		case code != "":
 			receipt.ErrorCode = code
@@ -109,6 +138,10 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 			receipt.ErrorCode = "vm_ownership_unconfirmed"
 		case errors.Is(err, compute.ErrVMBackupReplacementInProgress):
 			receipt.ErrorCode = "backup_restore_replacement_in_progress"
+		case errors.Is(err, compute.ErrDataDiskResizeInProgress):
+			receipt.ErrorCode = "vm_data_disk_resize_in_progress"
+		case errors.Is(err, compute.ErrDataDiskRemovalInProgress):
+			receipt.ErrorCode = "vm_data_disk_remove_in_progress"
 		case errors.Is(err, compute.ErrVMStorageMoveInProgress):
 			receipt.ErrorCode = "vm_storage_move_in_progress"
 		case err != nil || state != input.Action.Target():
@@ -129,6 +162,18 @@ func powerWithReceipt(ctx context.Context, dir, id string, input PowerInput,
 		return VMResult{}, VMError{"vm_power_unknown"}
 	}
 	return VMResult{ID: id, State: domainState(receipt.State)}, nil
+}
+
+func (c *Client) ShutdownProgress(ctx context.Context, agentID, id string, input PowerInput) (ShutdownProgress, error) {
+	if !ValidID(agentID) || !ValidID(id) || !input.Valid() || input.Action != compute.PowerShutdown {
+		return ShutdownProgress{}, VMError{"invalid_vm_power"}
+	}
+	var result ShutdownProgress
+	err := c.jsonOperation(ctx, agentID, "/v1/vms/"+id+"/shutdown-progress", input, &result)
+	if err == nil && result.Requested && !result.Accepted {
+		err = ErrProtocol
+	}
+	return result, err
 }
 
 func saveOperationRecord(path string, receipt any) error {

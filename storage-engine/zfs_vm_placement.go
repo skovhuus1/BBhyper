@@ -16,29 +16,55 @@ var (
 )
 
 func observeZFSVMPlacement(ctx context.Context, names []string) map[string]*ZFSVMPlacement {
+	placement, _ := observeZFSVMTopology(ctx, names)
+	return placement
+}
+
+func observeZFSVMTopology(ctx context.Context, names []string) (map[string]*ZFSVMPlacement, map[string][]string) {
 	zpool, err := exec.LookPath("zpool")
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	output, err := runZFSQuery(ctx, 3*time.Second, zpool, append([]string{"status", "-LPp"}, names...)...)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return parseZFSVMPlacement(string(output), zfsVMDevice)
+	return parseZFSVMTopology(string(output), zfsVMDevice, blockBackingForPath)
 }
 
 func parseZFSVMPlacement(output string, device func(string) (string, bool)) map[string]*ZFSVMPlacement {
+	placement, _ := parseZFSVMTopology(output, device, nil)
+	return placement
+}
+
+func parseZFSVMTopology(output string, device func(string) (string, bool), backing func(string) *BlockBacking) (map[string]*ZFSVMPlacement, map[string][]string) {
 	placement := make(map[string]*ZFSVMPlacement)
+	devices := make(map[string][]string)
 	for block := range strings.SplitSeq("\n"+output, "\n  pool: ") {
 		name, _, ok := strings.Cut(block, "\n")
 		if !ok || !zfsPoolName.MatchString(name) {
 			continue
 		}
-		if observed := parseZFSPoolPlacement(name, block, device); observed != nil {
+		if observed, leaves := parseZFSPoolPlacement(name, block, device); observed != nil {
 			placement[name] = observed
+			var disks []string
+			for _, leaf := range leaves {
+				if backing == nil {
+					break
+				}
+				source := backing(leaf)
+				if source == nil || len(source.Disks) == 0 {
+					disks = nil
+					break
+				}
+				disks = append(disks, source.Disks...)
+			}
+			if len(disks) != 0 {
+				devices[name] = sortBackingDisks(disks)
+			}
 		}
 	}
-	return placement
+	return placement, devices
 }
 
 type zfsPlacementVdev struct {
@@ -46,19 +72,19 @@ type zfsPlacementVdev struct {
 	leaves []string
 }
 
-func parseZFSPoolPlacement(name, block string, device func(string) (string, bool)) *ZFSVMPlacement {
+func parseZFSPoolPlacement(name, block string, device func(string) (string, bool)) (_ *ZFSVMPlacement, leaves []string) {
 	_, config, ok := strings.Cut(block, "\nconfig:\n\n")
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	rows := strings.SplitN(config, "\n", 3)
 	if len(rows) < 3 || !strings.HasPrefix(rows[0], "\tNAME ") {
-		return nil
+		return nil, nil
 	}
 	state := strings.Index(rows[0], "STATE")
 	poolName, online := zfsPlacementRow(rows[1], state, 0)
 	if !online || poolName != name {
-		return nil
+		return nil, nil
 	}
 	var groups []zfsPlacementVdev
 	ignored := false
@@ -69,7 +95,7 @@ func parseZFSPoolPlacement(name, block string, device func(string) (string, bool
 			break
 		}
 		if !strings.HasPrefix(line, "\t") {
-			return nil
+			return nil, nil
 		}
 		row := line[1:]
 		if !strings.HasPrefix(row, " ") {
@@ -80,7 +106,7 @@ func parseZFSPoolPlacement(name, block string, device func(string) (string, bool
 			case "logs", "cache", "spares":
 				ignored = true
 			default:
-				return nil
+				return nil, nil
 			}
 			continue
 		}
@@ -91,27 +117,27 @@ func parseZFSPoolPlacement(name, block string, device func(string) (string, bool
 		case 2:
 			vdev, online := zfsPlacementRow(line, state, indent)
 			if !online {
-				return nil
+				return nil, nil
 			}
 			hasData = hasData || class == "data"
 			groups = append(groups, zfsPlacementVdev{name: vdev})
 		case 4:
 			if len(groups) == 0 {
-				return nil
+				return nil, nil
 			}
 			leaf, online := zfsPlacementRow(line, state, indent)
 			if !online || !strings.HasPrefix(leaf, "/") {
-				return nil
+				return nil, nil
 			}
 			parent := &groups[len(groups)-1]
 			parent.leaves = append(parent.leaves, leaf)
 		default:
 			// A temporary replacing or spare subtree does not prove a stable layout.
-			return nil
+			return nil, nil
 		}
 	}
 	if !hasData {
-		return nil
+		return nil, nil
 	}
 
 	result := &ZFSVMPlacement{VdevFailures: MaxVdevFailures, SolidState: true}
@@ -126,16 +152,17 @@ func parseZFSPoolPlacement(name, block string, device func(string) (string, bool
 		default:
 			parity := zfsParityVdev.FindStringSubmatch(vdev.name)
 			if parity == nil {
-				return nil
+				return nil, nil
 			}
 			tier := parity[1] + parity[2]
 			failures = tier[0] - '0'
 			if len(vdev.leaves) <= int(failures) {
-				return nil
+				return nil, nil
 			}
 		}
 		result.VdevFailures = min(result.VdevFailures, failures)
 		for _, path := range vdev.leaves {
+			leaves = append(leaves, path)
 			disk, solid := device(path)
 			result.SolidState = result.SolidState && solid
 			if disk == "" {
@@ -147,7 +174,7 @@ func parseZFSPoolPlacement(name, block string, device func(string) (string, bool
 			disks[disk] = true
 		}
 	}
-	return result
+	return result, leaves
 }
 
 func zfsPlacementRow(line string, state, indent int) (string, bool) {

@@ -24,15 +24,19 @@ const (
 )
 
 type VMStorageMoveRequest struct {
-	VMID                string `json:"vmId"`
-	Revision            string `json:"revision"`
-	DestinationPoolGUID string `json:"destinationPoolGuid,omitempty"`
-	Live                bool   `json:"live,omitempty"`
+	VMID                 string `json:"vmId"`
+	Revision             string `json:"revision"`
+	DestinationPoolGUID  string `json:"destinationPoolGuid,omitempty"`
+	DestinationStorageID string `json:"destinationStorageId,omitempty"`
+	DataDiskID           string `json:"dataDiskId,omitempty"`
+	FileSource           bool   `json:"fileSource,omitempty"`
+	Live                 bool   `json:"live,omitempty"`
 }
 
 type preparedStorageMove struct {
 	VMStorageMoveRequest
-	SourcePoolGUID          string                        `json:"sourcePoolGuid"`
+	SourcePoolGUID          string                        `json:"sourcePoolGuid,omitempty"`
+	SourceStorageID         string                        `json:"sourceStorageId,omitempty"`
 	DiskBytes               uint64                        `json:"diskBytes"`
 	Requirements            storage.VMStorageRequirements `json:"requirements"`
 	AutomaticPolicyRevision int64                         `json:"automaticPolicyRevision,omitempty"`
@@ -40,11 +44,20 @@ type preparedStorageMove struct {
 
 func (s *Service) SubmitVMStorageMove(ctx context.Context, actor auth.User, host, id string, input VMStorageMoveRequest) (Job, error) {
 	if !agent.ValidID(host) || !agent.ValidID(id) || !agent.ValidID(input.VMID) || !compute.ValidMediaDigest(input.Revision) ||
-		(input.DestinationPoolGUID != "" && !storage.ValidZFSGUID(input.DestinationPoolGUID)) {
+		(input.DestinationPoolGUID != "" && !storage.ValidZFSGUID(input.DestinationPoolGUID)) ||
+		(input.DestinationStorageID != "" && (!compute.ValidID(input.DestinationStorageID) || input.DestinationPoolGUID != "" || input.FileSource)) ||
+		(input.FileSource && (input.DestinationPoolGUID == "" || input.DataDiskID != "")) ||
+		(input.DataDiskID != "" && (!compute.ValidID(input.DataDiskID) || input.DataDiskID == input.VMID || input.DestinationStorageID == "")) {
 		return Job{}, ErrInvalid
 	}
 	request := preparedStorageMove{VMStorageMoveRequest: input}
-	return s.submitPreparedVMChange(ctx, actor, host, id, input.VMID, MoveVMStorage, storageMoveCapability(input.Live), &request,
+	capability := storageMoveCapability(input.Live)
+	if input.FileSource {
+		capability = "vmMixedStorageMove"
+	} else if input.DestinationStorageID != "" {
+		capability = "vmFileStorageMove"
+	}
+	return s.submitPreparedVMChange(ctx, actor, host, id, input.VMID, MoveVMStorage, capability, &request,
 		func(tx pgx.Tx, target string, prior json.RawMessage) error {
 			if prior != nil {
 				if err := json.Unmarshal(prior, &request); err != nil {
@@ -83,6 +96,9 @@ func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host strin
 	}
 	if !request.Live && vm.Status != "stopped" && vm.Status != "failed" {
 		return agent.VMError{Code: "vm_storage_move_active"}
+	}
+	if request.FileSource || request.DestinationStorageID != "" {
+		return prepareFileStorageMove(ctx, tx, host, vm, request)
 	}
 	if !storage.ValidZFSGUID(vm.SystemDiskZFSPoolGUID) || vm.TotalDisk == nil || *vm.TotalDisk <= 0 {
 		return agent.VMError{Code: "vm_storage_move_unsupported"}
@@ -133,6 +149,61 @@ func prepareStorageMove(ctx context.Context, tx pgx.Tx, organization, host strin
 	return nil
 }
 
+func prepareFileStorageMove(ctx context.Context, tx pgx.Tx, host string, vm agent.Resource, request *preparedStorageMove) error {
+	if request.DataDiskID == "" {
+		if vm.Clustered || (request.FileSource && vm.SystemDiskZFSPoolGUID != "") || vm.SystemDiskUnavailable ||
+			vm.TotalDisk == nil || *vm.TotalDisk <= 0 {
+			return agent.VMError{Code: "vm_storage_move_unsupported"}
+		}
+		request.SourceStorageID, request.DiskBytes = vm.SystemDiskStorageID, uint64(*vm.TotalDisk)
+		request.SourcePoolGUID = vm.SystemDiskZFSPoolGUID
+		if request.SourcePoolGUID != "" && vm.StoragePolicy.Valid() {
+			return agent.VMError{Code: "vm_storage_policy_mismatch"}
+		}
+	} else {
+		index := slices.IndexFunc(vm.DataDisks, func(disk agent.VMDataDiskResource) bool { return disk.ID == request.DataDiskID })
+		if index < 0 || request.Live && (!vm.DataDisks[index].Attached || vm.DataDisks[index].Disconnected) {
+			return agent.VMError{Code: "vm_storage_move_unsupported"}
+		}
+		disk := vm.DataDisks[index]
+		request.SourceStorageID, request.DiskBytes = disk.StorageID, disk.SizeGiB<<30
+	}
+	if request.FileSource {
+		return prepareFileToZFS(ctx, tx, host, request)
+	}
+	if request.SourcePoolGUID == "" && request.SourceStorageID == request.DestinationStorageID {
+		return ErrInvalid
+	}
+	var available bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities @> jsonb_build_object(
+			'vmDataStores',jsonb_build_array(jsonb_build_object('id',$2::text))), false)
+			AND (NOT $3::boolean OR capabilities @> '{"vmMixedStorageMove":true}')
+		FROM host_connections WHERE id=$1`, host, request.DestinationStorageID, request.SourcePoolGUID != "").Scan(&available); err != nil {
+		return err
+	}
+	if !available {
+		return agent.VMError{Code: "vm_storage_move_destination_unavailable"}
+	}
+	return nil
+}
+
+func prepareFileToZFS(ctx context.Context, tx pgx.Tx, host string, request *preparedStorageMove) error {
+	if !storage.ValidVMVolumeSize(request.DiskBytes) {
+		return agent.VMError{Code: "vm_storage_move_volume_alignment"}
+	}
+	pools, err := vmStoragePools(ctx, tx, host, false)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(pools, func(pool storage.ZFSPool) bool {
+		return pool.GUID == request.DestinationPoolGUID && pool.Health == "ONLINE" && pool.VMVolumeAvailableBytes != nil
+	}) {
+		return agent.VMError{Code: storage.VMStoragePoolUnavailable}
+	}
+	request.Requirements.VMStorageConstraints.Media = storage.VMStorageAny
+	return nil
+}
+
 type storageMoveWait struct {
 	code      string
 	host      bool
@@ -161,7 +232,11 @@ func (s *Service) runVMStorageMove(ctx context.Context, job Job) (compute.Storag
 	}
 	spec := compute.StorageMoveSpec{VMID: input.VMID, Generation: generation, Live: input.Live, Cancel: cancelRequested, StorageMoveInput: compute.StorageMoveInput{
 		OperationID: job.ID, Revision: input.Revision, DestinationPoolGUID: destination, Requirements: input.Requirements,
+		FileSource: input.FileSource,
 	}}
+	if input.DestinationStorageID != "" {
+		spec.DestinationPoolGUID, spec.DestinationStorageID, spec.DataDiskID = "", destination, input.DataDiskID
+	}
 	status, err := s.moveVMStorage(work, job.OrganizationID, job.HostID, job.ID, spec)
 	var hostError agent.VMError
 	if cancelRequested && errors.As(err, &hostError) && hostError.Code == "vm_storage_live_cancel_committed" {
@@ -231,6 +306,9 @@ func bindStorageMoveRun(ctx context.Context, tx pgx.Tx, job Job, input preparedS
 		}
 	}
 	destination = input.DestinationPoolGUID
+	if input.DestinationStorageID != "" {
+		destination = input.DestinationStorageID
+	}
 	if destination == "" {
 		var pools []storage.ZFSPool
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities#>'{zfs,pools}','[]'::jsonb) FROM host_connections

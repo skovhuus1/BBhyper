@@ -1,12 +1,21 @@
 package compute
 
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
+
 type liveDataDiskState struct {
 	descriptor bool
 	node       bool
 	attached   bool
+	medium     *systemDiskMedium
+	block      *blockMedium
+	fd         int
 }
 
-func (m *qmp) dataDiskLayout(disk VMDataDisk) (liveDataDiskState, error) {
+func (m *qmp) dataDiskLayout(disk VMDataDisk, alternativeSizes ...uint64) (liveDataDiskState, error) {
 	var state liveDataDiskState
 	var devices []struct {
 		Name string `json:"name"`
@@ -31,7 +40,29 @@ func (m *qmp) dataDiskLayout(disk VMDataDisk) (liveDataDiskState, error) {
 		return state, ErrVMDataDiskUnsupported
 	}
 
-	fds, exists, err := m.fdSet(disk.fdSet())
+	attached, err := m.attachedDataDisk(disk)
+	if err != nil {
+		return state, err
+	}
+	if state.attached != (attached != nil) {
+		return state, ErrVMDataDiskConflict
+	}
+	state.block = attached
+	nodeName, diskPath, fdset := disk.nodeName(), disk.fdPath(), disk.fdSet()
+	if attached != nil {
+		movedPath := "/dev/fdset/" + strconv.Itoa(disk.mirrorFDSet())
+		switch {
+		case attached.Name == nodeName && attached.File == diskPath:
+		case validDiskMirrorNode(attached.Name) && attached.File == diskPath:
+			nodeName = attached.Name
+		case validDiskMirrorNode(attached.Name) && attached.File == movedPath:
+			nodeName, diskPath, fdset = attached.Name, movedPath, disk.mirrorFDSet()
+		default:
+			return state, ErrVMDataDiskConflict
+		}
+	}
+
+	fds, exists, err := m.fdSet(fdset)
 	if err != nil {
 		return state, err
 	}
@@ -39,62 +70,76 @@ func (m *qmp) dataDiskLayout(disk VMDataDisk) (liveDataDiskState, error) {
 		return state, ErrVMDataDiskConflict
 	}
 	state.descriptor = exists
+	if exists {
+		state.fd = fds[0].FD
+	}
 
 	var nodes []systemDiskMedium
 	if err := m.call("query-named-block-nodes", &nodes); err != nil {
 		return state, err
 	}
 	for _, node := range nodes {
-		if node.Name != disk.nodeName() {
+		if node.Name != nodeName {
 			continue
 		}
-		if !state.descriptor || node.File != disk.fdPath() || node.Driver != "qcow2" || node.ReadOnly ||
-			node.Image.Format != "qcow2" || node.Image.VirtualSize != disk.SizeGiB<<30 ||
+		if state.node || !state.descriptor || node.File != diskPath || node.Driver != "qcow2" || node.ReadOnly ||
+			node.Image.Format != "qcow2" || (node.Image.VirtualSize != disk.SizeGiB<<30 && !slices.Contains(alternativeSizes, node.Image.VirtualSize)) ||
 			node.BackingDepth != 0 || node.Encrypted || node.Image.BackingFilename != "" ||
 			node.Image.FormatSpecific.Data.DataFile != "" || node.Image.FormatSpecific.Data.Corrupt {
 			return state, ErrVMDataDiskConflict
 		}
 		state.node = true
+		state.medium = &node
 	}
-	return state, m.checkDataDiskDevice(disk, state)
+	if state.attached && !state.node {
+		return state, ErrVMDataDiskConflict
+	}
+	return state, nil
 }
 
-func (m *qmp) checkDataDiskDevice(disk VMDataDisk, state liveDataDiskState) error {
+func validDiskMirrorNode(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "move-")
+	return ok && len(suffix) == 24 && strings.Trim(suffix, "0123456789abcdef") == ""
+}
+
+func (m *qmp) attachedDataDisk(disk VMDataDisk) (*blockMedium, error) {
 	var blocks []blockDevice
 	if err := m.call("query-block", &blocks); err != nil {
-		return err
+		return nil, err
 	}
-	found := false
+	path := "/machine/peripheral/" + disk.deviceID()
+	var attached *blockMedium
 	for _, block := range blocks {
-		if block.Inserted == nil || block.Inserted.Name != disk.nodeName() {
+		if block.QDev != disk.deviceID() && block.QDev != path {
+			// A management node used by a different device is a conflict,
+			// including during retries of an interrupted hotplug.
+			if block.Inserted != nil && block.Inserted.Name == disk.nodeName() {
+				return nil, ErrVMDataDiskConflict
+			}
 			continue
 		}
-		if found || block.QDev != disk.deviceID() || block.Removable || block.Inserted.ReadOnly {
-			return ErrVMDataDiskConflict
+		if attached != nil || block.Inserted == nil || block.Removable || block.Inserted.ReadOnly {
+			return nil, ErrVMDataDiskConflict
 		}
-		found = true
+		attached = block.Inserted
 	}
-	if state.attached != found || state.attached && !state.node {
-		return ErrVMDataDiskConflict
-	}
-	if !state.attached {
-		return nil
+	if attached == nil {
+		return nil, nil
 	}
 
-	path := "/machine/peripheral/" + disk.deviceID()
 	var serial string
 	if err := m.callWith("qom-get", map[string]string{"path": path, "property": "serial"}, &serial); err != nil {
-		return err
+		return nil, err
 	}
 	if serial != disk.ID {
-		return ErrVMDataDiskConflict
+		return nil, ErrVMDataDiskConflict
 	}
 	var scsiID uint8
 	if err := m.callWith("qom-get", map[string]string{"path": path, "property": "scsi-id"}, &scsiID); err != nil {
-		return err
+		return nil, err
 	}
 	if scsiID != disk.Slot {
-		return ErrVMDataDiskConflict
+		return nil, ErrVMDataDiskConflict
 	}
-	return nil
+	return attached, nil
 }

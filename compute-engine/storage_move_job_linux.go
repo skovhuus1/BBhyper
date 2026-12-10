@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"virtualization-platform/storage-engine"
 )
@@ -26,11 +27,19 @@ func VMStorageMoveReady() bool {
 	return runtimeFile("/etc/systemd/system/"+storageMoveJobUnit+".service") == nil
 }
 
+func VMFileStorageMoveReady() bool {
+	if !mountedVMDataReady() || !VMStorageMoveReady() {
+		return false
+	}
+	unit, err := os.ReadFile("/etc/systemd/system/" + storageMoveJobUnit + ".service")
+	return err == nil && strings.Contains(string(unit), "\nReadWritePaths=/etc/bbhyper/vms -/var/lib/private -/mnt/bbhyper-backup-volumes\n")
+}
+
 func DispatchVMStorageMove(ctx context.Context, operation string, input StorageMoveSpec) (StorageMoveStatus, error) {
 	if !input.Valid(operation) {
 		return StorageMoveStatus{}, ErrStorageMoveConflict
 	}
-	if !VMStorageMoveReady() {
+	if !VMStorageMoveReady() || (input.UsesFileMove() && !VMFileStorageMoveReady()) {
 		return StorageMoveStatus{}, ErrStorageMoveUnavailable
 	}
 	dir := filepath.Join(storageMoveJobs, operation)
@@ -144,6 +153,14 @@ func RunVMStorageMoveJob(ctx context.Context, operation string) error {
 		if prior.matchesRun(input) {
 			return nil
 		}
+		if input.UsesFileMove() {
+			receipt, err := runLocalDiskMove(ctx, dir, DefinitionsDir, input)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			status := fileDiskMoveStatus(input, receipt, err)
+			return writeStorageMoveResult(ctx, dir, input, status, err)
+		}
 		var moved Definition
 		var err error
 		if input.Live {
@@ -179,15 +196,43 @@ func RunVMStorageMoveJob(ctx context.Context, operation string) error {
 				status = StorageMoveStatus{State: "paused", Move: moved.StorageMove, ErrorCode: code}
 			}
 		}
-		if !status.Valid(input) {
-			return ErrStorageMoveConflict
-		}
-		result := storageMoveRecord{StorageMoveStatus: status, Generation: input.Generation,
-			CancelTried: input.Cancel || errors.Is(err, errLiveStorageMoveCanceled) || errors.Is(err, errLiveStorageMoveCancelUnconfirmed)}
-		return WithDefinitionLock(ctx, dir, true, func() error {
-			return savePrivateJobRecord(dir, "result.json", result, true)
-		})
+		return writeStorageMoveResult(ctx, dir, input, status, err)
 	})
+}
+
+func writeStorageMoveResult(ctx context.Context, dir string, input StorageMoveSpec, status StorageMoveStatus, err error) error {
+	if !status.Valid(input) {
+		return ErrStorageMoveConflict
+	}
+	result := storageMoveRecord{StorageMoveStatus: status, Generation: input.Generation,
+		CancelTried: input.Cancel || errors.Is(err, errLiveStorageMoveCanceled) || errors.Is(err, errLiveStorageMoveCancelUnconfirmed)}
+	return WithDefinitionLock(ctx, dir, true, func() error {
+		return savePrivateJobRecord(dir, "result.json", result, true)
+	})
+}
+
+func fileDiskMoveStatus(input StorageMoveSpec, receipt StorageMoveReceipt, err error) StorageMoveStatus {
+	if err == nil {
+		return StorageMoveStatus{State: "completed", Move: receipt}
+	}
+	fmt.Fprintln(os.Stderr, err)
+	if receipt != (StorageMoveReceipt{}) {
+		if receipt.SourceReleased {
+			return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
+		}
+		code := "vm_storage_move_release_unconfirmed"
+		if errors.Is(err, storage.ErrVMVolumeDependents) {
+			code = "vm_storage_move_source_in_use"
+		}
+		return StorageMoveStatus{State: "paused", ErrorCode: code, Move: receipt}
+	}
+	status := storageMoveFailure(err)
+	if status.State == "failed" {
+		if _, journalErr := readLocalMove(DefinitionsDir, input); journalErr == nil {
+			return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
+		}
+	}
+	return status
 }
 
 func storageMoveFailure(err error) StorageMoveStatus {
@@ -197,7 +242,7 @@ func storageMoveFailure(err error) StorageMoveStatus {
 	case errors.Is(err, errLiveStorageMoveCancelUnconfirmed):
 		fmt.Fprintln(os.Stderr, err)
 		return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_move_unknown"}
-	case errors.Is(err, storage.ErrVMVolumeCapacity):
+	case errors.Is(err, storage.ErrVMVolumeCapacity), errors.Is(err, ErrDiskCapacity):
 		return StorageMoveStatus{State: "paused", ErrorCode: "vm_disk_capacity"}
 	case errors.Is(err, storage.ErrVMStoragePolicyMismatch):
 		return StorageMoveStatus{State: "paused", ErrorCode: "vm_storage_policy_mismatch"}
@@ -216,6 +261,12 @@ func storageMoveFailure(err error) StorageMoveStatus {
 		return StorageMoveStatus{State: "paused", ErrorCode: "vm_ownership_unconfirmed"}
 	case errors.Is(err, ErrStorageMoveConflict), errors.Is(err, storage.ErrVMVolumeChanged):
 		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_conflict"}
+	case errors.Is(err, errMixedMoveSnapshots):
+		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_format_snapshots"}
+	case errors.Is(err, errMixedMoveAlignment):
+		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_volume_alignment"}
+	case errors.Is(err, errFileMoveSnapshots):
+		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_live_snapshots"}
 	case errors.Is(err, ErrStorageMoveUnsupported):
 		return StorageMoveStatus{State: "failed", ErrorCode: "vm_storage_move_unsupported"}
 	case errors.Is(err, storage.ErrVMVolumeCopyVerification):

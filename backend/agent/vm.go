@@ -19,11 +19,13 @@ type VMRequest struct {
 	MemoryMiB               uint64                 `json:"memoryMiB"`
 	DiskGiB                 uint64                 `json:"diskGiB"`
 	DiskBus                 string                 `json:"diskBus,omitempty"`
+	SystemDiskStorageID     string                 `json:"systemDiskStorageId,omitempty"`
 	ZFSPoolGUID             string                 `json:"zfsPoolGuid,omitempty"`
 	StoragePolicyID         string                 `json:"storagePolicyId,omitempty"`
 	StoragePolicyRevision   int64                  `json:"storagePolicyRevision,omitempty"`
 	StoragePlacement        *VMStoragePlacement    `json:"storagePlacement,omitempty"`
 	ISO                     string                 `json:"iso,omitempty"`
+	ISOStorageID            string                 `json:"isoStorageId,omitempty"`
 	ExternalISO             compute.ExternalISO    `json:"externalISO,omitzero"`
 	ISOSHA256               string                 `json:"isoSha256,omitempty"`
 	ISOTemporary            bool                   `json:"isoTemporary,omitempty"`
@@ -46,6 +48,7 @@ type VMStoragePlacement struct {
 
 func (request VMRequest) Valid(id string) bool {
 	return (request.ZFSPoolGUID == "" || storage.ValidZFSGUID(request.ZFSPoolGUID)) &&
+		(request.SystemDiskStorageID == "" || request.ZFSPoolGUID == "" && request.StoragePolicyID == "" && request.StoragePlacement == nil) &&
 		(request.StoragePolicyID == "" || ValidID(request.StoragePolicyID)) &&
 		(request.StoragePolicyRevision == 0 || request.StoragePolicyRevision > 0 && request.StoragePolicyID != "") &&
 		(request.StoragePlacement == nil || request.StoragePlacement.Policy.Valid() &&
@@ -62,7 +65,8 @@ func (request VMRequest) Definition(id string) compute.Definition {
 	return compute.Definition{
 		Version: compute.Version, ID: id, Name: strings.TrimSpace(request.Name),
 		VCPUs: request.VCPUs, MemoryMiB: request.MemoryMiB, DiskGiB: request.DiskGiB, DiskBus: request.DiskBus,
-		ISO: request.ISO, ExternalISO: request.ExternalISO,
+		SystemDiskStorageID: request.SystemDiskStorageID,
+		ISO:                 request.ISO, ISOStorageID: request.ISOStorageID, ExternalISO: request.ExternalISO,
 		ISOSHA256: request.ISOSHA256, ISOTemporary: request.ISOTemporary, ISOCacheID: request.ISOCacheID,
 		UbuntuAutoinstall: request.UbuntuProfile != nil, NetworkVLAN: request.NetworkVLAN, NetworkGeneration: request.NetworkGeneration,
 		GuestFirmware:        request.GuestFirmware,
@@ -208,11 +212,14 @@ func validateVMISO(machine compute.Definition) error {
 		return file.Close()
 	}
 	path, err := machine.ISOFile(compute.MediaDir)
+	if errors.Is(err, storage.ErrLocalISOStore) {
+		return VMError{"iso_storage_unavailable"}
+	}
 	if err != nil {
 		return VMError{"vm_iso_missing"}
 	}
 	if machine.ISOCacheID != "" {
-		ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256}
+		ref := media.CacheReference{ID: machine.ISOCacheID, SHA256: machine.ISOSHA256, StorageID: machine.ISOStorageID}
 		if !ref.Matches(path) {
 			return VMError{"vm_iso_changed"}
 		}
@@ -227,6 +234,8 @@ func vmStartCapacityCode(err error) string {
 		return nested.Status.ErrorCode()
 	case errors.Is(err, compute.ErrDiskCapacity):
 		return "vm_disk_capacity"
+	case errors.Is(err, compute.ErrMountedSystemDisk):
+		return "vm_system_datastore_unavailable"
 	case errors.Is(err, compute.ErrVMHAReserve):
 		return "vm_ha_reserve"
 	case errors.Is(err, compute.ErrVMHAAdmissionUnavailable):
@@ -263,7 +272,7 @@ func persistVM(directory string, machine compute.Definition) error {
 // The caller holds the definition lock. A retry of a persisted definition never
 // creates a blank disk if the original storage is missing.
 func persistVMWithStorage(ctx context.Context, directory string, machine compute.Definition, poolGUID string) error {
-	if poolGUID == "" {
+	if poolGUID == "" && machine.SystemDiskStorageID == "" {
 		return persistVM(directory, machine)
 	}
 	retired, err := compute.DefinitionRetired(directory, machine.ID)
@@ -274,6 +283,27 @@ func persistVMWithStorage(ctx context.Context, directory string, machine compute
 		return VMError{"vm_retired"}
 	}
 	existing, err := compute.Load(directory, machine.ID)
+	if machine.SystemDiskStorageID != "" {
+		switch {
+		case err == nil:
+			if machine != existing {
+				return VMError{"vm_definition_conflict"}
+			}
+			if err := compute.VerifyMountedSystemDisk(ctx, machine); err != nil {
+				return VMError{"vm_system_datastore_unavailable"}
+			}
+			return compute.SyncDefinitions(directory)
+		case !errors.Is(err, os.ErrNotExist):
+			return err
+		}
+		if err := compute.ProvisionMountedSystemDisk(ctx, machine); err != nil {
+			if code := vmStartCapacityCode(err); code != "" {
+				return VMError{code}
+			}
+			return err
+		}
+		return persistVM(directory, machine)
+	}
 	switch {
 	case err == nil:
 		machine.ZFSVolume = existing.ZFSVolume

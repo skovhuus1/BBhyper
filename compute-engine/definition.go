@@ -24,13 +24,14 @@ import (
 const (
 	maxDefinitionBytes             = 32 * 1024
 	DefinitionsDir                 = "/etc/bbhyper/vms"
-	MediaDir                       = "/var/lib/bbhyper/content/iso"
+	MediaDir                       = storage.ManagedMediaDirectory
 	MediaCacheName                 = ".catalog"
 	Version                        = 1
 	ZFSVolumeVersion               = 2
 	ClusterVersion                 = 3
 	GuestPolicyVersion             = 4
 	MultipleNetworkAdaptersVersion = 5
+	DisconnectedDataDisksVersion   = 6
 )
 
 type Definition struct {
@@ -46,9 +47,11 @@ type Definition struct {
 	MemoryBalloon             MemoryBalloon               `json:"memoryBalloon,omitzero"`
 	MemoryHotplug             MemoryHotplug               `json:"memoryHotplug,omitzero"`
 	DiskGiB                   uint64                      `json:"diskGiB"`
+	SystemDiskStorageID       string                      `json:"systemDiskStorageId,omitempty"`
 	DataDisks                 VMDataDisks                 `json:"dataDisks,omitzero"`
 	DataDiskController        bool                        `json:"dataDiskController,omitempty"`
 	ISO                       string                      `json:"iso,omitempty"`
+	ISOStorageID              string                      `json:"isoStorageId,omitempty"`
 	ExternalISO               ExternalISO                 `json:"externalISO,omitzero"`
 	ISOSHA256                 string                      `json:"isoSha256,omitempty"`
 	ISOTemporary              bool                        `json:"isoTemporary,omitempty"`
@@ -78,6 +81,7 @@ type Definition struct {
 	ZFSVolume                 storage.VMVolumeRef         `json:"zfsVolume,omitzero"`
 	StoragePolicy             StoragePolicyAssignment     `json:"storagePolicy,omitzero"`
 	StorageMove               StorageMoveReceipt          `json:"storageMove,omitzero"`
+	FileStorageMove           StorageMoveReceipt          `json:"fileStorageMove,omitzero"`
 	Ownership                 cluster.Claim               `json:"ownership,omitzero"`
 }
 
@@ -90,19 +94,20 @@ type ISOAttachment struct {
 	Name      string      `json:"name"`
 	SHA256    string      `json:"sha256,omitempty"`
 	Temporary bool        `json:"temporary,omitempty"`
+	StorageID string      `json:"storageId,omitempty"`
 	External  ExternalISO `json:"external,omitzero"`
 }
 
 func (a ISOAttachment) Valid() bool {
 	if a.External != (ExternalISO{}) {
-		return a.Name == "" && a.SHA256 == "" && !a.Temporary && a.External.Valid()
+		return a.Name == "" && a.SHA256 == "" && !a.Temporary && a.StorageID == "" && a.External.Valid()
 	}
-	return ValidMediaName(a.Name) &&
+	return ValidMediaName(a.Name) && (a.StorageID == "" || ValidID(a.StorageID)) &&
 		((a.SHA256 == "" && !a.Temporary) || ValidMediaDigest(a.SHA256))
 }
 
 func (d Definition) AttachedISO() ISOAttachment {
-	return ISOAttachment{Name: d.ISO, SHA256: d.ISOSHA256, Temporary: d.ISOTemporary, External: d.ExternalISO}
+	return ISOAttachment{Name: d.ISO, SHA256: d.ISOSHA256, Temporary: d.ISOTemporary, StorageID: d.ISOStorageID, External: d.ExternalISO}
 }
 
 var (
@@ -133,7 +138,7 @@ func (d Definition) Clustered() bool {
 
 func (d *Definition) SetGuestPolicy(policy network.GuestPolicy) {
 	d.GuestPolicy = policy
-	if d.Version == MultipleNetworkAdaptersVersion {
+	if d.Version == MultipleNetworkAdaptersVersion || d.Version == DisconnectedDataDisksVersion {
 		return
 	}
 	if policy != (network.GuestPolicy{}) {
@@ -156,15 +161,16 @@ func (d Definition) Validate() error {
 	clustered := d.Clustered()
 	protected := d.GuestPolicy != (network.GuestPolicy{})
 	multipleAdapters := d.Version == MultipleNetworkAdaptersVersion
-	if (d.Version != Version && d.Version != ZFSVolumeVersion && d.Version != ClusterVersion && d.Version != GuestPolicyVersion && !multipleAdapters) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
+	disconnectedDisks := d.Version == DisconnectedDataDisksVersion
+	if (d.Version != Version && d.Version != ZFSVolumeVersion && d.Version != ClusterVersion && d.Version != GuestPolicyVersion && !multipleAdapters && !disconnectedDisks) || !ValidID(d.ID) || (d.LastEditID != "" && !ValidID(d.LastEditID)) ||
 		(d.LastDiskResizeID != "" && !ValidID(d.LastDiskResizeID)) ||
 		(d.LastDiskLimitsID != "" && !ValidID(d.LastDiskLimitsID)) {
 		return errors.New("invalid VM identifier or definition version")
 	}
-	if (!multipleAdapters && (d.Version == GuestPolicyVersion) != protected) || !d.GuestPolicy.Valid() {
+	if (!multipleAdapters && !disconnectedDisks && (d.Version == GuestPolicyVersion) != protected) || !d.GuestPolicy.Valid() {
 		return errors.New("invalid VM guest network policy")
 	}
-	if multipleAdapters != (d.AdditionalNetworkAdapters != "") || !d.AdditionalNetworkAdapters.Valid() {
+	if (!disconnectedDisks && multipleAdapters != (d.AdditionalNetworkAdapters != "")) || !d.AdditionalNetworkAdapters.Valid() {
 		return errors.New("invalid additional VM network adapters")
 	}
 	if (clustered && (!d.Ownership.Valid() || d.Ownership.VM.ID != d.ID)) || (!clustered && d.Ownership != (cluster.Claim{})) {
@@ -186,7 +192,7 @@ func (d Definition) Validate() error {
 	if !d.MemoryHotplug.Valid(d.MemoryMiB) {
 		return errors.New("invalid VM memory hotplug layout")
 	}
-	if !d.DataDisks.Valid(d.ID) || d.DataDisks != (VMDataDisks{}) && !d.DataDiskController ||
+	if disconnectedDisks != d.DataDisks.hasDisconnected() || !d.DataDisks.Valid(d.ID) || d.DataDisks != (VMDataDisks{}) && !d.DataDiskController ||
 		d.DataDiskController && d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		return ErrVMDataDiskConflict
 	}
@@ -216,8 +222,11 @@ func (d Definition) Validate() error {
 		}
 	}
 	hasZFSVolume := d.ZFSVolume != (storage.VMVolumeRef{})
-	if (!clustered && !protected && !multipleAdapters && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
-		(hasZFSVolume && (!d.ZFSVolume.Valid() || d.ImportedDisk != (ImportedDisk{}))) {
+	if d.SystemDiskStorageID != "" && (!ValidID(d.SystemDiskStorageID) || hasZFSVolume || clustered) {
+		return ErrMountedSystemDisk
+	}
+	if (!clustered && !protected && !multipleAdapters && !disconnectedDisks && (d.Version == ZFSVolumeVersion) != hasZFSVolume) ||
+		(hasZFSVolume && (!d.ZFSVolume.Valid() || !storage.ValidVMVolumeSize(d.SystemDiskBytes()))) {
 		return errors.New("invalid OpenZFS system disk")
 	}
 	if d.StoragePolicy != (StoragePolicyAssignment{}) && (!hasZFSVolume || !d.StoragePolicy.Valid()) {
@@ -225,6 +234,9 @@ func (d Definition) Validate() error {
 	}
 	if d.StorageMove != (StorageMoveReceipt{}) && (!hasZFSVolume || !d.StorageMove.valid(d.ZFSVolume)) {
 		return errors.New("invalid VM storage move receipt")
+	}
+	if d.FileStorageMove != (StorageMoveReceipt{}) && !d.FileStorageMove.matchesFileDefinition(d) {
+		return errors.New("invalid file storage move receipt")
 	}
 	if d.NetworkVLAN > network.MaxVLAN ||
 		(d.NetworkGeneration != "" && (d.NetworkVLAN == 0 || !network.ValidRevision(d.NetworkGeneration))) {
@@ -265,6 +277,10 @@ func (d Definition) SystemDiskBytes() uint64 {
 	return d.DiskGiB << 30
 }
 
+func (d Definition) systemDiskIdentity() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("bbhyper-system-disk/v1/"+d.ID+"/"+d.SystemDiskStorageID)))
+}
+
 // Revision identifies the full definition, including mutations by older paths such as ISO ejection.
 func (d Definition) Revision() string {
 	body, _ := json.Marshal(d)
@@ -282,6 +298,13 @@ func (d Definition) ISOFile(directory string) (string, error) {
 	}
 	if d.ISO == "" {
 		return "", nil
+	}
+	if d.ISOStorageID != "" {
+		store, err := storage.OpenLocalISOStore(d.ISOStorageID)
+		if err != nil {
+			return "", err
+		}
+		defer store.Close()
 	}
 	path, err := d.AttachedISO().path(directory)
 	if err != nil {
@@ -307,6 +330,9 @@ func (a ISOAttachment) path(directory string) (string, error) {
 	if a.External != (ExternalISO{}) {
 		return externalISODevicePath, nil
 	}
+	if a.StorageID != "" {
+		directory = storage.ManagedISOStorePath(a.StorageID)
+	}
 	if a.Temporary {
 		return filepath.Join(directory, MediaCacheName, a.SHA256+".iso"), nil
 	}
@@ -326,6 +352,7 @@ func RecordInstallationFinished(dir string, d Definition) error {
 	}
 	d.FinishedCacheID = d.ISOCacheID
 	d.ISO, d.ISOSHA256, d.ISOTemporary, d.ISOCacheID = "", "", false, ""
+	d.ISOStorageID = ""
 	d.ExternalISO = ExternalISO{}
 	return writeDefinition(dir, d, true)
 }

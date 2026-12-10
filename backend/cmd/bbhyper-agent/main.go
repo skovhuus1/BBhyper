@@ -97,7 +97,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 			logger.Warn("restore guest uplinks", "error", err.Error())
 		}
 	}
-	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: guestRuntime, Disks: &agent.DiskMonitor{}}
+	provider := agent.Linux{AgentID: strings.TrimSpace(string(id)), Version: version, ISOPeer: guestRuntime,
+		Disks: &agent.DiskMonitor{}, GuestIPs: &network.GuestAddressMonitor{}, ZFSPerformance: &agent.ZFSPerformanceMonitor{}}
 	if system, err := os.OpenRoot("/"); err == nil {
 		receipt, receiptErr := update.BootedNodeInstall(system, version)
 		system.Close()
@@ -151,13 +152,18 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		RestoreBackup:      provider.RestoreBackup, RestoreBackupDisk: provider.RestoreBackupDisk,
 		PrepareBackupFiles: provider.PrepareBackupFiles,
 		CheckBackup:        provider.CheckBackup, CopyBackup: provider.CopyBackup, SSHAccess: provider.SSHAccess,
-		PowerVM: provider.PowerVM, EditVM: provider.EditVM, ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
+		CheckReplicaRestore:   provider.CheckReplicaRestore,
+		CheckReplicaNetwork:   provider.CheckReplicaNetwork,
+		ReplicaExerciseStream: compute.OpenReplicaExerciseParticipant,
+		PowerVM:               provider.PowerVM, ShutdownProgress: provider.ShutdownProgress, EditVM: provider.EditVM,
+		ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
 		VMGuestAgent:          provider.VMGuestAgent,
 		VMBackupTracking:      provider.VMBackupTracking,
 		ResetVMBackupTracking: provider.ResetVMBackupTracking,
 		PreviewDiskImport:     provider.PreviewDiskImport, ImportVM: provider.ImportVM,
 		ExportVM: provider.ExportVM, OpenVMExport: compute.OpenVMExport, MoveVMStorage: provider.MoveVMStorage,
-		ContainerJob: provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
+		ReplicateLocalDisk: provider.ReplicateLocalDisk,
+		ContainerJob:       provider.ContainerJob, BrowseISO: provider.BrowseISO, VerifyISOShare: provider.VerifyISOShare,
 		ReadRecoveryDisks:       provider.ReadRecoveryDisks,
 		InspectRecoveryDisk:     provider.InspectRecoveryDisk,
 		BrowseRecoveryDisk:      provider.BrowseRecoveryDisk,
@@ -173,6 +179,8 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ScrubZFS:                provider.ScrubZFS,
 		ReadZFSPoolCandidates:   provider.ReadZFSPoolCandidates,
 		CreateZFSPool:           provider.CreateZFSPool,
+		ListLocalDatastores:     provider.ListLocalDatastores,
+		ChangeLocalDatastore:    provider.ChangeLocalDatastore,
 		UpdateReceiver:          receiver,
 		VXLAN:                   agent.VXLANOperations{Preview: provider.PlanVXLAN, Apply: provider.ApplyVXLAN, Inspect: provider.InspectVXLAN},
 		Uplinks: agent.UplinkOperations{Read: provider.ReadGuestUplinks, Preview: provider.PlanGuestUplink,
@@ -245,7 +253,9 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 	monitor, endMonitor := context.WithCancel(ctx)
 	defer endMonitor()
 	go provider.Disks.Run(monitor)
+	go provider.ZFSPerformance.Run(monitor)
 	if guestRuntime {
+		go provider.GuestIPs.Run(monitor)
 		go compute.RunHAGuestChecks(monitor, logger)
 		go runManagedBackupMounts(monitor)
 	}

@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Resource, type VMStorageMoveJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 
-type Request = { id: string; revision: string; destinationPoolGuid?: string };
+type Request = { id: string; revision: string; destinationPoolGuid?: string; destinationStorageId?: string; dataDiskId?: string; fileSource?: boolean };
 
-export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live }: {
+export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live, dataDiskId, onClose }: {
   vm: Resource;
   host: Host;
   csrf?: string;
@@ -12,18 +12,38 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live
   onQueued: (jobId: string) => void;
   initiallyOpen: boolean;
   live: boolean;
+  dataDiskId?: string;
+  onClose?: () => void;
 }) {
   const [revision, setRevision] = useState(initiallyOpen ? vm.configurationRevision : undefined);
   const [repeat, setRepeat] = useState<Request>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
-  const available = !vm.stale && vm.configurationRevision && (live ? vm.status === "running" : vm.status === "stopped" || vm.status === "failed");
-  const obsolete = revision !== undefined && vm.configurationRevision !== revision;
+  const dataDisk = vm.dataDisks?.find(disk => disk.id === dataDiskId);
+  const sourcePoolId = dataDiskId ? undefined : vm.systemDiskZfsPoolGuid;
+  const sourceStoreId = dataDiskId ? dataDisk?.storageId : vm.systemDiskStorageId;
+  const stores = host.capabilities.vmDataStores ?? [];
   const pools = host.capabilities.zfs?.pools ?? [];
-  const source = pools.find(pool => pool.guid === vm.systemDiskZfsPoolGuid);
-  const destinations = pools.filter(pool => pool.guid && pool.guid !== vm.systemDiskZfsPoolGuid);
+  const automatic = Boolean(sourcePoolId && (live ? host.capabilities.vmStorageLiveMove : host.capabilities.vmStorageMove));
+  const allowFile = host.capabilities.vmFileStorageMove && !vm.clustered &&
+    (!sourcePoolId || host.capabilities.vmMixedStorageMove && !vm.storagePolicy);
+  const allowPool = !dataDiskId && (automatic || !sourcePoolId && !vm.clustered && host.capabilities.vmMixedStorageMove);
+  const localDestinations = allowFile ? stores.filter(store => store.id !== sourceStoreId) : [];
+  const poolDestinations = allowPool ? pools.filter(pool => pool.guid && pool.guid !== sourcePoolId) : [];
+  const source = sourcePoolId ? pools.find(pool => pool.guid === sourcePoolId)?.name ?? sourcePoolId :
+    stores.find(store => store.id === sourceStoreId)?.name ?? sourceStoreId ?? t("Lokalt værtslager", "Local host storage");
+  const runtimeReady = live ? vm.status === "running" && !vm.paused : vm.status === "stopped" || vm.status === "failed";
+  const available = !vm.stale && vm.configurationRevision && runtimeReady &&
+    (dataDiskId ? dataDisk && (!live || dataDisk.attached) : !vm.systemDiskUnavailable);
+  const [destination, setDestination] = useState(automatic ? "automatic" : "");
+  const selectedStore = localDestinations.find(store => "local:" + store.id === destination);
+  const selectedPool = poolDestinations.find(pool => "zfs:" + pool.guid === destination);
+  const canSubmit = destination === "automatic" && automatic || Boolean(selectedStore ||
+    (selectedPool && selectedPool.health === "ONLINE" && selectedPool.vmVolumeAvailableBytes != null));
+  const obsolete = revision !== undefined && vm.configurationRevision !== revision;
   const number = new Intl.NumberFormat(t("da-DK", "en-GB"), { maximumFractionDigits: 1 });
-  const label = live ? t("Flyt systemdisk under drift", "Move system disk live") : t("Flyt systemdisk", "Move system disk");
+  const diskName = dataDisk ? t("Datadisk", "Data disk") + " " + dataDisk.slot : t("Systemdisk", "System disk");
+  const label = live ? t("Flyt under drift", "Move live") : t("Flyt disk", "Move disk");
 
   async function send(request: Request) {
     if (busy || !csrf) return;
@@ -45,10 +65,9 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!revision || obsolete || !available || repeat) return;
-    const destination = String(new FormData(event.currentTarget).get("destination") ?? "");
-    if (destination && !destinations.some(pool => pool.guid === destination)) return;
-    void send({ id: crypto.randomUUID(), revision, destinationPoolGuid: destination || undefined });
+    if (!revision || obsolete || !available || repeat || !canSubmit) return;
+    void send({ id: crypto.randomUUID(), revision, destinationPoolGuid: selectedPool?.guid,
+      destinationStorageId: selectedStore?.id, dataDiskId, fileSource: selectedPool && !sourcePoolId ? true : undefined });
   }
 
   if (!revision) return <button type="button" className="secondary" disabled={!available || !csrf}
@@ -57,29 +76,49 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live
     onClick={() => {setRevision(vm.configurationRevision); setFailure(null);}}>{label}</button>;
 
   return <form className="installation-confirmation" onSubmit={submit}>
-    <p>{t("Kildepulje", "Source pool")} {source?.name ?? vm.systemDiskZfsPoolGuid}</p>
-    <label>{t("Målpulje", "Destination pool")}
-      <select name="destination" disabled={busy || Boolean(repeat)}>
-        <option value="">{t("Vælg automatisk efter lagerpolitik og plads", "Select automatically by storage policy and capacity")}</option>
-        {destinations.map(pool => <option key={pool.guid} value={pool.guid}>
-          {pool.name}{pool.vmVolumeAvailableBytes === undefined ? " · " + pool.health :
-            " · " + number.format(pool.vmVolumeAvailableBytes / 2 ** 30) + " GiB " + t("ledig", "free")}
-        </option>)}
+    <strong>{diskName}</strong>
+    <p>{t("Kildelager", "Source storage")} · {source}</p>
+    <label>{t("Mållager", "Destination storage")}
+      <select value={destination} onChange={event => {
+        setDestination(event.currentTarget.value);
+        setFailure(null);
+      }} disabled={busy || Boolean(repeat)} required>
+        <option value="">{t("Vælg lager", "Choose storage")}</option>
+        {automatic && <option value="automatic">
+          {t("Vælg OpenZFS-pulje efter lagerpolitik og plads", "Select an OpenZFS pool by storage policy and capacity")}
+        </option>}
+        {destination && !selectedStore && !selectedPool && !(destination === "automatic" && automatic) &&
+          <option value={destination}>{t("Valgt lager er utilgængeligt", "Selected storage is unavailable")}</option>}
+        {localDestinations.length > 0 && <optgroup label={t("Lokale lagre · QCOW2", "Local datastores · QCOW2")}>
+          {localDestinations.map(store => <option key={store.id} value={"local:" + store.id}>
+            {store.name} · {number.format(store.freeBytes / 2 ** 30)} GiB {t("ledig", "free")}
+          </option>)}
+        </optgroup>}
+        {poolDestinations.length > 0 && <optgroup label="OpenZFS">
+          {poolDestinations.map(pool => <option key={pool.guid} value={"zfs:" + pool.guid}
+            disabled={pool.health !== "ONLINE" || pool.vmVolumeAvailableBytes == null}>
+            {pool.name}{pool.vmVolumeAvailableBytes === undefined ? " · " + pool.health :
+              " · " + number.format(pool.vmVolumeAvailableBytes / 2 ** 30) + " GiB " + t("ledig", "free")}
+            {pool.backingDisks?.length ? " · " + pool.backingDisks.join(", ") : ""}
+          </option>)}
+        </optgroup>}
       </select>
     </label>
+    {!automatic && !localDestinations.length && !poolDestinations.length && <p className="field-note">
+      {t("Tilslut et kompatibelt mållager for at flytte disken.", "Connect a compatible destination datastore to move this disk.")}
+    </p>}
     <p>{live ? t("VM’en kører under kopieringen. Diskvalget skiftes under en kort pause.",
       "The VM runs during copying. It pauses briefly while the disk changes.") :
-      t("Flytningen sættes på pause, hvis der mangler en kompatibel pulje med ledig plads.",
-        "The move pauses if no compatible pool has enough free capacity.")}</p>
+      t("Flytningen sættes på pause, hvis der mangler ledig plads.", "The move pauses if there is not enough free space.")}</p>
     {(obsolete || !available) && !repeat &&
       <p className="error" role="alert">{t("Genåbn handlingen fra den opdaterede VM-visning.", "Reopen the action from the updated VM view.")}</p>}
     {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
     <div className="vm-power-actions">
       <button type="button" className="secondary" disabled={busy}
-        onClick={() => {setRevision(undefined); setRepeat(undefined);}}>{t("Luk", "Close")}</button>
+        onClick={() => { setRevision(undefined); setRepeat(undefined); onClose?.(); }}>{t("Luk", "Close")}</button>
       {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
         {t("Send samme opgave igen", "Resend the same job")}
-      </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || !available}>{label}</button>}
+      </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || !available || !canSubmit}>{label}</button>}
     </div>
   </form>;
 }

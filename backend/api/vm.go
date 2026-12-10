@@ -38,6 +38,13 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		if input.CatalogImageID != "" || input.Autoinstall != nil || input.KeepISO || input.PeerISO != nil {
 			err = jobs.ErrInvalid
 		} else {
+			if input.ISOURL.StorageID == "" {
+				input.ISOURL.StorageID = input.ISOStorageID
+			} else if input.ISOStorageID != "" && input.ISOURL.StorageID != input.ISOStorageID {
+				s.replyISOJobs(w, nil, jobs.ErrInvalid)
+				return
+			}
+			input.ISOStorageID = ""
 			job, err = s.jobs.SubmitVMWithMedia(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest,
 				jobs.ISOInput{Request: *input.ISOURL})
 		}
@@ -45,6 +52,14 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		if input.CatalogImageID != "" || input.Autoinstall != nil || input.KeepISO {
 			err = jobs.ErrInvalid
 		} else {
+			if input.ISOStorageID != "" && input.PeerISO.DestinationStorageID != "" && input.ISOStorageID != input.PeerISO.DestinationStorageID {
+				writeError(w, http.StatusBadRequest, "invalid_iso", "Choose one destination for the ISO transfer.")
+				return
+			}
+			if input.ISOStorageID != "" {
+				input.PeerISO.DestinationStorageID = input.ISOStorageID
+			}
+			input.ISOStorageID = ""
 			job, err = s.jobs.SubmitVMWithPeerISO(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest, *input.PeerISO)
 		}
 	} else if input.CatalogImageID == "" {
@@ -62,6 +77,8 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		if lookupErr == nil {
 			image := images[input.CatalogImageID]
 			iso := catalogISO(input.ID, image, 0, !input.KeepISO)
+			iso.StorageID = input.ISOStorageID
+			input.ISOStorageID = ""
 			if input.Autoinstall == nil {
 				job, err = s.jobs.SubmitVMWithMedia(r.Context(), user, r.PathValue("id"), input.ID, input.VMRequest, iso)
 			} else if image.Family != "ubuntu" || image.Series != "24.04" || image.Product != "Ubuntu Server" || image.Architecture != "amd64" {
@@ -100,6 +117,8 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, vmError.Code, "The selected host does not support the guest-agent channel.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_zfs_pool_unavailable":
 		writeError(w, http.StatusConflict, vmError.Code, "The selected OpenZFS pool is unavailable for new VM volumes.")
+	case errors.As(err, &vmError) && vmError.Code == "vm_system_datastore_unavailable":
+		writeError(w, http.StatusConflict, vmError.Code, "The selected system disk datastore is unavailable.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_mismatch":
 		writeError(w, http.StatusConflict, vmError.Code, "No selected pool meets the VM storage policy.")
 	case errors.As(err, &vmError) && vmError.Code == "vm_storage_policy_missing":

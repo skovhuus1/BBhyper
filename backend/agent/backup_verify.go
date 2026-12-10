@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
@@ -25,8 +26,12 @@ func backupVerificationHandler(agentID string, verify func(context.Context, stri
 }
 
 func backupOperationHandler[T, R any](agentID, invalid, unavailable string, perform func(context.Context, string, T) (R, error), validate func(T) bool) http.HandlerFunc {
-	handler := operationHandler(agentID, make(chan struct{}, 2), invalid, perform,
-		func(_ string, input T) bool { return validate(input) })
+	return boundedBackupOperationHandler(agentID, invalid, unavailable, perform, validate, 24*1024)
+}
+
+func boundedBackupOperationHandler[T, R any](agentID, invalid, unavailable string, perform func(context.Context, string, T) (R, error), validate func(T) bool, limit int64) http.HandlerFunc {
+	handler := boundedOperationHandler(agentID, make(chan struct{}, 2), invalid, perform,
+		func(_ string, input T) bool { return validate(input) }, 32*time.Second, limit)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !verifiedControllerTLS(r) {
 			writeVM(w, http.StatusForbidden, VMError{Code: unavailable})

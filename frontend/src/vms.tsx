@@ -9,11 +9,13 @@ import { containerActionName } from "./containers";
 import { ISOBrowser } from "./iso-library";
 import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
+import { ISOStoreField } from "./iso-store-field";
 import { catalogHostError, catalogImageName } from "./catalog";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
 import { nicModelLabel } from "./vm-nic-model";
 import { NestedVirtualizationControl } from "./vm-nested-virtualization";
+import { ReplicaExerciseReport } from "./replica-exercise-report";
 
 const QuorumProvision = lazy(() => import("./quorum-provision"));
 import { policyAllowsPool } from "./storage-policies";
@@ -58,11 +60,13 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const [networkSelection, setNetworkSelection] = useState<{ vlan: number; generation?: string }>();
   const [images, setImages] = useState<CatalogImage[]>([]);
   const [keepISO, setKeepISO] = useState(false);
+  const [uploadedStorageId, setUploadedStorageId] = useState<string>();
   const [start, setStart] = useState<boolean>();
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
   const [importing, setImporting] = useState(Boolean(exportSource || restoredDisk));
   const [zfsPoolGuid, setZFSPoolGuid] = useState("");
+  const [systemDiskStorageId, setSystemDiskStorageId] = useState("");
   const [storagePolicies, setStoragePolicies] = useState<VMStoragePolicy[]>([]);
   const [storagePolicyId, setStoragePolicyId] = useState("");
   const [storagePoliciesError, setStoragePoliciesError] = useState<unknown>(null);
@@ -90,6 +94,8 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     pool.health === "ONLINE" && pool.guid && pool.vmVolumeAvailableBytes !== undefined &&
     (!selectedStoragePolicy || supportedPolicies && policyAllowsPool(selectedStoragePolicy, pool)));
   const selectedZFSPool = writableZFS.find(pool => pool.guid === zfsPoolGuid);
+  const mountedSystemStores = host?.capabilities.vmMountedSystemDisk ? host.capabilities.vmDataStores ?? [] : [];
+  const selectedSystemStore = mountedSystemStores.find(store => store.id === systemDiskStorageId);
   const exportHost = hosts.find(item => item.id === exportSource?.hostID);
   const destinations = exportSource ? hosts.filter(item => item.id === exportSource.hostID ?
     item.capabilities.vmExportImport : item.capabilities.vmImportTransfer) : hosts;
@@ -183,6 +189,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     setShowDownloadOptions(false);
     setExternalISO(undefined);
     setPeerISO(undefined);
+    setUploadedStorageId(undefined);
     setISO(value);
     setKeepISO(false);
     setAutoinstall(false);
@@ -291,6 +298,10 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       setError(new RequestError(409, diskImportAvailable && !importAdaptersUnsupported ? "vm_import_changed" : "vm_import_unavailable"));
       return;
     }
+    if (!pending.current && systemDiskStorageId && (!selectedSystemStore || importing && !host?.capabilities.vmMountedDiskImport)) {
+      setError(new RequestError(409, importing ? "vm_import_datastore_unavailable" : "vm_system_datastore_unavailable"));
+      return;
+    }
     if (!pending.current && !importing && storagePolicyId) {
       if (!selectedStoragePolicy) {
         setError(new RequestError(404, "vm_storage_policy_missing"));
@@ -380,7 +391,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       id: crypto.randomUUID(),
       path: "/hosts/" + hostID + (importing ? "/disk-imports" : "/vms"),
       request: importing && diskSource ? {
-        ...hardware, source: diskSource, diskBus,
+        ...hardware, source: diskSource, diskBus, systemDiskStorageId: systemDiskStorageId || undefined,
         additionalNetworks: importAdapters.length ? importAdapters.map(({ slot }) => {
           const group = groupForImport(importNetworkSelections[slot]);
           return { slot, vlan: group?.vlan ?? 0, generation: group?.generation };
@@ -393,10 +404,12 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         diskGiB: Number(form.get("disk")),
         diskBus: newDiskBus === "sata" ? "sata" : undefined,
         zfsPoolGuid: zfsPoolGuid || undefined,
+        systemDiskStorageId: systemDiskStorageId || undefined,
         storagePolicyId: storagePolicyId || undefined,
         storagePolicyRevision: selectedStoragePolicy?.revision,
         start: automatic || startVM,
         iso: selectedImage || externalISO || peerISO || useURL ? undefined : iso || undefined,
+        isoStorageId: selectedImage || useURL || peerISO ? String(form.get("iso-storage") ?? "") || undefined : uploadedStorageId,
         isoUrl: useURL ? {
           url: String(form.get("iso-url") ?? "").trim(),
           name: String(form.get("iso-url-name") ?? "").trim() || undefined,
@@ -464,6 +477,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           diskBusEdited.current = false;
           setImporting(Boolean(exportSource));
           setZFSPoolGuid("");
+            setSystemDiskStorageId("");
           setDiskName("");
           setDiskSource(undefined);
           setDiskBus("sata");
@@ -480,12 +494,14 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         </div>
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 1} data-wizard-step={1}>
         {!importing && <>
-        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : iso} disabled={upload}
+        <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : uploadedStorageId ? "uploaded:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
           <option value="">{t("Intet ISO", "No ISO")}</option>
           {(urlAvailable || useURL) && <option value="url:" disabled={!urlAvailable}>{t("Hent fra manuel URL", "Download from custom URL")}</option>}
           {externalISO && <option value="external:">{externalISO.path}</option>}
           {peerISO && <option value="peer:">{peerISO.file.path}</option>}
+          {uploadedStorageId && <option value="uploaded:">{iso} · {host?.capabilities.localIsoStores?.find(store => store.id === uploadedStorageId)?.name ??
+            t("Valgt ISO-lager", "Selected ISO datastore")}</option>}
           {localMedia.length ? <optgroup label={t("Lokale ISO-filer", "Local ISO files")}>
             {localMedia.map(file => <option key={file} value={file}>{file}</option>)}
           </optgroup> : null}
@@ -543,13 +559,15 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         {peerISO && <p className="field-note full">{t("ISO’en kopieres midlertidigt fra kildeværten, før VM’en oprettes.",
           "The ISO is copied temporarily from the source host before the VM is created.")}</p>}
         {!browse && (upload || host?.capabilities.isoUpload) && csrf && canImport && (upload ?
-          <ISOUpload key={hostID} hostID={hostID} csrf={csrf} t={t} onClose={() => setUpload(false)}
-            onUploaded={name => setUploaded(files => [...files, name])} onChoose={name => {
+          <ISOUpload key={hostID} hostID={hostID} host={host} csrf={csrf} t={t} onClose={() => setUpload(false)}
+            onUploaded={(name, storageId) => { if (!storageId) setUploaded(files => [...files, name]); }} onChoose={(name, storageId) => {
               chooseISO(name);
+              setUploadedStorageId(storageId);
               setUpload(false);
             }} /> : <div className="full"><button type="button" className="secondary" onClick={() => setUpload(true)}>
             {t("Upload ISO fra computer", "Upload ISO from computer")}
           </button></div>)}
+        {(selectedImage || useURL || peerISO) && <ISOStoreField key={hostID} host={host} t={t} />}
         {selectedImage && <label className="vm-start full"><input name="keep-iso" type="checkbox" checked={keepISO} onChange={event => setKeepISO(event.target.checked)} />
           {t("Behold ISO’en permanent på værten", "Keep the ISO permanently on the host")}</label>}
         {ubuntuSupported && <label className="vm-start full"><input type="checkbox" checked={automatic} onChange={event => chooseAutoinstall(event.target.checked)} />
@@ -603,7 +621,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
             if (tpm2) setAutoinstall(false);
           }} />{t("Virtuel TPM 2.0", "Virtual TPM 2.0")}</label>
         {!importing && host?.capabilities.vmGuestAgent && <label key={host.id} className="vm-start">
-          <input type="checkbox" name="guestAgentEnabled" />
+          <input type="checkbox" name="guestAgentEnabled" defaultChecked />
           {t("Tilslut QEMU Guest Agent", "Connect QEMU Guest Agent")}
         </label>}
         {!importing && host && <details className="full vm-create-advanced">
@@ -627,6 +645,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
             <select name="storage-policy" value={storagePolicyId} disabled={browse || upload} onChange={event => {
               setStoragePolicyId(event.target.value);
               setZFSPoolGuid("");
+                setSystemDiskStorageId("");
               setError(null);
             }}>
               <option value="">{t("Ingen lagerpolitik", "No storage policy")}</option>
@@ -640,13 +659,17 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         {!exportSource && !importing && supportedPolicies && storagePoliciesError !== null && <p className="field-note full" role="status">
           {t("Lagerpolitikker kunne ikke hentes.", "Storage policies could not be loaded.")}
         </p>}
-        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || zfsPoolGuid || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
-          <select name="disk-mode" value={importing ? "import" : zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={browse || upload} onChange={event => {
+        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || mountedSystemStores.length > 0 ||
+          zfsPoolGuid || systemDiskStorageId || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
+          <select name="disk-mode" value={importing ? "import" : systemDiskStorageId ? "local:" + systemDiskStorageId :
+            zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={browse || upload} onChange={event => {
             const choice = event.target.value;
             const nextImport = choice === "import";
+            const nextLocal = choice.startsWith("local:");
             setImporting(nextImport);
-            setZFSPoolGuid(choice === "new" || choice === "automatic" || nextImport ? "" : choice);
-            if (nextImport) setStoragePolicyId("");
+            setZFSPoolGuid(choice === "new" || choice === "automatic" || nextImport || nextLocal ? "" : choice);
+            setSystemDiskStorageId(nextLocal ? choice.slice("local:".length) : "");
+            if (nextImport || nextLocal) setStoragePolicyId("");
             if (nextImport !== importing) {
               setDiskSource(undefined);
               chooseISO("");
@@ -655,14 +678,22 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
             setError(null);
           }}>
             {storagePolicyId ? <option value="automatic">{t("Vælg pulje automatisk", "Select pool automatically")}</option> :
-              <option value="new">{t("Ny QCOW2-disk", "New QCOW2 disk")}</option>}
+              <option value="new">{t("Lokal QCOW2-disk på værtslager", "Local QCOW2 disk on host storage")}</option>}
             {(host?.capabilities.vmDiskImport || importing) &&
               <option value="import" disabled={!host?.capabilities.vmDiskImport}>{t("Importér eksisterende disk", "Import an existing disk")}</option>}
             {zfsPoolGuid && !selectedZFSPool &&
               <option value={zfsPoolGuid} disabled>{t("Valgt OpenZFS-pulje er utilgængelig", "Selected OpenZFS pool is unavailable")}</option>}
+            {systemDiskStorageId && !selectedSystemStore &&
+              <option value={"local:" + systemDiskStorageId} disabled>{t("Valgt lager er utilgængeligt", "Selected datastore is unavailable")}</option>}
+            {!storagePolicyId && mountedSystemStores.length > 0 && <optgroup label={t("Monterede lokale lagre", "Mounted local datastores")}>
+              {mountedSystemStores.map(store => <option key={store.id} value={"local:" + store.id}>
+                {store.name} · {(store.freeBytes / 2 ** 30).toLocaleString(t("da-DK", "en-GB"), { maximumFractionDigits: 1 })} GiB {t("ledig", "available")}
+              </option>)}
+            </optgroup>}
             {writableZFS.length > 0 && <optgroup label={t("OpenZFS-puljer", "OpenZFS pools")}>
               {writableZFS.map(pool => <option key={pool.guid} value={pool.guid}>
                 {pool.name} · {(Math.floor((pool.vmVolumeAvailableBytes ?? 0) / 2 ** 30)).toLocaleString(t("da-DK", "en-GB"))} GiB {t("ledig", "available")}
+                {pool.backingDisks?.length ? " · " + pool.backingDisks.join(", ") : ""}
               </option>)}
             </optgroup>}
           </select>
@@ -680,6 +711,19 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <p className="field-note full">{t("Opdatér værten for at vælge SATA til Windows-installationen.",
             "Update the host to select SATA for Windows Setup.")}</p>}
         {importing && <>
+          {(host?.capabilities.vmMountedDiskImport || systemDiskStorageId) && <label>{t("Lager til den importerede disk", "Storage for the imported disk")}
+            <select value={systemDiskStorageId} onChange={event => {
+              setSystemDiskStorageId(event.target.value);
+              setError(null);
+            }}>
+              <option value="">{t("Lokalt værtslager", "Local host storage")}</option>
+              {systemDiskStorageId && !selectedSystemStore &&
+                <option value={systemDiskStorageId}>{t("Valgt lager er utilgængeligt", "Selected datastore is unavailable")}</option>}
+              {host?.capabilities.vmMountedDiskImport && mountedSystemStores.map(store => <option key={store.id} value={store.id}>
+                {store.name} · {(store.freeBytes / 2 ** 30).toLocaleString(t("da-DK", "en-GB"), { maximumFractionDigits: 1 })} GiB {t("ledig", "available")}
+              </option>)}
+            </select>
+          </label>}
           <label>{t("Diskcontroller", "Disk controller")}<select name="disk-bus" value={diskBus}
             onChange={event => {
               diskBusEdited.current = true;
@@ -829,7 +873,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
         confirmed,
         keepISO: keepISO || undefined,
         media: resource.externalISO ? { external: resource.externalISO } :
-          { name: resource.iso, sha256: resource.isoSha256, temporary: resource.isoTemporary },
+          { name: resource.iso, sha256: resource.isoSha256, temporary: resource.isoTemporary, storageId: resource.isoStorageId },
       }, csrf);
       onQueued(job.id);
     } catch (failure) {
@@ -893,6 +937,10 @@ const states: Record<string, [string, string]> = {
   vm_export_on_host: ["Eksporteres på værten", "Exporting on host"],
   vm_storage_move_on_host: ["Kopierer og kontrollerer systemdisk", "Copying and verifying the system disk"],
   vm_storage_move_paused: ["Flytning sat på pause", "Move paused"],
+  vm_replication_on_host: ["Replikerer systemdisk på værten", "Replicating system disk on host"],
+  vm_peer_replication_capture: ["Opretter kildepunkt", "Capturing source point"],
+  vm_peer_replication_transfer: ["Overfører replikapunkt", "Transferring replica point"],
+  vm_peer_replication_full_transfer: ["Skifter til fuld overførsel", "Switching to full transfer"],
   backup_verify_on_host: ["Kontrolleres på værten", "Verifying on host"],
   backup_retention_on_host: ["Behandles på værten", "Processing on host"],
   backup_create_on_host: ["Sikkerhedskopieres på værten", "Creating backup on host"],
@@ -903,6 +951,9 @@ const states: Record<string, [string, string]> = {
   backup_check_on_host: ["Testes på værten", "Checking on host"],
   backup_copy_on_host: ["Kopieres på værten", "Copying on host"],
   host_restart_waiting: ["Afventer værtsopstart", "Waiting for host startup"],
+  vm_shutdown_dispatching: ["Kontakter værten", "Contacting host"],
+  vm_shutdown_accepted: ["Værten behandler anmodningen", "Host is processing the request"],
+  vm_shutdown_requested: ["Afventer at gæsten lukker ned", "Waiting for the guest to shut down"],
   zfs_scrub_on_host: ["Scrub på værten", "Scrubbing on host"],
   removed: ["Slettet", "Deleted"],
 };
@@ -912,6 +963,10 @@ export function stateText(state: string, t: Translate) {
 }
 
 function jobState(job: Job) {
+  if ((job.kind === "vm.replica.check" || job.kind === "vm.replica.network-check") &&
+    job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
+  if (job.kind === "vm.power" && job.request.action === "shutdown" && job.status === "running" &&
+      job.phase && shutdownMilestones[job.phase]) return job.phase;
   if (job.kind === "backup.retention" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "vm.filesystem.restore" && job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "host.restart" && job.phase && ["queued", "running", "retrying"].includes(job.status)) return job.phase;
@@ -919,6 +974,8 @@ function jobState(job: Job) {
     if (job.status === "recovery_required") return "vm_storage_move_paused";
     if (job.phase === "vm_storage_move_on_host" && (job.status === "queued" || job.status === "running")) return job.phase;
   }
+  if ((job.kind === "vm.storage.replicate" || job.kind === "vm.storage.replicate-peer") &&
+      job.phase && (job.status === "queued" || job.status === "running")) return job.phase;
   if (job.kind === "storage.zfs.scrub" && job.phase && (job.status === "queued" || job.status === "running")) {
     return job.result?.state === "paused" ? "paused" : job.phase;
   }
@@ -962,23 +1019,39 @@ function jobLabel(job: Job, t: Translate) {
   if (job.kind === "backup.restore-disk") return t("Gendan disk", "Restore disk");
   if (job.kind === "backup.prepare-files") return t("Klargør offsite-filer", "Prepare off-site files");
   if (job.kind === "backup.check") return t("Gendannelsestest", "Recovery check");
+  if (job.kind === "vm.replica.check") return t("Isoleret replikaøvelse", "Isolated replica exercise");
+  if (job.kind === "vm.replica.network-check") return t("Isoleret netværksøvelse", "Isolated network exercise");
   if (job.kind === "backup.copy") return t("Backupkopi", "Backup copy");
   if (job.kind === "vm.create-with-media" && job.request.autoinstall) return "Ubuntu Autoinstall";
   if (job.kind === "vm.finish-installation") return t("Afslut installation", "Finish installation");
   if (job.kind === "vm.power") return powerActionName(job.request.action,t);
   if (job.kind === "vm.edit") return job.request.dataDiskGiB !== undefined ? t("Tilføj datadisk", "Add data disk") :
     job.request.dataDiskController !== undefined ? t("Indstil datadiskcontroller", "Set data disk controller") :
+    job.request.dataDiskTransfer ? t("Overdrag datadisk", "Transfer data disk") :
+    job.request.dataDiskRemoval ? t("Slet datadisk", "Delete data disk") :
+    job.request.dataDiskConnection ? (job.request.dataDiskConnection.action === "connect" ?
+      t("Tilslut datadisk igen", "Reconnect data disk") : t("Frakobl datadisk", "Disconnect data disk")) :
     job.request.memoryTargetMiB !== undefined ? t("Justér VM-RAM", "Adjust VM RAM") :
     job.request.networkRateOnly ? t("Indstil VM-netværksgrænse", "Set VM network limit") : t("Redigér VM", "Edit VM");
-  if (job.kind === "vm.disk.resize") return t("Udvid systemdisk", "Extend system disk");
+  if (job.kind === "vm.disk.resize") return job.request.dataDiskId ?
+    t("Udvid datadisk", "Extend data disk") : t("Udvid systemdisk", "Extend system disk");
+  if (job.kind === "vm.storage.replicate") {
+    if (job.request.live) return t("Replikér under drift", "Replicate while running");
+    return job.request.destinationStoreId ? t("Replikér VM-diske", "Replicate VM disks") : t("Replikér systemdisk", "Replicate system disk");
+  }
+  if (job.kind === "vm.storage.replicate-peer") return t("Replikering mellem værter", "Replication between hosts");
   if (job.kind === "vm.storage.move") return job.request.automaticPolicyRevision ?
-    t("Automatisk lagerbalancering", "Automatic storage balancing") : job.request.live ?
-      t("Flyt systemdisk under drift", "Move system disk live") : t("Flyt systemdisk", "Move system disk");
+    t("Automatisk lagerbalancering", "Automatic storage balancing") : job.request.dataDiskId ?
+      job.request.live ? t("Flyt datadisk under drift", "Move data disk live") : t("Flyt datadisk", "Move data disk") :
+      job.request.live ? t("Flyt systemdisk under drift", "Move system disk live") : t("Flyt systemdisk", "Move system disk");
   if (job.kind === "vm.disk.limits") return t("Indstil diskens I/O-grænser", "Set disk I/O limits");
   if (job.kind === "storage.zfs.dataset.change") return job.request.action === "snapshot" ?
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
   if (job.kind === "storage.zfs.scrub") return "ZFS-scrub";
   if (job.kind === "storage.zfs.pool.create") return t("Opret ZFS-pulje", "Create ZFS pool");
+  if (job.kind === "storage.local.change") return job.request.detachId ?
+    t("Afmontér lokalt lager", "Detach local datastore") : job.request.importId ?
+      t("Tilslut eksisterende lager", "Attach existing datastore") : t("Opret lokalt lager", "Create local datastore");
   if (job.kind === "storage.multipath.path") return job.request.action === "fail" ?
     t("Tag SAN-sti ud af drift", "Take SAN path out of service") : t("Genaktivér SAN-sti", "Reinstate SAN path");
   if (job.kind === "vm.delete") return t("Slet VM", "Delete VM");
@@ -1016,23 +1089,35 @@ type JobDetailsProps = {
   canResizeVMDisk: boolean;
   canMoveVMStorage: boolean;
   canMoveLiveVMStorage: boolean;
+  canTransferVMDataDisk: boolean;
+  canRemoveVMDataDisk: boolean;
   canSetVMDiskLimits: boolean;
   canManageZFS: boolean;
+  canManageLocalDatastores: boolean;
   canManageMultipath: boolean;
   canManageContainers: boolean;
   canUsePrivilegedContainers: boolean;
   canManageQuorum: boolean;
   canManageSnapshots: boolean;
   canRestoreSnapshots: boolean;
+  canExerciseReplicas: boolean;
   csrf?: string;
   openHostUpdate?: (hostId: string) => void;
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
+const shutdownMilestones: Record<string, number> = {
+  vm_shutdown_dispatching: 5,
+  vm_shutdown_accepted: 10,
+  vm_shutdown_requested: 15,
+};
+
 function taskTiming(job: Job) {
   const transfer = job.kind === "iso.download" || job.kind === "vm.create-with-media" ? job.progress : undefined;
+  const shutdown = job.kind === "vm.power" && job.request.action === "shutdown" && job.phase && shutdownMilestones[job.phase];
   const percent = job.status === "completed" ? 100 : transfer?.total && transfer.total > 0
-    ? Math.max(0, Math.min(100, Math.round(100 * transfer.bytes / transfer.total))) : undefined;
+    ? Math.max(0, Math.min(100, Math.round(100 * transfer.bytes / transfer.total))) :
+      typeof shutdown === "number" ? shutdown : undefined;
   const elapsed = job.startedAt && job.finishedAt
     ? Math.round((Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 1000) : NaN;
   const duration = elapsed >= 0 ? [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
@@ -1072,7 +1157,8 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
     return () => { controller.abort(); clearTimeout(next); };
   }, []);
   const hostNames = new Map(hosts.map(host => [host.id, host.name]));
-  const recent = rows?.filter(job => (global || hostNames.has(job.hostId)) && (!kindPrefix || job.kind.startsWith(kindPrefix))).slice(0, 4);
+  const recent = rows?.filter(job => (global || hostNames.has(job.hostId) || (job.kind === "vm.replica.network-check" &&
+    job.request.destinationHosts?.some(host => hostNames.has(host)))) && (!kindPrefix || job.kind.startsWith(kindPrefix))).slice(0, 4);
   const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "short", timeStyle: "short" });
   return <section className="surface dash-panel dashboard-jobs">
     <h2>{t("Seneste opgaver", "Recent jobs")}<button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
@@ -1144,6 +1230,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "cluster.quorum.membership") return job.request.peerUrl ?? job.request.memberId ?? job.request.clusterId;
     if (job.kind === "cluster.quorum.provision") return byID.get(job.hostId) ?? job.request.nodeId;
     if (job.kind === "backup.verify" || job.kind === "backup.check" || job.kind === "backup.copy" || job.kind === "backup.prepare-files") return job.request.pointId;
+    if (job.kind === "vm.replica.check") return resources.find(vm => vm.kind === "vm" && vm.externalId === job.request.vmId)?.name ?? job.request.vmId;
+    if (job.kind === "vm.replica.network-check") return byID.get(job.hostId) ?? job.hostId;
     if (job.kind === "backup.retention") return job.request.operation === "protect" ? job.request.change.pointId : job.request.repositoryId;
     if (job.kind === "backup.create" || job.kind === "vm.filesystem.snapshot") return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "backup.restore") return job.result?.vmName ?? job.request.name ?? job.request.pointId;
@@ -1154,13 +1242,15 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     if (job.kind === "iso.delete") return job.request.path;
     if (job.kind === "storage.zfs.dataset.change") return job.request.dataset;
     if (job.kind === "storage.zfs.pool.create") return job.request.name;
+    if (job.kind === "storage.local.change") return job.request.name;
     if (job.kind === "storage.multipath.path") return "/dev/" + job.request.path;
     if (job.kind === "storage.zfs.scrub") return job.result?.pool ??
       hosts.find(host => host.id === job.hostId)?.capabilities.zfs?.pools?.find(pool => pool.guid === job.request.poolGuid)?.name ??
       job.request.poolGuid;
     if (job.kind === "vm.edit")
       return job.request.name || (vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId);
-    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" || job.kind === "vm.export" || job.kind === "vm.storage.move")
+    if (job.kind === "vm.power" || job.kind === "vm.disk.resize" || job.kind === "vm.disk.limits" ||
+        job.kind === "vm.export" || job.kind === "vm.storage.move" || job.kind === "vm.storage.replicate" || job.kind === "vm.storage.replicate-peer")
       return vmNames.get(job.hostId + "/" + job.request.vmId) ?? job.request.vmId;
     if (job.kind === "container.change") return job.request.name ??
       containerNames.get(job.hostId + "/bbhyper/" + job.request.containerId) ?? job.request.containerId;
@@ -1225,15 +1315,16 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
         {!filtered?.length && failure === null && <p className="empty">{!rows ? t("Indlæser opgaver…", "Loading jobs…") :
           rows.length ? t("Ingen opgaver matcher filtrene.", "No jobs match the filters.") : t("Ingen opgaver endnu.", "No jobs yet.")}</p>}
       </section>
-      {id && <JobDetails key={id} id={id} title={title} byID={byID} format={format} onSelect={onSelect} {...detailsProps} />}
+      {id && <JobDetails key={id} id={id} title={title} byID={byID} resources={resources} format={format} onSelect={onSelect} {...detailsProps} />}
     </div>
   </>;
 }
 
-function JobDetails({ id, title, byID, format, hosts, language, t, canManagePortGroups, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canManageZFS, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
+function JobDetails({ id, title, byID, resources, format, hosts, language, t, canManagePortGroups, canCreateVM, canExportVM, canDeleteVM, canDeleteDisk, canDeleteISO, canResizeVMDisk, canSetVMDiskLimits, canMoveVMStorage, canMoveLiveVMStorage, canTransferVMDataDisk, canRemoveVMDataDisk, canManageZFS, canManageLocalDatastores, canManageMultipath, canManageContainers, canUsePrivilegedContainers, canManageQuorum, canManageSnapshots, canRestoreSnapshots, canExerciseReplicas, csrf, openHostUpdate, onImportExport, onSelect }: JobDetailsProps & {
   id: string;
   title: (job: Job) => string;
   byID: ReadonlyMap<string, string>;
+  resources: Resource[];
   format: (value: string) => string;
   onSelect: (id: string) => void;
 }) {
@@ -1277,15 +1368,19 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         detail?.kind === "iso.delete" ? "/jobs/" + id + "/resume-iso-deletion" :
         detail?.kind === "vm.disk.resize" ? "/jobs/" + id + "/resume-disk-resize" :
         detail?.kind === "vm.disk.limits" ? "/jobs/" + id + "/resume-disk-limits" :
+        detail?.kind === "vm.edit" && detail.request.dataDiskTransfer ? "/jobs/" + id + "/resume-vm-data-disk-transfer" :
+        detail?.kind === "vm.edit" && detail.request.dataDiskRemoval ? "/jobs/" + id + "/resume-vm-data-disk-removal" :
         detail?.kind === "vm.storage.move" ? "/jobs/" + id + (detail.request.live ? "/resume-vm-live-storage-move" : "/resume-vm-storage-move") :
         detail?.kind === "storage.zfs.dataset.change" ? "/jobs/" + id + "/resume-zfs-change" :
         detail?.kind === "storage.zfs.scrub" ? "/jobs/" + id + "/resume-zfs-scrub" :
         detail?.kind === "storage.zfs.pool.create" ? "/jobs/" + id + "/resume-zfs-pool-create" :
+        detail?.kind === "storage.local.change" ? "/jobs/" + id + "/resume-local-datastore-change" :
         detail?.kind === "storage.multipath.path" ? "/jobs/" + id + "/resume-multipath" :
         detail?.kind === "vm.import" ? "/jobs/" + id + "/resume-vm-import" :
         detail?.kind === "vm.export" ? "/jobs/" + id + "/resume-vm-export" :
         detail?.kind === "vm.filesystem.snapshot" ? "/jobs/" + id + "/filesystem-snapshot/resume" :
         detail?.kind === "vm.filesystem.restore" ? "/jobs/" + id + "/filesystem-snapshot-restore/resume" :
+        (detail?.kind === "vm.replica.check" || detail?.kind === "vm.replica.network-check") ? "/jobs/" + id + "/resume-replica-exercise" :
         detail?.kind === "container.change" ? "/jobs/" + id + "/resume-container" :
         detail?.kind === "network.portgroup.create-shared" ? "/network/shared-port-groups/jobs/" + id + "/resume" : "/network/vxlan/jobs/" + id + "/resume";
       await api(path, "POST", membership ? { confirmed: true } : undefined, csrf);
@@ -1329,8 +1424,11 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
       setResuming(false);
     }
   }
-  const poolName = (hostID: string, guid: string) =>
-    hosts.find(host => host.id === hostID)?.capabilities.zfs?.pools?.find(pool => pool.guid === guid)?.name ?? guid;
+  const poolName = (hostID: string, guid?: string) =>
+    hosts.find(host => host.id === hostID)?.capabilities.zfs?.pools?.find(pool => pool.guid === guid)?.name ?? guid ?? "—";
+  const fileStoreName = (hostID: string, storageId?: string) => storageId ?
+    hosts.find(host => host.id === hostID)?.capabilities.vmDataStores?.find(store => store.id === storageId)?.name ?? storageId :
+    t("Lokalt værtslager", "Local host storage");
   return <aside className="surface detail" aria-label={t("Opgavens forløb", "Job history")}>
     {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
     {!detail && failure === null && <p className="empty" role="status">{t("Indlæser opgave…", "Loading job…")}</p>}
@@ -1404,6 +1502,8 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         {detail.kind === "vm.import" && <>
           <dl className="properties">
             <dt>{t("Kildedisk", "Source disk")}</dt><dd className="digest">{detail.request.source.name}</dd>
+            <dt>{t("Mållager", "Destination storage")}</dt>
+            <dd>{fileStoreName(detail.hostId, detail.result?.systemDiskStorageId ?? detail.request.systemDiskStorageId)}</dd>
             {detail.request.source.recovery && <>
               <dt>{t("Tidligere VM-id", "Previous VM ID")}</dt><dd className="mono digest">{detail.request.source.recovery.vmId}</dd>
               <dt>{t("Netværk efter gendannelse", "Network after recovery")}</dt><dd>{t("Frakoblet", "Disconnected")}</dd>
@@ -1435,6 +1535,9 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         </>}
         {detail.kind === "vm.power" && <dl className="properties">
           <dt>{t("Handling", "Action")}</dt><dd>{jobLabel(detail,t)}</dd>
+          {detail.request.action === "shutdown" && taskTiming(detail).percent !== undefined && <>
+            <dt>{t("Fremdrift", "Progress")}</dt><dd><TaskProgress percent={taskTiming(detail).percent} t={t} /></dd>
+          </>}
         </dl>}
         {detail.kind === "vm.edit" && <dl className="properties">
           <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
@@ -1443,6 +1546,15 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
           </> : detail.request.dataDiskController !== undefined ? <>
             <dt>{t("Live-tilslutning af datadiske", "Live data disk attachment")}</dt>
             <dd>{detail.request.dataDiskController ? t("Klargør", "Prepare") : t("Fjern klargøring", "Remove preparation")}</dd>
+          </> : detail.request.dataDiskConnection ? <>
+            <dt>{t("Datadiskens id", "Data disk ID")}</dt>
+            <dd className="mono">{detail.request.dataDiskConnection.diskId}</dd>
+          </> : detail.request.dataDiskTransfer ? <>
+            <dt>{t("Kilde-VM", "Source VM")}</dt><dd className="mono">{detail.request.dataDiskTransfer.sourceVmId}</dd>
+            <dt>{t("Datadiskens id", "Data disk ID")}</dt><dd className="mono">{detail.request.dataDiskTransfer.diskId}</dd>
+          </> : detail.request.dataDiskRemoval ? <>
+            <dt>{t("VM-navn", "VM name")}</dt><dd>{detail.request.dataDiskRemoval.confirmName}</dd>
+            <dt>{t("Datadiskens id", "Data disk ID")}</dt><dd className="mono">{detail.request.dataDiskRemoval.diskId}</dd>
           </> : detail.request.memoryTargetMiB !== undefined ? <>
             <dt>{t("Mål for RAM", "RAM target")}</dt><dd>{detail.request.memoryTargetMiB} MiB</dd>
           </> : detail.request.networkRateOnly ? <>
@@ -1479,6 +1591,15 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
           </>}
           {detail.result?.revision && <><dt>{t("Konfigurationsrevision", "Configuration revision")}</dt><dd className="mono digest">{detail.result.revision}</dd></>}
         </dl>}
+        {detail.kind === "vm.edit" && detail.status === "recovery_required" &&
+          (detail.request.dataDiskTransfer && canTransferVMDataDisk || detail.request.dataDiskRemoval && canRemoveVMDataDisk) &&
+          <div className="vm-power-actions">
+            {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {detail.request.dataDiskRemoval ? t("Genoptag sletning af datadisk", "Resume data disk deletion") :
+                t("Genoptag diskoverdragelsen", "Resume disk transfer")}
+            </button>
+          </div>}
         {detail.kind === "vm.delete" && <>
           <dl className="properties">
             <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
@@ -1494,6 +1615,10 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
               </>}
               {detail.result.diskPath && <><dt>{t("Sti på værten", "Path on host")}</dt><dd className="mono digest">{detail.result.diskPath}</dd></>}
               {detail.result.diskDataset && <><dt>OpenZFS</dt><dd className="mono digest">{detail.result.diskDataset}</dd></>}
+              {detail.result.diskStorageId && <><dt>{t("Lokalt lager", "Local datastore")}</dt><dd>
+                {hosts.find(item => item.id === detail.hostId)?.capabilities.vmDataStores?.find(store => store.id === detail.result?.diskStorageId)?.name ??
+                  detail.result.diskStorageId}
+              </dd></>}
             </>}
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
@@ -1502,9 +1627,52 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
               {t("Genoptag sletningen", "Resume deletion")}
             </button>}
         </>}
+        {detail.kind === "vm.storage.replicate-peer" && <dl className="properties">
+          <dt>{t("Målvært", "Destination host")}</dt><dd>{byID.get(detail.request.destinationHostId) ?? detail.request.destinationHostId}</dd>
+          <dt>{t("Mållager", "Destination datastore")}</dt><dd>
+            {hosts.find(host => host.id === detail.request.destinationHostId)?.capabilities.vmDataStores
+              ?.find(store => store.id === detail.request.destinationStoreId)?.name ?? detail.request.destinationStoreId}</dd>
+          {detail.result && <>
+            <dt>{t("Kildetidspunkt", "Source time")}</dt><dd>{format(detail.result.sourcePoint.capturedAt)}</dd>
+            <dt>{t("Manifestets SHA-256", "Manifest SHA-256")}</dt><dd className="mono">{detail.result.sourcePoint.manifestSha256}</dd>
+          </>}
+          {detail.result?.receipt && <>
+            <dt>{t("Bekræftet af målvært", "Confirmed by destination")}</dt><dd>{format(detail.result.receipt.confirmedAt)}</dd>
+            <dt>{t("Overførsel", "Transfer")}</dt><dd>{detail.result.receipt.basePointId ? t("Inkrementel", "Incremental") : t("Fuld", "Full")}
+              {" · " + new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB").format(detail.result.receipt.bytesReceived) + " B"}</dd>
+          </>}
+        </dl>}
+        {detail.kind === "vm.storage.replicate" && <dl className="properties">
+          <dt>{detail.request.destinationStoreId ? t("Mållager", "Destination datastore") : t("Målpulje", "Destination pool")}</dt>
+          <dd>{detail.request.destinationStoreId ?
+            hosts.find(host => host.id === detail.hostId)?.capabilities.vmDataStores
+              ?.find(store => store.id === detail.request.destinationStoreId)?.name ?? detail.request.destinationStoreId :
+            hosts.find(host => host.id === detail.hostId)?.capabilities.zfs?.pools
+              ?.find(pool => pool.guid === detail.request.destinationPoolGuid)?.name ?? detail.request.destinationPoolGuid}</dd>
+          {detail.result && <>
+            <dt>{t("Kildetidspunkt", "Source time")}</dt><dd>{format(detail.result.capturedAt)}</dd>
+            {"streamBytes" in detail.result ? <>
+              <dt>{t("Overførsel", "Transfer")}</dt><dd>{detail.result.reused ? t("Punkt genbrugt", "Point reused") :
+                (detail.result.incremental ? t("Inkrementel", "Incremental") : t("Fuld", "Full")) + " · " +
+                new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB").format(detail.result.streamBytes) + " B"}</dd>
+            </> : <>
+              <dt>{t("Kørsel", "Capture")}</dt><dd>{detail.result.live ? t("Under drift", "Live") : t("Ved stoppet VM", "While stopped")}</dd>
+              <dt>{t("Diskkopiering", "Disk copy")}</dt><dd>{t(
+                `${detail.result.fullDisks} fulde · ${detail.result.incrementalDisks} inkrementelle`,
+                `${detail.result.fullDisks} full · ${detail.result.incrementalDisks} incremental`)}</dd>
+              <dt>{t("Nye komprimerede blokke", "New compressed blocks")}</dt><dd>{detail.result.reused ?
+                t("Punkt genbrugt", "Point reused") :
+                new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB").format(detail.result.chunkWrittenBytes) + " B"}</dd>
+              <dt>{t("Replika-id", "Replica ID")}</dt><dd className="mono">{detail.result.replicaId}</dd>
+              <dt>{t("Manifestets SHA-256", "Manifest SHA-256")}</dt><dd className="mono">{detail.result.manifestSha256}</dd>
+            </>}
+          </>}
+        </dl>}
         {detail.kind === "vm.disk.resize" && <>
           <dl className="properties">
             <dt>VM UUID</dt><dd className="mono">{detail.request.vmId}</dd>
+            {detail.request.dataDiskId && <><dt>{t("Datadiskens id", "Data disk ID")}</dt>
+              <dd className="mono">{detail.request.dataDiskId}</dd></>}
             <dt>{t("Ønsket størrelse", "Requested size")}</dt><dd>{detail.request.diskGiB} GiB</dd>
             {detail.status === "completed" && detail.result && <>
               <dt>{t("Bekræftet størrelse", "Verified size")}</dt><dd>{detail.result.diskGiB} GiB</dd>
@@ -1529,13 +1697,19 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
         </>}
         {detail.kind === "vm.storage.move" && <>
           <dl className="properties">
-            <dt>{t("Kildepulje", "Source pool")}</dt><dd>{poolName(detail.hostId, detail.request.sourcePoolGuid)}</dd>
-            <dt>{t("Målpulje", "Destination pool")}</dt>
-            <dd>{detail.result ? poolName(detail.hostId, detail.result.destination.poolGuid) :
+            {detail.request.dataDiskId && <>
+              <dt>{t("Datadisk", "Data disk")}</dt><dd className="mono">{detail.request.dataDiskId}</dd>
+            </>}
+            <dt>{t("Kildelager", "Source storage")}</dt>
+            <dd>{detail.request.sourcePoolGuid ? poolName(detail.hostId, detail.request.sourcePoolGuid) :
+              fileStoreName(detail.hostId, detail.request.sourceStorageId)}</dd>
+            <dt>{t("Mållager", "Destination storage")}</dt>
+            <dd>{detail.request.destinationStorageId ? fileStoreName(detail.hostId, detail.request.destinationStorageId) :
+              detail.result ? poolName(detail.hostId, detail.result.destination.poolGuid) :
               detail.request.destinationPoolGuid ? poolName(detail.hostId, detail.request.destinationPoolGuid) :
               t("Automatisk valg", "Automatic selection")}</dd>
             {detail.result && <>
-              <dt>{t("Kildevolumen", "Source volume")}</dt>
+              <dt>{t("Kilde", "Source")}</dt>
               <dd>{detail.result.sourceReleased ? t("Pladsen er frigivet", "Capacity released") : t("Bevaret", "Retained")}</dd>
             </>}
           </dl>
@@ -1605,6 +1779,20 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
           {canManageZFS && detail.status === "recovery_required" &&
             <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
               {t("Genoptag scrubopgaven", "Resume scrub job")}
+            </button>}
+        </>}
+        {detail.kind === "storage.local.change" && <>
+          <dl className="properties">
+            <dt>{t("Lokalt lager", "Local datastore")}</dt><dd>{detail.request.name}</dd>
+            {detail.result?.filesystem && <>
+              <dt>{t("Filsystem", "Filesystem")}</dt><dd>{detail.result.filesystem.type ?? "ext4"}</dd>
+              <dt>UUID</dt><dd className="mono">{detail.result.filesystem.uuid}</dd>
+            </>}
+          </dl>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
+          {canManageLocalDatastores && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={!csrf || resuming} onClick={resume}>
+              {t("Genoptag lagerændringen", "Resume datastore change")}
             </button>}
         </>}
         {detail.kind === "storage.zfs.pool.create" && <>
@@ -1707,6 +1895,41 @@ function JobDetails({ id, title, byID, format, hosts, language, t, canManagePort
           <dt>{t("Tidsgrænse", "Timeout")}</dt><dd>{detail.request.timeoutSeconds} s</dd>
           {detail.result && <><dt>{t("Testrapport", "Test report")}</dt><dd className="mono">{detail.result.id}</dd></>}
         </dl>}
+        {detail.kind === "vm.replica.check" && <>
+          <dl className="properties">
+            <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
+            <dt>{t("Tidsgrænse", "Timeout")}</dt><dd>{detail.request.timeoutSeconds} s</dd>
+          </dl>
+          {detail.result && <ReplicaExerciseReport result={detail.result} t={t} />}
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canExerciseReplicas && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={resuming || !csrf} onClick={resume}>
+              {t("Genoptag øvelse", "Resume exercise")}
+            </button>}
+        </>}
+        {detail.kind === "vm.replica.network-check" && <>
+          <dl className="properties">
+            <dt>{t("VM’er", "VMs")}</dt><dd>{detail.request.vms.length}</dd>
+            <dt>{t("Målt RPO", "Measured RPO")}</dt><dd>{detail.result?.actualRpoSeconds !== undefined ? detail.result.actualRpoSeconds + " s" : "—"}</dd>
+            <dt>{t("Målt RTO", "Measured RTO")}</dt><dd>{detail.result?.actualRtoSeconds !== undefined ? detail.result.actualRtoSeconds + " s" : "—"}</dd>
+          </dl>
+          <ol className="recovery-plan-vms">{detail.request.vms.map((vm, index) => {
+            const result = detail.result?.steps?.[index];
+            const host = detail.request.destinationHosts?.[index];
+            return <li key={vm.vmId}>
+              <strong>{resources.find(item => item.kind === "vm" && item.externalId === vm.vmId)?.name ?? vm.vmId}</strong>
+              {host && <small>{byID.get(host) ?? host}</small>}
+              <small>{vm.segment} · {vm.ipv4}{result?.addressVerified ? " · " + t("Adresse bekræftet", "Address verified") : ""}</small>
+              {result?.errorCode && <small>{errorText(new RequestError(409, result.errorCode), t)}</small>}
+              {result?.result && <ReplicaExerciseReport result={result.result} t={t} />}
+            </li>;
+          })}</ol>
+          {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure,t)}</p>}
+          {canExerciseReplicas && detail.status === "recovery_required" &&
+            <button type="button" className="secondary" disabled={resuming || !csrf} onClick={resume}>
+              {t("Genoptag øvelse", "Resume exercise")}
+            </button>}
+        </>}
         {detail.kind === "backup.copy" && <dl className="properties">
           <dt>{t("Gendannelsespunkt", "Recovery point")}</dt><dd className="mono">{detail.request.pointId}</dd>
           <dt>{t("Manifestets SHA-256", "Manifest SHA-256")}</dt><dd className="mono digest">{detail.request.manifestSha256}</dd>

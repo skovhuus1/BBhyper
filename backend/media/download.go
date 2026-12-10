@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type Progress struct {
@@ -30,15 +31,16 @@ type Progress struct {
 }
 
 type Result struct {
-	Name     string `json:"name"`
-	Bytes    int64  `json:"bytes"`
-	SHA256   string `json:"sha256"`
-	SHA512   string `json:"sha512,omitempty"`
-	Signer   string `json:"signer,omitempty"`
-	Verified bool   `json:"verified"`
-	Reused   bool   `json:"reused"`
-	Policy   string `json:"policy,omitempty"`
-	CacheID  string `json:"cacheId,omitempty"`
+	Name      string `json:"name"`
+	Bytes     int64  `json:"bytes"`
+	SHA256    string `json:"sha256"`
+	SHA512    string `json:"sha512,omitempty"`
+	Signer    string `json:"signer,omitempty"`
+	Verified  bool   `json:"verified"`
+	Reused    bool   `json:"reused"`
+	Policy    string `json:"policy,omitempty"`
+	CacheID   string `json:"cacheId,omitempty"`
+	StorageID string `json:"storageId,omitempty"`
 }
 
 // MatchesChecksums verifies the agent's receipt for the requested image bytes.
@@ -118,7 +120,7 @@ type receipt struct {
 
 const incomingDirectory = ".downloads"
 
-func (d *Downloader) Download(ctx context.Context, id string, input Request, report func(Progress) error) (Result, error) {
+func (d *Downloader) Download(ctx context.Context, id string, input Request, report func(Progress) error) (result Result, err error) {
 	request, err := input.Normalize()
 	if err != nil {
 		return Result{}, err
@@ -134,20 +136,52 @@ func (d *Downloader) Download(ctx context.Context, id string, input Request, rep
 		return Result{}, Error{Code: "host_busy"}
 	}
 	defer d.download.Unlock()
-	if request.Temporary {
-		return d.downloadTemporary(ctx, id, request, client, report)
+	target, closeTarget, err := d.openTarget(ctx, request.StorageID, true)
+	if err != nil {
+		return Result{}, err
 	}
-	if result, promoted := d.promoteCached(ctx, request); promoted {
+	defer closeTarget()
+	defer func() {
+		if err == nil {
+			result.StorageID = request.StorageID
+		}
+	}()
+	if request.Temporary {
+		return target.downloadTemporary(ctx, id, request, client, report)
+	}
+	if result, promoted := target.promoteCached(ctx, request); promoted {
 		return result, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	result, err := d.downloadInto(ctx, id, request, client, report)
+	result, err = target.downloadInto(ctx, id, request, client, report)
 	if err == nil {
 		result.Policy = Permanent
 	}
 	return result, err
+}
+
+func openedDirectoryPath(directory *os.File) string {
+	return fmt.Sprintf("/proc/self/fd/%d", directory.Fd())
+}
+
+// Keep the bind mount open while reusing the normal writer for this target.
+// The caller acquires the download or upload mutex on the original downloader.
+func (d *Downloader) openTarget(ctx context.Context, id string, create bool) (*Downloader, func(), error) {
+	if id == "" {
+		return d, func() {}, nil
+	}
+	if create {
+		if err := storage.EnsureLocalISOStore(ctx, id); err != nil {
+			return nil, nil, Error{Code: "iso_storage_unavailable"}
+		}
+	}
+	directory, closeTarget, err := storage.OpenLocalISOStoreForWrite(id)
+	if err != nil {
+		return nil, nil, Error{Code: "iso_storage_unavailable"}
+	}
+	return &Downloader{directory: openedDirectoryPath(directory)}, closeTarget, nil
 }
 
 // Promote only a verified cache file. Its existing cache path remains usable by active guests.
@@ -177,14 +211,28 @@ func (d *Downloader) promoteCached(ctx context.Context, request Request) (Result
 }
 
 func (d *Downloader) PullPeerISO(ctx context.Context, id, name, digest, source string, client *http.Client, report func(Progress) error) (Result, error) {
-	if !compute.ValidID(id) || !compute.ValidMediaName(name) || !ValidChecksum(digest) || client == nil {
+	return d.PullPeerISOTo(ctx, id, name, digest, source, "", client, report)
+}
+
+func (d *Downloader) PullPeerISOTo(ctx context.Context, id, name, digest, source, storageID string, client *http.Client, report func(Progress) error) (Result, error) {
+	if !compute.ValidID(id) || !compute.ValidMediaName(name) || !ValidChecksum(digest) || client == nil ||
+		storageID != "" && !compute.ValidID(storageID) {
 		return Result{}, Error{Code: "invalid_iso"}
 	}
 	if !d.download.TryLock() {
 		return Result{}, Error{Code: "host_busy"}
 	}
 	defer d.download.Unlock()
-	return d.downloadTemporary(ctx, id, Request{URL: source, Name: name, SHA256: digest, Temporary: true, requireOwner: true}, client, report)
+	target, closeTarget, err := d.openTarget(ctx, storageID, true)
+	if err != nil {
+		return Result{}, err
+	}
+	defer closeTarget()
+	result, err := target.downloadTemporary(ctx, id, Request{URL: source, Name: name, SHA256: digest, StorageID: storageID, Temporary: true, requireOwner: true}, client, report)
+	if err == nil {
+		result.StorageID = storageID
+	}
+	return result, err
 }
 
 func (d *Downloader) downloadTemporary(ctx context.Context, id string, request Request, client *http.Client, report func(Progress) error) (Result, error) {

@@ -15,6 +15,12 @@ import (
 
 const PowerVM = "vm.power"
 
+const (
+	shutdownDispatching = "vm_shutdown_dispatching"
+	shutdownAccepted    = "vm_shutdown_accepted"
+	shutdownRequested   = "vm_shutdown_requested"
+)
+
 var (
 	ErrVMAmbiguous      = errors.New("the VM is present on more than one host")
 	ErrPowerBusy        = errors.New("the VM already has an active operation")
@@ -97,7 +103,7 @@ func enqueueVMChange(ctx context.Context, tx pgx.Tx, actor auth.User, host, id, 
 	}
 	job, _, err := enqueue(ctx, tx, actor, host, id, kind, input)
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.ConstraintName == "jobs_active_vm_change" {
+	if errors.As(err, &pgErr) && (pgErr.ConstraintName == "jobs_active_vm_change" || pgErr.ConstraintName == "jobs_active_peer_replica_target") {
 		return Job{}, ErrPowerBusy
 	}
 	return job, err
@@ -139,9 +145,35 @@ func locateVM(ctx context.Context, tx pgx.Tx, org, host, vm, capability string) 
 	}
 }
 
-func (s *Service) runPower(ctx context.Context, job Job, input PowerRequest) (agent.VMResult, error) {
+func (s *Service) runPower(ctx context.Context, job Job, lease string, input PowerRequest) (agent.VMResult, error) {
 	work, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
+	var report func(agent.ShutdownProgress)
+	if input.Action == compute.PowerShutdown {
+		if err := s.recordShutdownStage(work, job.ID, lease, shutdownDispatching); err != nil {
+			return agent.VMResult{}, err
+		}
+		report = func(progress agent.ShutdownProgress) {
+			stage := shutdownAccepted
+			if progress.Requested {
+				stage = shutdownRequested
+			}
+			_ = s.recordShutdownStage(work, job.ID, lease, stage)
+		}
+	}
 	return s.powerVM(work, job.OrganizationID, job.HostID, input.VMID,
-		agent.PowerInput{OperationID: job.ID, Action: input.Action})
+		agent.PowerInput{OperationID: job.ID, Action: input.Action}, report)
+}
+
+func (s *Service) recordShutdownStage(ctx context.Context, id, lease, stage string) error {
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	row, err := s.db.Exec(probe, `UPDATE jobs SET phase=CASE
+		WHEN phase=$5 OR (phase=$4 AND $3=$6) THEN phase ELSE $3 END
+		WHERE id=$1 AND lease_token=$2 AND kind='vm.power' AND status='running'`,
+		id, lease, stage, shutdownAccepted, shutdownRequested, shutdownDispatching)
+	if err == nil && row.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return err
 }

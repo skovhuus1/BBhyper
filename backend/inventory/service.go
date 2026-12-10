@@ -275,7 +275,7 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 	}
 	for kind, available := range map[string]bool{
 		"host": true, "vm": snapshot.Capabilities.QEMU.Available, "container": snapshot.Capabilities.LXC.Available,
-		"storage": snapshot.Capabilities.Storage.Available,
+		"storage": snapshot.Capabilities.Storage.Available && !snapshot.StorageInventoryIncomplete,
 	} {
 		// Only a successful complete inventory can establish that a resource is gone.
 		if _, err := tx.Exec(ctx, `UPDATE host_resources SET present=NOT $3,observation_valid=false
@@ -286,14 +286,21 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 	batch := &pgx.Batch{}
 	for _, record := range snapshot.Resources {
 		var counters any
-		if record.Metrics != nil && record.Metrics.Valid() && record.Kind != "storage" {
+		if record.Metrics != nil && record.Metrics.Valid() && (record.Kind != "storage" ||
+			record.StorageFilesystem != "" && record.Status == "available" && record.Metrics.DatastoreIO != nil) {
 			counters = record.Metrics
 		}
 		record.Metrics = nil
 		batch.Queue(`WITH resource AS (
 			INSERT INTO host_resources (host_id,kind,external_id,observed_state,observed_at)
 			VALUES ($1,$2,$3,$4,$5) ON CONFLICT (host_id,kind,external_id) DO UPDATE SET
-			observed_state=EXCLUDED.observed_state,observed_at=EXCLUDED.observed_at,present=true,observation_valid=true
+			observed_state=CASE WHEN host_resources.kind='storage' AND EXCLUDED.observed_state->>'status'='unavailable'
+				AND EXCLUDED.observed_state ? 'storageFilesystem'
+				AND EXCLUDED.observed_state->>'name'=host_resources.observed_state->>'name'
+				AND NOT (EXCLUDED.observed_state ? 'storageVMStoreId') AND host_resources.observed_state ? 'storageVMStoreId'
+				THEN EXCLUDED.observed_state || jsonb_build_object('storageVMStoreId',host_resources.observed_state->'storageVMStoreId')
+				ELSE EXCLUDED.observed_state END,
+			observed_at=EXCLUDED.observed_at,present=true,observation_valid=true
 			RETURNING id
 		)
 		INSERT INTO resource_metric_samples (resource_id,bucket,observed_at,counters)

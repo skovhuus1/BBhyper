@@ -27,9 +27,13 @@ func (s *Service) ResetVMBackupTracking(ctx context.Context, user auth.User, hos
 		return compute.BackupTrackingReport{}, err
 	}
 	defer client.Close()
+	subject, action := vm, "vm.backup_tracking.reset"
+	if request.DiskID != "" {
+		subject, action = request.DiskID, "vm.data_disk.backup_tracking.reset"
+	}
 	var auditID string
 	if err := s.db.QueryRow(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
-		VALUES ($1,$2,$3,'vm.backup_tracking.reset','requested') RETURNING id::text`, user.OrganizationID, user.ID, vm).Scan(&auditID); err != nil {
+		VALUES ($1,$2,$3,$4,'requested') RETURNING id::text`, user.OrganizationID, user.ID, subject, action).Scan(&auditID); err != nil {
 		return compute.BackupTrackingReport{}, errors.Join(ErrBackupTrackingAudit, err)
 	}
 	report, err := client.ResetVMBackupTracking(ctx, agentID, vm, request)

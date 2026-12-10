@@ -36,6 +36,14 @@ func TestReadQCOW2SnapshotTable(t *testing.T) {
 			t.Fatalf("read snapshots from image of %d bytes: %+v, %v", len(data), snapshots, err)
 		}
 	}
+	for _, version := range []uint32{2, 3} {
+		data := bytes.Clone(image)
+		order.PutUint32(data[4:8], version)
+		count, gotVersion, offset, err := readQCOW2SnapshotIndex(bytes.NewReader(data), int64(end), 0)
+		if err != nil || count != 2 || gotVersion != version || offset != table {
+			t.Fatalf("snapshot index for version %d: count %d, version %d, offset %d: %v", version, count, gotVersion, offset, err)
+		}
+	}
 	for _, test := range []struct {
 		name   string
 		mutate func([]byte) []byte

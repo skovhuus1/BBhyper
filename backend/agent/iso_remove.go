@@ -8,6 +8,7 @@ import (
 
 	"virtualization-platform/backend/media"
 	"virtualization-platform/compute-engine"
+	"virtualization-platform/storage-engine"
 )
 
 type ISODeleteResult struct {
@@ -23,7 +24,7 @@ func removeLibraryISO(ctx context.Context, ref compute.ExternalISO, importer *me
 				if err != nil {
 					return err
 				}
-				return checkLibraryISOReferences(machines, ref.Path, target, compute.MediaDir, compute.OpenExternalISO)
+				return checkLibraryISOReferences(machines, ref, target, compute.MediaDir, compute.OpenExternalISO)
 			})
 			result.Disposition = "absent"
 			if removed {
@@ -39,14 +40,14 @@ func removeLibraryISO(ctx context.Context, ref compute.ExternalISO, importer *me
 	return result, err
 }
 
-func checkLibraryISOReferences(machines []compute.Definition, name string, target os.FileInfo, directory string,
+func checkLibraryISOReferences(machines []compute.Definition, ref compute.ExternalISO, target os.FileInfo, directory string,
 	openExternal func(compute.ExternalISO) (*os.File, error),
 ) error {
 	for _, machine := range machines {
 		attachment := machine.AttachedISO()
 		switch {
-		case (!attachment.Temporary && attachment.Name == name) ||
-			(attachment.External.Store == "library" && attachment.External.Path == name):
+		case (!attachment.Temporary && attachment.Name == ref.Path && attachment.StorageID == ref.LocalStorageID()) ||
+			(attachment.External.Store == ref.Store && attachment.External.Path == ref.Path):
 			return VMError{"iso_delete_in_use"}
 		case attachment.External != (compute.ExternalISO{}):
 			file, err := openExternal(attachment.External)
@@ -62,9 +63,13 @@ func checkLibraryISOReferences(machines []compute.Definition, name string, targe
 				return VMError{"iso_delete_in_use"}
 			}
 		case attachment.Name != "":
-			path := filepath.Join(directory, attachment.Name)
+			location := directory
+			if attachment.StorageID != "" {
+				location = storage.ManagedISOStorePath(attachment.StorageID)
+			}
+			path := filepath.Join(location, attachment.Name)
 			if attachment.Temporary {
-				path = filepath.Join(directory, compute.MediaCacheName, attachment.SHA256+".iso")
+				path = filepath.Join(location, compute.MediaCacheName, attachment.SHA256+".iso")
 			}
 			info, err := os.Stat(path)
 			if err == nil && os.SameFile(info, target) {

@@ -49,7 +49,7 @@ func StageVMVolumeHistory(ctx context.Context, vmID, operation string, source VM
 	size uint64, requirements VMStorageRequirements,
 ) (VMVolumeCopy, error) {
 	if !operationID.MatchString(operation) || !source.Valid() || source.PoolGUID == destination ||
-		!validVMVolumeSize(size) || !requirements.Valid() {
+		!ValidVMVolumeSize(size) || !requirements.Valid() {
 		return VMVolumeCopy{}, ErrZFSChangeBlocked
 	}
 	from, err := findVMVolumeTarget(ctx, source.PoolGUID, vmID)
@@ -225,32 +225,55 @@ func (target vmVolumeTarget) copySnapshotGUIDs(ctx context.Context) (map[string]
 }
 
 func copyZFSStream(ctx context.Context, tool, snapshot, target, vmID, operation string) error {
+	send := exec.CommandContext(ctx, tool, "send", "-Rwh", snapshot)
+	receive := exec.CommandContext(ctx, tool, "receive", "-u",
+		"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-o", vmVolumeCopyOwner+"="+operation, target)
+	_, err := transferZFSStream(send, receive, false)
+	return err
+}
+
+func transferZFSStream(send, receive *exec.Cmd, measure bool) (uint64, error) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer reader.Close()
 	defer writer.Close()
-	send := exec.CommandContext(ctx, tool, "send", "-Rwh", snapshot)
+	counter := zfsStreamCounter{writer: writer}
 	send.Stdout = writer
-	receive := exec.CommandContext(ctx, tool, "receive", "-u",
-		"-o", "volmode=dev", "-o", vmVolumeOwner+"="+vmID, "-o", vmVolumeCopyOwner+"="+operation, target)
+	if measure {
+		send.Stdout = &counter
+	}
 	receive.Stdin = reader
 	var sendLog, receiveLog bytes.Buffer
 	send.Stderr, receive.Stderr = &sendLog, &receiveLog
 	if err := receive.Start(); err != nil {
-		return err
+		return 0, err
 	}
 	reader.Close()
 	sendErr := send.Start()
-	writer.Close()
+	if !measure {
+		writer.Close()
+	}
 	if sendErr == nil {
 		sendErr = send.Wait()
 	}
+	writer.Close()
 	if err := errors.Join(sendErr, receive.Wait()); err != nil {
-		return fmt.Errorf("%w: send %s; receive %s", err, strings.TrimSpace(sendLog.String()), strings.TrimSpace(receiveLog.String()))
+		return 0, fmt.Errorf("%w: send %s; receive %s", err, strings.TrimSpace(sendLog.String()), strings.TrimSpace(receiveLog.String()))
 	}
-	return nil
+	return counter.bytes, nil
+}
+
+type zfsStreamCounter struct {
+	writer io.Writer
+	bytes  uint64
+}
+
+func (counter *zfsStreamCounter) Write(data []byte) (int, error) {
+	n, err := counter.writer.Write(data)
+	counter.bytes += uint64(n)
+	return n, err
 }
 
 func verifyVMVolumeCopy(ctx context.Context, id string, source, destination VMVolumeRef, size uint64) error {

@@ -18,6 +18,7 @@ const NetworkRatePermission = "network.portgroups.manage"
 
 var ErrNetworkRatePermission = errors.New("the actor cannot manage VM networks")
 var ErrDataDiskPermission = errors.New("the actor cannot allocate VM disk capacity")
+var ErrDataDiskTransferPermission = errors.New("the actor cannot transfer VM disks")
 
 type VMEditRequest struct {
 	VMID string `json:"vmId"`
@@ -28,13 +29,22 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	if (input.NetworkEgressKBps != nil || input.GuestPolicy != nil) && !actor.Can(NetworkRatePermission) {
 		return Job{}, ErrNetworkRatePermission
 	}
-	if input.DataDiskGiB != nil && !actor.Can(ResizeVMDiskPermission) {
+	if (input.DataDiskGiB != nil || input.DataDiskConnection != nil) && !actor.Can(ResizeVMDiskPermission) {
 		return Job{}, ErrDataDiskPermission
+	}
+	if input.DataDiskTransfer != nil && (!actor.Can("vms.edit") || !actor.Can(MoveVMStoragePermission)) {
+		return Job{}, ErrDataDiskTransferPermission
+	}
+	if input.DataDiskRemoval != nil && (!actor.Can("vms.edit") || !actor.Can(DeleteDiskPermission)) {
+		return Job{}, ErrDeleteDiskPermission
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	if !agent.ValidID(id) || (hostID != "" && !agent.ValidID(hostID)) || !input.Valid(input.VMID) ||
 		(input.StoragePolicy != nil && input.StoragePolicy.Placement != nil) {
 		return Job{}, ErrInvalid
+	}
+	if input.DataDiskRemoval != nil {
+		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmDataDiskRemoval", input)
 	}
 	vmSettings := input.BootOrder != nil || input.Protection != nil || input.NetworkEgressKBps != nil ||
 		input.GuestPolicy != nil || input.CPUTopology != nil || input.CPUPolicy != nil || input.NICModel != nil || input.StartPolicy != nil
@@ -43,7 +53,25 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	newNetworkHotplug := input.LiveNetworkAdapter != nil || input.NetworkHotplug != nil && *input.NetworkHotplug
 	newCPUHotplug := input.LiveVCPUs != nil || input.CPUHotplugCapacity != nil && *input.CPUHotplugCapacity != 0
 	newMemoryHotplug := input.LiveMemoryMiB != nil || input.MemoryHotplugCapacityMiB != nil && *input.MemoryHotplugCapacityMiB != 0
-	newDataDisk := input.DataDiskGiB != nil || input.DataDiskController != nil
+	if transfer := input.DataDiskTransfer; transfer != nil {
+		return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmDataDiskTransfer", &input,
+			func(tx pgx.Tx, host string, prior json.RawMessage) error {
+				if prior != nil {
+					return nil
+				}
+				var sourcePresent bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM host_resources
+					WHERE host_id=$1 AND present AND kind='vm' AND external_id=$2)`,
+					host, transfer.SourceVMID).Scan(&sourcePresent); err != nil {
+					return err
+				}
+				if !sourcePresent {
+					return ErrNotFound
+				}
+				return nil
+			})
+	}
+	newDataDisk := input.DataDiskGiB != nil || input.DataDiskController != nil || input.DataDiskConnection != nil
 	if input.StoragePolicy == nil && input.GuestAgentEnabled == nil && input.NestedVirtualization == nil && !vmSettings && !memoryChange &&
 		!additionalAdapters && !newNetworkHotplug && !newCPUHotplug && !newMemoryHotplug && !newDataDisk {
 		return s.submitVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", input)
@@ -55,14 +83,27 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 	return s.submitPreparedVMChange(ctx, actor, hostID, id, input.VMID, EditVM, "vmEdit", &input,
 		func(tx pgx.Tx, host string, prior json.RawMessage) error {
 			if prior == nil && (newCPUHotplug || newMemoryHotplug || newDataDisk) {
-				var cpuSupported, memorySupported, dataDiskSupported bool
+				var cpuSupported, memorySupported, dataDiskSupported, diskConnectionSupported bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"vmCpuHotplug":true}'::jsonb,
-					capabilities @> '{"vmMemoryHotplug":true}'::jsonb, capabilities @> '{"vmDataDisks":true}'::jsonb
-					FROM host_connections WHERE id=$1`, host).Scan(&cpuSupported, &memorySupported, &dataDiskSupported); err != nil {
+					capabilities @> '{"vmMemoryHotplug":true}'::jsonb, capabilities @> '{"vmDataDisks":true}'::jsonb,
+					capabilities @> '{"vmDataDiskConnection":true}'::jsonb
+					FROM host_connections WHERE id=$1`, host).Scan(&cpuSupported, &memorySupported, &dataDiskSupported, &diskConnectionSupported); err != nil {
 					return err
 				}
-				if newCPUHotplug && !cpuSupported || newMemoryHotplug && !memorySupported || newDataDisk && !dataDiskSupported {
+				if newCPUHotplug && !cpuSupported || newMemoryHotplug && !memorySupported || newDataDisk && !dataDiskSupported ||
+					input.DataDiskConnection != nil && !diskConnectionSupported {
 					return ErrPowerUnavailable
+				}
+			}
+			if prior == nil && input.DataDiskStorageID != "" {
+				var supported bool
+				if err := tx.QueryRow(ctx, `SELECT capabilities @> jsonb_build_object(
+					'vmDataStores',jsonb_build_array(jsonb_build_object('id',$2::text)))
+					FROM host_connections WHERE id=$1`, host, input.DataDiskStorageID).Scan(&supported); err != nil {
+					return err
+				}
+				if !supported {
+					return agent.VMError{Code: "vm_data_disk_storage_unavailable"}
 				}
 			}
 			if prior == nil && newNetworkHotplug {
@@ -139,6 +180,20 @@ func (s *Service) SubmitEditVM(ctx context.Context, actor auth.User, hostID, id 
 			}
 			return bindVMStoragePolicyEdit(ctx, tx, actor.OrganizationID, host, input.VMID, change)
 		})
+}
+
+func (s *Service) ResumeVMDataDiskTransfer(ctx context.Context, actor auth.User, id string) error {
+	if !actor.Can("vms.edit") || !actor.Can(MoveVMStoragePermission) {
+		return ErrDataDiskTransferPermission
+	}
+	return s.resumeScopedDiskChange(ctx, actor, id, EditVM, "dataDiskTransfer")
+}
+
+func (s *Service) ResumeVMDataDiskRemoval(ctx context.Context, actor auth.User, id string) error {
+	if !actor.Can("vms.edit") || !actor.Can(DeleteDiskPermission) {
+		return ErrDeleteDiskPermission
+	}
+	return s.resumeScopedDiskChange(ctx, actor, id, EditVM, "dataDiskRemoval")
 }
 
 func bindVMStoragePolicyEdit(ctx context.Context, tx pgx.Tx, organization, host, vm string, change *agent.VMStoragePolicyEdit) error {

@@ -95,6 +95,14 @@ func ChangePower(ctx context.Context, id string, action PowerAction) (string, er
 	return changePowerWithDefinition(ctx, DefinitionsDir, id, action, changePower)
 }
 
+// ChangePowerWithShutdownNotice reports when QEMU accepts a guest shutdown,
+// before waiting for the guest to stop. It has no effect on other actions.
+func ChangePowerWithShutdownNotice(ctx context.Context, id string, action PowerAction, requested func()) (string, error) {
+	return changePowerWithDefinition(ctx, DefinitionsDir, id, action, func(ctx context.Context, vmID string, action PowerAction) (string, error) {
+		return changePowerWithNotice(ctx, vmID, action, requested)
+	})
+}
+
 func changePowerWithDefinition(ctx context.Context, definitions, id string, action PowerAction,
 	apply func(context.Context, string, PowerAction) (string, error),
 ) (string, error) {
@@ -104,7 +112,11 @@ func changePowerWithDefinition(ctx context.Context, definitions, id string, acti
 	var state string
 	err := WithDefinitionLock(ctx, definitions, false, func() error {
 		if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {
-			return err
+			// A stopped guest can reconcile a data disk growth from the
+			// image even when its QMP monitor stopped responding.
+			if !errors.Is(err, ErrDataDiskResizeInProgress) || (action != PowerShutdown && action != PowerForceStop) {
+				return err
+			}
 		}
 		if action == PowerShutdown || action == PowerForceStop || action == PowerReboot {
 			definition, err := Load(definitions, id)
@@ -123,6 +135,10 @@ func changePowerWithDefinition(ctx context.Context, definitions, id string, acti
 }
 
 func changePower(ctx context.Context, id string, action PowerAction) (string, error) {
+	return changePowerWithNotice(ctx, id, action, nil)
+}
+
+func changePowerWithNotice(ctx context.Context, id string, action PowerAction, requested func()) (string, error) {
 	state, err := PowerState(ctx, id)
 	if err != nil && action != PowerForceStop {
 		return "", ErrPowerUnknown
@@ -172,6 +188,9 @@ func changePower(ctx context.Context, id string, action PowerAction) (string, er
 	}
 	wait := 4 * time.Second
 	if action == PowerShutdown {
+		if requested != nil {
+			requested()
+		}
 		wait = 22 * time.Second
 	}
 	deadline, cancel := context.WithTimeout(ctx, wait)

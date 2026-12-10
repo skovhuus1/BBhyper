@@ -153,7 +153,16 @@ edit_hotplug network-hotplug enabled true
 edit_hotplug data-disks controller true
 edit_hotplug data-disks diskGiB 1
 first_disk=$hotplug_operation
-hotplug_inventory "$hotplug_vm" | python3 -c 'import json,sys; vm=json.load(sys.stdin); assert vm["status"]=="stopped" and vm["dataDiskController"] and vm["dataDisks"]==[{"id":sys.argv[1],"slot":1,"sizeGiB":1}],vm' "$first_disk"
+hotplug_inventory "$hotplug_vm" | python3 -c '
+import json,sys
+vm = json.load(sys.stdin)
+assert vm["status"] == "stopped" and vm["dataDiskController"], vm
+disk, = vm["dataDisks"]
+assert (disk["id"], disk["slot"], disk["sizeGiB"]) == (sys.argv[1], 1, 1), disk
+assert not disk.get("attached", False), disk
+assert disk["backing"]["device"].startswith("/dev/") and disk["backing"]["disks"], disk
+assert disk["allocatedBytes"] >= 0 and disk["snapshotDependencies"]["snapshots"] == 0, disk
+' "$first_disk"
 
 power_job "$hotplug_vm" start running
 start_hotplug_console first-boot
@@ -180,7 +189,10 @@ hotplug_mac=$(hotplug_inventory "$hotplug_vm" | python3 -c '
 import json,sys
 vm=json.load(sys.stdin)
 assert vm["status"]=="running" and vm["actualVcpus"]==2 and vm["installedMemoryMiB"]==512,vm
-assert vm["dataDisks"]==[{"id":sys.argv[1],"slot":1,"sizeGiB":1,"attached":True},{"id":sys.argv[2],"slot":2,"sizeGiB":2,"attached":True}],vm
+disks = vm["dataDisks"]
+assert [(disk["id"], disk["slot"], disk["sizeGiB"], disk["attached"]) for disk in disks] == [
+    (sys.argv[1], 1, 1, True), (sys.argv[2], 2, 2, True)
+], disks
 nic,=vm["additionalNetworkAdapters"]
 assert nic["slot"]==1 and nic["vlan"]==203 and nic["generation"]==sys.argv[3],nic
 assert nic.get("model","virtio-net-pci")=="virtio-net-pci",nic

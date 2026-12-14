@@ -226,6 +226,12 @@ if [[ $(sha256sum "$work/existing-storage.raw") != "$existing_storage_sha" ]]; t
 fi
 echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
+storage_fixture=()
+if [[ -z $node_role && -z $filesystem_guest ]]; then
+    truncate -s 256M "$work/local-datastore.raw"
+    storage_fixture=(-drive "file=$work/local-datastore.raw,if=none,format=raw,id=localstore"
+        -device virtio-blk-pci,drive=localstore,serial=bbh-ci-local)
+fi
 usb_fixture=()
 if [[ $acceleration == kvm && -z $filesystem_guest ]]; then
     truncate -s 256M "$work/backup-usb.raw"
@@ -239,7 +245,7 @@ role_result="$work/role-results.log"
 if [[ -n $node_role ]]; then
     result_serial=(-serial "file:$role_result")
 fi
-qemu-system-x86_64 "${common[@]}" "${installed_network[@]}" "${usb_fixture[@]}" -serial "file:$work/installed.log" \
+qemu-system-x86_64 "${common[@]}" "${installed_network[@]}" "${storage_fixture[@]}" "${usb_fixture[@]}" -serial "file:$work/installed.log" \
     "${result_serial[@]}" -qmp "unix:$work/installed.qmp,server=on,wait=off" -boot c &
 pid=$!
 if [[ -n $snapshot_web_driver ]]; then
@@ -393,6 +399,9 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
         grep -F 'BBHYPER_VXLAN_AGENT_API_OK' "$work/installed.log"
         grep -F 'BBHYPER_FINISH_INSTALLATION_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_SSH_ACCESS_OK' "$work/installed.log"
+        if (( ${#storage_fixture[@]} != 0 )); then
+            grep -F 'BBHYPER_LOCAL_DATASTORE_OK' "$work/installed.log"
+        fi
         grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then

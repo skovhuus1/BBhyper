@@ -760,6 +760,33 @@ request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/with-vm"
 grep -q "\"externalId\":\"$vm\"" "$temp/with-vm"
 test -f "/etc/bbhyper/vms/$vm.json"
 
+# Only the disposable virtio disk explicitly attached by iso_install_smoke.sh.
+ci_disk=/dev/disk/by-id/virtio-bbh-ci-local
+if [[ -b $ci_disk ]]; then
+    storage_url="$origin/api/v1/hosts/$host/storage/local-datastores"
+    storage_id=$(< /proc/sys/kernel/random/uuid)
+    request -b "$cookiejar" "$storage_url" > "$temp/storage-inventory"
+    python3 - "$temp/storage-inventory" "$ci_disk" "$storage_id" > "$temp/storage-create" <<'PY'
+import json
+import os
+import sys
+
+with open(sys.argv[1]) as source:
+    disk, = (d for d in json.load(source)["disks"] if d["device"] == os.path.realpath(sys.argv[2]))
+if disk.get("blocked") or disk.get("serial") != "bbh-ci-local" or disk["sizeBytes"] != 256 << 20:
+    raise SystemExit("Unexpected CI datastore disk")
+print(json.dumps(dict(id=sys.argv[3], name="CiStore", confirmation="CiStore",
+                      disk={key: disk[key] for key in ("id", "revision")})))
+PY
+    request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+        --data-binary "@$temp/storage-create" "$storage_url" > "$temp/storage-accepted"
+    wait_job "$storage_id" "$temp/storage-job"
+    test "$(blkid -p -s TYPE -o value "$ci_disk")" = ext4
+    test "$(blkid -p -s UUID -o value "$ci_disk")" = "$storage_id"
+    test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN "$ci_disk")"
+    echo BBHYPER_LOCAL_DATASTORE_OK
+fi
+
 support_url="$origin/api/v1/hosts/$host/support-bundle"
 request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -X POST \
     -D "$temp/support-headers" -o "$temp/support.zip" "$support_url"

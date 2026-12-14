@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,8 +30,9 @@ func ReadLocalDatastoreCandidates(ctx context.Context) (ZFSPoolCandidates, error
 	return readStorageCandidateDisks(ctx, nil, true)
 }
 
-// PrepareLocalDatastoreFilesystem formats only an exclusively opened, previously
-// confirmed blank disk. A matching ext4 UUID can be recognized by a resumed job.
+// PrepareLocalDatastoreFilesystem formats only a verified blank disk.
+// Keep the device pinned and flocked through verification and formatting.
+// A matching ext4 UUID can be recognized by a resumed job.
 func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan LocalDatastorePlan) (LocalDatastoreFilesystem, error) {
 	if !plan.Valid() || !localDatastoreUUID.MatchString(jobID) || !localDatastoreFormatTools() {
 		return LocalDatastoreFilesystem{}, ErrLocalDatastoreUnsupported
@@ -54,7 +56,14 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 		return LocalDatastoreFilesystem{}, err
 	}
 	defer device.Close()
+	// Use a separate exclusive claim for the final signature check. Passing
+	// that claim to mkfs would make its own exclusive open fail with EBUSY.
+	claim, err := os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", device.Fd()), os.O_RDWR|os.O_EXCL, 0)
+	if err != nil {
+		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreDiskChanged, err)
+	}
 	signatures, err := probeBlockSignatures(ctx, "wipefs", device)
+	err = errors.Join(err, claim.Close())
 	if err != nil {
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
@@ -72,7 +81,9 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 	format := exec.CommandContext(ctx, "mkfs.ext4", "-F", "-q", "-U", jobID, "-E", "nodiscard", "/proc/self/fd/3")
 	format.ExtraFiles = []*os.File{device}
 	format.WaitDelay = time.Second
-	if err := format.Run(); err != nil {
+	if output, err := format.CombinedOutput(); err != nil {
+		slog.Error("local datastore mkfs.ext4 failed", "job", jobID, "device", disk.Device,
+			"error", err, "diagnostic", strings.TrimSpace(string(output)))
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
 	if err := device.Sync(); err != nil || !sameLocalDatastoreDevice(disk, device) ||
@@ -99,11 +110,15 @@ func notifyLocalDatastoreDevice(ctx context.Context, disk ZFSPoolDisk, device *o
 }
 
 func openLocalDatastoreDevice(disk ZFSPoolDisk) (*os.File, error) {
-	fd, err := unix.Open(disk.Device, unix.O_EXCL|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := unix.Open(disk.Device, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, errors.Join(ErrLocalDatastoreDiskChanged, err)
 	}
 	device := os.NewFile(uintptr(fd), disk.Device)
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		device.Close()
+		return nil, errors.Join(ErrLocalDatastoreDiskChanged, err)
+	}
 	if !sameLocalDatastoreDevice(disk, device) {
 		device.Close()
 		return nil, ErrLocalDatastoreDiskChanged

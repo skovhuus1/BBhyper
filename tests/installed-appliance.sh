@@ -763,6 +763,12 @@ test -f "/etc/bbhyper/vms/$vm.json"
 # Only the disposable virtio disk explicitly attached by iso_install_smoke.sh.
 ci_disk=/dev/disk/by-id/virtio-bbh-ci-local
 if [[ -b $ci_disk ]]; then
+    if [[ ! -e /sys/class/net/bbh-mgmt ]]; then
+        journalctl --boot -u bbh-agent.service --no-pager > "$temp/ci-agent.log"
+        if grep -F 'no port named bbh-mgmt' "$temp/ci-agent.log"; then
+            exit 1
+        fi
+    fi
     storage_url="$origin/api/v1/hosts/$host/storage/local-datastores"
     storage_id=$(< /proc/sys/kernel/random/uuid)
     request -b "$cookiejar" "$storage_url" > "$temp/storage-inventory"

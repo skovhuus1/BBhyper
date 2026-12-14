@@ -281,6 +281,11 @@ func (monitor *GuestAddressMonitor) refreshLAN(ctx context.Context) {
 }
 
 func sharedLANGuestNeighbors(ctx context.Context) (uint16, map[string][]netip.Addr) {
+	// Hosts without shared LAN normally have no management port. Avoid
+	// asking OVS for a missing port on every neighbor refresh.
+	if _, err := os.Stat(filepath.Join("/sys/class/net", sharedManagementInterface)); os.IsNotExist(err) {
+		return 0, nil
+	}
 	bridge, err := ovs(ctx, "port-to-br", sharedManagementInterface)
 	if err != nil || bridge != Switch {
 		return 0, nil

@@ -4,6 +4,7 @@
 
 - **Opret lokalt lager** frigiver agentens eksklusive adgang, før `mkfs.ext4` selv tager eksklusiv adgang til disken. Agenten fastholder den valgte enhed og kontrollerer fortsat signaturer, diskidentitet og filsystemets UUID.
 - Hvis formateringen fejler, skriver værtsagenten fejlbeskeden fra `mkfs.ext4` i journalen sammen med enhed og job-id.
+- Gæstenetværk springer opslag af den valgfrie port `bbh-mgmt` over, når grænsefladen mangler. Det fjerner gentagne fejl i journalen på værter uden delt LAN.
 
 ## 0.1.0-dev.161
 

@@ -62,6 +62,7 @@ printf 'BBHyper %s\n' "$version" > config/includes.chroot/etc/bbhyper/version
 find config/includes.chroot -type d -exec chmod 0755 {} +
 find config/includes.chroot -type f -exec chmod 0644 {} +
 chmod 0755 config/includes.chroot/usr/lib/bbhyper/bbhyper config/includes.chroot/usr/lib/bbhyper/bbhyper-*
+chmod 0755 config/includes.chroot/usr/lib/systemd/system-generators/bbh-local-datastores
 install -m 0755 "$root/host-os/prepare.hook.chroot" config/hooks/normal/0900-bbhyper.hook.chroot
 install -Dm0644 "$root/host-os/packages.list.chroot" config/package-lists/bbhyper.list.chroot
 install -Dm0644 "$root/host-os/quorum.packages.list.chroot" config/package-lists/bbhyper-quorum.list.chroot

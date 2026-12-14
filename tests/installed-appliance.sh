@@ -206,6 +206,9 @@ PY
     grep -Fq '"status":"completed"' "$temp/restarted-replay"
     grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
     test ! -e /run/bbh-update-reboot
+    if [[ -b /dev/disk/by-id/virtio-bbh-ci-local ]]; then
+        test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN /dev/disk/by-id/virtio-bbh-ci-local)"
+    fi
     if [[ -f $restart_probe/ordered-vms ]]; then
         mapfile -t ordered < "$restart_probe/ordered-vms"
         test "${#ordered[@]}" -eq 3
@@ -770,6 +773,7 @@ if [[ -b $ci_disk ]]; then
             exit 1
         fi
     fi
+    test -x /usr/lib/systemd/system-generators/bbh-local-datastores
     storage_url="$origin/api/v1/hosts/$host/storage/local-datastores"
     storage_id=$(< /proc/sys/kernel/random/uuid)
     request -b "$cookiejar" "$storage_url" > "$temp/storage-inventory"

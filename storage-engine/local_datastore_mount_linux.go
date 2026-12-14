@@ -29,14 +29,15 @@ type localDatastoreDefinition struct {
 
 func LocalDatastoreReady() bool {
 	for _, path := range []string{
-		"/run/systemd/system", "/usr/lib/systemd/system-generators/bbh-local-datastores",
+		"/run/systemd/system",
 		"/etc/systemd/system/" + localDatastoreCheck, localDatastoreConfig,
 	} {
 		if _, err := os.Stat(path); err != nil {
 			return false
 		}
 	}
-	return localDatastoreFormatTools()
+	generator, err := os.Lstat("/usr/lib/systemd/system-generators/bbh-local-datastores")
+	return err == nil && generator.Mode().IsRegular() && generator.Mode().Perm()&0100 != 0 && localDatastoreFormatTools()
 }
 
 func CreateLocalDatastore(ctx context.Context, jobID string, plan LocalDatastorePlan) (LocalDatastoreFilesystem, error) {

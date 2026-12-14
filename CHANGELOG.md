@@ -3,6 +3,7 @@
 ## 0.1.0-dev.162
 
 - **Opret lokalt lager** frigiver agentens eksklusive adgang, før `mkfs.ext4` selv tager eksklusiv adgang til disken. Agenten fastholder den valgte enhed og kontrollerer fortsat signaturer, diskidentitet og filsystemets UUID.
+- ISO'en installerer systemd-generatoren til lokale lagre med kørselsrettigheder. Ved opgradering reparerer BBHyper den kendte, uændrede fil fra tidligere ISO'er. Lokale tilpasninger bevares.
 - Hvis formateringen fejler, skriver værtsagenten fejlbeskeden fra `mkfs.ext4` i journalen sammen med enhed og job-id.
 - Gæstenetværk springer opslag af den valgfrie port `bbh-mgmt` over, når grænsefladen mangler. Det fjerner gentagne fejl i journalen på værter uden delt LAN.
 - Byg og test bruger Go 1.27.5 og `golang.org/x/net` 0.64.0 med sikkerhedsrettelser.

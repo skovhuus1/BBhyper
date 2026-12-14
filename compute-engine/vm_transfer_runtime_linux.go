@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -152,7 +153,7 @@ func vmTransferRuntimeReady() bool {
 
 func previousTransferUnit(path string) bool {
 	expected, ok := previousTransferUnits[path]
-	if !ok || runtimeFile(path) != nil {
+	if (!ok && path != localDatastoreGenerator) || runtimeFile(path) != nil {
 		return false
 	}
 	info, err := os.Lstat(path)
@@ -160,7 +161,17 @@ func previousTransferUnit(path string) bool {
 		return false
 	}
 	current, err := os.ReadFile(path)
+	if path == localDatastoreGenerator {
+		// Older ISOs installed this exact script as data. Never make a
+		// locally modified generator executable or replace its contents.
+		return err == nil && legacyDatastoreGenerator(info.Mode(), current)
+	}
 	return err == nil && fmt.Sprintf("%x", sha256.Sum256(current)) == expected
+}
+
+func legacyDatastoreGenerator(mode os.FileMode, data []byte) bool {
+	original, err := hostos.VMTransfer.ReadFile("rootfs" + localDatastoreGenerator)
+	return err == nil && mode == 0644 && bytes.Equal(data, original)
 }
 
 func runtimeFile(path string) error {

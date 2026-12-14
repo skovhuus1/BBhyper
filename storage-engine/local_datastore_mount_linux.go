@@ -79,11 +79,11 @@ func registerLocalDatastore(ctx context.Context, jobID, name, uuid string, prepa
 		}
 		source, err := prepare()
 		if err != nil {
-			return LocalDatastoreFilesystem{}, err
+			return LocalDatastoreFilesystem{}, fmt.Errorf("prepare filesystem: %w", err)
 		}
 		current = localDatastoreDefinition{Name: name, Source: source, OperationID: jobID}
 		if err := saveLocalDatastore(current); err != nil {
-			return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
+			return LocalDatastoreFilesystem{}, fmt.Errorf("save definition: %w", errors.Join(ErrLocalDatastoreUnconfirmed, err))
 		}
 	} else if err != nil || current.Source.UUID != uuid ||
 		(current.OperationID != jobID && !(current.OperationID == "" && uuid == jobID)) {
@@ -101,8 +101,11 @@ func registerLocalDatastore(ctx context.Context, jobID, name, uuid string, prepa
 	if err := localDatastoreSystemctl(ctx, "daemon-reload"); err != nil {
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
-	if err := localDatastoreSystemctl(ctx, "start", localDatastoreUnit(name)); err != nil || !localDatastoreMounted(current) {
+	if err := localDatastoreSystemctl(ctx, "start", localDatastoreUnit(name)); err != nil {
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
+	}
+	if !localDatastoreMounted(current) {
+		return LocalDatastoreFilesystem{}, fmt.Errorf("check mount identity: %w", ErrLocalDatastoreUnconfirmed)
 	}
 	if err := VerifyLocalDatastoreSource(ctx, current.Name); err != nil {
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
@@ -274,7 +277,10 @@ func localDatastoreUnit(name string) string {
 func localDatastoreSystemctl(ctx context.Context, args ...string) error {
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", args...)
 	cmd.WaitDelay = time.Second
-	return cmd.Run()
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl %v: %w: %s", args, err, strings.TrimSpace(string(output)))
+	}
+	return nil
 }
 
 func readLocalDatastore(dir, name string) (localDatastoreDefinition, error) {

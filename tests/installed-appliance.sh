@@ -787,7 +787,13 @@ print(json.dumps(dict(id=sys.argv[3], name="CiStore", confirmation="CiStore",
 PY
     request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
         --data-binary "@$temp/storage-create" "$storage_url" > "$temp/storage-accepted"
-    wait_job "$storage_id" "$temp/storage-job"
+    if ! wait_job "$storage_id" "$temp/storage-job"; then
+        lsblk -f "$ci_disk" >&2 || true
+        journalctl --boot --no-pager -u bbh-agent.service --grep 'local datastore' -n 12 >&2 || true
+        journalctl --boot --no-pager -u bbh-local-datastore-check@CiStore.service \
+            -u "$(systemd-escape --path --suffix=mount /mnt/bbhyper-backup-volumes/CiStore)" -n 20 >&2 || true
+        exit 1
+    fi
     test "$(blkid -p -s TYPE -o value "$ci_disk")" = ext4
     test "$(blkid -p -s UUID -o value "$ci_disk")" = "$storage_id"
     test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN "$ci_disk")"

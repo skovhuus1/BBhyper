@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -100,6 +101,7 @@ func (l Linux) ChangeLocalDatastore(ctx context.Context, id string, change stora
 	case errors.Is(err, storage.ErrLocalDatastoreInUse):
 		return LocalDatastoreResult{}, VMError{"local_datastore_in_use"}
 	case err != nil || !result.Matches(id, change):
+		slog.Error("local datastore change unconfirmed", "job", id, "name", change.Name, "error", err)
 		return LocalDatastoreResult{}, VMError{"local_datastore_unconfirmed"}
 	}
 	record.Result = &result

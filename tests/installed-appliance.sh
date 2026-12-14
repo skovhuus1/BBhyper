@@ -640,6 +640,7 @@ test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$coo
 grep -q '"code":"quorum_provision_invalid"' "$temp/quorum-provision"
 if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
     test -s /etc/bbhyper/update-keys/bbh-development-ed25519.pem
+    test -s /etc/bbhyper/update-keys/bbh-development-dev162-ed25519.pem
     request -b "$cookiejar" "$origin/api/v1/updates" > "$temp/update-readiness"
     grep -q '"ready":true' "$temp/update-readiness"
     grep -q '"distributionReady":true' "$temp/update-readiness"

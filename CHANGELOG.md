@@ -5,6 +5,8 @@
 - **Opret lokalt lager** frigiver agentens eksklusive adgang, før `mkfs.ext4` selv tager eksklusiv adgang til disken. Agenten fastholder den valgte enhed og kontrollerer fortsat signaturer, diskidentitet og filsystemets UUID.
 - Hvis formateringen fejler, skriver værtsagenten fejlbeskeden fra `mkfs.ext4` i journalen sammen med enhed og job-id.
 - Gæstenetværk springer opslag af den valgfrie port `bbh-mgmt` over, når grænsefladen mangler. Det fjerner gentagne fejl i journalen på værter uden delt LAN.
+- Byg og test bruger Go 1.27.5 og `golang.org/x/net` 0.64.0 med sikkerhedsrettelser.
+- Udviklings-ISO'en indeholder både den hidtidige og den nye offentlige Ed25519-nøgle. På ældre installationer skal administratoren [tilføje den nye offentlige nøgle](INSTALLATION.md#ny-udviklingsnøgle-fra-dev162) før opdatering.
 
 ## 0.1.0-dev.161
 

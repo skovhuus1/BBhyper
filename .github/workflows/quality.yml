@@ -11,7 +11,7 @@ permissions:
 jobs:
   go-quality:
     runs-on: ubuntu-24.04
-    container: golang:1.27.4-bookworm
+    container: golang:1.27.5-bookworm
     timeout-minutes: 12
     services:
       redis:
@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Afprøv tab af en SAN-sti under læsning og skrivning
         run: |
@@ -143,7 +143,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Afprøv en lokal ZFS-pulje med spejlede testfiler
         run: |

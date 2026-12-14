@@ -254,9 +254,22 @@ sudo /sti/til/bbhyper-release install-bootstrap \
 
 Kommandoen genverificerer signaturen og pakkens SHA-256 før installation. Den afviser konflikt med en eksisterende applikationsfil og skriver versionsfilen efter de øvrige filer. Ved afbrydelse kan samme kommando fortsætte fra den private transaktion med det samme manifest. En gennemført installation genverificeres ved gentagelse. Fortsæt derefter med **Aktivér og registrér node** fra rapporten.
 
+## Ny udviklingsnøgle fra dev.162
+
+Nye udviklingsinstallationer fra dev.162 har begge offentlige nøgler. På en ældre installation skal en administrator tilføje [den nye offentlige nøgle](security/release-trust/bbh-development-dev162-ed25519.pem) på managementserver og berørte noder, før de kan verificere pakker signeret med den. Bevar den eksisterende nøgle til tidligere pakker.
+
+Kontrollér filens SHA-256 mod en værdi bekræftet af udgiveren via en betroet kanal. Kør fra mappen med den originale PEM-fil som root på hver vært i et planlagt servicevindue. Genstart kun de tjenester, der findes på værten.
+
+```bash
+printf '%s  %s\n' f3139f7f4758f8e2104447975448569814e356ca52bbf83d5ca96efa8c0d4721 bbh-development-dev162-ed25519.pem | sha256sum -c - &&
+  install -Dm0644 bbh-development-dev162-ed25519.pem /etc/bbhyper/update-keys/bbh-development-dev162-ed25519.pem
+```
+
+Genstart managementservicen og værtsagenten efter vellykket installation. Hvis kontrollen fejler, skal du stoppe og verificere filens oprindelse.
+
 ## Find og hent opdateringer fra webpanelet
 
-Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgle i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Management bruger som standard `skovhuus1/BBhyper`. Ved et andet repository installerer administratoren de relevante offentlige Ed25519-nøgler som `.pem`-filer i samme mappe. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
+Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgler i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Management bruger som standard `skovhuus1/BBhyper`. Ved et andet repository installerer administratoren de relevante offentlige Ed25519-nøgler som `.pem`-filer i samme mappe. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
 
 ```ini
 [Service]

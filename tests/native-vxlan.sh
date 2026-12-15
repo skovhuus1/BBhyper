@@ -2,6 +2,7 @@
 set -euo pipefail
 
 compute=$1
+operation=$(cat /proc/sys/kernel/random/uuid)
 test "$(id -u)" -eq 0
 test -c /dev/kvm
 scratch=$(mktemp -d)
@@ -68,7 +69,11 @@ for side in "$side_a" "$side_b"; do
     on_node "$side" ovs-vsctl --no-wait init
     on_node "$side" ovs-vsctl --no-wait set Open_vSwitch . other_config:n-handler-threads=1 other_config:n-revalidator-threads=1
     start_switch "$side"
-    on_node "$side" "$compute" network define --vlan 203 --name "Linked guests"
+    if (( $# == 3 )); then
+        on_node "$side" env BBHYPER_TEST_SHARED_GROUP="$operation" BBHYPER_TEST_PHASE=create "$2" -test.v -test.run '^TestNativeSharedGroup$'
+    else
+        on_node "$side" "$compute" network define --vlan 203 --name "Linked guests"
+    fi
     on_node "$side" "$compute" network define --vlan 204 --name "Isolated guests"
 done
 
@@ -229,3 +234,20 @@ for side in "$side_a" "$side_b"; do
 done
 echo BBHYPER_VXLAN_STATUS_OK
 echo BBHYPER_VXLAN_KVM_OK
+
+if (( $# == 3 )); then
+    ip link add bbhtrunk netns "$side_a" type veth peer name bbhtrunk netns "$side_b"
+    for phase in before after; do
+        for side in "$side_a" "$side_b"; do
+            if [[ $phase == after ]]; then
+                on_node "$side" ovs-appctl -t ovs-vswitchd exit
+                start_switch "$side"
+            fi
+            on_node "$side" env BBHYPER_TEST_SHARED_GROUP="$operation" "$2" -test.v -test.run '^TestNativeSharedGroup$'
+            on_node "$side" env BBHYPER_TEST_SHARED_GROUP="$operation" BBHYPER_TEST_PHASE="$phase" "$3" -test.v -test.run '^TestNativeSharedTrunk$'
+        done
+        launch_guest "$side_a" "probe-$phase" 203
+        expect_serial "$guest" BBHYPER_VLAN_ISOLATED
+    done
+    echo BBHYPER_SHARED_TRUNK_RESTART_OK
+fi

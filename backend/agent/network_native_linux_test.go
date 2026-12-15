@@ -618,3 +618,27 @@ func expectGuestNetworkMarker(t *testing.T, ctx context.Context, id, wanted stri
 	}
 	t.Fatalf("guest %s did not report %s: %v", id, wanted, lines.Err())
 }
+
+func TestNativeSharedGroup(t *testing.T) {
+	id := os.Getenv("BBHYPER_TEST_SHARED_GROUP")
+	if id == "" {
+		t.Skip("requires isolated switch namespace")
+	}
+	group := network.PortGroup{VLAN: 203, Name: "Linked guests"}
+	if os.Getenv("BBHYPER_TEST_PHASE") == "create" {
+		provider := Linux{AgentID: compute.NewID(), Version: "ci"}
+		plan, err := provider.PlanPortGroup(t.Context(), id, PortGroupChange{PortGroup: group, Shared: true})
+		if err != nil || !plan.Shared || plan.Switch != network.Switch {
+			t.Fatalf("shared preview: %+v %v", plan, err)
+		}
+		for range 2 {
+			if _, err := provider.ApplyPortGroup(t.Context(), id, plan); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	group.Generation = network.GroupRevision(id)
+	if current := readNativeGroup(t, 203); current != group {
+		t.Fatalf("unexpected shared network: %+v", current)
+	}
+}

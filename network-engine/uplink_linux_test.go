@@ -146,3 +146,27 @@ func TestNativeGuestUplink(t *testing.T) {
 	must(verifyUplink(ctx, device, nil))
 	t.Log("BBHYPER_GUEST_UPLINK_OVS_TRUNK_OK")
 }
+
+func TestNativeSharedTrunk(t *testing.T) {
+	id := os.Getenv("BBHYPER_TEST_SHARED_GROUP")
+	if id == "" {
+		t.Skip("requires isolated switch namespace")
+	}
+	iface, err := net.InterfaceByName("bbhtrunk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := uplinkDevice(*iface)
+	binding := UplinkBinding{Operation: id, Groups: []UplinkVLAN{{VLAN: 203, Generation: GroupRevision(id)}}}
+	if os.Getenv("BBHYPER_TEST_PHASE") == "before" {
+		if err := changeUplink(t.Context(), device, nil, &binding); err != nil {
+			t.Fatal(err)
+		}
+		if err := confirmUplink(t.Context(), device, &binding); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verifyUplink(t.Context(), device, &binding); err != nil {
+		t.Fatal(err)
+	}
+}

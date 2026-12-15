@@ -942,6 +942,7 @@ assert 1 < group["vlan"] <= 4094
 print(group["vlan"])
 PY
 )
+test -x /usr/bin/slirp4netns
 test -s /run/bbhyper-guest-internet/ready
 sharing_port=$(ovs-vsctl --timeout=3 --data=bare --no-headings --columns=name find Port external_ids:bbhyper-vm=guest-internet)
 test "$(ovs-vsctl --timeout=3 get Port "$sharing_port" tag)" = "$sharing_vlan"

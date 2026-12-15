@@ -58,6 +58,8 @@ jobs:
           export BBHYPER_TEST_NIC_MODELS=1
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-isolated.iso" 10.76.0.4
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-peer.iso" 10.76.0.3
+          bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-before.iso" 10.76.0.6 10.76.0.3 10.76.0.4
+          bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-after.iso" 10.76.0.7 10.76.0.3 10.76.0.4
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-source.iso" 10.76.0.2 10.76.0.3 10.76.0.4
           bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-secondary.iso" 10.77.0.3
           BBHYPER_TEST_SECONDARY_ADDRESS=10.77.0.2 BBHYPER_TEST_SECONDARY_PEER=10.77.0.3 \
@@ -82,7 +84,7 @@ jobs:
           sudo env BBHYPER_TEST_GUEST_NETWORK=1 BBHYPER_TEST_GUEST_POLICY=1 BBHYPER_TEST_NIC_MODELS=1 BBHYPER_TEST_MULTIPLE_NICS=1 BBHYPER_TEST_HOTPLUG=1 "$RUNNER_TEMP/bbhyper-network-agent.test" \
             -test.v -test.run '^TestNativeGuestNetwork$' -test.timeout 8m
       - name: Kontrollér VXLAN mellem to isolerede KVM-miljøer
-        run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute
+        run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute "$RUNNER_TEMP/bbhyper-network-agent.test" "$RUNNER_TEMP/bbhyper-network-policy.test"
       - name: Vis switchdiagnostik
         if: failure()
         run: |

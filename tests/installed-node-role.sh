@@ -45,6 +45,9 @@ zfs_host_id=$(hostid)
 [[ $zfs_host_id =~ ^[0-9a-f]{8}$ && $zfs_host_id != 00000000 ]]
 test "$(systemctl show --property=UnitFileState --value zfs-import-scan.service)" = disabled
 if [[ $role == compute ]]; then
+    test -x /usr/bin/slirp4netns
+    systemctl is-enabled --quiet bbh-guest-internet.service
+    systemctl is-active --quiet bbh-guest-internet.service
     test -c /dev/zfs
     test ! -e /var/lib/dkms/mok.key
     pool=bbhcisystemzfs

@@ -165,3 +165,86 @@ func TestNativeCloudInitImport(t *testing.T) {
 		t.Logf("cloud-init boot %d confirmed", i+1)
 	}
 }
+
+// Boot an unmodified cloud image with the production NoCloud seed. User-mode
+// networking gives this disposable guest package access without a host bridge.
+func TestCloudDockerBoot(t *testing.T) {
+	source := os.Getenv("BBHYPER_TEST_DOCKER_QCOW2")
+	if source == "" {
+		t.Skip("requires signed Ubuntu cloud image and KVM")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Minute)
+	defer cancel()
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := Definition{ID: NewID(), GuestAgentEnabled: true, NetworkVLAN: 1,
+		CloudInit: CloudInit{Docker: true, Hostname: "dockertest", Username: "testuser", SSHKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}}
+	dir := t.TempDir()
+	disk, socket := filepath.Join(dir, "disk.qcow2"), filepath.Join(dir, "guest-agent.sock")
+	if out, err := exec.CommandContext(ctx, "qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", source, disk, "10G").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	args, cleanup, err := vm.attachCloudSeed(ctx, dir, []string{
+		"-machine", "q35,accel=kvm", "-cpu", "host", "-m", "2048", "-smp", "2", "-display", "none", "-no-reboot",
+		"-serial", "file:" + filepath.Join(dir, "boot.log"), "-drive", "file=" + disk + ",format=qcow2,if=virtio",
+		"-nic", "user,model=virtio-net-pci", "-device", "virtio-serial-pci", "-chardev", "socket,id=ga,path=" + socket + ",server=on,wait=off",
+		"-device", "virtserialport,chardev=ga,name=org.qemu.guest_agent.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	proc := exec.CommandContext(ctx, "qemu-system-x86_64", args...)
+	proc.Stderr = os.Stderr
+	if err := proc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = proc.Wait() }()
+	list := DockerRequest{Action: "list"}
+	for {
+		res, err := dockerViaAgent(ctx, socket, list)
+		if err == nil && !res.Failed {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			log, _ := os.ReadFile(filepath.Join(dir, "boot.log"))
+			if len(log) > 3200 {
+				log = log[len(log)-3200:]
+			}
+			t.Fatalf("Docker installation failed: %v %s", err, log)
+		case <-time.After(4 * time.Second):
+		}
+	}
+	// Make a local image from the guest's own executable and libraries. This
+	// avoids depending on registry rate limits or an unverified external image.
+	err = withManagedGuestAgent(ctx, socket, func(a *guestAgent) error {
+		return verifyRestoreApplication(ctx, a, "/bin/sh", []string{"-ec",
+			"tar -chC / usr/bin/sleep lib/x86_64-linux-gnu/libc.so.6 lib64/ld-linux-x86-64.so.2 | docker import --change 'CMD [\"/usr/bin/sleep\",\"3600\"]' - bbh-cloud:local"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(r DockerRequest) DockerResult {
+		res, err := dockerViaAgent(ctx, socket, r)
+		if err != nil || res.Failed {
+			t.Fatalf("%s: %v %s", r.Action, err, res.Output)
+		}
+		return res
+	}
+	run(DockerRequest{Action: "create", Image: "bbh-cloud:local", Name: "cloud-test", Port: 8080, Target: 80, Volume: "cloud-data", Mount: "/data", Environment: "TZ=Europe/Copenhagen"})
+	items := run(list).Containers
+	if len(items) != 1 || items[0].State != "running" || items[0].Names != "cloud-test" {
+		t.Fatal(items)
+	}
+	run(DockerRequest{Action: "stop", ID: items[0].ID})
+	run(DockerRequest{Action: "remove", ID: items[0].ID})
+	if len(run(list).Containers) != 0 {
+		t.Fatal("container retained")
+	}
+}

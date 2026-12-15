@@ -1,3 +1,4 @@
+import "./docker.css";
 import { useEffect, useState } from "react";
 import { api, RequestError, type Resource, type Host } from "./api";
 import type { Translate } from "./i18n";
@@ -14,18 +15,18 @@ export function Docker({hosts,resources,t,csrf,setup,onSetup,onVMs}:Props) {
   const host = hosts.find(h=>h.id===machine?.hostId);
   const ready = machine && machine.status==="running" && !machine.paused && !machine.stale && machine.guestAgentEnabled && host?.status==="reachable";
   const [locked,lock] = useState(false);
-  return <div className="network-overview">
+  return <div className="network-overview docker-panel">
     <section className="surface detail">
       <header className="section-heading"><h2><span className="symbol symbol-container" aria-hidden="true" /> Docker Engine</h2>
         <div className="vm-heading-actions">
           <button type="button" className="secondary" disabled={locked} onClick={onVMs}>{t("Vis VM’er","View VMs")}</button>
-          {setup && <button type="button" disabled={locked} onClick={onSetup}>{t("Opret Docker-vært","Create Docker host")}</button>}
+          {setup && <button className="primary" type="button" disabled={locked} onClick={onSetup}>{t("Opret Docker-vært","Create Docker host")}</button>}
         </div>
       </header>
       {machines.length ? <label>{t("Docker-vært","Docker host")}
         <select disabled={locked} value={machine?.id ?? ""} onChange={e=>select(e.target.value)}>
           {!machine && <option value="">{t("Vælg vært","Select host")}</option>}
-          {machines.map(m=><option key={m.id} value={m.id}>{m.name} · {hosts.find(h=>h.id===m.hostId)?.name} · {m.status}</option>)}
+          {machines.map(m=><option key={m.id} value={m.id}>{m.name} · {hosts.find(h=>h.id===m.hostId)?.name} · {m.status==="running"?t("Kører","Running"):m.status==="stopped"?t("Stoppet","Stopped"):m.status}</option>)}
         </select>
       </label> : <>
         <h3>{t("Kør dine apps i en separat Linux-VM","Run your apps in a dedicated Linux VM")}</h3>
@@ -100,7 +101,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
     <section className="surface detail" aria-busy={busy}>
       <header className="section-heading"><h2>{vm.name}</h2><div className="vm-heading-actions">
         <button type="button" className="secondary" disabled={busy} onClick={()=>void run("list")}>{busy?t("Arbejder…","Working…"):t("Opdatér","Refresh")}</button>
-        <button type="button" disabled={busy||!items} aria-expanded={creating} onClick={()=>{pick("");create(!creating);confirm(undefined);showLogs(undefined);}}>{creating?t("Annullér","Cancel"):t("Tilføj container","Add container")}</button>
+        <button className={creating?"secondary":"primary"} type="button" disabled={busy||!items} aria-expanded={creating} onClick={()=>{pick("");create(!creating);confirm(undefined);showLogs(undefined);}}>{creating?t("Annullér","Cancel"):t("Tilføj container","Add container")}</button>
       </div></header>
       {message && <p role="alert" className="error" style={{overflowWrap:"anywhere"}}>{message}</p>}
       {creating && <>
@@ -148,7 +149,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
             </select></label>
           </div>
         </details>
-        <button type="submit">{t("Hent og start","Pull and start")}</button>
+        <button className="primary" type="submit">{t("Hent og start","Pull and start")}</button>
       </fieldset></form></>}
       {items?.length===0 && <p className="empty">{t("Ingen containere endnu. Vælg Tilføj container for at starte din første app.","No containers yet. Choose Add container to start your first app.")}</p>}
       {items && items.length>0 && <label>{t("Find container","Find container")}
@@ -161,19 +162,20 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         const active=i.State==="running"||i.State==="restarting";
         const stopped=["exited","created","dead"].includes(i.State);
         const button=(action:string,label:string)=><button type="button" className="secondary" disabled={busy} onClick={()=>void run(action,{id:i.ID},i.Names)}>{label}</button>;
-        return <tr key={i.ID}><td><strong>{i.Names}</strong><br/>{i.Image}</td><td>{i.Status}</td><td>{i.Ports||"—"}</td>
+        return <tr key={i.ID}><td><strong>{i.Names}</strong><small>{i.Image}</small></td>
+          <td><span className="status" data-state={i.State}><i aria-hidden="true"/>{i.State==="running"?t("Kører","Running"):i.State==="exited"?t("Stoppet","Stopped"):i.State}</span><small>{i.Status}</small></td><td>{i.Ports||"—"}</td>
           <td><div className="vm-heading-actions">
             {active && button("stop","Stop")}{active && button("restart",t("Genstart","Restart"))}
             {stopped && button("start","Start")}{button("logs","Log")}
             {stopped && <button type="button" className="secondary" disabled={busy} onClick={()=>confirm(i)}>{t("Fjern","Remove")}</button>}
           </div>{remove?.ID===i.ID && <div role="alert">
             <p>{t("Fjern","Remove")} <strong>{i.Names}</strong>? {t("Lokale ændringer går tabt. Volumener bevares.","Local changes will be lost. Volumes are retained.")}</p>
-            <button type="button" onClick={()=>confirm(undefined)}>{t("Annullér","Cancel")}</button>
+            <button className="secondary" type="button" onClick={()=>confirm(undefined)}>{t("Annullér","Cancel")}</button>
             {button("remove",t("Bekræft fjernelse","Confirm removal"))}
           </div>}</td></tr>;
       })}</tbody></table></div>}
-      {logs && <><h3>{logs.name} · Log</h3><button type="button" className="secondary" onClick={()=>showLogs(undefined)}>{t("Luk","Close")}</button>
-        <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:320,overflow:"auto"}}>{logs.text}</pre></>}
+      {logs && <><h3>{logs.name} · Log</h3><button type="button" className="secondary docker-close" onClick={()=>showLogs(undefined)}>{t("Luk","Close")}</button>
+        <pre className="docker-terminal">{logs.text}</pre></>}
     </section>
   </>;
 }

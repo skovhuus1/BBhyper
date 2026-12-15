@@ -172,6 +172,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { jobService.RunFilesystemSnapshotPlans(pollContext, logger) })
 	workers.Go(func() { jobService.RunLocalReplicationPlans(pollContext, logger) })
 	workers.Go(func() { jobService.RunPeerReplicationPlans(pollContext, logger) })
+	workers.Go(func() { jobService.RunReplicationAlerts(pollContext, logger) })
 	workers.Go(func() { jobService.RunRecoveryPlanExercises(pollContext, logger) })
 	workers.Go(func() { osCatalog.Run(pollContext, logger) })
 	defer func() {

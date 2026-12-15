@@ -116,6 +116,9 @@ func (c *Client) InventorySince(ctx context.Context, cursor cluster.HAEventCurso
 	if snapshot.HAFailovers != nil && !snapshot.HAFailovers.Valid(snapshot.AgentID, cursor) {
 		return Snapshot{}, ErrProtocol
 	}
+	if response.TLS != nil && len(response.TLS.PeerCertificates) > 0 {
+		snapshot.AgentCertificateExpiresUnix = response.TLS.PeerCertificates[0].NotAfter.Unix()
+	}
 	return snapshot, snapshot.Validate()
 }
 

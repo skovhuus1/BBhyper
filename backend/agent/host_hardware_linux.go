@@ -20,11 +20,66 @@ func readHostHardware(clock metricClock) *HostHardware {
 	}
 	hardware.CPUTemperature = readCPUTemperature()
 	hardware.readSensors("/sys/class")
+	hardware.readReliability("/sys")
 	if hardware.Model == "" && hardware.Serial == "" && hardware.UptimeSeconds == 0 &&
-		hardware.CPUTemperature == nil && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 {
+		hardware.CPUTemperature == nil && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 &&
+		len(hardware.RAID) == 0 && len(hardware.MemoryErrors) == 0 {
 		return nil
 	}
 	return &hardware
+}
+
+func (h *HostHardware) readReliability(root string) {
+	counter := func(path string) *int64 {
+		n, err := strconv.ParseInt(metricFile(path), 10, 64)
+		if err != nil || n < 0 || n > 1<<53-1 {
+			return nil
+		}
+		return &n
+	}
+	controllers, _ := filepath.Glob(filepath.Join(root, "devices/system/edac/mc/mc[0-9]*"))
+	for _, dir := range controllers {
+		if len(h.MemoryErrors) >= maxHardwareReadings {
+			break
+		}
+		name := filepath.Base(dir)
+		if _, err := strconv.ParseUint(strings.TrimPrefix(name, "mc"), 10, 16); err != nil {
+			continue
+		}
+		mc := MemoryErrors{Name: name, Corrected: counter(filepath.Join(dir, "ce_count")), Uncorrected: counter(filepath.Join(dir, "ue_count"))}
+		if mc.Corrected != nil || mc.Uncorrected != nil {
+			h.MemoryErrors = append(h.MemoryErrors, mc)
+		}
+	}
+	arrays, _ := filepath.Glob(filepath.Join(root, "block/md*/md"))
+	for _, dir := range arrays {
+		if len(h.RAID) >= maxHardwareReadings {
+			break
+		}
+		name, level := filepath.Base(filepath.Dir(dir)), metricFile(filepath.Join(dir, "level"))
+		missing := counter(filepath.Join(dir, "degraded"))
+		if !validLabel(name, 64) || !validLabel(level, 64) || missing == nil || *missing > 65535 {
+			continue
+		}
+		array := RAIDReading{Name: name, Level: level, Degraded: *missing, Members: map[string]bool{}}
+		states, _ := filepath.Glob(filepath.Join(dir, "dev-*", "state"))
+		for _, file := range states {
+			if len(array.Members) >= maxHardwareReadings {
+				break
+			}
+			member := strings.TrimPrefix(filepath.Base(filepath.Dir(file)), "dev-")
+			if !validLabel(member, 128) {
+				continue
+			}
+			// A missing or transitional state is not a healthy reading.
+			state := "," + metricFile(file) + ","
+			faulty := strings.Contains(state, ",faulty,")
+			if faulty || strings.Contains(state, ",in_sync,") || strings.Contains(state, ",spare,") {
+				array.Members[member] = faulty
+			}
+		}
+		h.RAID = append(h.RAID, array)
+	}
 }
 
 func (h *HostHardware) readSensors(root string) {

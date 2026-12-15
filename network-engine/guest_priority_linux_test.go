@@ -71,6 +71,9 @@ func TestNativeGuestPolicyPriority(t *testing.T) {
 	// mapping and constrain the higher class with the guest's OVS policer.
 	must("tc", "qdisc", "add", "dev", sink, "root", "handle", "1:", "tbf", "rate", "8mbit", "burst", "32kb", "latency", "40ms")
 	must("tc", "qdisc", "add", "dev", sink, "parent", "1:1", "handle", "10:", "prio")
+	for band := 1; band <= 3; band++ {
+		must("tc", "qdisc", "replace", "dev", sink, "parent", fmt.Sprintf("10:%d",band), "pfifo", "limit", "32")
+	}
 	for i := range ids {
 		ip("netns", "exec", fmt.Sprintf("bbh-prio-%d", i), "ping", "-c", "1", "-W", "2", "192.0.2.12")
 	}
@@ -133,10 +136,13 @@ sender="""
 import socket,time
 s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
 data=b'a'*1200
+s.setblocking(False)
 start=time.monotonic()
-for n in range(4100):
-    for _ in range(3):s.sendto(data,('192.0.2.12',19010))
-    time.sleep(max(0,start+(n+1)*.001-time.monotonic()))
+while time.monotonic()-start<4.1:
+    for _ in range(4):
+        try:s.sendto(data,('192.0.2.12',19010))
+        except BlockingIOError:break
+    time.sleep(.001)
 """
 def launch(i,code):
     return subprocess.Popen(['ip','netns','exec','bbh-prio-'+str(i),'python3','-c',code],stdout=subprocess.PIPE,text=True)

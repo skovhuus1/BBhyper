@@ -7,6 +7,39 @@ import (
 	"testing"
 )
 
+func TestLinuxReliabilitySensors(t *testing.T) {
+	root := t.TempDir()
+	for file, value := range map[string]string{
+		"devices/system/edac/mc/mc0/ce_count": "27", "devices/system/edac/mc/mc0/ue_count": "0",
+		"devices/system/edac/mc/mc1/ce_count": "-1", "devices/system/edac/mc/mc1/ue_count": "broken",
+		"block/md0/md/level": "raid1", "block/md0/md/degraded": "1",
+		"block/md0/md/dev-sda1/state": "faulty,blocked", "block/md0/md/dev-sdb1/state": "in_sync",
+		"block/md0/md/dev-sdc1/state": "replacement", "block/md1/md/degraded": "unknown",
+	} {
+		path := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(value+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var h HostHardware
+	h.readReliability(root)
+	if !h.valid() || len(h.MemoryErrors) != 1 || len(h.RAID) != 1 {
+		t.Fatalf("invalid sensor set: %+v", h)
+	}
+	m, a := h.MemoryErrors[0], h.RAID[0]
+	if m.Corrected == nil || *m.Corrected != 27 || m.Uncorrected == nil || *m.Uncorrected != 0 ||
+		a.Degraded != 1 || a.Level != "raid1" || len(a.Members) != 2 || !a.Members["sda1"] || a.Members["sdb1"] {
+		t.Fatal("lost health indicators")
+	}
+	h.RAID[0].Degraded = -1
+	if h.valid() {
+		t.Fatal("negative degradation accepted")
+	}
+}
+
 func TestLinuxHardwareSensors(t *testing.T) {
 	root := t.TempDir()
 	var h HostHardware

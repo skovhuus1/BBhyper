@@ -318,6 +318,9 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 			return fmt.Errorf("record confirmed HA failovers: %w", err)
 		}
 	}
+	if err := observeHardwareAlerts(ctx, tx, id, snapshot); err != nil {
+		return fmt.Errorf("record hardware alerts: %w", err)
+	}
 	if _, err := tx.Exec(ctx, "SELECT observe_inventory_alerts($1,$2)", id, observed); err != nil {
 		return fmt.Errorf("record inventory alerts: %w", err)
 	}

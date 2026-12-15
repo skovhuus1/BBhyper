@@ -39,8 +39,9 @@ type PeerReplicationPlan struct {
 const peerReplicationPlanSelect = `SELECT p.id::text,p.source_store_id::text,p.destination_host_id::text,p.destination_store_id::text,
 	p.revision::text,p.enabled,p.interval_minutes,p.rpo_minutes,p.allow_live,p.next_run_at,p.available_at,
 	COALESCE(j.id::text,''),COALESCE(j.status,''),COALESCE(j.error_code,''),p.last_outcome,p.vm_id::text,latest.id::text,latest.result,now(),
-	COALESCE(p.recovery_plan_id::text,''),p.recovery_rpo_seconds
-	FROM peer_replication_plans p
+	COALESCE(p.recovery_plan_id::text,''),p.recovery_rpo_seconds ` + peerReplicationPlanFrom
+
+const peerReplicationPlanFrom = `FROM peer_replication_plans p
 	LEFT JOIN jobs j ON j.id=p.last_job_id AND j.organization_id=p.organization_id
 	LEFT JOIN LATERAL (
 		SELECT previous.id,previous.result FROM jobs previous

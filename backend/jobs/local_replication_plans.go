@@ -41,8 +41,9 @@ type LocalReplicationPlan struct {
 const localReplicationPlanSelect = `SELECT p.id::text,COALESCE(p.destination_pool_guid,''),COALESCE(p.destination_store_id::text,''),
 	p.revision::text,p.enabled,p.interval_minutes,p.rpo_minutes,p.allow_live,
 	p.next_run_at,p.available_at,COALESCE(j.id::text,''),COALESCE(j.status,''),COALESCE(j.error_code,''),p.last_outcome,
-	latest.snapshot_at,now()
-	FROM local_replication_plans p
+	latest.snapshot_at,now() ` + localReplicationPlanFrom
+
+const localReplicationPlanFrom = `FROM local_replication_plans p
 	LEFT JOIN jobs j ON j.id=p.last_job_id AND j.organization_id=p.organization_id
 	LEFT JOIN host_resources r ON r.host_id=p.host_id AND r.kind='vm' AND r.external_id=p.vm_id::text
 	LEFT JOIN LATERAL (

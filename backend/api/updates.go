@@ -143,7 +143,8 @@ func (s *Server) changeBootJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.authorize(w, r, manageUpdates); !ok {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
 		return
 	}
 	var input struct {
@@ -170,6 +171,15 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("check signed update", "error", err.Error())
 		writeError(w, http.StatusBadGateway, "update_check_failed", "The release source or its signature could not be verified.")
 	default:
+		if s.notifications != nil {
+			version := ""
+			if release != nil {
+				version = release.Manifest.Version
+			}
+			if err := s.notifications.ObserveUpdate(ctx, user.OrganizationID, input.Channel, version); err != nil {
+				s.log.Warn("record signed update notification", "error", err)
+			}
+		}
 		writeJSON(w, http.StatusOK, struct {
 			Release *update.GitHubUpdate `json:"release"`
 		}{release})

@@ -1,6 +1,20 @@
 import type { Translate } from "./i18n";
 
 const alertKinds: Record<string, [string, string]> = {
+  "quorum.unavailable": ["Værten kan ikke bekræfte quorum", "Host cannot confirm quorum"],
+  "update.available": ["Ny signeret version tilgængelig", "New signed version available"],
+  "host.certificate-expiry": ["Værtsagentens certifikat udløber snart", "Host agent certificate expiring"],
+  "replication.local-delayed": ["Lokal replikering er forsinket", "Local replication delayed"],
+  "replication.peer-delayed": ["Replikering mellem værter er forsinket", "Peer replication delayed"],
+  "host.temperature": ["Høj CPU-temperatur", "High CPU temperature"],
+  "host.fan": ["Blæseralarm", "Fan alarm"],
+  "host.mains": ["Netstrøm afbrudt", "Mains power lost"],
+  "host.ecc-corrected": ["Rettede ECC-fejl registreret", "Corrected ECC errors recorded"],
+  "host.ecc-uncorrected": ["Urettede ECC-fejl registreret", "Uncorrected ECC errors recorded"],
+  "raid.degraded": ["RAID mangler diske", "RAID degraded"],
+  "disk.failed": ["Fejl på RAID-medlem", "RAID member failure"],
+  "disk.smart": ["SMART-advarsel", "SMART warning"],
+  "storage.pool-fault": ["Fejl i ZFS-pulje", "ZFS pool fault"],
   "host.unreachable": ["Vært utilgængelig", "Host unreachable"],
   "host.cpu-high": ["Høj CPU-belastning", "High CPU usage"],
   "host.memory-pressure": ["Vedvarende hukommelsespres", "Sustained memory pressure"],

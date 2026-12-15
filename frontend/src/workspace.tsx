@@ -1818,6 +1818,14 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
               {fan.name} · {fan.fault ? t("Sensorfejl", "Sensor fault") : fan.rpm != null ? locale.format(fan.rpm) + " RPM" : "—"}
               {fan.alarm && <strong> · {t("Alarm", "Alarm")}</strong>}
             </small>)}
+            {live && hardware?.memoryErrors?.map(mc => <small key={"ecc-" + mc.name}>
+              ECC {mc.name} · {t("Rettede", "Corrected")} {mc.corrected == null ? "—" : locale.format(mc.corrected)}
+              {" · "}{t("Urettede", "Uncorrected")} {mc.uncorrected == null ? "—" : locale.format(mc.uncorrected)}
+            </small>)}
+            {live && hardware?.raid?.map(array => <small key={"md-" + array.name}>
+              {array.name} · {array.level} · {t("Manglende diske", "Missing disks")} {array.degraded}
+              {Object.entries(array.memberFaults ?? {}).map(([name, fault]) => fault && <strong key={name}> · {t("Fejl", "Fault")} {name}</strong>)}
+            </small>)}
             {live && hardware?.mains?.map(supply => <small key={supply.name}>
               {supply.name} · {supply.online ? t("Netstrøm tilsluttet", "Mains online") : <strong>{t("Netstrøm afbrudt", "Mains offline")}</strong>}
             </small>)}

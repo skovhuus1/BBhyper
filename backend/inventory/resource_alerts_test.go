@@ -15,6 +15,7 @@ import (
 	"virtualization-platform/backend/notifications"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
+	storeengine "virtualization-platform/storage-engine"
 )
 
 func TestInventoryResourceAlerts(t *testing.T) {
@@ -141,4 +142,80 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		Resources: []agent.Resource{{Kind: "host", ExternalID: agentID, Name: "fixture", Node: "fixture", Status: "online"}}}
 	must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return saveResources(ctx, tx, host, base.Add(270*time.Second), absent) }))
 	active()
+	t.Run("quorum", func(t *testing.T) {
+		for _, state := range []string{"unavailable", "", "confirmed"} {
+			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, agent.Snapshot{QuorumState: state}) }))
+			if state == "confirmed" {
+				active()
+			} else {
+				active("quorum.unavailable")
+			}
+		}
+	})
+	t.Run("agent certificate", func(t *testing.T) {
+		for _, test := range []struct {
+			days     int
+			severity string
+		}{{40, ""}, {29, "warning"}, {5, "critical"}, {90, ""}} {
+			snapshot := agent.Snapshot{AgentCertificateExpiresUnix: time.Now().Add(time.Duration(test.days) * 24 * time.Hour).Unix()}
+			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, snapshot) }))
+			if test.severity == "" {
+				active()
+				continue
+			}
+			if got := active("host.certificate-expiry")["host.certificate-expiry"]; got.Severity != test.severity {
+				t.Fatalf("wrong certificate severity %v", got)
+			}
+		}
+	})
+	t.Run("hardware", func(t *testing.T) {
+		snap := agent.Snapshot{
+			Disks: &agent.DiskInventory{Devices: []agent.Disk{{ID: current, Device: "/dev/sda", SMART: new(false)}}},
+			Capabilities: agent.Capabilities{
+				HostHardware: &agent.HostHardware{
+					CPUTemperature: new(91.0), Fans: []agent.FanReading{{Name: "fan1", Alarm: true}},
+					Mains:        []agent.MainsReading{{Name: "AC0", Online: false}},
+					MemoryErrors: []agent.MemoryErrors{{Name: "mc0", Corrected: new(int64(3)), Uncorrected: new(int64(1))}},
+					RAID:         []agent.RAIDReading{{Name: "md0", Level: "raid1", Degraded: 1, Members: map[string]bool{"sda1": true}}},
+				},
+				ZFS: &storeengine.ZFSInventory{Pools: []storeengine.ZFSPool{{Name: "tank", GUID: "42", Health: "DEGRADED"}}},
+			},
+		}
+		observe := func(snapshot agent.Snapshot) {
+			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, snapshot) }))
+		}
+		kinds := []string{"disk.smart", "disk.failed", "raid.degraded", "host.temperature", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.fan", "storage.pool-fault"}
+		observe(snap)
+		open := active(kinds...)
+		observe(snap)
+		observe(agent.Snapshot{})
+		h := snap.Capabilities.HostHardware
+		h.CPUTemperature = new(87.0)
+		snap.Disks.Devices[0].SMART = nil
+		observe(snap)
+		again := active(kinds...)
+		for _, kind := range kinds {
+			if open[kind].ID != again[kind].ID || again[kind].Observations < 2 {
+				t.Fatalf("duplicate or lost %s", kind)
+			}
+		}
+		if again["host.temperature"].Observations != 2 || again["disk.smart"].Observations != 2 {
+			t.Fatal("uncertain observation changed alarm")
+		}
+		h.CPUTemperature = new(85.0)
+		h.Fans[0].Alarm = false
+		h.Fans[0].RPM = new(int64(900))
+		h.Mains[0].Online = true
+		h.MemoryErrors[0].Corrected = new(int64(0))
+		h.MemoryErrors[0].Uncorrected = new(int64(0))
+		h.RAID[0].Degraded = 0
+		h.RAID[0].Members["sda1"] = false
+		snap.Disks.Devices[0].SMART = new(true)
+		snap.Capabilities.ZFS.Pools[0].Health = "ONLINE"
+		observe(snap)
+		active()
+		if n := id("SELECT count(*)::text FROM alerts WHERE organization_id=$1", other); n != "0" {
+			t.Fatal("hardware incident crossed organization")
+		}
+	})
 }

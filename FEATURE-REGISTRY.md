@@ -231,8 +231,8 @@ Eksport af VM-diske og konfiguration i transportable formater.
 
 Netværksinstallation og konfigurerbar bootrækkefølge.
 
-- Implementering — In development
-- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Automatisk registrering med TPM 2.0 er implementeret. Validering på fysiske værter står åben. Skift fra PXE til disk med fortsat tilgængelig TFTP er tilføjet til QEMU-prøven.
+- Implementering — Implemented
+- Test — Netværksopstart og ændring af bootrækkefølgen er afprøvet i QEMU. Tidligere ISO-prøver dækker installation med BIOS og UEFI. Fysisk validering udestår.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware
 - Rolle — Infrastructure Operator
@@ -240,6 +240,7 @@ Netværksinstallation og konfigurerbar bootrækkefølge.
 - Verifikationsbevis — TestNativeVMBootOrder bekræftede i QEMU på buildbærbaren, at BIOS valgte systemdisk, ISO og et PXE-program fra en isoleret TFTP-server i tre særskilte starter. TestVMBootOrderArguments bekræftede automatisk rækkefølge og fravalg af de enheder, der manglede.
 - Verifikationsbevis — Chromium på buildbærbaren bekræftede, at den valgte rækkefølge sendes med VM-konfigurationens revision, og at ældre værtsagenter fortsat viser automatisk rækkefølge.
 - Verifikationsbevis — GitHub-kørsel 47465341377 brugte klargøringskommandoen og et isoleret QEMU-netværk til SeaBIOS og OVMF. Begge hentede det signerede dev.122-ISO, installerede på en tom disk og bekræftede korrekt BBHyper-version og aktiv webtjeneste ved diskopstart uden netkort.
+- Verifikationsbevis — Kørsel 49628721544 på 1d35c12 bekræftede BBHYPER_PXE_TO_SYSTEM_DISK_OK. Samme VM valgte først PXE og derefter sin disk, mens TFTP og ISO fortsat var tilgængelige. Tidligere kørsel 47465341377 installerede dev.122 fra PXE med både SeaBIOS og OVMF.
 
 **Acceptkriterier**
 
@@ -381,8 +382,8 @@ Direkte adgang til understøttede virtuelle PCI-funktioner.
 
 IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
-- Implementering — In development
-- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer. Ekstra prøve af tidsudløb under frysning og konsol uden net er tilføjet.
+- Implementering — Implemented
+- Test — Gæsteagentens IP-adresser, tilstand, kontrolleret nedlukning, filsystemfrysning, optøning og konsol uden gæstenet er afprøvet i QEMU. Planlagte backupjob med frysning er ikke omfattet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
@@ -397,6 +398,7 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 - Verifikationsbevis — En fremmed opgave kunne ikke optø et filsystem. TestGuestFilesystemRecoveryRejectsReplacementSocket bekræftede, at genoptagelse ikke overføres til en erstattet gæsteagentsocket.
 - Verifikationsbevis — På buildbærbaren stoppede systemd snapshotprøvens proces med SIGKILL. Den automatiske stopkommando optøede den samme QEMU-gæst, og efterfølgende skrivning på gæstens ext4-disk lykkedes.
 - Verifikationsbevis — En disponibel, installeret BBHyper-vært med den nye compute-binær oprettede snapshotet gennem den faste systemd-tjeneste. Gæsten skrev igen, efter at værtskommandoen bekræftede snapshotet.
+- Verifikationsbevis — Job 152843580436 på 1d35c12 bestod TestNativeGuestAgentChannel med og uden netkort. Gæsten leverede IPv4 og IPv6, skjulte adresser under pause, skrev til seriel konsol uden net og lukkede kontrolleret. TestNativeGuestFilesystemSnapshot verificerede skrivning efter udløb, annullering og afbrudt worker.
 
 **Acceptkriterier**
 
@@ -1760,13 +1762,14 @@ Logning af administrative handlinger.
 
 Afgrænsede rettigheder, udløb og tilbagekaldelse.
 
-- Implementering — In development
-- Test — Målingseksport er afprøvet. Fem læserettigheder er implementeret i administrationen og API’et. PostgreSQL- og HTTPS-prøver afventer.
+- Implementering — Implemented
+- Test — Fem separate læserettigheder til API, udløb, tilbagekaldelse og kontrol af den aktuelle rolle er verificeret på PostgreSQL og i Compose via HTTPS. Administrationen er bygget med TypeScript. Interaktiv browserprøve af det nye menupunkt udestår.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tokenmotor med håndhævet scope, tidskilde og tilbagekaldelse
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/87)
 - Verifikationsbevis — En lokal Chrome-prøve verificerede en enkelt visning af hemmeligheden, afvisning af skrivning, udløb og tilbagekaldelse uden at lukke websessionen.
+- Verifikationsbevis — Kørsel 49628721686 på 1d35c12 verificerede en token til inventar, afvisning af opgaver, oprettelse og blandet sessionslogin, genkaldelse to gange samt fortsat adgang for den oprindelige session. TestScopedAPITokens i 49628721546 kontrollerede udløb, deaktivering, ændret rolle, to organisationer, audit og et andet aktivt token.
 
 **Acceptkriterier**
 
@@ -1884,7 +1887,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 Alarmer via e-mail, webhooks og webinterface.
 
 - Implementering — In development
-- Test — Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer. Visning af fejlkoden fra det aktuelle job er tilføjet for brugere med opgaveadgang. Fremsendelse af fejlkoden til eksterne kanaler er ikke omfattet.
+- Test — SMTP, webhooks, webpanel og jobalarmer er afprøvet. Nye alarmer for hardware, quorum, certifikater, replikering og signerede versioner afventer samlet test.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
 - Rolle — Infrastructure Operator
@@ -1994,7 +1997,7 @@ Diagnostikpakker med fjernelse af følsomme oplysninger.
 RAID, diske, temperatur, strømforsyninger og sensorer.
 
 - Implementering — In development
-- Test — Værtsoversigten viser systemmodel, serienummer, oppetid, CPU-temperatur, blæsermålinger og netstrøm ved understøttelse i Linux. Fysisk validering, RAID-controllere og individuel status for redundante strømforsyninger afventer.
+- Test — Linux-telemetri omfatter CPU, blæsere, netstrøm, EDAC-hukommelsesfejl og Linux MD-medlemmer. Fysiske tests og ekstern RAID-controller afventer.
 - Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
 - Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
 - Rolle — Infrastructure Operator

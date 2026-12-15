@@ -290,6 +290,26 @@ func TestNotificationLifecycle(t *testing.T) {
 		t.Fatalf("acknowledgment withdrew a completed HA delivery: %+v", ha)
 	}
 	assertEmpty(restarted)
+	t.Run("signed releases", func(t *testing.T) {
+		foreign := id("INSERT INTO organizations (name) VALUES ('release alerts') RETURNING id::text")
+		for range 2 {
+			must(service.ObserveUpdate(ctx, foreign, "stable", "1.2.3"))
+		}
+		first := list(foreign, false)
+		if len(first) != 1 || first[0].Kind != "update.available" || first[0].Observations != 2 || first[0].HostID != "" {
+			t.Fatalf("unexpected update incidents: %+v", first)
+		}
+		must(service.ObserveUpdate(ctx, foreign, "beta", "1.3.0-beta.1"))
+		must(service.ObserveUpdate(ctx, foreign, "stable", "1.2.4"))
+		if rows := list(foreign, false); len(rows) != 2 {
+			t.Fatalf("channel isolation: %+v", rows)
+		}
+		must(service.ObserveUpdate(ctx, foreign, "stable", ""))
+		if rows := list(foreign, false); len(rows) != 1 || rows[0].Source != "beta · 1.3.0-beta.1" {
+			t.Fatalf("channel resolution: %+v", rows)
+		}
+		must(service.ObserveUpdate(ctx, foreign, "beta", ""))
+	})
 }
 
 func TestSMTPRequiresTLS(t *testing.T) {

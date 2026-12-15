@@ -293,10 +293,30 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 				events <- page
 			}()
 		}
+		var quorum chan string
+		if operations.QuorumObservation != nil && verifiedControllerTLS(r) {
+			quorum = make(chan string, 1)
+			go func() {
+				probe, stop := context.WithTimeout(ctx, 6*time.Second)
+				defer stop()
+				observation := operations.QuorumObservation(probe, agentID)
+				if observation.Valid() && probe.Err() == nil {
+					quorum <- observation.State
+				} else {
+					quorum <- ""
+				}
+			}()
+		}
 		result, err := inventory(ctx)
 		if err != nil || result.Validate() != nil {
 			http.Error(w, "Host inventory unavailable", http.StatusServiceUnavailable)
 			return
+		}
+		if quorum != nil {
+			select {
+			case result.QuorumState = <-quorum:
+			case <-ctx.Done():
+			}
 		}
 		if events != nil {
 			select {

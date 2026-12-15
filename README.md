@@ -432,3 +432,11 @@ På en vært fra den nye ISO viser den lokale grafiske fuldskærmskonsol webpane
 ### Prioritet for udgående VM-trafik
 
 Vælg en stoppet VM og åbn netkortets trafikpolitik. Høj og lav prioritet markerer udgående trafik på værtens TAP med henholdsvis Linux-prioritet 6 og 2. Standard fjerner markeringen ved næste start. Hastighedsgrænsen i kB/s gælder uafhængigt af prioriteten. Funktionen kræver en opdateret agent og en udgangskø, der bruger prioriteten, eksempelvis Linux [PRIO](https://man7.org/linux/man-pages/man8/tc-prio.8.html). BBHyper ændrer ikke kødisciplinen på eksisterende fysiske uplinks. Prioritet reserverer ingen båndbredde og overføres ikke til næste fysiske switch.
+
+### Driftsalarmer
+
+Værtsoversigten viser tællere fra [Linux EDAC](https://docs.kernel.org/admin-guide/RAS/main.html) og manglende eller fejlramte medlemmer af [Linux MD](https://docs.kernel.org/admin-guide/md.html). ECC-visningen er kumulativ siden seneste nulstilling. En positiv tæller holder alarmen åben, indtil tælleren igen er nul. En manglende aflæsning lukker ingen alarm. CPU-temperatur åbner en advarsel ved 90 °C og lukker den ved 85 °C eller lavere. Det er BBHypers visningsgrænser. Andre kilder er SMART-fejl, fejl i ZFS-puljer, blæserfejl og afbrudt netstrøm.
+
+Når agenten afgiver en gyldig quorumobservation uden bekræftet quorum, viser systemet en kritisk alarm for den pågældende vært. Agentens TLS-certifikat giver en advarsel 30 dage før udløb og en kritisk alarm fra syv dage før udløb. En vellykket kontrol i opdateringscenteret opdaterer alarmen for den valgte kanal. En fejlet kontrol bevarer den tidligere alarm.
+
+Replikering kontrolleres hvert minut. Tiden måles fra seneste bekræftede optagelse for samme mål. Før første punkt får planen ét RPO-interval fra aktivering. Pause og sletning lukker den aktive alarm. Manglende målinger og tidsstempler i fremtiden tæller ikke som en vellykket overførsel.

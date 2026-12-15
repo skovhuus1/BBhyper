@@ -190,6 +190,8 @@ export interface Host {
       model?: string; serial?: string; uptimeSeconds?: number; cpuTemperature?: number;
       fans?: { name: string; rpm?: number; alarm?: boolean; fault?: boolean }[];
       mains?: { name: string; online: boolean }[];
+      memoryErrors?: { name: string; corrected?: number; uncorrected?: number }[];
+      raid?: { name: string; level: string; degraded: number; memberFaults?: Record<string, boolean> }[];
     };
     multipath?: MultipathInventory;
     kvmDevice: boolean;

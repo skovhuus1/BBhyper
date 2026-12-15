@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.164
 
+- Alarmer omfatter også SMART, ECC, software-RAID, ZFS, blæsere, netstrøm, CPU-temperatur, quorum og agentens TLS-certifikat.
+- Forsinkede replikeringsplaner opretter alarmer efter deres RPO. Opdateringskontrol viser nye signerede versioner pr. kanal.
+
 - Virtuelle netkort kan vælge høj, normal eller lav prioritet for udgående trafik på værter med prioriterede udgangskøer.
 - Ved virtualisering i en VM kontrollerer værten CPU-flag på alle synlige processorer.
 - KVM- og QEMU-prøver dækker skift fra PXE til disk, seriel konsol uden netværk og optøning efter tidsudløb.

@@ -38,7 +38,22 @@ type MainsReading struct {
 
 const maxHardwareReadings = 64
 
+type MemoryErrors struct {
+	Name        string `json:"name"`
+	Corrected   *int64 `json:"corrected,omitempty"`
+	Uncorrected *int64 `json:"uncorrected,omitempty"`
+}
+
+type RAIDReading struct {
+	Name     string          `json:"name"`
+	Level    string          `json:"level"`
+	Degraded int64           `json:"degraded"`
+	Members  map[string]bool `json:"memberFaults,omitempty"`
+}
+
 type HostHardware struct {
+	MemoryErrors   []MemoryErrors `json:"memoryErrors,omitempty"`
+	RAID           []RAIDReading  `json:"raid,omitempty"`
 	Fans           []FanReading   `json:"fans,omitempty"`
 	Mains          []MainsReading `json:"mains,omitempty"`
 	Model          string         `json:"model,omitempty"`
@@ -48,6 +63,27 @@ type HostHardware struct {
 }
 
 func (h HostHardware) valid() bool {
+	if len(h.MemoryErrors) > maxHardwareReadings || len(h.RAID) > maxHardwareReadings {
+		return false
+	}
+	for _, mc := range h.MemoryErrors {
+		if !validLabel(mc.Name, 64) || (mc.Corrected == nil && mc.Uncorrected == nil) ||
+			(mc.Corrected != nil && (*mc.Corrected < 0 || *mc.Corrected > 1<<53-1)) ||
+			(mc.Uncorrected != nil && (*mc.Uncorrected < 0 || *mc.Uncorrected > 1<<53-1)) {
+			return false
+		}
+	}
+	for _, array := range h.RAID {
+		if !validLabel(array.Name, 64) || !validLabel(array.Level, 64) || array.Degraded < 0 || array.Degraded > 65535 ||
+			len(array.Members) > maxHardwareReadings {
+			return false
+		}
+		for name := range array.Members {
+			if !validLabel(name, 128) {
+				return false
+			}
+		}
+	}
 	if len(h.Fans) > maxHardwareReadings || len(h.Mains) > maxHardwareReadings {
 		return false
 	}
@@ -309,20 +345,23 @@ func validDataDiskResources(resource Resource) bool {
 }
 
 type Snapshot struct {
-	Protocol                   int                         `json:"protocol"`
-	AgentID                    string                      `json:"agentId"`
-	SystemUUID                 string                      `json:"systemUuid,omitempty"`
-	Hostname                   string                      `json:"hostname"`
-	Version                    string                      `json:"version"`
-	Kernel                     string                      `json:"kernel"`
-	Capabilities               Capabilities                `json:"capabilities"`
-	Resources                  []Resource                  `json:"resources"`
-	Disks                      *DiskInventory              `json:"disks,omitempty"`
-	StorageInventoryIncomplete bool                        `json:"storageInventoryIncomplete,omitempty"`
-	UpdateInstall              *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
-	UpdateBoot                 *update.BootNodeObservation `json:"updateBoot,omitempty"`
-	HostRestart                *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
-	HAFailovers                *cluster.HAEventPage        `json:"haFailovers,omitempty"`
+	QuorumState string `json:"quorumState,omitempty"`
+	// Set by the authenticated client, never by the remote inventory payload.
+	AgentCertificateExpiresUnix int64                       `json:"-"`
+	Protocol                    int                         `json:"protocol"`
+	AgentID                     string                      `json:"agentId"`
+	SystemUUID                  string                      `json:"systemUuid,omitempty"`
+	Hostname                    string                      `json:"hostname"`
+	Version                     string                      `json:"version"`
+	Kernel                      string                      `json:"kernel"`
+	Capabilities                Capabilities                `json:"capabilities"`
+	Resources                   []Resource                  `json:"resources"`
+	Disks                       *DiskInventory              `json:"disks,omitempty"`
+	StorageInventoryIncomplete  bool                        `json:"storageInventoryIncomplete,omitempty"`
+	UpdateInstall               *update.NodeInstallReceipt  `json:"updateInstall,omitempty"`
+	UpdateBoot                  *update.BootNodeObservation `json:"updateBoot,omitempty"`
+	HostRestart                 *update.HostRestartReceipt  `json:"hostRestart,omitempty"`
+	HAFailovers                 *cluster.HAEventPage        `json:"haFailovers,omitempty"`
 }
 
 var (
@@ -343,6 +382,11 @@ func ValidToken(value string) bool {
 }
 
 func (s Snapshot) Validate() error {
+	switch s.QuorumState {
+	case "", cluster.QuorumUnconfigured, cluster.QuorumConfigurationError, cluster.QuorumUnavailable, cluster.QuorumAuthorizationDisabled, cluster.QuorumConfirmed:
+	default:
+		return ErrProtocol
+	}
 	if s.Protocol != ProtocolVersion || !ValidID(s.AgentID) || !validLabel(s.Hostname, 253) ||
 		!validLabel(s.Version, 64) || !validLabel(s.Kernel, 160) || s.Resources == nil || (s.SystemUUID != "" && !ValidID(s.SystemUUID)) {
 		return ErrProtocol

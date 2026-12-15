@@ -83,7 +83,9 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 			return VMResult{ID: id, State: "running"}, nil
 		}, func(_ context.Context, id string, _ UbuntuVerification) (UbuntuResult, error) {
 			return UbuntuResult{Phase: compute.UbuntuBooting, VMResult: VMResult{ID: id, State: "starting"}}, nil
-		}, nil, nil, nil, NativeOperations{HAFailovers: func(_ context.Context, node string, cursor cluster.HAEventCursor) (*cluster.HAEventPage, error) {
+		}, nil, nil, nil, NativeOperations{QuorumObservation: func(context.Context, string) cluster.QuorumObservation {
+			return cluster.QuorumObservation{State: cluster.QuorumUnavailable, ClusterID: id, ObservedAt: time.Now()}
+		}, HAFailovers: func(_ context.Context, node string, cursor cluster.HAEventCursor) (*cluster.HAEventPage, error) {
 			if cursor != after || node != id {
 				return nil, errors.New("fixture event cursor not available")
 			}
@@ -124,6 +126,9 @@ func TestInventoryRequiresVerifiedHostAndToken(t *testing.T) {
 	observed, err := client.Inventory(t.Context())
 	if err != nil || observed.AgentID != id || !reflect.DeepEqual(observed.Resources, inventory.Resources) {
 		t.Fatalf("unexpected inventory %v, %v", observed, err)
+	}
+	if observed.QuorumState != cluster.QuorumUnavailable || observed.AgentCertificateExpiresUnix != server.Certificate().NotAfter.Unix() {
+		t.Fatal("inventory did not capture quorum and verified TLS certificate state")
 	}
 	if observed.HAFailovers != nil {
 		t.Fatal("an unavailable HA journal should not interrupt inventory or advance its cursor")

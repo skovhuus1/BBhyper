@@ -664,6 +664,9 @@ func manageNetworks(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "mirror" {
 		return managePortMirror(ctx, args[1:])
 	}
+	if len(args) > 0 && args[0] == "firewall" {
+		return manageFirewall(ctx, args[1:])
+	}
 	if len(args) > 0 && args[0] == "evpn" {
 		return manageEVPN(ctx, args[1:])
 	}
@@ -681,7 +684,7 @@ func manageNetworks(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(groups)
 	}
 	if len(args) == 0 || args[0] != "define" {
-		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME | mirror preview|apply|stop | vxlan preview|apply|status | evpn config|up|down | shared-lan preview|apply|status|confirm|rollback | internet install|prepare|run|stop")
+		return errors.New("usage: bbhyper-compute network list | define --vlan N --name NAME | mirror preview|apply|stop | vxlan preview|apply|status | evpn config|up|down | firewall preview|check|apply|remove | shared-lan preview|apply|status|confirm|rollback | internet install|prepare|run|stop")
 	}
 	flags := flag.NewFlagSet("network define", flag.ContinueOnError)
 	vlan := flags.Uint("vlan", 0, "Access VLAN for the port group")

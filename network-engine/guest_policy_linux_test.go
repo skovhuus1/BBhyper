@@ -156,4 +156,43 @@ func TestNativeGuestPolicyTraffic(t *testing.T) {
 	probe(false, "192.0.2.2", "192.0.2.10", true)
 	probe(true, "192.0.2.11", "192.0.2.1", true)
 	t.Log("verified allowed and blocked IPv4/IPv6 sources, inbound rule order and policy removal over Open vSwitch")
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		if err := RemoveFirewall(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	deny := GuestRule{Direction: "out", Action: "drop", Protocol: "udp", Port: uint16(port)}
+	allow := deny
+	allow.Action = "allow"
+	f := Firewall{Version: 1, Ports: []FirewallPort{{Kind: "vm", Device: tap, Rules: GuestRules{deny}}}}
+	apply := func() {
+		t.Helper()
+		if err := f.Apply(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Apply(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply()
+	datagram(false)
+	f.Host = GuestRules{allow}
+	apply()
+	datagram(true)
+	f.Cluster = GuestRules{deny}
+	apply()
+	datagram(false)
+	bad := f
+	bad.Cluster = GuestRules{}
+	bad.Ports = append(bad.Ports, FirewallPort{Kind: "container", Device: "vethNotPresent"})
+	if err := bad.Apply(ctx, false); err == nil {
+		t.Fatal("missing port accepted")
+	}
+	datagram(false)
+	if err := RemoveFirewall(ctx); err != nil {
+		t.Fatal(err)
+	}
+	datagram(true)
 }

@@ -8,6 +8,7 @@ on:
       - 'tests/build-network-guest.sh'
       - 'tests/native-vxlan.sh'
       - 'tests/native-evpn.sh'
+      - 'tests/native-container-firewall.sh'
       - 'backend/agent/**'
       - 'backend/cmd/bbhyper-compute/**'
       - 'compute-engine/**'
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - 'tests/native-evpn.sh'
+      - 'tests/native-container-firewall.sh'
       - '.github/workflows/guest-network.yml'
       - 'network-engine/**'
       - 'backend/agent/network_native_linux_test.go'
@@ -94,6 +96,8 @@ jobs:
           BBHYPER_TEST_HOTPLUG=1 BBHYPER_TEST_SECONDARY_ADDRESS=10.77.0.8 BBHYPER_TEST_SECONDARY_PEER=10.77.0.3 \
             bash tests/build-network-guest.sh "$RUNNER_TEMP/probe-hotplug.iso" 10.76.0.8 10.76.0.3
           sudo install -m 0644 "$RUNNER_TEMP"/probe-*.iso /var/lib/bbhyper/content/iso/
+      - name: Kontrollér firewall på en selvstændig Docker-container og en isoleret værtsport
+        run: sudo bash tests/native-container-firewall.sh /usr/lib/bbhyper/bbhyper-compute
       - name: Afprøv tilladte IP-adresser og trafikregler på Open vSwitch
         run: |
           sudo env BBHYPER_TEST_GUEST_POLICY=1 "$RUNNER_TEMP/bbhyper-network-policy.test" \

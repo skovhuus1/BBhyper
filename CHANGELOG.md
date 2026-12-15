@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Firewall på aktive porte kan kontrolleres og anvendes i én nftables-transaktion med fælles klyngeregler, værtsregler og lokale regler for VM-, veth- og værtsporte.
+
 - Kabinetpladser kan forbindes med SMART-inventaret via et entydigt SCSI-serienummer. Kabinetfejl vises særskilt fra SMART-status.
 
 - Værtsoversigten viser effekt og individuelle alarmer fra hwmon samt model og serienummer fra Linux-strømforsyninger. Manglende målinger lukker ikke en igangværende alarm.

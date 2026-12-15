@@ -546,6 +546,7 @@ function describeError(code: string, t: Translate, fallback?: string) {
     case "vm_modern_cpu_unavailable": return t("Værten kan ikke give VM’en SSE4.2 og POPCNT.", "This host cannot expose SSE4.2 and POPCNT to the VM.");
     case "vm_guest_agent_unsupported": return t("Værten understøtter endnu ikke gæsteagenten.", "The host does not yet support the guest agent.");
     case "invalid_vm_import": return t("Kontrollér diskens filnavn og de valgte VM-indstillinger.", "Check the disk filename and VM settings.");
+    case "docker_setup": return t("Vælg en frisk cloud-disk og et net med internetadgang til Docker.","Select a fresh cloud disk and network with internet access for Docker.");
     case "vm_import_unavailable": return t("VM-import er utilgængelig på den valgte vært.", "VM import is unavailable on the selected host.");
     case "vm_import_datastore_unavailable": return t("Det valgte lager er utilgængeligt til import på værten.", "The selected datastore is unavailable for import on the host.");
     case "vm_import_source": return t("Værten kunne ikke åbne diskfilen i importmappen.", "The host could not open the disk in the import directory.");

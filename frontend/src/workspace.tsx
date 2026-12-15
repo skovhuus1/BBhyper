@@ -1,3 +1,4 @@
+import { Docker } from "./docker";
 import { Activity, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api, downloadHostSupportBundle, type Host, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
 import { scopedInventory, type Scope } from "./inventory-scope";
@@ -48,7 +49,7 @@ const AuditLog = lazy(() => import("./audit-log"));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "metrics" | "monitor" | "alerts" | "updates" | "accounts" | "tokens";
+type View = "docker" | "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "metrics" | "monitor" | "alerts" | "updates" | "accounts" | "tokens";
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
@@ -153,6 +154,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canDeleteVM = user.permissions.includes("vms.delete");
   const canDeleteDisk = user.permissions.includes("vms.delete.disk");
   const canManageContainers = user.permissions.includes("containers.manage");
+  const canDocker = canRead && canManageContainers && user.permissions.includes("hosts.console.root");
   const canUsePrivilegedContainers = user.permissions.includes("containers.privileged");
   const canManagePortGroups = user.permissions.includes("network.portgroups.manage");
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
@@ -522,7 +524,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     overview: kind === "vm" ? t("Virtuelle maskiner", "Virtual machines") :
       kind === "container" ? t("Containere", "Containers") : t("Oversigt", "Overview"),
     datacenters: t("Datacentre", "Datacenters"), hosts: t("Værter", "Hosts"), quorum: t("Klyngequorum", "Cluster quorum"),
-    network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
+    docker: "Docker", network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
     recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"), audit: t("Auditlog", "Audit log"),
     metrics: t("Målingseksport", "Metrics export"),
@@ -543,7 +545,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const supportLabel = t("Hent diagnostikpakke", "Download support bundle");
   const quickActions = [
     ...(canCreateVM ? [{icon:"add", label:t("Opret VM", "Create VM"), run:() => { setShowVM(!showVM); setShowContainer(false); }}] : []),
-    ...(canManageContainers ? [{icon:"container", label:t("Opret container", "Create container"), run:() => { setShowContainer(!showContainer); setShowVM(false); }}] : []),
+    ...(canDocker ? [{icon:"container",label:"Docker",run:()=>navigate("docker",scope)}] : []),
+    ...(canManageContainers ? [{icon:canDocker?"vm":"container", label:t("Opret LXC", "Create LXC"), run:() => { setShowContainer(!showContainer); setShowVM(false); }}] : []),
     ...(scopeConsole ? [{icon:"remote", label:t("Åbn værtskonsol", "Open host console"), run:() => openHostConsole?.(scopeConsole)}] : []),
     ...(scopeHost && supportCSRF && !supportDownload ? [{icon:"list", label:supportLabel, run:() => void downloadDiagnostics(scopeHost)}] : []),
     ...(canReadDisks ? [{icon:"storage", label:t("Fysiske diske", "Physical disks"), run:() => navigate("disks", scope)}] : []),
@@ -836,8 +839,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </button>}
           {(canRead || canReadDisks || canImport || canDeleteISO) && <WorkspaceGroup title={t("Infrastruktur", "Infrastructure")} icon="cluster"
             active={activeView === "overview" && kind === "container" ? "containers" :
-              ["storage", "disks", "media", "quorum"].includes(activeView) ? activeView : undefined}>
-            {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</button>}
+              ["docker","storage", "disks", "media", "quorum"].includes(activeView) ? activeView : undefined}>
+            {canDocker && <button className="nav-item" aria-current={activeView === "docker" ? "page" : undefined} onClick={() => navigate("docker",scope)}>{glyph("container")}Docker</button>}
+            {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("container"); }}>{glyph("container")}LXC</button>}
             {canRead && <button className="nav-item" aria-current={activeView === "storage" ? "page" : undefined} onClick={() => navigate("storage")}>{glyph("storage")}{t("Lager", "Storage")}</button>}
             {canReadDisks && <button className="nav-item" aria-current={activeView === "disks" ? "page" : undefined} onClick={() => navigate("disks")}>{glyph("storage")}{t("Fysiske diske", "Physical disks")}</button>}
             {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
@@ -886,8 +890,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             onClick={event => { event.preventDefault(); chooseScope(scope); }}>{glyph("overview")}{t("Oversigt", "Overview")}</a>
           <a href="#workspace" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined}
             onClick={event => { event.preventDefault(); navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</a>
+          {canDocker && <a href="#workspace" aria-current={activeView==="docker"?"page":undefined}
+            onClick={event=>{event.preventDefault();navigate("docker",scope);}}>{glyph("container")}Docker</a>}
           <a href="#workspace" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined}
-            onClick={event => { event.preventDefault(); navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</a>
+            onClick={event => { event.preventDefault(); navigate("overview", scope); setKind("container"); }}>{glyph("container")}LXC</a>
           {([{ id: "hosts", icon: "host" }, { id: "storage", icon: "storage" }, { id: "network", icon: "link" },
             { id: "quorum", icon: "cluster" }, ...(canReadMetrics ? [{ id: "monitor", icon: "pulse" } as const] : []),
             ...(canManageUpdates ? [{ id: "updates", icon: "update" } as const] : [])] as const)
@@ -926,7 +932,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                   t("Henter diagnostik…", "Downloading support bundle…") : supportLabel}</button>}
               {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
               {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
-                onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret container", "Create container")}</button>}
+                onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret LXC", "Create LXC")}</button>}
               {canCreateVM && <button type="button" className="primary" aria-expanded={Boolean(showVM)} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
                 <span aria-hidden="true">+</span> {t("Opret VM", "Create VM")}
               </button>}
@@ -1052,7 +1058,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
-          view === "network" && canRead ? <GuestNetworks key={networkSetup?.vmID} hosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
+          view === "docker" && canDocker ? showVM && canCreateVM ? <CreateVM dockerMode
+            hosts={hosts.filter(h=>h.status==="reachable" && h.capabilities.vmDocker && h.capabilities.vmCreate)}
+            isoSources={[]} csrf={csrf} t={t} onClose={()=>setShowVM(false)} onCreated={id=>{setShowVM(false);showJob(id);}} canImport={canImport} /> :
+            <Docker hosts={hosts} resources={scoped} csrf={csrf} t={t} setup={canCreateVM && hosts.some(h=>h.status==="reachable" && h.capabilities.vmDocker && h.capabilities.vmCreate)}
+              onSetup={()=>setShowVM(true)} onVMs={()=>{navigate("overview",scope);setKind("vm");}}/> :
+          view === "network" && canRead ? <GuestNetworks openVM={id=>openVM(id,"network")} key={networkSetup?.vmID} hosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
             language={language} canManage={canManagePortGroups} canManageGateway={canManage} onInventoryChanged={refreshInventory}
             canMirror={user.permissions.includes("network.mirrors.manage")}
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob}

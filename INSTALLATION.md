@@ -2220,3 +2220,15 @@ sudo /usr/lib/bbhyper/bbhyper-compute ubuntu-status <vm-uuid>
 ```
 
 Installationen bruger gæstens nye VirtIO-disk og et privat NoCloud-medie. Denne vej kører uden gæstenetværk og bevarer den lokale kildes ISO. `verified` betyder, at den installerede gæst bekræftede første opstart fra systemdisken. Den samme status ses under VM’ens detaljer i inventaret.
+
+## Docker i BBHyper
+
+Åbn **Docker** og vælg **Opret Docker-vært**. Du skal kunne læse inventaret, administrere containere og åbne værtskonsollen som root. Oprettelse kræver også ret til at oprette VM’er. Brug en opdateret vært med understøttelse af Docker-profilen. Eksisterende LXC-gæster forbliver i **LXC**.
+
+1. Importér et ubrugt Debian- eller Ubuntu-cloud-image i QCOW2- eller RAW-format med NoCloud. Sørg for plads til Docker-images og data på systemdisken. Angiv en offentlig SSH-nøgle og vælg en portgruppe med DNS og adgang til distributionsarkivet.
+2. Start VM’en. Cloud-init installerer distributionens `docker.io` og `qemu-guest-agent` og starter tjenesterne. BBHyper bruger gæsteagentens lokale kanal. Docker-motoren skal ikke lytte på en TCP-port.
+3. Vælg VM’en under **Docker** og tryk **Opdatér**. Ved installationsfejl kan du kontrollere `cloud-init status --long` og `systemctl status docker qemu-guest-agent` inde i VM’en.
+4. Vælg **Tilføj container**. Eksempelvis kan du angive `web`, `nginx:alpine`, VM-port 8080 og containerport 80. En angivet port offentliggøres på VM’ens netkort. BBHypers NAT opretter ingen portviderestilling til VM’en. Vælg et tilgængeligt LAN, hvis andre maskiner skal kunne nå tjenesten.
+5. Angiv eventuelt en navngivet volumen og en absolut mappe i containeren. **Fjern** kræver en stoppet container og en bekræftelse. Volumener bevares, mens containerens eget skrivbare lag slettes.
+
+Et stort image kan tage længere end panelets svartid. Opdatér status før du gentager en handling. Vælg betroede images. Alle administratorer med adgang til Docker-værten kan se dens containere og de seneste 100 loglinjer. Undgå hemmeligheder i loggen.

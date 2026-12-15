@@ -1,0 +1,130 @@
+import { useEffect, useState } from "react";
+import { api, type Resource, type Host } from "./api";
+import type { Translate } from "./i18n";
+import { PageSummary } from "./page-summary";
+
+type Item = { ID:string; Names:string; Image:string; Ports:string; State:string; Status:string };
+type Result = { containers?:Item[]; output?:string; failed?:boolean; truncated?:boolean };
+type Props = { hosts:Host[]; resources:Resource[]; t:Translate; csrf?:string; setup:boolean; onSetup:()=>void; onVMs:()=>void };
+
+export function Docker({hosts,resources,t,csrf,setup,onSetup,onVMs}:Props) {
+  const machines = resources.filter(r=>r.kind==="vm" && r.dockerHost);
+  const [selected,select] = useState("");
+  const machine = machines.find(m=>m.id===selected) ?? (!selected ? machines[0] : undefined);
+  const host = hosts.find(h=>h.id===machine?.hostId);
+  const ready = machine && machine.status==="running" && !machine.paused && !machine.stale && machine.guestAgentEnabled && host?.status==="reachable";
+  const [locked,lock] = useState(false);
+  return <div className="network-overview">
+    <section className="surface detail">
+      <header className="section-heading"><h2><span className="symbol symbol-container" aria-hidden="true" /> Docker Engine</h2>
+        <div className="vm-heading-actions">
+          <button type="button" className="secondary" disabled={locked} onClick={onVMs}>{t("Vis VM’er","View VMs")}</button>
+          {setup && <button type="button" disabled={locked} onClick={onSetup}>{t("Opret Docker-vært","Create Docker host")}</button>}
+        </div>
+      </header>
+      {machines.length ? <label>{t("Docker-vært","Docker host")}
+        <select disabled={locked} value={machine?.id ?? ""} onChange={e=>select(e.target.value)}>
+          {!machine && <option value="">{t("Vælg vært","Select host")}</option>}
+          {machines.map(m=><option key={m.id} value={m.id}>{m.name} · {hosts.find(h=>h.id===m.hostId)?.name} · {m.status}</option>)}
+        </select>
+      </label> : <>
+        <h3>{t("Kør dine apps i en separat Linux-VM","Run your apps in a dedicated Linux VM")}</h3>
+        <ol>
+          <li>{t("Importér et ubrugt Debian- eller Ubuntu-cloud-image med NoCloud (.qcow2 eller .raw).","Import a fresh Debian or Ubuntu NoCloud image (.qcow2 or .raw).")}</li>
+          <li>{t("Vælg et net med internetadgang, tilføj din offentlige SSH-nøgle og start VM’en.","Choose a network with internet access, add your public SSH key and start the VM.")}</li>
+          <li>{t("Ved første start installeres Docker og gæsteagenten. Opret derefter containere her.","Docker and the guest agent install on first boot. Then create containers here.")}</li>
+        </ol>
+        {!setup && <p>{t("Der kræves en online vært med Docker-understøttelse og adgang til at oprette VM’er.","An online Docker-capable host and permission to create VMs are required.")}</p>}
+      </>}
+      {machine && !ready && <p role="status">{t("Start VM’en, og kontrollér at gæsteagenten er aktiveret og værten er online.","Start the VM and check that the guest agent is enabled and the host is online.")}</p>}
+    </section>
+    {ready && <Engine key={machine.id} vm={machine} t={t} csrf={csrf} lock={lock} />}
+  </div>;
+}
+
+function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(value:boolean)=>void}) {
+  const [items,setItems] = useState<Item[]>();
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState("");
+  const [creating,create] = useState(false);
+  const [remove,confirm] = useState<Item>();
+  const [logs,showLogs] = useState<{name:string;text:string}>();
+  const path = "/hosts/"+encodeURIComponent(vm.hostId)+"/vms/"+encodeURIComponent(vm.externalId)+"/docker";
+  async function run(action:string,params:object={},name="",signal?:AbortSignal) {
+    setBusy(true); lock(true); setMessage(""); showLogs(undefined); confirm(undefined);
+    try {
+      const request = (data:object)=>api<Result>(path,"POST",data,csrf,{signal});
+      if(action!=="list") {
+        const result = await request({action,...params});
+        if(result.failed) setMessage(result.output || t("Docker afviste handlingen.","Docker rejected the operation."));
+        else if(action==="logs") {
+          showLogs({name,text:(result.output || t("Ingen loglinjer","No log entries"))+(result.truncated?" …":"")});
+          return;
+        } else create(false);
+      }
+      const result = await request({action:"list"});
+      if(result.failed) throw new Error();
+      setItems(result.containers ?? []);
+    } catch {
+      if(!signal?.aborted) {
+        setItems(undefined);
+        setMessage(t("Status er ukendt. Kontrollér Docker og QEMU-gæsteagenten i VM’en. Første opstart og download kan tage tid. Opdatér før du prøver igen.","Status unknown. Check Docker and the QEMU guest agent in the VM. First boot and downloads can take time. Refresh before retrying."));
+      }
+    } finally { if(!signal?.aborted){setBusy(false);lock(false);} }
+  }
+  useEffect(()=>{
+    const controller=new AbortController();
+    const timer=setTimeout(()=>void run("list",{},"",controller.signal),0);
+    return ()=>{clearTimeout(timer);controller.abort();lock(false);};
+  },[path]);
+  const running=items?.filter(i=>i.State==="running").length;
+  return <>
+    {items && <PageSummary label="Docker" items={[
+      {label:t("Containere","Containers"),value:items.length,icon:"container"},
+      {label:t("Kører","Running"),value:running ?? 0,icon:"pulse"},
+      {label:"Images",value:new Set(items.map(i=>i.Image)).size,icon:"storage"}
+    ]}/>}
+    <section className="surface detail" aria-busy={busy}>
+      <header className="section-heading"><h2>{vm.name}</h2><div className="vm-heading-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={()=>void run("list")}>{busy?t("Arbejder…","Working…"):t("Opdatér","Refresh")}</button>
+        <button type="button" disabled={busy||!items} aria-expanded={creating} onClick={()=>{create(!creating);confirm(undefined);showLogs(undefined);}}>{creating?t("Annullér","Cancel"):t("Tilføj container","Add container")}</button>
+      </div></header>
+      {message && <p role="alert" className="error" style={{overflowWrap:"anywhere"}}>{message}</p>}
+      {creating && <form onSubmit={event=>{
+        event.preventDefault();
+        const data=new FormData(event.currentTarget);
+        void run("create",{name:data.get("name"),image:data.get("image"),port:Number(data.get("port")),target:Number(data.get("target")),volume:data.get("volume"),mount:data.get("mount")});
+      }}><fieldset className="fields vm-fields" disabled={busy||!items}>
+        <label>{t("Navn","Name")}<input name="name" required minLength={2} maxLength={63} placeholder="web" /></label>
+        <label>Image<input name="image" required maxLength={255} placeholder="nginx:alpine" /></label>
+        <label>{t("Port på VM’en","VM port")}<input type="number" name="port" min="1" max="65535" placeholder="8080" /></label>
+        <label>{t("Port i containeren","Container port")}<input type="number" name="target" min="1" max="65535" placeholder="80" /></label>
+        <p className="field-note full">{t("Udfyld begge porte for at offentliggøre TCP på alle VM’ens netkort. Lad begge stå tomme for intern brug.","Fill in both ports to publish TCP on all VM interfaces. Leave both empty for internal use.")}</p>
+        <label>{t("Navngivet volumen","Named volume")}<input name="volume" placeholder="webdata" maxLength={63}/></label>
+        <label>{t("Mappe i containeren","Container path")}<input name="mount" placeholder="/usr/share/nginx/html" maxLength={255}/></label>
+        <p className="field-note full">{t("Angiv begge lagerfelter eller ingen. Docker genbruger en volumen med samme navn. Containeren genstarter automatisk, medmindre du stopper den.","Use both storage fields or neither. Docker reuses a volume of the same name. The container restarts automatically unless stopped.")}</p>
+        <button type="submit">{t("Hent og start","Pull and start")}</button>
+      </fieldset></form>}
+      {items?.length===0 && <p className="empty">{t("Ingen containere endnu. Vælg Tilføj container for at starte din første app.","No containers yet. Choose Add container to start your first app.")}</p>}
+      {items && items.length>0 && <div className="table-wrap"><table><thead><tr>
+        <th>{t("Navn","Name")}</th><th>Status</th><th>{t("Porte","Ports")}</th><th>{t("Handlinger","Actions")}</th>
+      </tr></thead><tbody>{items.map(i=>{
+        const active=i.State==="running"||i.State==="restarting";
+        const stopped=["exited","created","dead"].includes(i.State);
+        const button=(action:string,label:string)=><button type="button" className="secondary" disabled={busy} onClick={()=>void run(action,{id:i.ID},i.Names)}>{label}</button>;
+        return <tr key={i.ID}><td><strong>{i.Names}</strong><br/>{i.Image}</td><td>{i.Status}</td><td>{i.Ports||"—"}</td>
+          <td><div className="vm-heading-actions">
+            {active && button("stop","Stop")}{active && button("restart",t("Genstart","Restart"))}
+            {stopped && button("start","Start")}{button("logs","Log")}
+            {stopped && <button type="button" className="secondary" disabled={busy} onClick={()=>confirm(i)}>{t("Fjern","Remove")}</button>}
+          </div>{remove?.ID===i.ID && <div role="alert">
+            <p>{t("Fjern","Remove")} <strong>{i.Names}</strong>? {t("Lokale ændringer går tabt. Volumener bevares.","Local changes will be lost. Volumes are retained.")}</p>
+            <button type="button" onClick={()=>confirm(undefined)}>{t("Annullér","Cancel")}</button>
+            {button("remove",t("Bekræft fjernelse","Confirm removal"))}
+          </div>}</td></tr>;
+      })}</tbody></table></div>}
+      {logs && <><h3>{logs.name} · Log</h3><button type="button" className="secondary" onClick={()=>showLogs(undefined)}>{t("Luk","Close")}</button>
+        <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:320,overflow:"auto"}}>{logs.text}</pre></>}
+    </section>
+  </>;
+}

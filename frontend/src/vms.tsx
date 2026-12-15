@@ -29,7 +29,8 @@ function isWindowsISO(path: string) {
   );
 }
 
-export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
+export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
+  dockerMode?: boolean;
   hosts: Host[];
   isoSources: Host[];
   exportSource?: { hostID: string; exportID: string };
@@ -65,7 +66,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const [start, setStart] = useState<boolean>();
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
-  const [importing, setImporting] = useState(Boolean(exportSource || restoredDisk));
+  const [importing, setImporting] = useState(Boolean(dockerMode || exportSource || restoredDisk));
   const [zfsPoolGuid, setZFSPoolGuid] = useState("");
   const [systemDiskStorageId, setSystemDiskStorageId] = useState("");
   const [storagePolicies, setStoragePolicies] = useState<VMStoragePolicy[]>([]);
@@ -75,7 +76,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const [diskName, setDiskName] = useState(restoredDisk?.diskName ?? "");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [importNetworkSelections, setImportNetworkSelections] = useState<Record<number, string>>({});
-  const [configureCloud, setConfigureCloud] = useState(false);
+  const [configureCloud, setConfigureCloud] = useState(dockerMode);
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
   const [systemDiskBus, setSystemDiskBus] = useState<VMRequest["diskBus"]>();
   const [modernCPU, setModernCPU] = useState<boolean>();
@@ -238,7 +239,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     }
     busy.current = true;
     setCheckingDisk(true);
-    setConfigureCloud(false);
+    setConfigureCloud(dockerMode);
     setDiskSource(undefined);
     setError(null);
     try {
@@ -368,6 +369,10 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       return;
     }
     const form = new FormData(event.currentTarget);
+    if (dockerMode && !pending.current && (!importing || !form.has("cloud-init") || !networkVlan)) {
+      setError(new RequestError(400,"docker_setup"));
+      return;
+    }
     const minimum = Number(form.get("memoryBalloonMinimumMiB"));
     if (!pending.current && minimum > Number(form.get("memory"))) {
       setError(new RequestError(400, "vm_memory_balloon_range"));
@@ -404,6 +409,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       request: importing && diskSource ? {
         ...hardware, source: diskSource, diskBus, systemDiskStorageId: systemDiskStorageId || undefined,
         cloudInit: form.has("cloud-init") ? {
+          docker: dockerMode || undefined,
           hostname: String(form.get("cloud-hostname") ?? "").trim(),
           username: String(form.get("cloud-username") ?? "").trim(),
           sshKey: String(form.get("cloud-key") ?? "").trim().split(/\s+/).slice(0, 2).join(" "),
@@ -503,7 +509,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           setGuestFirmware({});
           firmwareEdited.current = false;
           diskBusEdited.current = false;
-          setImporting(Boolean(exportSource));
+          setImporting(Boolean(dockerMode || exportSource));
           setZFSPoolGuid("");
             setSystemDiskStorageId("");
           setDiskName("");
@@ -691,7 +697,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || mountedSystemStores.length > 0 ||
           zfsPoolGuid || systemDiskStorageId || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
           <select name="disk-mode" value={importing ? "import" : systemDiskStorageId ? "local:" + systemDiskStorageId :
-            zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={browse || upload} onChange={event => {
+            zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={dockerMode || browse || upload} onChange={event => {
             const choice = event.target.value;
             const nextImport = choice === "import";
             const nextLocal = choice.startsWith("local:");
@@ -741,9 +747,10 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
             "Update the host to select SATA for Windows Setup.")}</p>}
         {importing && <>
           {host?.capabilities.vmCloudInit && diskSource && !diskSource.recovery && !diskSource.export && /\.(qcow2|raw)$/i.test(diskSource.name) && <>
-            <label className="full"><input type="checkbox" name="cloud-init" checked={configureCloud}
-              onChange={event => setConfigureCloud(event.target.checked)} />
-              {t("Konfigurér et nyt Linux-cloud-image med cloud-init", "Configure a fresh Linux cloud image with cloud-init")}</label>
+            {dockerMode && <strong className="full">{t("Docker-vært · Vælg et net med internetadgang til installationen.","Docker host · Choose a network with internet access for installation.")}</strong>}
+            {dockerMode ? <input type="hidden" name="cloud-init" value="1"/> : <label className="full"><input type="checkbox" name="cloud-init" checked={configureCloud}
+              onChange={event => setConfigureCloud(dockerMode || event.target.checked)} />
+              {t("Konfigurér et nyt Linux-cloud-image med cloud-init", "Configure a fresh Linux cloud image with cloud-init")}</label>}
             {configureCloud && <>
               <p className="field-note full">{t("Brug et ubrugt image med NoCloud. SSH-nøglen giver brugeren sudo uden adgangskode. Profilen gemmes i VM-definitionen.", "Use an unused NoCloud image. The SSH key grants the user passwordless sudo. The profile is saved in the VM definition.")}</p>
               <label>{t("Værtsnavn", "Hostname")}<input name="cloud-hostname" maxLength={63} required /></label>

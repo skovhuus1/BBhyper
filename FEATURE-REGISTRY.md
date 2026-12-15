@@ -619,8 +619,8 @@ Udvidelse af virtuelle diske under drift, hvor understøttet.
 
 Central administration af virtuelle switches, uplinks og portgrupper.
 
-- Implementering — In development
-- Test — Lokale portgrupper og beskyttelse af identiteten ved genforsøg er verificeret i KVM. Central VXLAN-styring er verificeret med to testagenter. Visningen samler tilsluttede uplinks og handlingen til at tilføje en ledig fysisk port. En dedikeret uplink kan forbinde en utagget LAN-portgruppe og angives som standard for nye VM’er. Fælles LAN over managementporten er afprøvet fra den lokale konsol med DHCP og fast IPv4. Aktivering og bekræftelse via webpanelets HTTPS-API er verificeret på én installeret vært. En ny VM fik sin egen adresse fra testens router. Den centrale oprettelse på flere installerede værter afventer.
+- Implementering — Implemented
+- Test — Bestået på to isolerede KVM-miljøer med virtuelle uplinks
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Open vSwitch på kompatible noder og tilgængelige uplinks
 - Rolle — Network Administrator
@@ -650,6 +650,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 - Verifikationsbevis — Forhåndsvisningen af fælles LAN læste port, MAC, IP og gateway på to installerede KVM-værter med ét netkort, en med DHCP og en med fast IPv4. Den afviste en ukendt portgruppe og en konfigureret gateway, som ikke svarede til den aktive rute. Konfigurationsfiler, rute og OVS-porte var ens før og efter forhåndsvisningen.
 - Verifikationsbevis — Den lokale aktivering af fælles LAN bevarede værtens managementadresse og MAC, mens en separat klient fik en anden DHCP-adresse fra testens router. To installerede KVM-værter afprøvede henholdsvis DHCP og fast IPv4. Værtens netværk overlevede en bekræftet genstart. Manuel gendannelse, genstart med uafsluttet aktivering og watchdog efter udløb gendannede den oprindelige ifupdown-profil.
 - Verifikationsbevis — På Gamer-PC aktiverede og bekræftede det installerede webpanels HTTPS-API fælles LAN på en vært med ét virtio-netkort. Standardportgruppen blev straks synlig i inventaret. Maskinen, der blev oprettet fra det almindelige VM-API på portgruppen, fik 192.0.2.16 fra QEMU-testens router. Værten beholdt 192.0.2.15, sin MAC og gateway.
+- Verifikationsbevis — GitHub Actions 49639708661 bekræftede samme portgruppeidentitet på to switche og VM-trafik på VLAN 203 med isolation fra VLAN 204 før og efter genstart af begge ovs-vswitchd-processer. Trunkprøven brugte virtuelle veth-porte.
 
 **Acceptkriterier**
 

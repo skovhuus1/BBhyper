@@ -1,3 +1,5 @@
+import { networkPath } from "./network-path";
+import "./network-path.css";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type GuestUplink, type Host, type Resource } from "./api";
 import { PageSummary, PageTabPanel } from "./page-summary";
@@ -20,10 +22,11 @@ function measuredTraffic(current?: TrafficSample, previous?: TrafficSample) {
   return { receiveBytesPerSecond: Number(received) / seconds, sendBytesPerSecond: Number(sent) / seconds };
 }
 
-export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, activeSection, recentJobs, openPortGroups, openUplinks }: {
+export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, activeSection, recentJobs, openPortGroups, openUplinks, openVM, openLinks, hostID, pickHost }: {
   hosts: Host[]; resources: Resource[]; canReadMetrics: boolean; locale: Language; t: Translate;
   activeSection: string;
   recentJobs?: ReactNode;
+  hostID:string; pickHost:(id:string)=>void; openVM?:(id:string)=>void; openLinks:()=>void;
   openPortGroups: () => void;
   openUplinks: (hostId: string) => void;
 }) {
@@ -83,26 +86,56 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
   const unavailable = attached.filter(port => !port.linkUp).length;
   const missing = hosts.length - observed.length + failed;
   const health = offline > 0 || unavailable > 0 ? "warning" : missing > 0 ? "unknown" : "reachable";
-  const guests = resources.filter(item => item.kind === "vm");
-  const countVMs = (host: string, vlan: number) => guests.filter(vm => vm.hostId === host &&
-    (vm.networkVlan === vlan || vm.additionalNetworkAdapters?.some(adapter => adapter.vlan === vlan))).length;
-
-  const topology = <section className="surface dash-panel">
-    <header className="section-heading network-panel-heading">
-      <h2><span className="symbol symbol-cluster" aria-hidden="true" />{t("Netværkstopologi", "Network topology")}</h2>
+  const [picked,select]=useState("");
+  const host=hosts.find(item=>item.id===hostID) ?? hosts[0];
+  const local=host?.capabilities.portGroups ?? [];
+  const keyOf=(group:typeof local[number])=>[host.id,group.vlan,group.generation].join("/");
+  const group=local.find(item=>keyOf(item)===picked) ?? local[0];
+  const path=group && networkPath(host.id, group, resources, observed.find(p=>p.hostId===host.id)?.ports);
+  const title=(item:typeof local[number])=>item.internetSharing?t("Internetdeling","Internet sharing"):item.vlan===1?t("Lokalt gæstenet","Local guest network"):item.name;
+  const topology = host && <section className="surface net-path">
+    <header className="section-heading">
+      <h2>{t("Netværkstopologi", "Network topology")}</h2>
+      <select aria-label={t("Vært på netværkskortet","Network map host")} value={host.id} onChange={e=>pickHost(e.target.value)}>
+        {hosts.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}
+      </select>
     </header>
-    <div className="network-topology-hosts">{hosts.map(host => {
-      const links = attached.filter(port => port.hostId === host.id);
-      return <div key={host.id} className="network-topology-host">
-        <strong><span className="symbol symbol-host" aria-hidden="true" />{host.name}</strong>
-        {links.length ? <ul>{links.map(port => <li key={port.device.interface}>
-          <button type="button" onClick={() => openUplinks(host.id)}>
-            <span data-link-up={port.linkUp}>{port.device.interface}</span>
-            <small>VLAN {port.binding?.groups.map(group => group.vlan).join(", ")}</small>
-          </button>
-        </li>)}</ul> : <small>{t("Ingen bekræftede uplinks", "No confirmed uplinks")}</small>}
-      </div>;
-    })}</div>
+    {host.status!=="reachable" ? <p role="status">{t("Vært offline · viser sidste observation","Host offline · last observation")}</p> :
+      host.capabilities.guestInternetIssue && <p role="status">{host.capabilities.guestInternetIssue==="missing_dependency" ?
+        t("NAT mangler slirp4netns. Installér pakken fra nodeafhængighederne, og aktivér internetdeling.","NAT needs slirp4netns. Install it from node dependencies and activate internet sharing.") :
+        t("NAT er ikke klar. Kontrollér bbh-guest-internet.service.","NAT is not ready. Check bbh-guest-internet.service.")}</p>}
+    <div className="path-groups">{local.map(g=><button type="button" key={keyOf(g)} aria-pressed={g===group} onClick={()=>select(keyOf(g))}>
+      {title(g)} <small>VLAN {g.vlan}</small></button>)}</div>
+    {path && group ? <div className="path-flow">
+      <div className="path-stack">
+        {path.guests.length ? path.guests.map(vm=><button type="button" key={vm.id} className="path-node" disabled={!openVM} onClick={()=>openVM?.(vm.id)}>
+          <small>{vm.dockerHost?"Docker · VM":"VM"} · {vm.stale?t("Forældet","Stale"):vm.status==="running"?t("Kører","Running"):vm.status==="stopped"?t("Stoppet","Stopped"):vm.status}</small>
+          <strong><span className="symbol symbol-vm" aria-hidden="true"/>{vm.name}</strong>
+          <small>{t("Netkort og IP","Adapters and IP")} →</small>
+        </button>):<div className="path-node"><small>VM</small><strong>{t("Ingen tilknyttet","None attached")}</strong></div>}
+      </div>
+      <div className="path-stack">
+        <button type="button" className="path-node" onClick={openPortGroups}><small>{t("Portgruppe","Port group")}</small>
+          <strong><span className="symbol symbol-link" aria-hidden="true"/>{title(group)}</strong><small>VLAN {group.vlan} →</small></button>
+      </div>
+      <div className="path-stack">
+        <button className="path-node" type="button" onClick={()=>openUplinks(host.id)}><small>{t("Virtuel switch","Virtual switch")}</small>
+          <strong><span className="symbol symbol-cluster" aria-hidden="true"/>Open vSwitch</strong><small>{t("Se uplinks","View uplinks")} →</small></button>
+      </div>
+      <div className={"path-stack"+(!group.internetSharing&&!path.links?.length?" unverified":"")}>
+        {group.internetSharing ? <div className="path-node"><small>NAT</small><strong>{t("Internetdeling","Internet sharing")}</strong><small>IPv4 · DHCP · DNS</small></div> :
+          path.links?.length ? path.links.map(link=><button className="path-node" type="button" key={link.device.index} data-fault={!link.linkUp} onClick={()=>openUplinks(host.id)}>
+            <small>{link.binding?.untagged?t("Uden tag","Untagged"):"802.1Q"} · MTU {link.device.mtu}</small>
+            <strong><span className="symbol symbol-host" aria-hidden="true"/>{link.device.interface}</strong>
+            <small className="path-success">{link.linkUp?t("Link aktivt","Link up"):t("Link nede","Link down")}{link.speedMbps?" · "+link.speedMbps+" Mbit/s":""}</small>
+          </button>) : <button className="path-node" type="button" onClick={()=>openUplinks(host.id)}>
+            <small>Uplink</small><strong>{path.links?t("Ingen tilknyttet","None attached"):t("Status ukendt","Status unknown")}</strong>
+            <small>{t("Se netkort","View adapters")} →</small></button>}
+      </div>
+    </div>:<button className="secondary" type="button" onClick={openPortGroups}>{t("Se lokale portgrupper","View local port groups")}</button>}
+    {path?.mismatch && <p role="alert">{t("Uplink og portgruppe har forskellige generationer. Kontrollér VLAN-bindingen.","Uplink and port group generations differ. Check the VLAN binding.")}</p>}
+    <footer><span>{t("Vælg en portgruppe og klik på et led for at se indstillinger. Kortet viser konfigurationen.","Select a port group and click a hop for settings. The map shows configuration.")}</span>
+      <button type="button" className="workspace-link" onClick={openLinks}>{t("Kontrollér VXLAN mellem værter","Check VXLAN between hosts")} →</button></footer>
   </section>;
 
   const overview = <section className="network-overview">
@@ -114,6 +147,7 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
       ...(canReadMetrics ? [{label:t("Aktiv trafik", "Active traffic"), value:rx.length && tx.length ? rate(incoming + outgoing) : "—",
         icon:"pulse", note:rx.length && tx.length ? "↓ " + rate(incoming) + " · ↑ " + rate(outgoing) : undefined}] : []),
     ]} />
+    {activeSection === "network-overview" && topology}
     <div className="network-overview-grid">
       <div className="network-overview-column">
         <section className="surface dash-panel">
@@ -124,10 +158,12 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
           {groups.length > 0 ? <div className="table-wrap"><table>
             <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Vært", "Host")}</th>
               <th scope="col">VLAN</th><th scope="col">{t("VM’er", "VMs")}</th><th scope="col">{t("Forbindelse", "Connection")}</th></tr></thead>
-            <tbody>{groups.map(({host, name, vlan}) => {
-              const connected = attached.filter(port => port.hostId === host.id && port.binding?.groups.some(group => group.vlan === vlan));
-              return <tr key={host.id + "/" + vlan}><td>{name}</td><td>{host.name}</td><td>{vlan}</td><td>{countVMs(host.id,vlan)}</td>
-                <td>{connected.length ? connected.map(port => port.device.interface).join(", ") : "—"}</td></tr>;
+            <tbody>{groups.map(item => {
+              const {host,name,vlan}=item;
+              const route=networkPath(host.id,item,resources,observed.find(o=>o.hostId===host.id)?.ports);
+              const connected=route.links ?? [];
+              return <tr key={host.id + "/" + vlan}><td>{name}</td><td>{host.name}</td><td>{vlan}</td><td>{route.guests.length}</td>
+                <td>{item.internetSharing ? "NAT" : connected.length ? connected.map(port => port.device.interface).join(", ") : "—"}</td></tr>;
             })}</tbody>
           </table></div> : <p className="empty">{t("Ingen portgrupper rapporteret.", "No port groups reported.")}</p>}
         </section>
@@ -161,7 +197,7 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
         </section>
       </div>
       <aside className="network-overview-column">
-        {activeSection === "network-overview" && topology}
+
         <section className="surface dash-panel">
           <header className="section-heading network-panel-heading">
             <h2><span className="symbol symbol-pulse" aria-hidden="true" />{t("Netværksstatus", "Network status")}</h2>

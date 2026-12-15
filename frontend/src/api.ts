@@ -201,6 +201,7 @@ export interface Host {
     vmImportModernCPU?: boolean;
     vmDiskImport?: boolean;
     vmCloudInit?: boolean;
+    vmDocker?: boolean;
     vmMountedDiskImport?: boolean;
     vmPackageImport?: boolean;
     vmXvaImport?: boolean;
@@ -371,6 +372,7 @@ export interface Resource {
   networkGeneration?: string;
   installationFinished?: boolean;
   guestFirmware?: GuestFirmware;
+  dockerHost?: boolean;
   guestAgentEnabled?: boolean;
   bootOrder?: VMBootOrder;
   protection?: VMProtection;
@@ -570,7 +572,7 @@ export interface DiskImportSource {
 }
 
 export interface VMImportRequest {
-  cloudInit?: { hostname: string; username: string; sshKey: string; address?: string; gateway?: string; dns?: string };
+  cloudInit?: { docker?: boolean; hostname: string; username: string; sshKey: string; address?: string; gateway?: string; dns?: string };
   name: string;
   vcpus: number;
   memoryMiB: number;

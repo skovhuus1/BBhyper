@@ -17,7 +17,16 @@ func ManageDocker(ctx context.Context, vm Definition, r DockerRequest) (DockerRe
 	if err != nil || !state.Running || state.State != "running" {
 		return res, errors.New("Docker VM not running")
 	}
-	err = withManagedGuestAgent(ctx, guestAgentSocket(monitor), func(a *guestAgent) error {
+	return dockerViaAgent(ctx, guestAgentSocket(monitor), r)
+}
+
+func dockerViaAgent(ctx context.Context, socket string, r DockerRequest) (DockerResult, error) {
+	var res DockerResult
+	args := r.arguments()
+	if args == nil {
+		return res, errors.New("invalid Docker request")
+	}
+	err := withManagedGuestAgent(ctx, socket, func(a *guestAgent) error {
 		var start struct{ PID int }
 		if err := a.call("guest-exec", map[string]any{"path": "/usr/bin/docker", "arg": args, "capture-output": true}, &start); err != nil {
 			return err

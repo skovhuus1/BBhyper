@@ -10,7 +10,8 @@ import { SharedManagementLAN } from "./shared-management-lan";
 import { PortMirroring } from "./port-mirroring";
 import { VXLANConnections } from "./vxlan";
 
-export function GuestNetworks({ hosts, resources, canManage, canManageGateway, canMirror, canReadMetrics, csrf, language, t, onQueued, onInventoryChanged, recentJobs, initialHostID = "", onReturn }: {
+export function GuestNetworks({ openVM, hosts, resources, canManage, canManageGateway, canMirror, canReadMetrics, csrf, language, t, onQueued, onInventoryChanged, recentJobs, initialHostID = "", onReturn }: {
+  openVM?: (id:string)=>void;
   hosts: Host[];
   resources: Resource[];
   canReadMetrics: boolean;
@@ -204,7 +205,8 @@ export function GuestNetworks({ hosts, resources, canManage, canManageGateway, c
     </>}
     {!onReturn && <>
       <PageTabs label={t("Netværksafsnit", "Networking sections")} active={activeSection} items={sections} onSelect={showSection} />
-      {host ? <NetworkOverview hosts={hosts} resources={resources} canReadMetrics={canReadMetrics} locale={language} t={t}
+      {host ? <NetworkOverview hostID={host.id} pickHost={id=>{setHostID(id); chooseAction();}}
+        openVM={openVM} openLinks={()=>showSection("network-links","tab-network-links")} hosts={hosts} resources={resources} canReadMetrics={canReadMetrics} locale={language} t={t}
         activeSection={activeSection} recentJobs={recentJobs}
         openPortGroups={() => showSection("network-local", "tab-network-local")}
         openUplinks={id => {

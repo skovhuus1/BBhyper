@@ -33,14 +33,22 @@ type DockerContainer struct {
 	Status string
 	Ports  string
 }
+type DockerLocalImage struct {
+	ID         string
+	Repository string
+	Tag        string
+	Size       string
+}
 type DockerResult struct {
-	Containers []DockerContainer `json:"containers,omitempty"`
-	Output     string            `json:"output,omitempty"`
-	Failed     bool              `json:"failed,omitempty"`
-	Truncated  bool              `json:"truncated,omitempty"`
+	Images     []DockerLocalImage `json:"images,omitempty"`
+	Containers []DockerContainer  `json:"containers,omitempty"`
+	Output     string             `json:"output,omitempty"`
+	Failed     bool               `json:"failed,omitempty"`
+	Truncated  bool               `json:"truncated,omitempty"`
 }
 
 var envKey = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
+var dockerImageID = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 var dockerID = regexp.MustCompile("^[0-9a-f]{64}$")
 var dockerName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,62}$")
 var dockerImage = regexp.MustCompile("^[a-z0-9][a-z0-9._/-]*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$")
@@ -64,6 +72,12 @@ func (r DockerRequest) arguments() []string {
 			return nil
 		}
 		args := []string{"run", "--detach", "--restart=" + restart, "--name", r.Name}
+		if strings.HasPrefix(r.Image, "sha256:") {
+			if !dockerImageID.MatchString(r.Image) {
+				return nil
+			}
+			args = append(args, "--pull=never")
+		}
 		// Zero leaves the resource under the VM's existing limits.
 		if r.CPUPercent > 10000 || r.MemoryMiB > 1048576 || (r.MemoryMiB != 0 && r.MemoryMiB < 6) {
 			return nil
@@ -132,6 +146,16 @@ func (r DockerRequest) arguments() []string {
 			args = append(args, "--env", pair)
 		}
 		return append(args, r.Image)
+	case "images":
+		if r != (DockerRequest{Action: "images"}) {
+			return nil
+		}
+		return []string{"image", "ls", "--no-trunc", "--format", "{{json .}}"}
+	case "remove-image":
+		if !dockerImageID.MatchString(r.ID) || r != (DockerRequest{Action: r.Action, ID: r.ID}) {
+			return nil
+		}
+		return []string{"image", "rm", "--no-prune", r.ID}
 	case "list":
 		if r != (DockerRequest{Action: "list"}) {
 			return nil
@@ -157,6 +181,17 @@ func (r DockerRequest) parse(out, stderr []byte, failed, truncated bool) DockerR
 	res := DockerResult{Failed: failed, Truncated: truncated}
 	if failed || r.Action == "logs" {
 		res.Output = strings.TrimSpace(string(out) + "\n" + string(stderr))
+	} else if r.Action == "images" {
+		if truncated {
+			return DockerResult{Failed: true, Truncated: true}
+		}
+		for line := range strings.Lines(string(out)) {
+			var item DockerLocalImage
+			if json.Unmarshal([]byte(line), &item) != nil || !dockerImageID.MatchString(item.ID) || item.Repository == "" || item.Tag == "" {
+				return DockerResult{Failed: true}
+			}
+			res.Images = append(res.Images, item)
+		}
 	} else if r.Action == "list" {
 		if truncated {
 			return DockerResult{Failed: true, Truncated: true}

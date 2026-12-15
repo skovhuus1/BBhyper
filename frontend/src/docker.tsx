@@ -5,7 +5,9 @@ import type { Translate } from "./i18n";
 import { PageSummary } from "./page-summary";
 
 type Item = { ID:string; Names:string; Image:string; Ports:string; State:string; Status:string };
-type Result = { containers?:Item[]; output?:string; failed?:boolean; truncated?:boolean };
+type LocalImage = { ID:string; Repository:string; Tag:string; Size:string };
+const imageLabel=(item:LocalImage)=>item.Repository==="<none>"?item.ID.slice(7,19):item.Repository+":"+item.Tag;
+type Result = { images?:LocalImage[]; containers?:Item[]; output?:string; failed?:boolean; truncated?:boolean };
 type Props = { hosts:Host[]; resources:Resource[]; t:Translate; csrf?:string; setup:boolean; onSetup:()=>void; onVMs:()=>void };
 
 export function Docker({hosts,resources,t,csrf,setup,onSetup,onVMs}:Props) {
@@ -44,6 +46,10 @@ export function Docker({hosts,resources,t,csrf,setup,onSetup,onVMs}:Props) {
 }
 
 function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(value:boolean)=>void}) {
+  const [images,setImages] = useState<LocalImage[]>();
+  const [deleting,setDeleting] = useState("");
+  const [imageQuery,setImageQuery] = useState("");
+  const visibleImages=images?.filter(i=>[imageLabel(i),i.ID].join(" ").toLowerCase().includes(imageQuery.trim().toLowerCase()));
   const [items,setItems] = useState<Item[]>();
   const [search,filter] = useState("");
   const [busy,setBusy] = useState(false);
@@ -60,7 +66,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
   const [logs,showLogs] = useState<{name:string;text:string}>();
   const path = "/hosts/"+encodeURIComponent(vm.hostId)+"/vms/"+encodeURIComponent(vm.externalId)+"/docker";
   async function run(action:string,params:object={},name="",signal?:AbortSignal) {
-    setBusy(true); lock(true); setMessage(""); showLogs(undefined); confirm(undefined);
+    setBusy(true); lock(true); setDeleting(""); setMessage(""); showLogs(undefined); confirm(undefined);
     try {
       const request = (data:object)=>api<Result>(path,"POST",data,csrf,{signal});
       if(action!=="list") {
@@ -74,13 +80,20 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
       const result = await request({action:"list"});
       if(result.failed) throw new Error();
       setItems(result.containers ?? []);
+      // A failure in the optional image inventory must leave container controls usable.
+      try {
+        const local=await request({action:"images"});
+        if(!signal?.aborted) setImages(local.failed ? undefined : local.images ?? []);
+      } catch {
+        if(!signal?.aborted) setImages(undefined);
+      }
     } catch (error) {
       if(error instanceof RequestError && error.code==="invalid_docker_request") {
         setMessage(t("Kontrollér navn, image og indstillinger. Angiv porte og lager i par, og undgå dubletter.","Check the name, image and settings. Enter ports and storage in pairs and avoid duplicates."));
         return;
       }
       if(!signal?.aborted) {
-        setItems(undefined);
+        setItems(undefined);setImages(undefined);
         setMessage(t("Status er ukendt. Kontrollér Docker og QEMU-gæsteagenten i VM’en. Første opstart og download kan tage tid. Opdatér før du prøver igen.","Status unknown. Check Docker and the QEMU guest agent in the VM. First boot and downloads can take time. Refresh before retrying."));
       }
     } finally { if(!signal?.aborted){setBusy(false);lock(false);} }
@@ -96,7 +109,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
     {items && <PageSummary label="Docker" items={[
       {label:t("Containere","Containers"),value:items.length,icon:"container"},
       {label:t("Kører","Running"),value:running ?? 0,icon:"pulse"},
-      {label:"Images",value:new Set(items.map(i=>i.Image)).size,icon:"storage"}
+      {label:t("Lokale images","Local images"),value:images ? new Set(images.map(i=>i.ID)).size : "—",icon:"storage"}
     ]}/>}
     <section className="surface detail" aria-busy={busy}>
       <header className="section-heading"><h2>{vm.name}</h2><div className="vm-heading-actions">
@@ -104,9 +117,31 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         <button className={creating?"secondary":"primary"} type="button" disabled={busy||!items} aria-expanded={creating} onClick={()=>{pick("");create(!creating);confirm(undefined);showLogs(undefined);}}>{creating?t("Annullér","Cancel"):t("Tilføj container","Add container")}</button>
       </div></header>
       {message && <p role="alert" className="error" style={{overflowWrap:"anywhere"}}>{message}</p>}
+      {items && !busy && !images && <p role="status">{t("Kunne ikke hente lokale images. Prøv Opdatér.","Could not load local images. Try Refresh.")}</p>}
+      {images && !creating && <details className="docker-images" onToggle={event=>{if(!event.currentTarget.open)setDeleting("");}}>
+        <summary>{t("Lokale images","Local images")} · {new Set(images.map(i=>i.ID)).size}</summary>
+        {images.length===0 ? <p>{t("Ingen lokale images. Tilføj en container for at hente et image.","No local images. Add a container to pull an image.")}</p> : <>
+          <input type="search" aria-label={t("Søg i lokale images","Search local images")} placeholder={t("Søg efter navn, tag eller ID","Search name, tag or ID")} value={imageQuery} onChange={event=>{setImageQuery(event.target.value);setDeleting("");}}/>
+          {visibleImages?.length===0 && <p>{t("Ingen match","No matches")}</p>}
+          <div className="table-wrap"><table><thead><tr><th>Image</th><th>{t("Størrelse","Size")}</th><th>{t("Handlinger","Actions")}</th></tr></thead>
+          <tbody>{visibleImages?.map(i=>{
+            const key=[i.ID,i.Repository,i.Tag].join("/");
+            return <tr key={key}><td><strong>{imageLabel(i)}</strong><small title={i.ID}>{i.ID.slice(7,19)}</small></td><td>{i.Size}</td>
+              <td><div className="vm-heading-actions">
+                <button type="button" className="secondary" disabled={busy} onClick={()=>{pick(i.ID);create(true);setDeleting("");confirm(undefined);showLogs(undefined);setMessage("");}}>{t("Brug image","Use image")}</button>
+                <button type="button" className="secondary" disabled={busy} onClick={()=>setDeleting(key)}>{t("Fjern","Remove")}</button>
+              </div>{deleting===key && <div role="alert">
+                <p>{t("Fjern lokalt image","Remove local image")} <strong>{imageLabel(i)}</strong>? {t("Docker afviser fjernelse, hvis imaget er i brug. Volumener bevares.","Docker refuses removal of images in use. Volumes are retained.")}</p>
+                <button type="button" className="secondary" onClick={()=>setDeleting("")}>{t("Annullér","Cancel")}</button>
+                <button type="button" className="secondary" disabled={busy} onClick={()=>void run("remove-image",{id:i.ID})}>{t("Bekræft fjernelse","Confirm removal")}</button>
+              </div>}</td></tr>;
+          })}</tbody></table></div>
+        </>}
+      </details>}
       {creating && <>
       <label>{t("Start med en skabelon eller vælg selv image","Start with a template or enter an image")}
         <select value={preset} disabled={busy} onChange={event=>{pick(event.target.value);setMessage("");}}>
+          {preset.startsWith("sha256:") && <option value={preset}>{t("Lokalt image","Local image")} · {images?.filter(i=>i.ID===preset).map(imageLabel).join(", ") || preset.slice(7,19)}</option>}
           <option value="">{t("Tom formular","Blank form")}</option>
           {templates.map(item=><option key={item.image} value={item.image}>{item.image} · {item.port ? "TCP "+item.port : t("Intern","Internal")}</option>)}
         </select>
@@ -126,7 +161,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
           extraPorts:field("extraPorts"),extraVolumes:field("extraVolumes")});
       }}><fieldset className="fields vm-fields" disabled={busy||!items}>
         <label>{t("Navn","Name")}<input name="name" defaultValue={sample?.name} required minLength={2} maxLength={63} placeholder="web" /></label>
-        <label>Image<input name="image" defaultValue={sample?.image} required maxLength={255} placeholder="nginx:alpine" /></label>
+        <label>Image<input name="image" defaultValue={sample?.image || preset} readOnly={preset.startsWith("sha256:")} required maxLength={255} placeholder="nginx:alpine" /></label>
         <label>{t("Port på VM’en","VM port")}<input type="number" name="port" defaultValue={sample?.port} min="1" max="65535" placeholder="8080" /></label>
         <label>{t("Port i containeren","Container port")}<input type="number" name="target" defaultValue={sample?.target} min="1" max="65535" placeholder="80" /></label>
         <p className="field-note full">{t("Udfyld begge porte for at offentliggøre TCP på alle VM’ens netkort. Lad begge stå tomme for intern brug.","Fill in both ports to publish TCP on all VM interfaces. Leave both empty for internal use.")}</p>
@@ -154,7 +189,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
             </select></label>
           </div>
         </details>
-        <button className="primary" type="submit">{t("Hent og start","Pull and start")}</button>
+        <button className="primary" type="submit">{preset.startsWith("sha256:")?t("Start lokalt","Start locally"):t("Hent og start","Pull and start")}</button>
       </fieldset></form></>}
       {items?.length===0 && <p className="empty">{t("Ingen containere endnu. Vælg Tilføj container for at starte din første app.","No containers yet. Choose Add container to start your first app.")}</p>}
       {items && items.length>0 && <label>{t("Find container","Find container")}

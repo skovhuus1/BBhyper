@@ -2246,3 +2246,11 @@ Vælg en visning med begge værter, åbn **Netværk → Topologi** og vælg kild
 3. Vælg en online vært med den ønskede portgruppe, skriv VM-navnet og reservér adressen. Den lokale NAT-gruppe med egen DHCP er undtaget.
 4. Brug samme vært, navn og VLAN i VM-guiden. Ved cloud-init eller automatisk Ubuntu-installation skal du vælge **Hent reservation** under **Netværk**. Kontrollér IPv4, gateway og DNS før du opretter gæsten. Tildeling fra en pulje kræver både VM-oprettelse og portgruppeadministration.
 5. Når VM’en slettes gennem BBHyper, bliver reservationen ledig til samme navn. Vælg **Frigiv** og bekræft for at gøre adressen tilgængelig for andre navne. En fejlet oprettelse kan først frigives efter en nyere observation fra en tilgængelig vært, hvor VM’en ikke findes. Et job med uafklaret resultat beholder reservationen. En pulje kan kun fjernes, når alle reservationer er frigivet.
+
+## Docker i webpanelet
+
+Vælg Docker, og opret en dedikeret Linux-VM med cloud-init, netværk og SSH-nøgle. Gæsten skal kunne hente Docker og QEMU-gæsteagenten ved første opstart. Vælg Opdatér, når pakketilføjelsen er færdig. Docker kører i VM’en. Angiv VM’ens IP-adresse og den publicerede port for at nå appen.
+
+Brug **Tilføj container** til et nyt image, eller vælg **Lokale images** og **Brug image** for at genbruge det præcise SHA-256-ID uden download. CPU angives i procent af én virtuel kerne. 150 svarer til halvanden kerne. RAM angives i MiB. Tomme felter lader VM’ens egne grænser gælde. Brug navngivne volumener til vedvarende data, og undlad hemmeligheder i miljøfelterne.
+
+Stop en container før fjernelse. Lokale ændringer i containerens skrivbare lag går tabt. Navngivne volumener og images bevares. Fjern et ubrugt image separat fra **Lokale images**. Docker kan afvise fjernelsen, hvis flere tags eller en stoppet container stadig refererer til samme ID. BBHyper bruger ikke tvungen sletning.

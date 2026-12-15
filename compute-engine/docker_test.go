@@ -71,3 +71,23 @@ func TestDockerResourceLimits(t *testing.T) {
 		t.Fatal("list accepted limits")
 	}
 }
+
+func TestLocalDockerImages(t *testing.T) {
+	id := "sha256:" + strings.Repeat("3", 64)
+	list := DockerRequest{Action: "images"}
+	raw := []byte(`{"ID":"` + id + `","Repository":"local","Tag":"v1","Size":"1MB"}`)
+	if !list.Valid() || len(list.parse(raw, nil, false, false).Images) != 1 || !list.parse(raw, nil, false, true).Failed || !list.parse([]byte("{}"), nil, false, false).Failed {
+		t.Fatal("image inventory")
+	}
+	for _, bad := range []string{"web:latest", "--force", id[:20], strings.ToUpper(id)} {
+		if (DockerRequest{Action: "remove-image", ID: bad}).Valid() {
+			t.Fatal(bad)
+		}
+	}
+	if strings.Join((DockerRequest{Action: "remove-image", ID: id}).arguments(), " ") != "image rm --no-prune "+id {
+		t.Fatal("unexpected removal flags")
+	}
+	if !strings.Contains(strings.Join((DockerRequest{Action: "create", Name: "local", Image: id}).arguments(), " "), "--pull=never") {
+		t.Fatal("local launch must not pull")
+	}
+}

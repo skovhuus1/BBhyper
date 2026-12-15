@@ -253,7 +253,12 @@ func TestCloudDockerBoot(t *testing.T) {
 		}
 		return res
 	}
-	run(DockerRequest{Action: "create", Image: "bbh-cloud:local", Name: "cloud-test", Port: 8080, Target: 80, Volume: "cloud-data", Mount: "/data", Environment: "TZ=Europe/Copenhagen", CPUPercent: 50, MemoryMiB: 64})
+	images := DockerRequest{Action: "images"}
+	cached := run(images).Images
+	if len(cached) != 1 || cached[0].Repository != "bbh-cloud" || cached[0].Tag != "local" {
+		t.Fatal(cached)
+	}
+	run(DockerRequest{Action: "create", Image: cached[0].ID, Name: "cloud-test", Port: 8080, Target: 80, Volume: "cloud-data", Mount: "/data", Environment: "TZ=Europe/Copenhagen", CPUPercent: 50, MemoryMiB: 64})
 	err = withManagedGuestAgent(ctx, socket, func(a *guestAgent) error {
 		return verifyRestoreApplication(ctx, a, "/bin/sh", []string{"-ec",
 			`test "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' cloud-test)" = "500000000 67108864"`})
@@ -265,9 +270,17 @@ func TestCloudDockerBoot(t *testing.T) {
 	if len(items) != 1 || items[0].State != "running" || items[0].Names != "cloud-test" {
 		t.Fatal(items)
 	}
+	removeImage := DockerRequest{Action: "remove-image", ID: cached[0].ID}
+	if result, err := dockerViaAgent(ctx, socket, removeImage); err != nil || !result.Failed {
+		t.Fatal("expected Docker to reject removal while in use", err)
+	}
 	run(DockerRequest{Action: "stop", ID: items[0].ID})
 	run(DockerRequest{Action: "remove", ID: items[0].ID})
 	if len(run(list).Containers) != 0 {
 		t.Fatal("container retained")
+	}
+	run(removeImage)
+	if len(run(images).Images) != 0 {
+		t.Fatal("image retained")
 	}
 }

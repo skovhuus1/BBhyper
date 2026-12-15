@@ -23,3 +23,6 @@
   .docker-panel .table-wrap .vm-heading-actions {justify-content:flex-start}
   .docker-panel .table-wrap tbody td:last-child {border-top:1px solid var(--line);padding-top:10px}
 }
+.docker-panel .docker-images {margin:12px 16px}
+.docker-panel .docker-images input {width:100%;margin-bottom:10px}
+.docker-panel .docker-images .table-wrap {max-height:22rem;overflow:auto}

@@ -93,6 +93,7 @@ type NativeOperations struct {
 	PowerVM                  func(context.Context, string, PowerInput) (VMResult, error)
 	ShutdownProgress         func(context.Context, string, PowerInput) (ShutdownProgress, error)
 	EditVM                   func(context.Context, string, VMEditInput) (VMEditResult, error)
+	Docker                   func(context.Context, string, compute.DockerRequest) (compute.DockerResult, error)
 	VMGuestAgent             func(context.Context, string, struct{}) (compute.GuestAgentReport, error)
 	VMBackupTracking         func(context.Context, string, struct{}) (compute.BackupTrackingReport, error)
 	ResetVMBackupTracking    func(context.Context, string, compute.BackupTrackingReset) (compute.BackupTrackingReport, error)
@@ -497,6 +498,9 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/network/vxlan/{id}",
 			operationHandler(agentID, networkSlot, "invalid_vxlan", operations.VXLAN.Apply,
 				func(_ string, input network.VXLANPlan) bool { return input.Valid() }))
+	}
+	if operations.Docker != nil {
+		mux.HandleFunc("PUT /v1/vms/{id}/docker", timedOperationHandler(agentID, make(chan struct{}, 4), "invalid_docker_request", operations.Docker, func(_ string, r compute.DockerRequest) bool { return r.Valid() }, 30*time.Second))
 	}
 	if operations.VMGuestAgent != nil {
 		mux.HandleFunc("PUT /v1/vms/{id}/guest-agent",

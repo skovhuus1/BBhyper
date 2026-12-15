@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Docker kan installeres i en særskilt Linux-VM med cloud-init og styres via gæsteagenten uden en åben Docker-API-port.
+
 - Nodeaktivering kræver nu slirp4netns. Installationsprøven kontrollerer internetdeling på compute-noder.
 
 - Værtsoversigten samler kapacitet, handlinger og opgaver. Grafen har valg af 1, 6 og 24 timer og kan aflæses med piletaster. Navigationspanelet kan skjules.

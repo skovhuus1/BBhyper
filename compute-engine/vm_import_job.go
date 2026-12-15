@@ -134,7 +134,7 @@ type VMImportSpec struct {
 }
 
 func (spec VMImportSpec) Definition(id string) Definition {
-	vm := Definition{Version: Version, ID: id, CloudInit: spec.CloudInit, Name: spec.Name, VCPUs: spec.VCPUs, MemoryMiB: spec.MemoryMiB,
+	vm := Definition{Version: Version, ID: id, CloudInit: spec.CloudInit, GuestAgentEnabled: spec.CloudInit.Docker, Name: spec.Name, VCPUs: spec.VCPUs, MemoryMiB: spec.MemoryMiB,
 		DiskGiB: 1, DiskBus: spec.DiskBus, ModernCPU: spec.ModernCPU, GuestFirmware: spec.GuestFirmware,
 		SystemDiskStorageID: spec.SystemDiskStorageID,
 		NetworkVLAN:         spec.NetworkVLAN, NetworkGeneration: spec.NetworkGeneration, NICModel: spec.Source.Suggested.PrimaryNICModel}
@@ -144,6 +144,9 @@ func (spec VMImportSpec) Definition(id string) Definition {
 }
 
 func (spec VMImportSpec) Valid(id string) bool {
+	if spec.CloudInit.Docker && spec.NetworkVLAN == 0 {
+		return false
+	}
 	if spec.CloudInit != (CloudInit{}) {
 		format := DiskImportSourceFormat(spec.Source.Name)
 		if spec.Source.Recovery != (RecoverySystemDisk{}) || spec.Source.Export != (VMImportExport{}) || (format != "qcow2" && format != "raw") {

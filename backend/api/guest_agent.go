@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
+	"virtualization-platform/compute-engine"
 )
 
 func (s *Server) getVMGuestAgent(w http.ResponseWriter, r *http.Request) {
@@ -30,4 +32,37 @@ func (s *Server) getVMGuestAgent(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusBadGateway, "vm_guest_agent_unavailable", "The host could not check the guest agent.")
 	}
+}
+
+func (s *Server) manageDocker(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, hostConsolePermission)
+	if !ok {
+		return
+	}
+	if !user.Can(jobs.ContainerManagePermission) || !user.Can("inventory.read") {
+		writeError(w, http.StatusForbidden, "permission_denied", "Container administration and inventory access required.")
+		return
+	}
+	host, vm := r.PathValue("id"), r.PathValue("vm")
+	var input compute.DockerRequest
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	if !agent.ValidID(host) || !agent.ValidID(vm) || !input.Valid() {
+		writeError(w, 400, "invalid_docker_request", "Invalid Docker parameters.")
+		return
+	}
+	if input.Action != "list" {
+		if err := s.auditConsole(r.Context(), user, vm, "docker."+input.Action+".requested"); err != nil {
+			s.internalError(w, "audit Docker request", err)
+			return
+		}
+	}
+	result, err := s.inventory.Docker(r.Context(), user.OrganizationID, host, vm, input)
+	if err != nil {
+		writeError(w, 502, "docker_unavailable", "Check Docker and QEMU guest agent in the VM. Refresh to confirm the outcome.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, result)
 }

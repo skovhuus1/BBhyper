@@ -194,6 +194,7 @@ type Capabilities struct {
 	BackupMount               bool                               `json:"backupMount,omitempty"`
 	RecoveryDiskImport        bool                               `json:"recoveryDiskImport,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
+	VMDocker                  bool                               `json:"vmDocker,omitempty"`
 	VMCloudInit               bool                               `json:"vmCloudInit,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
 	VMMountedDiskImport       bool                               `json:"vmMountedDiskImport,omitempty"`
@@ -288,6 +289,7 @@ type Resource struct {
 	Metrics                   *MetricCounters            `json:"metrics,omitempty"`
 
 	GuestFirmware         compute.GuestFirmware             `json:"guestFirmware,omitzero"`
+	DockerHost            bool                              `json:"dockerHost,omitempty"`
 	GuestAgentEnabled     bool                              `json:"guestAgentEnabled,omitempty"`
 	CPUTopology           compute.CPUTopology               `json:"cpuTopology,omitzero"`
 	CPUPolicy             compute.CPUPolicy                 `json:"cpuPolicy,omitzero"`

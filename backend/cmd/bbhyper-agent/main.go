@@ -157,6 +157,7 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		ReplicaExerciseStream: compute.OpenReplicaExerciseParticipant,
 		PowerVM:               provider.PowerVM, ShutdownProgress: provider.ShutdownProgress, EditVM: provider.EditVM,
 		ResizeVMDisk: provider.ResizeVMDisk, SetVMDiskLimits: provider.SetVMDiskLimits, DeleteVM: provider.DeleteVM,
+		Docker:                provider.Docker,
 		VMGuestAgent:          provider.VMGuestAgent,
 		VMBackupTracking:      provider.VMBackupTracking,
 		ResetVMBackupTracking: provider.ResetVMBackupTracking,

@@ -40,6 +40,7 @@ jobs:
             --workdir /src --env CGO_ENABLED=0 \
             golang:1.27.5-bookworm sh -eu -c '
               go build -buildvcs=false -o /output/bbhyper-compute ./backend/cmd/bbhyper-compute
+              go test -buildvcs=false -c -o /output/bbhyper-docker.test ./compute-engine
               go test -buildvcs=false -c -o /output/bbhyper-network-agent.test ./backend/agent
               go test -buildvcs=false -c -o /output/bbhyper-network-policy.test ./network-engine
             '
@@ -48,6 +49,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             busybox-static cpio grub-pc-bin iproute2 iputils-ping nftables openvswitch-switch python3 qemu-system-x86 qemu-utils xorriso zstd
+          mkdir "$RUNNER_TEMP/docker-fixture"
+          cp /bin/busybox "$RUNNER_TEMP/docker-fixture/busybox"
+          docker build -t bbh-docker-ci:local -f - "$RUNNER_TEMP/docker-fixture" <<'EOF'
+          FROM scratch
+          COPY busybox /busybox
+          CMD ["/busybox","sh","-c","echo ready; exec /busybox sleep 3600"]
+          EOF
+          BBHYPER_TEST_DOCKER=1 "$RUNNER_TEMP/bbhyper-docker.test" -test.v -test.run '^TestDisposableDocker$'
           sudo modprobe tun
           sudo systemctl start openvswitch-switch.service
           sudo test -c /dev/kvm

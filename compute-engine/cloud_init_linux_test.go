@@ -31,6 +31,17 @@ func TestCloudInitSeed(t *testing.T) {
 	if !spec.Valid(id) {
 		t.Fatal("valid cloud import rejected")
 	}
+	docker := spec
+	docker.CloudInit.Docker = true
+	d := docker.Definition(id)
+	seed, err := d.cloudSeed()
+	if err != nil || !docker.Valid(id) || !d.GuestAgentEnabled || !strings.Contains(string(seed["user-data"]), "docker.io") || !strings.Contains(string(seed["user-data"]), "qemu-guest-agent") {
+		t.Fatal("missing Docker cloud profile", err)
+	}
+	docker.NetworkVLAN = 0
+	if docker.Valid(id) {
+		t.Fatal("Docker without networking")
+	}
 	vm := spec.Definition(id)
 	files, err := vm.cloudSeed()
 	if err != nil {

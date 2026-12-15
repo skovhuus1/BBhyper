@@ -167,6 +167,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMNestedVirtualization = compute.VMSupportedNestedVirtualization()
 		result.Capabilities.VMDiskImport = compute.VMImportReady()
 		result.Capabilities.VMCloudInit = result.Capabilities.VMDiskImport && compute.UbuntuToolReady()
+		result.Capabilities.VMDocker = result.Capabilities.VMCloudInit && result.Capabilities.VMGuestAgent
 		result.Capabilities.VMMountedDiskImport = result.Capabilities.VMMountedSystemDisk && compute.VMMountedDiskImportReady()
 		result.Capabilities.VMImportModernCPU = result.Capabilities.VMDiskImport && result.Capabilities.VMModernCPU
 		result.Capabilities.RecoveryDiskImport = result.Capabilities.RecoveryDiskInventory && result.Capabilities.VMDiskImport
@@ -485,6 +486,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock, guestIPs 
 			ConfigurationRevision:     machine.Revision(),
 			GuestFirmware:             machine.GuestFirmware,
 			GuestAgentEnabled:         machine.GuestAgentEnabled,
+			DockerHost:                machine.CloudInit.Docker,
 			NestedVirtualization:      machine.NestedVirtualization,
 			ModernCPU:                 new(machine.ModernCPU),
 			BootOrder:                 machine.BootOrder,

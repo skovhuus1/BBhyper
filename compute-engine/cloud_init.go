@@ -13,6 +13,7 @@ import (
 // CloudInit is deliberately comparable: import retries and VM revision checks
 // compare whole specifications. Only public, structured data is accepted.
 type CloudInit struct {
+	Docker   bool   `json:"docker,omitempty"`
 	Hostname string `json:"hostname"`
 	Username string `json:"username"`
 	SSHKey   string `json:"sshKey"`
@@ -42,11 +43,17 @@ func (d Definition) cloudSeed() (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(map[string]any{
+	config := map[string]any{
 		"disable_root": true, "ssh_pwauth": false,
 		"users": []map[string]any{{"name": p.Username, "lock_passwd": true, "shell": "/bin/bash",
 			"sudo": "ALL=(ALL) NOPASSWD:ALL", "ssh_authorized_keys": p.SSHKeys}},
-	})
+	}
+	if d.CloudInit.Docker {
+		config["package_update"] = true
+		config["packages"] = []string{"docker.io", "qemu-guest-agent"}
+		config["runcmd"] = [][]string{{"systemctl", "enable", "--now", "docker.service"}, {"systemctl", "start", "qemu-guest-agent.service"}}
+	}
+	data, err := json.Marshal(config)
 	if err != nil {
 		return nil, err
 	}

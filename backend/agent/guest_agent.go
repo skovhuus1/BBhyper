@@ -37,3 +37,27 @@ func (c *Client) VMGuestAgent(ctx context.Context, agentID, vm string) (compute.
 	}
 	return result, err
 }
+
+func (l Linux) Docker(ctx context.Context, id string, r compute.DockerRequest) (compute.DockerResult, error) {
+	if !ValidID(id) || !r.Valid() {
+		return compute.DockerResult{}, VMError{"invalid_docker_request"}
+	}
+	retired, err := compute.DefinitionRetired(compute.DefinitionsDir, id)
+	if err != nil || retired {
+		return compute.DockerResult{}, VMError{"vm_not_found"}
+	}
+	vm, err := compute.Load(compute.DefinitionsDir, id)
+	if err != nil || !vm.CloudInit.Docker {
+		return compute.DockerResult{}, VMError{"vm_not_found"}
+	}
+	return compute.ManageDocker(ctx, vm, r)
+}
+
+func (c *Client) Docker(ctx context.Context, agentID, vm string, r compute.DockerRequest) (compute.DockerResult, error) {
+	var result compute.DockerResult
+	if !ValidID(agentID) || !ValidID(vm) || !r.Valid() {
+		return result, ErrProtocol
+	}
+	err := c.jsonOperationLimit(ctx, agentID, "/v1/vms/"+vm+"/docker", r, &result, 5<<20)
+	return result, err
+}

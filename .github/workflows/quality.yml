@@ -124,7 +124,7 @@ jobs:
 
   zfs-inventory:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     services:
       postgres:
         image: postgres:17-alpine
@@ -168,6 +168,7 @@ jobs:
             host-os/rootfs/etc/systemd/system/bbhyper-vm-disk.socket
             host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
           )
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload
@@ -210,3 +211,17 @@ jobs:
         run: |
           go test -c -o "$RUNNER_TEMP/jobs-native.test" ./backend/jobs
           sudo --preserve-env=BBHYPER_TEST_VM_POWER_DB env BBHYPER_TEST_ZFS_BALANCE=1 "$RUNNER_TEMP/jobs-native.test" -test.v -test.run '^TestNativeAutomaticStorageBalancing$' -test.timeout 3m
+      - name: Afprøv lokal replikering og overførsel mellem to virtuelle agenter
+        env:
+          BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
+        run: |
+          as --32 -o "$RUNNER_TEMP/peer-guest.o" compute-engine/testdata/live-disk-guest.s
+          ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$RUNNER_TEMP/peer-guest.bin" "$RUNNER_TEMP/peer-guest.o"
+          test "$(stat -c %s "$RUNNER_TEMP/peer-guest.bin")" = 512
+          sudo install -d -m 0700 /etc/bbhyper/vms/.local-replication-jobs /etc/bbhyper/vms/.local-replica-locks
+          sudo --preserve-env=BBHYPER_TEST_VM_POWER_DB env BBHYPER_TEST_REPLICATION_HOST=1 \
+            BBHYPER_TEST_PEER_BOOT_SECTOR="$RUNNER_TEMP/peer-guest.bin" "$RUNNER_TEMP/jobs-native.test" \
+            -test.v -test.run '^TestNative(Local|Peer)ReplicationQueue$' -test.timeout 5m | tee "$RUNNER_TEMP/replication.log"
+          for kind in Local Peer; do
+            grep -q "^--- PASS: TestNative${kind}ReplicationQueue " "$RUNNER_TEMP/replication.log"
+          done

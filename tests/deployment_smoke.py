@@ -36,7 +36,7 @@ client = urllib.request.build_opener(
 )
 
 
-def request(path, status, *, body=None, csrf=None, origin_header=None, extra_headers=None):
+def request(path, status, *, body=None, csrf=None, origin_header=None, extra_headers=None, opener=client):
     headers = {"Accept": "application/json"}
     headers.update(extra_headers or {})
     if body is not None or csrf is not None:
@@ -54,7 +54,7 @@ def request(path, status, *, body=None, csrf=None, origin_header=None, extra_hea
         method="POST" if body is not None or csrf is not None or origin_header is not None else "GET",
     )
     try:
-        response = client.open(req, timeout=15)
+        response = opener.open(req, timeout=15)
     except urllib.error.HTTPError as error:
         response = error
     with response:
@@ -246,6 +246,34 @@ else:
 catalog, _ = request("/api/v1/features", 200)
 assert [item["id"] for item in catalog["features"]] == [f"{i:03d}" for i in range(1, 101)]
 if args.monitoring_token_file is not None:
+    isolated = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(state / "tls.crt"))),
+    )
+    tokens_path = "/api/v1/tokens"
+    token_input = {"name": "CI inventory", "scope": "inventory.read", "days": 1}
+    request(tokens_path, 403, body=token_input)
+    request(tokens_path, 403, body={**token_input, "scope": "vms.power"}, csrf=session["csrfToken"])
+    request(tokens_path, 400, body={**token_input, "days": 366}, csrf=session["csrfToken"])
+    issued, headers = request(tokens_path, 201, body=token_input, csrf=session["csrfToken"])
+    assert headers["Cache-Control"] == "no-store"
+    assert re.fullmatch(r"bbhat_[A-Za-z0-9_-]{43}", issued["secret"])
+    auth_header = {"Authorization": "Bearer " + issued["secret"]}
+    directory, _ = request(tokens_path, 200)
+    assert issued["token"] in directory["tokens"] and issued["secret"] not in json.dumps(directory)
+    assert set(directory["scopes"]) == {"features.read", "inventory.read", "tasks.read", "metrics.read", "audit.read"}
+    request("/api/v1/inventory", 401, extra_headers=auth_header)
+    request("/api/v1/inventory", 200, extra_headers=auth_header, opener=isolated)
+    request("/api/v1/jobs", 403, extra_headers=auth_header, opener=isolated)
+    request(tokens_path, 403, body=token_input, extra_headers=auth_header, opener=isolated)
+    request("/metrics", 401, extra_headers=auth_header, opener=isolated)
+    revoke_path = tokens_path + "/" + issued["token"]["id"] + "/revoke"
+    for _ in range(2):
+        request(revoke_path, 204, csrf=session["csrfToken"])
+    request("/api/v1/inventory", 401, extra_headers=auth_header, opener=isolated)
+    current, _ = request("/api/v1/session", 200)
+    assert current["user"]["id"] == session["user"]["id"]
+    print("API-token med afgrænset læseadgang, tilbagekaldelse og uændret brugersession verificeret.")
     request("/metrics", 401)
     request("/api/v1/metrics/tokens", 403, body={"name": "No CSRF", "days": 1})
     created, headers = request(

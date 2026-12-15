@@ -320,6 +320,18 @@ VM’ens detaljer giver adgang til **grafisk konsol** med tastatur og mus og **s
 
 **Se forbrugshistorik** viser målte CPU-, RAM-, disk- og netværksserier for værter, VM’er og LXC-containere. Management gemmer målingerne i PostgreSQL og markerer både manglende intervaller og forældede data. [Forbrugshistorik og opbevaring](INSTALLATION.md#se-forbrugshistorik)
 
+**API-tokens** oprettes under Administration → API-tokens med en gyldighed på 1–365 dage. Superadministratorer har som standard `api.tokens.manage`. Rollen kan kun udstede et token med én læserettighed, som ejeren selv har i organisationen. Gem værdien ved oprettelse og send den i HTTP-headeren `Authorization: Bearer <token>` over HTTPS uden sessionscookie. Et token har ikke skriveadgang. Det kan ikke bruges til målingseksport, konsol eller download.
+
+| Rettighed | Tilladte GET-kald under `/api/v1` |
+| --- | --- |
+| `inventory.read` | `/inventory` |
+| `metrics.read` | `/inventory/{id}/metrics` |
+| `tasks.read` | `/jobs`, `/jobs/running-count`, `/jobs/{id}` |
+| `features.read` | `/features` |
+| `audit.read` | `/audit` |
+
+Administratorer med `api.tokens.manage` kan se og tilbagekalde organisationens tokens. Brug en aktiv session til `GET /api/v1/tokens`. Oprettelse via `POST /api/v1/tokens` med `{"name":"Inventar","scope":"inventory.read","days":30}` og tilbagekaldelse via `POST /api/v1/tokens/{id}/revoke` kræver også korrekt Origin og CSRF-token. Begge handlinger logges. Adgangen suspenderes, mens brugeren er deaktiveret eller mangler læse- eller administrationsrettigheden. Tilbagekaldelse er permanent.
+
 **Målingseksport** forbinder BBHyper med Prometheus og Grafana. En superadministrator kan oprette og tilbagekalde tidsbegrænsede tokens. Eksporten viser organisationens aktuelle målinger via HTTPS og leverer et importérbart Grafana-dashboard. [Prometheus og Grafana](INSTALLATION.md#eksportér-målinger-til-prometheus-og-grafana)
 
 **Alarmer** viser utilgængelige værter, fejlede job, uventede VM-stop, fejl og kapacitet på ISO-lageret samt CPU- og hukommelsespres. Operatører kan kvittere og åbne den berørte ressource fra alarmen. En superadministrator kan planlægge vedligeholdelse og vælge SMTP, HTTPS-webhooks, Microsoft Teams, Slack eller Discord til ekstern levering. [Alarmer og notifikationer](INSTALLATION.md#alarmer-og-notifikationer)

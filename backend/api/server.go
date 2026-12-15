@@ -114,6 +114,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-local-datastore-change", s.resumeLocalDatastoreChange)
 	mux.HandleFunc("GET /api/v1/inventory/{id}/metrics", s.getMetricHistory)
 	mux.HandleFunc("GET /metrics", s.scrapeMetrics)
+	mux.HandleFunc("GET /api/v1/tokens", s.apiTokens)
+	mux.HandleFunc("POST /api/v1/tokens", s.apiTokens)
+	mux.HandleFunc("POST /api/v1/tokens/{id}/revoke", s.apiTokens)
 	mux.HandleFunc("GET /api/v1/metrics/tokens", s.listMetricTokens)
 	mux.HandleFunc("POST /api/v1/metrics/tokens", s.createMetricToken)
 	mux.HandleFunc("POST /api/v1/metrics/tokens/{id}/revoke", s.revokeMetricToken)
@@ -490,6 +493,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, permission st
 }
 
 func (s *Server) authorizeWithDenial(w http.ResponseWriter, r *http.Request, permission string, denied func(auth.User)) (auth.User, bool) {
+	if len(r.Header.Values("Authorization")) != 0 {
+		return s.authorizeAPIRead(w, r, permission)
+	}
 	token := s.sessionToken(r)
 	user, err := s.auth.CurrentUser(r.Context(), token)
 	if errors.Is(err, auth.ErrSession) {

@@ -2929,7 +2929,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Token med scope til målingseksport afprøvet. Generelle API-scopes afventer.",
+      "testStatus": "Målingseksport er afprøvet. Fem læserettigheder er implementeret i administrationen og API’et. PostgreSQL- og HTTPS-prøver afventer.",
       "validationEvidence": [
         "En lokal Chrome-prøve verificerede en enkelt visning af hemmeligheden, afvisning af skrivning, udløb og tilbagekaldelse uden at lukke websessionen."
       ],

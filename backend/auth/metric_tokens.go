@@ -51,18 +51,10 @@ func (s *Service) ListMetricTokens(ctx context.Context, organizationID string) (
 }
 
 func (s *Service) CreateMetricToken(ctx context.Context, actor User, name string, days int) (MetricToken, string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 ||
-		strings.IndexFunc(name, unicode.IsControl) >= 0 || days < 1 || days > 365 {
-		return MetricToken{}, "", ErrMetricTokenInput
+	name, secret, digest, issueErr := issueToken(metricTokenPrefix, name, days)
+	if issueErr != nil {
+		return MetricToken{}, "", issueErr
 	}
-	var entropy [32]byte
-	if _, err := rand.Read(entropy[:]); err != nil {
-		return MetricToken{}, "", err
-	}
-	secret := metricTokenPrefix + base64.RawURLEncoding.EncodeToString(entropy[:])
-	clear(entropy[:])
-	digest := sha256.Sum256([]byte(secret))
 	var metadata MetricToken
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `INSERT INTO api_tokens (organization_id,created_by,permission_id,name,token_digest,expires_at)
@@ -73,7 +65,7 @@ func (s *Service) CreateMetricToken(ctx context.Context, actor User, name string
 		if err != nil {
 			return err
 		}
-		return auditMetricToken(ctx, tx, actor, metadata.ID, "auth.metrics_token.create")
+		return auditToken(ctx, tx, actor, metadata.ID, "auth.metrics_token.create")
 	})
 	if err != nil {
 		return MetricToken{}, "", err
@@ -98,7 +90,7 @@ func (s *Service) RevokeMetricToken(ctx context.Context, actor User, id string) 
 			}
 			return err
 		}
-		return auditMetricToken(ctx, tx, actor, id, "auth.metrics_token.revoke")
+		return auditToken(ctx, tx, actor, id, "auth.metrics_token.revoke")
 	})
 }
 
@@ -124,8 +116,24 @@ func (s *Service) MetricScrapeOrganization(ctx context.Context, secret string) (
 	return organizationID, err
 }
 
-func auditMetricToken(ctx context.Context, tx pgx.Tx, actor User, id, action string) error {
+func auditToken(ctx context.Context, tx pgx.Tx, actor User, id, action string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO audit_logs (organization_id,actor_id,subject_id,action,result)
 		VALUES ($1,$2,$3,$4,'success')`, actor.OrganizationID, actor.ID, id, action)
 	return err
+}
+
+func issueToken(prefix, name string, days int) (string, string, [32]byte, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 ||
+		strings.IndexFunc(name, unicode.IsControl) >= 0 || days < 1 || days > 365 {
+		return "", "", [32]byte{}, ErrMetricTokenInput
+	}
+	var entropy [32]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return "", "", [32]byte{}, err
+	}
+	secret := prefix + base64.RawURLEncoding.EncodeToString(entropy[:])
+	clear(entropy[:])
+	digest := sha256.Sum256([]byte(secret))
+	return name, secret, digest, nil
 }

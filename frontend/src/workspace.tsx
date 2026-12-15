@@ -48,7 +48,7 @@ const AuditLog = lazy(() => import("./audit-log"));
 const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
-type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
+type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "metrics" | "monitor" | "alerts" | "updates" | "accounts" | "tokens";
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
@@ -158,6 +158,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canFinishInstallation = user.permissions.includes("vms.install.finish");
   const canOpenConsole = user.permissions.includes("vms.console");
   const canReadMetrics = user.permissions.includes("metrics.read");
+  const canManageAPITokens = user.permissions.includes("api.tokens.manage");
   const canManageMetricTokens = user.permissions.includes("metrics.tokens.manage");
   const canReadAlerts = user.permissions.includes("notifications.read");
   const canImport = user.permissions.includes("media.import");
@@ -827,8 +828,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
               {canManageUpdates && <button className="nav-item" aria-current={activeView === "updates" ? "page" : undefined} onClick={() => navigate("updates")}>{glyph("update")}{t("Opdateringer", "Updates")}</button>}
             </WorkspaceGroup>}
-          {canReadAccounts && <WorkspaceGroup title={t("Administration", "Administration")} icon="host"
-            active={activeView === "accounts" ? activeView : undefined}>
+          {(canReadAccounts || canManageAPITokens) && <WorkspaceGroup title={t("Administration", "Administration")} icon="host"
+            active={activeView === "accounts" || activeView === "tokens" ? activeView : undefined}>
+            {canManageAPITokens && <button className="nav-item" aria-current={activeView === "tokens" ? "page" : undefined}
+              onClick={() => navigate("tokens")}>{glyph("host")}{t("API-tokens", "API tokens")}</button>}
             {canReadAccounts && <button className="nav-item" aria-current={activeView === "accounts" ? "page" : undefined}
               onClick={() => navigate("accounts")}>{glyph("host")}{t("Brugere og rettigheder", "Users and permissions")}</button>}
           </WorkspaceGroup>}
@@ -1080,6 +1083,9 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "audit" && canReadAudit ? <Suspense fallback={<p className="empty" role="status">{t("Henter auditlog…", "Loading audit log…")}</p>}>
             <AuditLog language={language} t={t} />
+          </Suspense> :
+          view === "tokens" && canManageAPITokens ? <Suspense fallback={<p className="empty" role="status">{t("Henter tokens…", "Loading tokens…")}</p>}>
+            <MetricsExport key="tokens" apiMode csrf={csrf} language={language} t={t} />
           </Suspense> :
           view === "accounts" && canReadAccounts ? <Suspense fallback={<p className="empty" role="status">{t("Henter brugere…", "Loading users…")}</p>}>
             <LocalAccounts self={user.id} csrf={csrf} permissions={user.permissions} language={language} t={t} />

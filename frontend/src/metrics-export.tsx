@@ -7,12 +7,25 @@ type Token = {
   name: string;
   createdAt: string;
   expiresAt: string;
+  scope?: string;
+  ownerId?: string;
+  enabled?: boolean;
   revokedAt: string | null;
 };
 
-export default function MetricsExport({ csrf, language, t }: {
-  csrf?: string; language: Language; t: Translate;
+export default function MetricsExport({ csrf, language, t, apiMode = false }: {
+  apiMode?: boolean; csrf?: string; language: Language; t: Translate;
 }) {
+  const [scopes, setScopes] = useState<string[]>([]);
+  const endpoint = apiMode ? "/tokens" : "/metrics/tokens";
+  const title = apiMode ? t("API-tokens", "API tokens") : t("Målingstokens", "Metrics tokens");
+  const scopeNames: Record<string, string> = {
+    "inventory.read": t("Inventar", "Inventory"),
+    "tasks.read": t("Opgaver", "Jobs"),
+    "metrics.read": t("Målehistorik", "Metric history"),
+    "features.read": t("Funktionsregister", "Feature registry"),
+    "audit.read": t("Auditlog", "Audit log"),
+  };
   const [tokens, setTokens] = useState<Token[]>();
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -23,12 +36,12 @@ export default function MetricsExport({ csrf, language, t }: {
 
   useEffect(() => {
     let active = true;
-    void api<{ tokens: Token[] }>("/metrics/tokens").then(
-      data => { if (active) setTokens(data.tokens); },
+    void api<{ tokens: Token[]; scopes?: string[] }>(endpoint).then(
+      data => { if (active) { setTokens(data.tokens); setScopes(data.scopes ?? []); } },
       error => { if (active) setFailure(error); },
     );
     return () => { active = false; };
-  }, []);
+  }, [endpoint]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,7 +51,8 @@ export default function MetricsExport({ csrf, language, t }: {
     setBusy(true);
     setFailure(null);
     try {
-      const result = await api<{ token: Token; secret: string }>("/metrics/tokens", "POST", {
+      const result = await api<{ token: Token; secret: string }>(endpoint, "POST", {
+        ...(apiMode ? { scope: String(data.get("scope") ?? "") } : {}),
         name: String(data.get("name") ?? ""),
         days: Number(data.get("days")),
       }, csrf);
@@ -58,12 +72,12 @@ export default function MetricsExport({ csrf, language, t }: {
     setBusy(true);
     setFailure(null);
     try {
-      await api("/metrics/tokens/" + encodeURIComponent(token.id) + "/revoke", "POST", undefined, csrf);
+      await api(endpoint + "/" + encodeURIComponent(token.id) + "/revoke", "POST", undefined, csrf);
       setConfirm(undefined);
       if (disclosure?.token.id === token.id) setDisclosure(undefined);
       setTokens(current => current?.map(entry => entry.id === token.id
         ? { ...entry, revokedAt: new Date().toISOString() } : entry));
-      const current = await api<{ tokens: Token[] }>("/metrics/tokens");
+      const current = await api<{ tokens: Token[]; scopes?: string[] }>(endpoint);
       setTokens(current.tokens);
     } catch (error) {
       setFailure(error);
@@ -84,30 +98,40 @@ export default function MetricsExport({ csrf, language, t }: {
 
   return <>
     <header className="page-heading">
-      <div><p className="breadcrumb">{t("Overvågning", "Monitoring")}</p><h1>{t("Målingseksport", "Metrics export")}</h1></div>
+      {apiMode ? <div><p className="breadcrumb">{t("Administration", "Administration")}</p><h1>{title}</h1></div> :
+      <div><p className="breadcrumb">{t("Overvågning", "Monitoring")}</p><h1>{t("Målingseksport", "Metrics export")}</h1></div>}
     </header>
-    <section className="surface metric-export-endpoint" aria-label={t("Overvågningsintegration", "Monitoring integration")}>
+    {apiMode ? <section className="surface metric-export-endpoint">
+      <p>{t("Hvert token giver læseadgang til ét område i organisationen. Det kræver, at ejeren fortsat har rettighederne. Brug tokenet uden sessionscookie.", "Each token grants read access to one area in the organization. The owner must retain the permissions. Use the token without a session cookie.")}</p>
+      <code>Authorization: Bearer &lt;token&gt;</code>
+    </section> : <section className="surface metric-export-endpoint" aria-label={t("Overvågningsintegration", "Monitoring integration")}>
       <code>{new URL("/metrics", window.location.href).href}</code>
       <div>
         <a className="secondary" href="/monitoring/bbhyper-prometheus.yml" download>{t("Prometheus-konfiguration", "Prometheus configuration")}</a>
         <a className="secondary" href="/monitoring/bbhyper-grafana.json" download>{t("Grafana-dashboard", "Grafana dashboard")}</a>
       </div>
-    </section>
+    </section>}
     {failure != null && <p className="alert" role="alert">{errorText(failure, t)}</p>}
     <form className="surface metric-token-form" onSubmit={create}>
-      <header className="section-heading"><h2>{t("Opret målingstoken", "Create metrics token")}</h2></header>
+      <header className="section-heading"><h2>{apiMode ? t("Opret API-token", "Create API token") : t("Opret målingstoken", "Create metrics token")}</h2></header>
       <div className="fields">
         <label>{t("Navn", "Name")}<input name="name" required maxLength={100} /></label>
+        {apiMode && <label>{t("Læseadgang", "Read access")}
+          <select name="scope" required disabled={busy || !scopes.length}>
+            {scopes.map(scope => <option key={scope} value={scope}>{scopeNames[scope] ?? scope} ({scope})</option>)}
+          </select>
+        </label>}
         <label>{t("Gyldig i dage", "Valid for days")}<input name="days" type="number" min={1} max={365} defaultValue={90} required /></label>
       </div>
-      <div className="vm-form-actions"><button type="submit" className="primary" disabled={busy || !csrf || tokens === undefined}>
+      {apiMode && tokens && !scopes.length && <p role="status">{t("Din rolle har ingen læserettigheder til API-tokens.", "Your role has no read scopes available for API tokens.")}</p>}
+      <div className="vm-form-actions"><button type="submit" className="primary" disabled={busy || !csrf || tokens === undefined || (apiMode && !scopes.length)}>
         {t("Opret token", "Create token")}
       </button></div>
     </form>
     {disclosure && <section className="surface metric-token-disclosure" aria-labelledby="metrics-token-once">
       <h2 id="metrics-token-once">{disclosure.token.name}</h2>
-      <p>{t("Kopiér tokenet til Prometheus. Det vises kun ved oprettelse.", "Copy the token to Prometheus. It is shown only when created.")}</p>
-      <label>{t("Målingstoken", "Metrics token")}
+      <p>{apiMode ? t("Gem tokenet nu. Det vises kun én gang.", "Save the token now. It is shown only once.") : t("Kopiér tokenet til Prometheus. Det vises kun ved oprettelse.", "Copy the token to Prometheus. It is shown only when created.")}</p>
+      <label>{apiMode ? t("API-token", "API token") : t("Målingstoken", "Metrics token")}
         <input readOnly value={disclosure.secret} onFocus={event => event.currentTarget.select()} autoComplete="off" spellCheck={false} />
       </label>
       <div className="metric-token-actions">
@@ -116,18 +140,18 @@ export default function MetricsExport({ csrf, language, t }: {
         {copied !== undefined && <span role="status">{copied ? t("Kopieret", "Copied") : t("Markér og kopiér tokenet manuelt.", "Select and copy the token manually.")}</span>}
       </div>
     </section>}
-    <section className="surface" aria-label={t("Målingstokens", "Metrics tokens")}>
-      <header className="section-heading"><h2>{t("Målingstokens", "Metrics tokens")}</h2></header>
+    <section className="surface" aria-label={title}>
+      <header className="section-heading"><h2>{title}</h2></header>
       {tokens === undefined && failure === null && <p className="empty" role="status">{t("Henter tokens…", "Loading tokens…")}</p>}
       {tokens?.length === 0 && <p className="empty">{t("Ingen tokens oprettet.", "No tokens created.")}</p>}
       {!!tokens?.length && <div className="table-scroll"><table className="metric-tokens">
-        <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Status", "Status")}</th>
+        <thead><tr><th scope="col">{t("Navn", "Name")}</th>{apiMode && <><th scope="col">{t("Læseadgang", "Read access")}</th><th scope="col">{t("Ejer-id", "Owner ID")}</th></>}<th scope="col">{t("Status", "Status")}</th>
           <th scope="col">{t("Udløb", "Expires")}</th><th scope="col">{t("Handling", "Action")}</th></tr></thead>
         <tbody>{tokens.map(token => {
           const expired = Date.parse(token.expiresAt) <= Date.now();
-          const state = token.revokedAt ? t("Tilbagekaldt", "Revoked") : expired ? t("Udløbet", "Expired") : t("Aktivt", "Active");
+          const state = token.revokedAt ? t("Tilbagekaldt", "Revoked") : expired ? t("Udløbet", "Expired") : token.enabled === false ? t("Deaktiveret", "Disabled") : t("Aktivt", "Active");
           return <tr key={token.id}>
-            <th scope="row">{token.name}</th><td>{state}</td>
+            <th scope="row">{token.name}</th>{apiMode && <><td>{token.scope}</td><td>{token.ownerId}</td></>}<td>{state}</td>
             <td><time dateTime={token.expiresAt}>{format.format(new Date(token.expiresAt))}</time></td>
             <td>{!token.revokedAt && (confirm === token.id ? <div className="metric-token-actions">
               <button type="button" className="secondary" disabled={busy} onClick={() => void revoke(token)}>{t("Bekræft tilbagekaldelse", "Confirm revocation")}</button>

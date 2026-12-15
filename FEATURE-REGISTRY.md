@@ -1760,7 +1760,7 @@ Logning af administrative handlinger.
 Afgrænsede rettigheder, udløb og tilbagekaldelse.
 
 - Implementering — In development
-- Test — Token med scope til målingseksport afprøvet. Generelle API-scopes afventer.
+- Test — Målingseksport er afprøvet. Fem læserettigheder er implementeret i administrationen og API’et. PostgreSQL- og HTTPS-prøver afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tokenmotor med håndhævet scope, tidskilde og tilbagekaldelse
 - Rolle — Super Administrator

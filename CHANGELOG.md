@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Administration kan oprette og tilbagekalde tidsbegrænsede API-tokens med én læserettighed pr. token.
+
 - Replikering skelner mellem et manglende replikapunkt og en utilgængelig mappe til koordinering af genstart og overførsel.
 - GitHub Actions afprøver lokal og fjern replikering, tilladelser ved VM-overskrivning, gendannelsesplaner samt jobhistorik efter genstart.
 - En ugyldig gemt tidsplan sætter den berørte backup- eller oprydningsplan på pause, så efterfølgende planer kan køre.

@@ -138,6 +138,8 @@ function describeError(code: string, t: Translate, fallback?: string) {
     case "setup_complete": return t("Administratoren er allerede oprettet.", "The administrator already exists.");
     case "permission_denied": return t("Din rolle har ikke den nødvendige adgang.", "Your role lacks the required permission.");
     case "authentication_required": return t("Sessionen er udløbet. Log ind igen.", "Your session expired. Sign in again.");
+    case "api_token_not_found": return t("API-tokenet blev ikke fundet.", "API token not found.");
+    case "invalid_api_token":
     case "invalid_metrics_token": return t("Angiv et navn og en gyldighed på 1–365 dage.", "Enter a name and a validity period of 1–365 days.");
     case "metrics_token_not_found": return t("Målingstokenet blev ikke fundet.", "The metrics token was not found.");
     case "updates_unavailable": return t("Opdateringskilden mangler opsætning.", "The update source needs configuration.");

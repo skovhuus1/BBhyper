@@ -133,6 +133,37 @@ func TestScheduledBackupRetention(t *testing.T) {
 	}
 	_, err = db.Exec(ctx, "UPDATE host_connections SET status='reachable' WHERE id=$1", host)
 	must(err)
+	_, err = db.Exec(ctx, "UPDATE backup_retention_policies SET cron='broken' WHERE id=$1", policy.ID)
+	must(err)
+	setDue()
+	if processed, err := service.processNextBackupRetentionPolicy(ctx, preview); !processed || err != nil {
+		t.Fatalf("invalid schedule blocked retention: %t %v", processed, err)
+	}
+	if invalid := load(); invalid.Enabled || invalid.LastOutcome != "invalid_backup_retention" || calls.Load() != 0 {
+		t.Fatalf("malformed schedule reached the host: %+v", invalid)
+	}
+	_, err = db.Exec(ctx, "UPDATE backup_retention_policies SET cron=$2,enabled=true WHERE id=$1", policy.ID, input.Cron)
+	must(err)
+
+	// Put a malformed schedule ahead of a valid plan for an unavailable VM.
+	for i, expression := range []string{"broken", "0 3 * * *"} {
+		_, err = db.Exec(ctx, `INSERT INTO backup_plans (organization_id,host_id,repository_id,vm_id,actor_id,enabled,cron,next_run_at)
+			VALUES ($1,$2,$3,$4,$5,true,$6,now()-make_interval(hours=>$7))`,
+			owner.OrganizationID, host, repository, compute.NewID(), owner.ID, expression, 2-i)
+		must(err)
+	}
+	for range 2 {
+		if processed, err := service.startBackupPlanRun(ctx); !processed || err != nil {
+			t.Fatalf("malformed schedule blocked the backup queue: %t %v", processed, err)
+		}
+	}
+	var pausedInvalid, processedNext int
+	must(db.QueryRow(ctx, `SELECT count(*) FILTER(WHERE cron='broken' AND NOT enabled AND last_outcome='invalid_backup_plan'),
+		count(*) FILTER(WHERE cron<>'broken' AND last_outcome='vm_not_found') FROM backup_plans WHERE organization_id=$1`,
+		owner.OrganizationID).Scan(&pausedInvalid, &processedNext))
+	if pausedInvalid != 1 || processedNext != 1 {
+		t.Fatal("the next backup plan was not reached")
+	}
 	setDue()
 
 	var schedulers sync.WaitGroup

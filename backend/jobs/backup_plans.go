@@ -49,6 +49,16 @@ type BackupPlanCopy struct {
 	ErrorCode    string `json:"errorCode,omitempty"`
 }
 
+// A damaged stored schedule must pause its own plan instead of repeatedly
+// rolling back the first due row and starving every plan behind it.
+func nextStoredBackupRun(expression string, now time.Time) time.Time {
+	schedule, err := parseBackupCron(expression)
+	if err != nil {
+		return time.Time{}
+	}
+	return schedule.Next(now.UTC())
+}
+
 func parseBackupCron(value string) (cron.Schedule, error) {
 	if len(value) > 128 || !backupCronFields.MatchString(value) {
 		return nil, ErrInvalid

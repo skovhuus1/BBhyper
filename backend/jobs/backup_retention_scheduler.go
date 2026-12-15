@@ -46,6 +46,7 @@ func (s *Service) RunBackupRetentionPolicies(ctx context.Context, log *slog.Logg
 
 func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview retentionPreviewLookup) (bool, error) {
 	var claim retentionClaim
+	var cron string
 	err := s.db.QueryRow(ctx, `WITH candidate AS (
 		SELECT p.id FROM backup_retention_policies p WHERE p.enabled AND p.next_run_at<=now() AND p.available_at<=now()
 		AND (p.lease_until IS NULL OR p.lease_until<=now())
@@ -56,10 +57,10 @@ func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview 
 	UPDATE backup_retention_policies p SET lease_token=gen_random_uuid(),lease_until=now()+interval '60 seconds'
 	FROM candidate c,host_connections h WHERE p.id=c.id AND h.id=p.host_id
 	RETURNING p.id::text,p.host_id::text,p.repository_id::text,p.lease_token::text,p.actor_id::text,p.organization_id::text,
-		p.policy,p.next_run_at,now(),h.status='reachable' AND h.capabilities @> '{"vmBackupRetention":true}',
+		p.policy,p.cron,p.next_run_at,now(),h.status='reachable' AND h.capabilities @> '{"vmBackupRetention":true}',
 		EXISTS(SELECT 1 FROM backup_retention_policy_runs r WHERE r.policy_id=p.id AND r.scheduled_at=p.next_run_at)`).
 		Scan(&claim.id, &claim.host, &claim.repository, &claim.lease, &claim.actor.ID, &claim.actor.OrganizationID,
-			&claim.policy, &claim.scheduled, &claim.asOf, &claim.ready, &claim.slotAlreadyRan)
+			&claim.policy, &cron, &claim.scheduled, &claim.asOf, &claim.ready, &claim.slotAlreadyRan)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -73,6 +74,8 @@ func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview 
 	var page backup.RetentionPreviewPage
 	outcome := "host_unavailable"
 	switch {
+	case nextStoredBackupRun(cron, claim.asOf).IsZero():
+		outcome = "invalid_backup_retention"
 	case claim.slotAlreadyRan:
 		outcome = "already_run"
 	case allowed && claim.ready:
@@ -128,11 +131,7 @@ func (s *Service) finishBackupRetentionClaim(ctx context.Context, claim retentio
 				lease_token=NULL,lease_until=NULL,last_outcome='authorization_revoked' WHERE id=$1`, claim.id)
 			return err
 		}
-		schedule, err := parseBackupCron(expression)
-		if err != nil {
-			return err
-		}
-		next := schedule.Next(now.UTC())
+		next := nextStoredBackupRun(expression, now)
 		if next.IsZero() {
 			_, err := tx.Exec(ctx, `UPDATE backup_retention_policies SET enabled=false,revision=gen_random_uuid(),
 				lease_token=NULL,lease_until=NULL,last_outcome='invalid_backup_retention' WHERE id=$1`, claim.id)

@@ -2,6 +2,7 @@
 
 ## 0.1.0-dev.164
 
+- En ugyldig gemt tidsplan sætter den berørte backup- eller oprydningsplan på pause, så efterfølgende planer kan køre.
 - Målinger med fremtidige tidsstempler kan ikke længere få gamle værts- og diskmålinger til at se aktuelle ud.
 - Prometheus, OpenMetrics og Grafana viser målt I/O-ventetid fra værterne.
 - Værtsoversigten viser blæserhastigheder, sensoralarm og netstrøm, når Linux rapporterer dem.

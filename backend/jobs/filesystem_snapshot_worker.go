@@ -68,11 +68,7 @@ func (s *Service) startFilesystemSnapshotPlan(ctx context.Context) (bool, error)
 		if !allowed {
 			return pauseFilesystemSnapshotPlan(ctx, tx, input.PlanID, "authorization_revoked")
 		}
-		schedule, err := parseBackupCron(expression)
-		if err != nil {
-			return pauseFilesystemSnapshotPlan(ctx, tx, input.PlanID, "invalid_snapshot_plan")
-		}
-		next := schedule.Next(now.UTC())
+		next := nextStoredBackupRun(expression, now)
 		if next.IsZero() {
 			return pauseFilesystemSnapshotPlan(ctx, tx, input.PlanID, "invalid_snapshot_plan")
 		}

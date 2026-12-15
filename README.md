@@ -374,6 +374,8 @@ Et konfigureret gæstebudget beskytter også HA-reserven mod nye almindelige VM-
 
 Panelet viser bekræftede HA-overtagelser i alarmer og historik. På VM’er med gæsteagent kontrollerer destinationsværten, om agenten svarer efter opstarten, og gemmer resultatet i quorum. Efter et udfald indhenter management de gemte hændelser og køer dem til aktive notifikationskanaler. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
 
+Hvis en gemt tidsplan ikke kan fortolkes eller mangler et muligt næste tidspunkt, sætter BBHyper den berørte backup-, snapshot- eller oprydningsplan på pause. Ret tidsplanen og aktivér den igen. Andre planer kan fortsætte.
+
 ### Værtssensorer
 
 Kolonnen **Sensorer** viser CPU-temperatur, blæserhastigheder og netstrøm på tilgængelige værter. Agenten læser op til 64 blæsere via Linux hwmon og 64 netindgange af typen Mains via power_supply. Ved sensorfejl udelades hastigheden. En måling på 0 RPM udløser ikke i sig selv en alarm. Netstrøm viser den rapporterede indgangsstatus og kan ikke afgøre, om en redundant strømforsyning er defekt.

@@ -67,11 +67,7 @@ func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
 				last_outcome='authorization_revoked' WHERE id=$1`, id)
 			return err
 		}
-		schedule, err := parseBackupCron(expression)
-		if err != nil {
-			return err
-		}
-		next := schedule.Next(now.UTC())
+		next := nextStoredBackupRun(expression, now)
 		if next.IsZero() {
 			_, err := tx.Exec(ctx, `UPDATE backup_plans SET enabled=false,revision=gen_random_uuid(),
 				last_outcome='invalid_backup_plan' WHERE id=$1`, id)

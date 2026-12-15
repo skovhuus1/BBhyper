@@ -9,6 +9,7 @@ import (
 )
 
 type Disk struct {
+	SlotFault      *bool    `json:"slotFault,omitempty"`
 	ID             string   `json:"id"`
 	Device         string   `json:"device"`
 	Model          string   `json:"model,omitempty"`
@@ -41,7 +42,7 @@ func (d DiskInventory) valid() bool {
 	seen := make(map[string]bool, len(d.Devices))
 	for _, disk := range d.Devices {
 		_, err := hex.DecodeString(disk.ID)
-		if len(disk.ID) != 64 || err != nil || seen[disk.ID] || !validLabel(disk.Device, 256) {
+		if disk.SlotFault != nil && disk.Slot == "" || len(disk.ID) != 64 || err != nil || seen[disk.ID] || !validLabel(disk.Device, 256) {
 			return false
 		}
 		seen[disk.ID] = true

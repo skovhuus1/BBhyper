@@ -15,6 +15,7 @@ type Disk = {
   transport?: string;
   path?: string;
   slot?: string;
+  slotFault?: boolean;
   controller?: string;
   arrays?: string[];
   namespaces?: string[];
@@ -139,7 +140,7 @@ export default function PhysicalDisks({ initialHost = "", inventoryHosts, resour
           {visibleDisks(host).filter(disk => disk.slot).map(disk => <li key={disk.id}>
             <button type="button" className="disk-bay" aria-pressed={selectedDisk?.hostId === host.hostId && selectedDisk.id === disk.id}
               onClick={() => setSelectedDisk({ hostId: host.hostId, id: disk.id })}>
-              <span className="status" data-state={healthOf(host, disk) === false ? "unavailable" : healthOf(host, disk) === true ? "available" : "unknown"} aria-hidden="true"><i /></span>
+              <span className="status" data-state={(!host.stale && !failure && disk.slotFault) || healthOf(host, disk) === false ? "unavailable" : healthOf(host, disk) === true ? "available" : "unknown"} aria-hidden="true"><i /></span>
               <strong>{disk.slot}</strong><small>{disk.device}</small>
             </button>
           </li>)}
@@ -162,7 +163,7 @@ export default function PhysicalDisks({ initialHost = "", inventoryHosts, resour
                 </th>
                 <td>{disk.model || unknown}</td>
                 <td>{disk.serial || unknown}{disk.wwn && <div><code>{disk.wwn}</code></div>}</td>
-                <td>{disk.slot || unknown}</td><td>{disk.path || disk.controller || unknown}</td>
+                <td>{disk.slot || unknown}{!host.stale && !failure && disk.slotFault && <strong> · {t("Kabinetfejl","Bay fault")}</strong>}</td><td>{disk.path || disk.controller || unknown}</td>
                 <td>{capacity(disk.sizeBytes)}</td>
                 <td>{disk.arrays?.join(", ") || unknown}</td>
                 <td>{smart(healthOf(host, disk))}</td>

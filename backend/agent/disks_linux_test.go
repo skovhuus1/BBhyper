@@ -1,6 +1,10 @@
 package agent
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestSMARTRequiresExplicitHealth(t *testing.T) {
 	passed, failed := true, false
@@ -25,5 +29,35 @@ func TestSMARTRequiresExplicitHealth(t *testing.T) {
 				t.Fatalf("SMART probe erased known identity: %+v", disk)
 			}
 		})
+	}
+}
+
+func TestEnclosureSerialMatch(t *testing.T) {
+	root := t.TempDir()
+	write := func(bay, serial, status string) {
+		dir := filepath.Join(root, "box", bay)
+		if err := os.MkdirAll(filepath.Join(dir, "device"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range map[string][]byte{"slot": []byte(bay), "status": []byte(status), "device/vpd_pg80": append([]byte{0, 0x80, 0, byte(len(serial))}, serial...)} {
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write("1", "drive-a", "critical")
+	write("2", "drive-b", "OK")
+	write("3", "drive-c", "unknown")
+	write("4", "drive-d", "OK")
+	write("5", "drive-d", "critical")
+	disks := []Disk{{Serial: "drive-b"}, {Serial: "drive-a"}, {Serial: "drive-c"}, {Serial: "drive-d"}, {Serial: "drive-e"}}
+	matchEnclosures(root, disks)
+	if disks[0].Slot != "box / 2" || disks[0].SlotFault == nil || *disks[0].SlotFault || disks[1].Slot != "box / 1" || disks[1].SlotFault == nil || !*disks[1].SlotFault || disks[2].SlotFault != nil || disks[3].Slot != "" || disks[4].Slot != "" {
+		t.Fatal(disks)
+	}
+	duplicates := []Disk{{Serial: "drive-a"}, {Serial: "drive-a"}}
+	matchEnclosures(root, duplicates)
+	if duplicates[0].Slot != "" || duplicates[1].Slot != "" {
+		t.Fatal(duplicates)
 	}
 }

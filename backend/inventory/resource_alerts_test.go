@@ -170,7 +170,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 	})
 	t.Run("hardware", func(t *testing.T) {
 		snap := agent.Snapshot{
-			Disks: &agent.DiskInventory{Devices: []agent.Disk{{ID: current, Device: "/dev/sda", SMART: new(false)}}},
+			Disks: &agent.DiskInventory{Devices: []agent.Disk{{ID: current, Device: "/dev/sda", Slot: "box / 1", SlotFault: new(true), SMART: new(false)}}},
 			Capabilities: agent.Capabilities{
 				HostHardware: &agent.HostHardware{
 					CPUTemperature: new(91.0), Fans: []agent.FanReading{{Name: "fan1", Alarm: true}},
@@ -185,7 +185,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		observe := func(snapshot agent.Snapshot) {
 			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, snapshot) }))
 		}
-		kinds := []string{"disk.smart", "disk.failed", "raid.degraded", "host.temperature", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.power-sensor", "host.fan", "storage.pool-fault"}
+		kinds := []string{"disk.smart", "disk.enclosure", "disk.failed", "raid.degraded", "host.temperature", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.power-sensor", "host.fan", "storage.pool-fault"}
 		observe(snap)
 		open := active(kinds...)
 		observe(snap)
@@ -193,6 +193,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		h := snap.Capabilities.HostHardware
 		h.Power[0].Alarm = nil
 		h.CPUTemperature = new(87.0)
+		snap.Disks.Devices[0].SlotFault = nil
 		snap.Disks.Devices[0].SMART = nil
 		observe(snap)
 		again := active(kinds...)
@@ -201,7 +202,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 				t.Fatalf("duplicate or lost %s", kind)
 			}
 		}
-		if again["host.temperature"].Observations != 2 || again["disk.smart"].Observations != 2 || again["host.power-sensor"].Observations != 2 {
+		if again["host.temperature"].Observations != 2 || again["disk.smart"].Observations != 2 || again["disk.enclosure"].Observations != 2 || again["host.power-sensor"].Observations != 2 {
 			t.Fatal("uncertain observation changed alarm")
 		}
 		h.CPUTemperature = new(85.0)
@@ -213,6 +214,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		h.MemoryErrors[0].Uncorrected = new(int64(0))
 		h.RAID[0].Degraded = 0
 		h.RAID[0].Members["sda1"] = false
+		snap.Disks.Devices[0].SlotFault = new(false)
 		snap.Disks.Devices[0].SMART = new(true)
 		snap.Capabilities.ZFS.Pools[0].Health = "ONLINE"
 		observe(snap)

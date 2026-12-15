@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Kabinetpladser kan forbindes med SMART-inventaret via et entydigt SCSI-serienummer. Kabinetfejl vises særskilt fra SMART-status.
+
 - Værtsoversigten viser effekt og individuelle alarmer fra hwmon samt model og serienummer fra Linux-strømforsyninger. Manglende målinger lukker ikke en igangværende alarm.
 
 - Værtskonsollen kan klargøre separate IPv4-baserede EVPN-gateways og generere iBGP-konfiguration til FRRouting. Eksisterende porte flyttes ikke.

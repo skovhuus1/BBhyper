@@ -77,6 +77,9 @@ func hostSignals(host string, snapshot agent.Snapshot, observed time.Time) []har
 	}
 	if disks := snapshot.Disks; disks != nil {
 		for _, disk := range disks.Devices {
+			if disk.SlotFault != nil && disk.Slot != "" {
+				add("disk.enclosure", disk.Slot, disk.Slot, "critical", *disk.SlotFault)
+			}
 			if disk.SMART != nil {
 				add("disk.smart", disk.ID, disk.Device, "warning", !*disk.SMART)
 			}

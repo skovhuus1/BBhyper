@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -106,6 +107,7 @@ func readDisks(ctx context.Context) ([]Disk, error) {
 	}
 
 	if _, err := os.Stat("/usr/sbin/smartctl"); err != nil {
+		matchEnclosures("/sys/class/enclosure", disks)
 		return disks, nil
 	}
 	for _, target := range smartTargets(ctx) {
@@ -140,6 +142,7 @@ probeLoop:
 	}
 	close(queue)
 	workers.Wait()
+	matchEnclosures("/sys/class/enclosure", disks)
 	return disks, nil
 }
 
@@ -289,4 +292,59 @@ func applySMARTReport(data []byte, disk *Disk) {
 		disk.SizeBytes = report.NVMeCapacity
 	}
 	disk.SMART = report.Health.Passed
+}
+
+// SES can expose a slot for a physical SCSI member even if Linux has only a
+// logical block device for the array. Never infer a slot from controller order.
+func matchEnclosures(root string, disks []Disk) {
+	type bay struct {
+		name  string
+		fault *bool
+	}
+	bySerial := map[string]bay{}
+	counts := map[string]int{}
+	for _, disk := range disks {
+		counts[disk.Serial]++
+	}
+	entries, _ := filepath.Glob(filepath.Join(root, "*", "*", "slot"))
+	for _, file := range entries {
+		dir := filepath.Dir(file)
+		slot := metricFile(file)
+		if _, err := strconv.ParseUint(slot, 10, 16); err != nil {
+			continue
+		}
+		slot = diskLabel(filepath.Base(filepath.Dir(dir)) + " / " + slot)
+		if slot == "" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "device", "vpd_pg80"))
+		if err != nil || len(raw) < 5 || raw[1] != 0x80 || int(binary.BigEndian.Uint16(raw[2:4])) != len(raw)-4 {
+			continue
+		}
+		serial := diskLabel(string(raw[4:]))
+		if serial == "" || counts[serial] != 1 {
+			continue
+		}
+		if _, exists := bySerial[serial]; exists {
+			bySerial[serial] = bay{}
+			continue
+		}
+		b := bay{name: slot}
+		switch metricFile(filepath.Join(dir, "status")) {
+		case "critical", "non-critical", "unrecoverable":
+			b.fault = new(true)
+		case "OK":
+			b.fault = new(false)
+		}
+		bySerial[serial] = b
+	}
+	for i := range disks {
+		d := &disks[i]
+		b := bySerial[d.Serial]
+		if b.name == "" || d.Slot != "" && d.Slot != b.name {
+			continue
+		}
+		d.Slot = b.name
+		d.SlotFault = b.fault
+	}
 }

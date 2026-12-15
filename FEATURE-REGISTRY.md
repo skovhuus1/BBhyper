@@ -539,7 +539,7 @@ Begræns IOPS og throughput pr. disk.
 Model, serienummer, placering og SMART-status.
 
 - Implementering — In development
-- Test — SATA, NVMe, Linux RAID1 og ukendt SMART er afprøvet i QEMU. Sammenligning af fysiske slots og drev bag hardware-RAID med fysisk inventar afventer.
+- Test — SATA, NVMe, Linux RAID1 og ukendt SMART er afprøvet i QEMU. Kabinetdata fra Linux SES kan knyttes til SMART-medlemmer via et entydigt SCSI VPD-serienummer. Sammenligning af fysiske slots og drev bag hardware-RAID med fysisk inventar afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OS- og hardwareadgang til SMART, diskslots og bloktællere
 - Rolle — Storage Administrator
@@ -661,8 +661,8 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 
 VLAN, VXLAN og EVPN.
 
-- Implementering — In development
-- Test — Lokal VLAN-isolation og punkt-til-punkt VXLAN med IPv4- og IPv6-transport verificeret. En separat gatewayfunktion genererer iBGP-konfiguration og administrerer en Linux-bro pr. VNI. Ruter og isolation bestod i den første virtuelle prøve. Kontrol af nedtagning efter netlink-ændringen afventer.
+- Implementering — Implemented
+- Test — Bestået for VLAN og VXLAN i Open vSwitch og for et separat IPv4 EVPN-gatewaypar med FRRouting og privat iBGP. FRR-konfiguration og sammenkobling med adgangsporte administreres på gatewayen.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator
@@ -670,6 +670,7 @@ VLAN, VXLAN og EVPN.
 - Verifikationsbevis — CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart.
 - Verifikationsbevis — CI 46558039442 viste gæstetrafik over VXLAN mellem to Linux-netværksmiljøer med dedikerede OVS-dæmoner, VNI-isolation, persistering og rollback.
 - Verifikationsbevis — CI 46558516680 leverede tre 1500-byte IP-pakker til en KVM-gæst via en IPv6-tunnel og afviste både en for lav rute-MTU og modstridende tunnelparametre.
+- Verifikationsbevis — GitHub Actions 49648344924 afprøvede separat VLAN og VXLAN i KVM. I 49653854940 udvekslede to FRR-instanser type 2- og type 3-ruter med dynamiske fjernadresser. Ping virkede begge veje på VNI 7020, mens VNI 7030 forblev isoleret. Nedtagning blev afvist med en tilsluttet adgangsport og lykkedes efter frakobling.
 
 **Acceptkriterier**
 
@@ -959,7 +960,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Alt-i-én, virtualiseringsværten og backupværten er afprøvet på installerede QEMU-værter. Guiden har nu også valg til en quorumvært. Den installerede quorumvært, fysisk PXE- og BMC-kompatibilitet samt øvrige noderoller afventer validering.
+- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Alt-i-én, virtualiseringsværten og backupværten er afprøvet på installerede QEMU-værter. Guiden har nu også valg til en quorumvært. GitHub Actions 49639708669 bekræftede quorumværtens første opstart, genstart, flertal og gemt stemme samt styret tilslutning i det virtuelle miljø. Samlet tilslutning via PXE og BMC afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator

@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Værtskonsollen kan klargøre separate IPv4-baserede EVPN-gateways og generere iBGP-konfiguration til FRRouting. Eksisterende porte flyttes ikke.
+
 - Installationsprøven kontrollerer ISO-upload og efterfølgende VM-opstart fra separat ext4-lager efter værtsgenstart.
 
 - OVF/OVA-guiden viser antal og kapacitet for ekstra VMDK-diske. Importen bevarer ledige pladser, giver diskene nye identiteter og publicerer først efter fuld konvertering.

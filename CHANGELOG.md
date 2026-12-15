@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- En genstart reserverer klyngen, indtil værten har meldt resultatet for samme opgave, plan, opstart og version. En tom status eller en kvittering fra en anden genstart frigiver ikke reservationen.
+
 - Klyngeværter kontrolleres før kø, genforsøg og udførelse af en opdateringsgenstart. Kørende gæster, en anden genstart, fejlet installation eller forældet værtsstatus blokerer næste trin.
 
 - Firewall på aktive porte kan kontrolleres og anvendes i én nftables-transaktion med fælles klyngeregler, værtsregler og lokale regler for VM-, veth- og værtsporte.

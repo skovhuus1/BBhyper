@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -23,10 +24,10 @@ func checkClusterReboot(ctx context.Context, tx pgx.Tx, org, host, operation str
 	err = tx.QueryRow(ctx, `SELECT EXISTS(
  SELECT 1 FROM host_connections h
  WHERE h.cluster_id=$1 AND h.organization_id=$2 AND (
- h.status<>'reachable' OR h.last_contact<now()-interval '2 minutes'
+ h.status<>'reachable' OR h.last_contact IS NULL OR h.last_contact<now()-interval '2 minutes'
  OR h.last_contact>now()+interval '30 seconds'
  OR (h.id<>$3 AND (
- h.boot_update_seen_at IS NULL OR h.boot_update_seen_at<now()-interval '2 minutes'
+ h.boot_update_seen_at IS NULL OR h.boot_update_seen_at>now()+interval '30 seconds' OR h.boot_update_seen_at<now()-interval '2 minutes'
  OR h.boot_update IS NULL
  OR COALESCE(h.boot_update->'update'->>'state','') IN ('rebooting','failed','reboot_failed','recovery_required')
  ))
@@ -36,11 +37,7 @@ func checkClusterReboot(ctx context.Context, tx pgx.Tx, org, host, operation str
  OR EXISTS(SELECT 1 FROM jobs j WHERE j.host_id=h.id AND j.organization_id=$2 AND j.kind='update.boot'
  AND j.request->>'action'='reboot' AND j.id<>$4 AND (
  j.status IN ('queued','running','retrying','recovery_required')
- OR (j.status='completed' AND j.result->>'state'='rebooting'
- AND (h.boot_update_seen_at IS NULL OR h.boot_update_seen_at<=j.finished_at
- OR (h.boot_update->'update'->>'planId'=j.request->>'planId'
- AND h.boot_update->'update'->>'state'='scheduled'
- AND h.boot_update->'update'->>'scheduledBoot'=j.result->>'scheduledBoot')))
+ OR (j.status='completed' AND j.cluster_reboot_pending)
  ))
  ))`, cluster, org, host, operation).Scan(&blocked)
 	if err != nil {
@@ -49,5 +46,7 @@ func checkClusterReboot(ctx context.Context, tx pgx.Tx, org, host, operation str
 	if blocked {
 		return ErrConflict
 	}
-	return nil
+	_, err = tx.Exec(ctx, `UPDATE jobs SET cluster_reboot_pending=true
+ WHERE id=$1 AND host_id=$2 AND organization_id=$3 AND NOT cluster_reboot_pending`, operation, host, org)
+	return err
 }

@@ -401,9 +401,30 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	receipt.OperationID = a.job.ID
 	mustExec(`UPDATE jobs SET status='completed',finished_at=now(),result=$2 WHERE id=$1`, a.job.ID, receipt)
 	reject(next)
-	for _, state := range []string{"rebooting", "failed", "installed"} {
+	observe := func(observation update.BootNodeObservation) {
+		t.Helper()
+		tx, err := db.Begin(ctx)
+		must(err)
+		defer tx.Rollback(ctx)
+		_, err = tx.Exec(ctx, `UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now() WHERE id=$1`, a.job.HostID, observation)
+		must(err)
+		must(ReconcileObservedBootUpdate(ctx, tx, a.job.HostID, observation))
+		must(tx.Commit(ctx))
+	}
+	observe(update.ObserveBootNode(nil))
+	reject(next)
+	unrelated := receipt
+	unrelated.State = "installed"
+	unrelated.OperationID = compute.NewID()
+	observe(update.ObserveBootNode(&unrelated))
+	reject(next)
+	unrelated.OperationID = receipt.OperationID
+	unrelated.ScheduledBoot = compute.NewID()
+	observe(update.ObserveBootNode(&unrelated))
+	reject(next)
+	for _, state := range []string{"rebooting", "recovery_required", "installed"} {
 		receipt.State = state
-		mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now() WHERE id=$1`, a.job.HostID, update.ObserveBootNode(&receipt))
+		observe(update.ObserveBootNode(&receipt))
 		if state != "installed" {
 			reject(next)
 		}

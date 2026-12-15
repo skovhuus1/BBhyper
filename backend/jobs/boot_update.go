@@ -176,6 +176,20 @@ func ReconcileObservedBootUpdate(ctx context.Context, tx pgx.Tx, hostID string, 
 	if receipt == nil || receipt.OperationID == "" || receipt.State == "not_scheduled" || !observation.Valid() {
 		return nil
 	}
+	// A fresh inventory, an empty reservation or a different plan cannot
+	// acknowledge this reboot. Keep the original job result for auditing.
+	// A confirmed failure ends the reservation, but the peer health check
+	// continues to block the rollout until that host has recovered.
+	if receipt.State == "installed" || receipt.State == "reboot_failed" || receipt.State == "failed" {
+		_, err := tx.Exec(ctx, `UPDATE jobs SET cluster_reboot_pending=false
+ WHERE id=$1 AND host_id=$2 AND kind=$3 AND cluster_reboot_pending AND status='completed'
+ AND request->>'action'='reboot' AND request->>'planId'=$4
+ AND result->>'scheduledBoot'=$5 AND result->>'version'=$6
+ AND result->>'operationId'=id::text`, receipt.OperationID, hostID, BootUpdate, receipt.PlanID, receipt.ScheduledBoot, receipt.Version)
+		if err != nil {
+			return err
+		}
+	}
 	var data json.RawMessage
 	err := tx.QueryRow(ctx, `SELECT request FROM jobs WHERE id=$1 AND host_id=$2 AND kind=$3
 		AND status IN ('retrying','recovery_required') FOR UPDATE SKIP LOCKED`, receipt.OperationID, hostID, BootUpdate).Scan(&data)

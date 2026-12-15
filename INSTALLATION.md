@@ -2234,3 +2234,7 @@ Installationen bruger gæstens nye VirtIO-disk og et privat NoCloud-medie. Denne
 Et stort image kan tage længere end panelets svartid. Opdatér status før du gentager en handling. Vælg betroede images. Alle administratorer med adgang til Docker-værten kan se dens containere og de seneste 100 loglinjer. Undgå hemmeligheder i loggen.
 
 Åbn **Flere porte, lager, miljøvariabler og genstart** for flere bindinger. Skriv én pr. linje, eksempelvis `8443:443/tcp`, `5353:53/udp`, `config:/config` eller `TZ=Europe/Copenhagen` i de respektive felter. Grænsen er 16 porte, 16 volumener og 32 variabler. Miljøvariabler kan læses i VM’en og er uegnede til adgangskoder.
+
+## Kontrollér netværket før en flytning
+
+Vælg en visning med begge værter, åbn **Netværk → Topologi** og vælg kildeværten over kortet. Vælg derefter VM og målvært. Sammenligningen viser portgrupper, VLAN-generation, NAT, tagging, link og MTU for hvert tilknyttet netkort. Ukendte uplinks kan være tilsigtet på et net med VXLAN. Kontrollér i så fald tunnelens aktuelle status under **VXLAN**. Sammenligningen er rådgivende og tester ingen pakker mellem værterne.

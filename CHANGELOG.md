@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Topologi sammenligner en VM’s netkort med målværtens VLAN, generation, tagging, NAT, uplinks og MTU før en planlagt flytning.
+
 - Netværkskortet forbinder VM’er med portgrupper, VLAN og uplinks. Docker-panelet viser containere, TCP-porte, log og handlinger. LXC forbliver tilgængelig.
 
 - Docker kan installeres i en særskilt Linux-VM med cloud-init og styres via gæsteagenten uden en åben Docker-API-port.

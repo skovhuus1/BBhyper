@@ -13,6 +13,8 @@ on:
       - 'host-os/rootfs/usr/lib/bbhyper/bbhyper-management-gateway'
       - 'packaging/build-update.sh'
       - 'tests/*management-gateway*'
+      - 'frontend/src/network-path*'
+      - 'frontend/src/management-gateway.tsx'
   workflow_dispatch:
 
 permissions:

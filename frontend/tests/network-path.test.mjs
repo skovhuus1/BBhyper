@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { networkPath } from "../src/network-path.ts";
+import { networkPath, compareNetworks } from "../src/network-path.ts";
 
 test("VLAN paths use host, generation and all NICs without double counting",()=>{
   const group={vlan:20,generation:"current"};
@@ -16,4 +16,24 @@ test("VLAN paths use host, generation and all NICs without double counting",()=>
 test("Missing measurements stay distinct from no attached ports",()=>{
   assert.equal(networkPath("a",{vlan:1},[],null).links,undefined);
   assert.deepEqual(networkPath("a",{vlan:1},[],[]).links,[]);
+});
+
+test("preflight checks both hosts and secondary adapters for VLAN, link, tagging and MTU",()=>{
+  const group={vlan:20,generation:"current"};
+  const host={id:"a",status:"reachable",capabilities:{portGroups:[group]}};
+  const target={...host,id:"b"};
+  const vm={hostId:"a",networkVlan:20,networkGeneration:"current",networkMtu:1500};
+  const port={device:{mtu:1500},linkUp:true,binding:{groups:[group]}};
+  const inventory=[{hostId:"a",ports:[port]},{hostId:"b",ports:[port]}];
+  const check=(v=vm,h=target,data=inventory)=>compareNetworks(v,host,h,data)[0].issues;
+  assert.deepEqual(check(),[]);
+  assert.deepEqual(check(vm,{...target,capabilities:{portGroups:[]}}),["vlan"]);
+  assert.ok(check({...vm,networkGeneration:"previous"}).includes("generation"));
+  assert.ok(check({...vm,stale:true}).includes("stale"));
+  assert.ok(check(vm,{...target,status:"offline"}).includes("unavailable"));
+  assert.ok(check(vm,target,[]).includes("unknown"));
+  const broken={...port,linkUp:false,device:{mtu:1400},binding:{groups:[group],untagged:true}};
+  assert.deepEqual(check(vm,target,[inventory[0],{hostId:"b",ports:[broken]}]),["down","mtu","tag"]);
+  const extra={...vm,additionalNetworkAdapters:[{slot:2,vlan:30}]};
+  assert.deepEqual(compareNetworks(extra,host,target,inventory)[1].issues,["vlan"]);
 });

@@ -1,3 +1,4 @@
+import { NetworkCheck } from "./network-path-check";
 import { networkPath } from "./network-path";
 import "./network-path.css";
 import { useEffect, useState, type ReactNode } from "react";
@@ -220,7 +221,10 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
   return <>
     <PageTabPanel id="network-overview" active={activeSection}>{overview}</PageTabPanel>
     <PageTabPanel id="network-topology" active={activeSection}>
-      {activeSection === "network-topology" && topology}
+      {activeSection === "network-topology" && <div className="network-overview">
+        {topology}
+        {host && <NetworkCheck key={host.id} host={host} hosts={hosts} resources={resources} inventory={observed} t={t} openUplinks={openUplinks}/>}
+      </div>}
     </PageTabPanel>
   </>;
 }

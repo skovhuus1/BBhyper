@@ -290,6 +290,37 @@ func TestNotificationLifecycle(t *testing.T) {
 		t.Fatalf("acknowledgment withdrew a completed HA delivery: %+v", ha)
 	}
 	assertEmpty(restarted)
+	t.Run("installer launch observations", func(t *testing.T) {
+		system := id("SELECT gen_random_uuid()::text")
+		launch := func(orgID, userID, status string) string {
+			return id(`INSERT INTO bmc_installer_launches
+ (id,organization_id,actor_id,origin,system_path,system_uuid,slot_path,certificate_hash,manifest_id,version,status,reason)
+ VALUES(gen_random_uuid(),$1,$2,'https://fixture.invalid','/fixture',$3,'/slot','hash','manifest','1',$4,'fixture details') RETURNING id::text`, orgID, userID, system, status)
+		}
+		active := func(orgID string) string {
+			return id(`SELECT COALESCE(string_agg(kind||':'||observations::text||':'||source_name,','),'') FROM alerts
+ WHERE organization_id=$1 AND subject_id=$2 AND resolved_at IS NULL`, orgID, system)
+		}
+		launch(org, actor.ID, "failed")
+		launch(org, actor.ID, "failed")
+		launch(foreign, other.ID, "failed")
+		if active(org) != "node.install-failed:2:BMC "+system {
+			t.Fatal("failed install not deduplicated or unexpected source label")
+		}
+		pending := launch(org, actor.ID, "needs_check")
+		exec("UPDATE bmc_installer_launches SET status='needs_check' WHERE id=$1", pending)
+		if active(org) != "node.install-unconfirmed:1:BMC "+system {
+			t.Fatal("uncertain startup reported as a confirmed failure")
+		}
+		exec("UPDATE bmc_installer_launches SET status='closed' WHERE id=$1", pending)
+		if active(org) != "" || active(foreign) != "node.install-failed:1:BMC "+system {
+			t.Fatal("resolution crossed organizations")
+		}
+		launch(foreign, other.ID, "started")
+		if active(foreign) != "" {
+			t.Fatal("successful relaunch did not resolve previous failure")
+		}
+	})
 	t.Run("signed releases", func(t *testing.T) {
 		foreign := id("INSERT INTO organizations (name) VALUES ('release alerts') RETURNING id::text")
 		for range 2 {

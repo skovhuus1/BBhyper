@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.164
 
+- ISO-upload genoptages automatisk op til tre gange fra værtens bekræftede position ved midlertidigt forbindelsestab.
+- Ved BMC-installation skelner alarmer mellem en mislykket start og en start, der kræver manuel kontrol.
+
 - Ubuntu Autoinstall kan sætte statisk IPv4, gateway og DNS på det primære netkort. Første opstart kontrollerer netværk og SSH-nøgler.
 
 - Alarmer omfatter også SMART, ECC, software-RAID, ZFS, blæsere, netstrøm, CPU-temperatur, quorum og agentens TLS-certifikat.

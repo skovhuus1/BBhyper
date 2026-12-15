@@ -1,6 +1,8 @@
 import type { Translate } from "./i18n";
 
 const alertKinds: Record<string, [string, string]> = {
+  "node.install-failed": ["BMC kunne ikke starte installationen", "BMC installer launch failed"],
+  "node.install-unconfirmed": ["Kontrollér om BMC startede installationen", "Check whether the BMC launched the installer"],
   "quorum.unavailable": ["Værten kan ikke bekræfte quorum", "Host cannot confirm quorum"],
   "update.available": ["Ny signeret version tilgængelig", "New signed version available"],
   "host.certificate-expiry": ["Værtsagentens certifikat udløber snart", "Host agent certificate expiring"],

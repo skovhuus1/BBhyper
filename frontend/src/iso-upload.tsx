@@ -3,7 +3,8 @@ import { api, RequestError, type Host } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { ISOStoreField } from "./iso-store-field";
 
-const chunkBytes = 4 * 2 ** 20;
+import { transferISO } from "./iso-transfer";
+
 const maxBytes = 64 * 2 ** 30;
 const isoName = /^[a-z0-9][a-z0-9._-]{0,250}\.iso$/i;
 const checksum = /^[0-9a-f]{64}$/i;
@@ -21,7 +22,7 @@ type UploadEntry = {
   result?: PublishedISO;
   error?: unknown;
 };
-type ActiveUpload = { id: string; phase: "sending" | "verifying" | "canceling" };
+type ActiveUpload = { id: string; phase: "sending" | "reconnecting" | "verifying" | "canceling" };
 
 function fileName(file: File, used: Set<string>) {
   const stem = file.name.slice(0, -4).replace(/[^a-z0-9._-]+/gi, "-").replace(/^[^a-z0-9]+/i, "") || "installation";
@@ -91,27 +92,31 @@ export function ISOUpload({ hostID, host, csrf, t, onClose, onUploaded, onChoose
     const path = endpoint(session);
     let accepted = false;
     try {
-      let state = await api<UploadStatus>(path, "POST", { action: "begin", name, size: file.size, sha256: digest || undefined, storageId }, csrf, { signal });
-      accepted = true;
-      while (true) {
-        if (state.size !== file.size || !Number.isSafeInteger(state.offset) || state.offset < 0 || state.offset > file.size ||
-          (state.offset !== file.size && state.offset % chunkBytes !== 0)) throw new RequestError(502, "iso_transfer_interrupted");
-        update(id, { offset: state.offset });
-        if (state.offset === file.size) break;
-        const start = state.offset;
-        const end = Math.min(file.size, start + chunkBytes);
-        const headers = { "Upload-Offset": String(start), ...(storageId ? { "Upload-Storage": storageId } : {}) };
-        state = await api<UploadStatus>(path, "PUT", file.slice(start, end), csrf, { signal, headers });
-        if (state.offset !== end) throw new RequestError(502, "iso_upload_offset");
-      }
-      if (!state.result) {
-        setActive({ id, phase: "verifying" });
-        state = await api<UploadStatus>(path, "POST", { action: "finish", storageId }, csrf, { signal });
-      }
-      if (!validResult(state.result, entry, storageId)) throw new RequestError(502, "iso_transfer_interrupted");
-      update(id, { session: undefined, result: state.result });
-      onUploaded?.(state.result.name, state.result.storageId);
-      return state.result;
+      const result = await transferISO<PublishedISO>({
+        size: file.size, signal,
+        begin: async () => {
+          const state = await api<UploadStatus>(path, "POST", { action: "begin", name, size: file.size, sha256: digest || undefined, storageId }, csrf, { signal });
+          accepted = true;
+          return state;
+        },
+        append: (start, end) => api<UploadStatus>(path, "PUT", file.slice(start, end), csrf, {
+          signal, headers: { "Upload-Offset": String(start), ...(storageId ? { "Upload-Storage": storageId } : {}) },
+        }),
+        finish: () => api<UploadStatus>(path, "POST", { action: "finish", storageId }, csrf, { signal }),
+        invalid: () => new RequestError(502, "iso_transfer_interrupted"),
+        retryable: failure => failure instanceof TypeError || (failure instanceof RequestError &&
+          (failure.code === "host_busy" || (failure.code === "request_failed" && [408, 502, 503, 504].includes(failure.status)))),
+        progress: (offset, phase) => {
+          if (!signal.aborted) {
+            setActive({ id, phase });
+            update(id, { offset });
+          }
+        },
+      });
+      if (!validResult(result, entry, storageId)) throw new RequestError(502, "iso_transfer_interrupted");
+      update(id, { session: undefined, result });
+      onUploaded?.(result.name, result.storageId);
+      return result;
     } catch (failure) {
       if (signal.aborted) return;
       // These errors on the first request confirm that the host did not start a session.
@@ -204,14 +209,15 @@ export function ISOUpload({ hostID, host, csrf, t, onClose, onUploaded, onChoose
             </div>
             {(entry.session || phase) && <div className="iso-upload-progress">
               <progress value={entry.offset} max={entry.file.size} aria-label={t("Uploadet størrelse", "Uploaded size")} />
-              <span role="status">{phase === "verifying" ? t("Kontrollerer ISO-format og beregner SHA-256…", "Checking ISO format and computing SHA-256…") :
+              <span role="status">{phase === "reconnecting" ? t("Forbindelsen blev afbrudt. Genoptager fra værten…", "Connection interrupted. Resuming from the host…") :
+                phase === "verifying" ? t("Kontrollerer ISO-format og beregner SHA-256…", "Checking ISO format and computing SHA-256…") :
                 number.format(entry.offset / 2 ** 20) + " / " + number.format(entry.file.size / 2 ** 20) + " MiB"}</span>
             </div>}
             <div className="vm-heading-actions">
               {!phase && <button type="button" className="primary" disabled={!!active} onClick={() => void upload([entry])}>
                 {entry.session ? t("Genoptag upload", "Resume upload") : t("Upload ISO", "Upload ISO")}
               </button>}
-              {(phase === "sending" || phase === "verifying") && <button type="button" className="secondary" onClick={() => transfer.current?.abort()}>
+              {(phase === "sending" || phase === "reconnecting" || phase === "verifying") && <button type="button" className="secondary" onClick={() => transfer.current?.abort()}>
                 {t("Sæt upload på pause", "Pause upload")}</button>}
               {entry.session ? <button type="button" className="secondary" disabled={!!active} onClick={() => void cancel(entry)}>
                 {t("Annullér upload", "Cancel upload")}</button> : <button type="button" className="secondary" disabled={!!active}

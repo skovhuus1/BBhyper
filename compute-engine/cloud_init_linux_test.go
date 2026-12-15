@@ -97,6 +97,19 @@ func TestNativeCloudInitImport(t *testing.T) {
 	}
 	vm := Definition{Version: Version, ID: NewID(), Name: "Cloud guest", VCPUs: 2, MemoryMiB: 2048, DiskBus: DiskBusVirtIO, NetworkVLAN: 202,
 		CloudInit: CloudInit{Hostname: "cloudtest", Username: "testuser", SSHKey: strings.Join(strings.Fields(string(public))[:2], " "), Address: "192.0.2.2/24", DNS: "192.0.2.1"}}
+	if file := os.Getenv("BBHYPER_TEST_ADDRESS_OUTPUT"); file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reserved CloudInit
+		if err := json.Unmarshal(data, &reserved); err != nil || reserved.Address != "192.0.2.20/24" || reserved.Gateway != "192.0.2.1" || reserved.DNS != "192.0.2.1" || reserved.Hostname != "cloudtest" || reserved.Username != "testuser" || reserved.Docker {
+			t.Fatal("missing or unexpected reservation from the provisioning queue")
+		}
+		reserved.SSHKey = vm.CloudInit.SSHKey
+		vm.CloudInit = reserved
+	}
+	address := strings.SplitN(vm.CloudInit.Address, "/", 2)[0]
 	if err := network.Define(groups, network.PortGroup{VLAN: 202, Name: "Cloud lab"}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,11 +140,14 @@ func TestNativeCloudInitImport(t *testing.T) {
 		check := `set -eu
  test "$(hostname)" = cloudtest
  test "$(id -un)" = testuser
- ip -4 -o addr | grep -F '192.0.2.2/24'
+ ip -4 -o addr | grep -F '` + vm.CloudInit.Address + `'
  resolvectl dns | grep -F '192.0.2.1'
  test -f /var/lib/cloud/instance/boot-finished
  sudo -n true
  `
+		if vm.CloudInit.Gateway != "" {
+			check += "ip route show default | grep -F 'via 192.0.2.1'\n"
+		}
 		if i == 0 {
 			check += "echo retained > ~/proof; echo '# retained' >> ~/.ssh/authorized_keys"
 		} else {
@@ -140,7 +156,7 @@ func TestNativeCloudInitImport(t *testing.T) {
 		var last []byte
 		for {
 			attempt, end := context.WithTimeout(guest, 7*time.Second)
-			last, err = exec.CommandContext(attempt, "ssh", "-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile="+filepath.Join(dir, "hosts"), "testuser@192.0.2.2", check).CombinedOutput()
+			last, err = exec.CommandContext(attempt, "ssh", "-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile="+filepath.Join(dir, "hosts"), "testuser@"+address, check).CombinedOutput()
 			end()
 			if err == nil {
 				break
@@ -156,7 +172,7 @@ func TestNativeCloudInitImport(t *testing.T) {
 			case <-time.After(2 * time.Second):
 			}
 		}
-		run("ssh", "-i", key, "-o", "BatchMode=yes", "-o", "UserKnownHostsFile="+filepath.Join(dir, "hosts"), "testuser@192.0.2.2", "sudo -n systemd-run --on-active=2s /usr/bin/systemctl poweroff")
+		run("ssh", "-i", key, "-o", "BatchMode=yes", "-o", "UserKnownHostsFile="+filepath.Join(dir, "hosts"), "testuser@"+address, "sudo -n systemd-run --on-active=2s /usr/bin/systemctl poweroff")
 		err = <-done
 		stop()
 		if err != nil {

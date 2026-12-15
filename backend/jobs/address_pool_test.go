@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 
 	"io"
@@ -140,8 +141,19 @@ func TestAddressPoolQueue(t *testing.T) {
 		t.Fatal("wrong name", err)
 	}
 	for range 2 {
-		_, err := service.SubmitVMImport(ctx, actor, host, id, spec)
+		queued, err := service.SubmitVMImport(ctx, actor, host, id, spec)
 		must(err)
+		var saved compute.VMImportSpec
+		must(json.Unmarshal(queued.Request, &saved))
+		if saved.CloudInit != spec.CloudInit || saved.NetworkVLAN != pool.VLAN {
+			t.Fatal("address changed in queue")
+		}
+		if output := os.Getenv("BBHYPER_TEST_ADDRESS_OUTPUT"); output != "" {
+			// Only export the public guest configuration of this synthetic test.
+			data, err := json.Marshal(saved.CloudInit)
+			must(err)
+			must(os.WriteFile(output, data, 0600))
+		}
 	}
 	if _, err := service.SubmitVMImport(ctx, actor, host, compute.NewID(), spec); !errors.Is(err, ErrIPConflict) {
 		t.Fatal("duplicate assignment", err)

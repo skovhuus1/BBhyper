@@ -14,6 +14,8 @@ on:
   pull_request:
     paths:
       - 'compute-engine/cloud_init*'
+      - 'backend/jobs/address_pool*.go'
+      - 'migrations/104_address_pools.sql'
       - 'compute-engine/ubuntu*'
       - 'backend/agent/ubuntu*'
       - '.github/workflows/ubuntu-autoinstall.yml'
@@ -25,7 +27,19 @@ permissions:
 jobs:
   cloud-init:
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 28
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+          POSTGRES_DB: addresses
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture -d addresses"
+          --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +47,12 @@ jobs:
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
           go-version-file: go.mod
+      - name: Hent den reserverede netværksprofil fra en rigtig PostgreSQL-jobkø
+        env:
+          BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/addresses?sslmode=disable
+        run: |
+          BBHYPER_TEST_ADDRESS_OUTPUT="$RUNNER_TEMP/reserved.json" go test -count=1 -v ./backend/jobs -run '^TestAddressPoolQueue$'
+          test -s "$RUNNER_TEMP/reserved.json"
       - name: Importér et signeret cloud-image to gange og kontrollér nøgle, IP og DNS
         run: |
           sudo apt-get update
@@ -45,7 +65,7 @@ jobs:
           done
           gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
           awk -v file="$image" '$2==file || $2=="*"file' SHA256SUMS | sha256sum --check
-          sudo env BBHYPER_TEST_CLOUD_QCOW2="$RUNNER_TEMP/$image" unshare --net -- bash -ec '
+          sudo env BBHYPER_TEST_ADDRESS_OUTPUT="$RUNNER_TEMP/reserved.json" BBHYPER_TEST_CLOUD_QCOW2="$RUNNER_TEMP/$image" unshare --net -- bash -ec '
             ip link set lo up
             exec "$1" -test.v -test.run "^TestNativeCloudInitImport$" -test.timeout 6m
           ' probe "$RUNNER_TEMP/cloud.test"

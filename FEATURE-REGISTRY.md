@@ -187,7 +187,7 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. Flere diske, snapshotkæder og direkte kilde-API’er afventer.
+- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Snapshotkæder og direkte kilde-API’er afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
@@ -211,8 +211,8 @@ Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 Eksport af VM-diske og konfiguration i transportable formater.
 
-- Implementering — In development
-- Test — OVA-eksport fra værtskonsollen og webpanelet med genoptagelig hentning dækker en stoppet VM med én selvstændig systemdisk og flere virtuelle netkort. Flere diske, virtuel TPM og afprøvning på andre platforme afventer.
+- Implementering — Implemented
+- Test — Bestået for OVA med selvstændig systemdisk og tilsluttede datadiske til kompatibel QEMU-destination. Værten afviser frakoblede datadiske og VM’er med vTPM. Eksporten indeholder ingen snapshothistorik.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, export-adapter
 - Kompatibilitet — QEMU-diskformat og kompatibel eksportdestination
 - Rolle — Infrastructure Operator
@@ -224,6 +224,7 @@ Eksport af VM-diske og konfiguration i transportable formater.
 - Verifikationsbevis — Chrome køsatte eksport i inventaret, blokerede en samtidig VM-start, genoptog status efter genstart af jobarbejderen og hentede den færdige fil fra en testagent over mTLS. SHA-256, byteinterval og HEAD blev verificeret, og en læser uden eksportrettighed fik afslag.
 - Verifikationsbevis — TestNativeVMExport på gamer-pc’en eksporterede og importerede to ekstra netkort med deres pladser og modeller. Den ene fik en ny portgruppe, den anden forblev frakoblet. Prøven afviste uoverensstemmende eksportmetadata og sammenlignede den importerede disks indhold med kilden.
 - Verifikationsbevis — TestNativeVMExport på Debian 13 på gamer-pc’en eksporterede og genimporterede CPU-valget med SSE4.2 og POPCNT. QEMU sammenlignede hele disken og modtog testgæstens bootmarkør via serieporten. En separat OVF-prøve læste både ældre arkiver uden feltet og arkiver med eksplicit false og afviste en ugyldig værdi. Prøvedisken havde samme separate ejerskab som en systemd DynamicUser-gæst. Værtens isolerede diskværktøj læste den som ejeren, og diskens oprindelige adgangsrettigheder var uændrede.
+- Verifikationsbevis — GitHub Actions 49651048719, TestNativePortableDisks, kontrollerede SHA-256 på konfigurationen og tre VMDK-filer. En uafhængig QEMU-destination konverterede alle diske, sammenlignede hele indholdet med kilderne og startede gæsten med alle tre diske. En manglende datadisk forhindrede publicering.
 
 **Acceptkriterier**
 

@@ -40,6 +40,7 @@ jobs:
           persist-credentials: false
       - name: Validér specifikation og kravregister
         run: |
+          bash -n tests/installed-appliance.sh
           python3 scripts/sync-feature-registry.py --check
           python3 packaging/test-publish-github-release.py
           bash tests/installed-tls-preservation.sh host-os/rootfs/usr/lib/bbhyper/bbhyper-init

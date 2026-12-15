@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Installationsprøven kontrollerer ISO-upload og efterfølgende VM-opstart fra separat ext4-lager efter værtsgenstart.
+
 - OVF/OVA-guiden viser antal og kapacitet for ekstra VMDK-diske. Importen bevarer ledige pladser, giver diskene nye identiteter og publicerer først efter fuld konvertering.
 
 - PostgreSQL afviser tildeling af en standardrolle i en anden organisation end brugerens. Testen af kombinerede roller bruger samme aktive session før og efter tilbagekaldelse.

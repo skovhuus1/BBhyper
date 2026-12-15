@@ -231,6 +231,17 @@ PY
     if [[ -f $restart_probe/ordered-vms ]]; then
         mapfile -t ordered < "$restart_probe/ordered-vms"
         test "${#ordered[@]}" -eq 3
+        if [[ -b /dev/disk/by-id/virtio-bbh-ci-local ]]; then
+            sha256sum --status -c "$restart_probe/datastore.sha256"
+            uuid=$(blkid -p -s UUID -o value /dev/disk/by-id/virtio-bbh-ci-local)
+            python3 - "${ordered[0]}" "$uuid" <<'PY'
+import json, sys
+with open("/etc/bbhyper/vms/" + sys.argv[1] + ".json") as file:
+    machine = json.load(file)
+assert machine["isoStorageId"] == sys.argv[2]
+assert machine["iso"] == "ci-restart-" + sys.argv[2] + ".iso"
+PY
+        fi
         if ! python3 - "${ordered[@]}" <<'PY'
 import socket
 import sys
@@ -306,6 +317,10 @@ PY
             grep -Fq '"status":"completed"' "$temp/reset-autostart-job"
         done
         rm -f -- "$restart_probe/ordered-vms"
+        if [[ -f $restart_probe/datastore.sha256 ]]; then
+            sha256sum --status -c "$restart_probe/datastore.sha256"
+            echo BBHYPER_ISO_DATASTORE_REBOOT_OK
+        fi
         echo BBHYPER_VM_DEPENDENCY_ORDER_OK
         echo BBHYPER_VM_AUTOSTART_REBOOT_OK
     elif [[ -f $restart_probe/autostart-vm ]]; then
@@ -2356,13 +2371,49 @@ echo BBHYPER_HOST_RESTART_GUEST_GUARD_OK
 install -d -m 0700 "$restart_probe"
 install -m 0600 "$cookiejar" "$restart_probe/session"
 if [[ -c /dev/kvm && -f $store/bbh-ci-graphical.iso ]]; then
+    # Put one dependency on the separate CI disk and keep the other two on
+    # the default library. No real device is accepted by the CiStore setup.
+    boot_media='"iso":"bbh-ci-graphical.iso"'
+    if [[ -b $ci_disk ]]; then
+        selected_iso="$store/bbh-ci-graphical.iso"
+        selected_name="ci-restart-$storage_id.iso"
+        selected_path="/mnt/bbhyper-backup-volumes/CiStore/.bbhyper-iso/$selected_name"
+        selected_size=$(stat -c %s "$selected_iso")
+        read -r selected_digest _ < <(sha256sum "$selected_iso")
+        selected_url="$origin/api/v1/hosts/$host/iso-uploads/$(< /proc/sys/kernel/random/uuid)"
+        selected_args=(-b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf")
+        selected_begin=$(printf '{"action":"begin","name":"%s","size":%s,"sha256":"%s","storageId":"%s"}' "$selected_name" "$selected_size" "$selected_digest" "$storage_id")
+        selected_control() {
+            request "${selected_args[@]}" -H 'Content-Type: application/json' --data-binary "$1" "$selected_url"
+        }
+        selected_control "$selected_begin" > "$temp/selected-ready"
+        grep -Fq '"offset":0' "$temp/selected-ready"
+        for ((pos=0; pos<selected_size; pos+=4194304)); do
+            dd if="$selected_iso" of="$temp/selected-chunk" bs=4M skip="$((pos/4194304))" count=1 status=none
+            request -X PUT "${selected_args[@]}" -H 'Content-Type: application/octet-stream' \
+                -H "Upload-Offset: $pos" -H "Upload-Storage: $storage_id" \
+                --data-binary "@$temp/selected-chunk" "$selected_url" > "$temp/selected-sent"
+            if ((pos == 0)); then
+                selected_control "$selected_begin" > "$temp/selected-resumed"
+                cmp "$temp/selected-sent" "$temp/selected-resumed"
+            fi
+        done
+        selected_control "$(printf '{"action":"finish","storageId":"%s"}' "$storage_id")" > "$temp/selected-receipt"
+        grep -Fq "\"storageId\":\"$storage_id\"" "$temp/selected-receipt"
+        grep -Fq '"verified":true' "$temp/selected-receipt"
+        cmp "$selected_iso" "$selected_path"
+        test ! -e "$store/$selected_name"
+        printf '%s  %s\n' "$selected_digest" "$selected_path" > "$restart_probe/datastore.sha256"
+        boot_media=$(printf '"iso":"%s","isoStorageId":"%s"' "$selected_name" "$storage_id")
+    fi
     dependency='[]'
     delay=8
     for index in 0 1 2; do
         id=$(< /proc/sys/kernel/random/uuid)
         name="CI VM lifecycle $index"
-        printf '{"id":"%s","name":"%s","vcpus":1,"memoryMiB":384,"diskGiB":1,"start":false,"iso":"bbh-ci-graphical.iso"}' \
-            "$id" "$name" > "$temp/auto-vm"
+        printf '{"id":"%s","name":"%s","vcpus":1,"memoryMiB":384,"diskGiB":1,"start":false,%s}' \
+            "$id" "$name" "$boot_media" > "$temp/auto-vm"
+        boot_media='"iso":"bbh-ci-graphical.iso"'
         create "$temp/auto-vm" > "$temp/auto-created"
         wait_job "$id" "$temp/auto-create-job"
         revision=$(/usr/lib/bbhyper/bbhyper-compute definition-revision "$id")

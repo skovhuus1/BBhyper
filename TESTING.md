@@ -4,6 +4,8 @@
 |---|---|---|
 | IPv4-reservation | TestAddressPoolQueue og TestNativeCloudInitImport i ubuntu-autoinstall.yml | PostgreSQL afviser overlap, dobbelttildeling, adresser i brug og manglende rettigheder. KVM-prøven henter profilen fra importjobbet og kontrollerer adresse, standardrute og DNS via SSH på to opstarter. |
 | Docker-ressourcer | TestDockerResourceLimits, TestDisposableDocker og TestCloudDockerBoot | Kontrollerer standarder og afviste værdier samt 50 % af én CPU og 64 MiB i Docker Engine med docker inspect. KVM-prøven starter et lokalt image efter ID, kontrollerer afvisning af fjernelse under brug og fjerner imaget efter containeren. |
+| OVA med flere diske | TestNativePortableDisks i quality.yml | Sammenligner SHA-256 på OVF og tre VMDK-filer. Uafhængig QEMU-konvertering kontrollerer diskindhold og opstart. BBHyper-genimport kontrollerer pladser 1 og 4 og oprydning ved beskadiget sidste disk. |
+| ISO på separat drev efter genstart | installed-appliance.sh i native-iso.yml | Kontrollerer gemt UUID, checksum og opstart i den installerede KVM-gæst med CiStore og grafisk testmedie. |
 | Kravregister | `python3 scripts/sync-feature-registry.py --check` | Specifikationens hash, krav 001–100 og genereret oversigt |
 | Go | `go test ./...` | Blandt andet TLS, agenttoken, VM-definitioner, sessioner og krypterede credentials |
 | SSH-fingeraftryk for backupmål | `go test ./backend/agent -run TestSSHBackupSetupSeparatesFingerprintAndWriteChecks` | Rsync og SFTP returnerer fingeraftryk og nøglealgoritme før login. Klienten afviser ugyldige fingeraftryk og kræver en gennemført forbindelsestest før registrering. |

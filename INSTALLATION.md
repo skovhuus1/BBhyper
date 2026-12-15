@@ -774,7 +774,7 @@ Hvis forbindelsen til værten afbrydes, gemmer BBHyper opgaven og kan aflæse de
 
 ### Importér en OVF- eller OVA-eksport
 
-Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt `.mf`-manifest som root-ejede filer i `/var/lib/bbhyper/content/disk-import`. Ved OVA placerer du hele arkivet samme sted. BBHyper understøtter en ukomprimeret OVA med almindelige filer og en eksport med én VM, én selvstændig systemdisk og op til 16 virtuelle netkort. En selvstændig streamOptimized VMDK kan bruges som systemdisk. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
+Ved OVF skal du placere beskrivelsen, de filer den henviser til og et eventuelt `.mf`-manifest som root-ejede filer i `/var/lib/bbhyper/content/disk-import`. Ved OVA placerer du hele arkivet samme sted. BBHyper understøtter en ukomprimeret OVA med almindelige filer og en eksport med én VM, én selvstændig systemdisk, op til otte ekstra VMDK-diske og op til 16 virtuelle netkort. Ved flere diske skal de stå på samme controller med systemdisken på adresse 0 og datadiskene på entydige adresser 1–8. Datadiske skal have kapacitet i hele GiB. Systemdisken kan bruge valgt lager. Datadiske oprettes i VM’ens lokale tilstandsmappe med nye identiteter. Sammenlæg eventuelle snapshotkæder på en kopi inden import. En selvstændig streamOptimized VMDK kan bruges som systemdisk. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
 
 1. Åbn **Opret VM**, vælg **Importér eksisterende disk**, og kontrollér navnet på `.ovf`- eller `.ova`-filen.
 2. Gennemgå forslagene til navn, CPU, RAM og firmware. Du kan ændre felterne. Hvis en BBHyper-eksport har **CPU til nyere Windows** aktiv, foreslår guiden samme CPU-valg. Vælg en vært med SSE4.2 og POPCNT, eller fjern markeringen under **Beregning**, hvis gæsten kan køre med standard-CPU. Guiden viser kildens netværksnavn, når eksporten indeholder det. Vælg en lokal portgruppe for hvert netkort, du vil tilslutte. De øvrige netkort starter frakoblet.
@@ -811,9 +811,9 @@ På værtskonsollen kan du køre eksporten som root. Sæt `vm_id` til VM’ens i
 sha256sum /srv/exports/server.ova
 ```
 
-Kommandoen udskriver SHA-256 for hele OVA-filen, størrelsen og VM-id’et. Gem hashværdien sammen med filen, så du kan kontrollere kopien. OVA indeholder navn, CPU, RAM, firmware, en streamOptimized VMDK-systemdisk og et manifest med diskens SHA-256. Det oprindelige netværksnavn og BBHypers valgte diskcontroller medfølger til importguiden.
+Kommandoen udskriver SHA-256 for hele OVA-filen, størrelsen og VM-id’et. Gem hashværdien sammen med filen, så du kan kontrollere kopien. OVA indeholder navn, CPU, RAM, firmware, en streamOptimized VMDK pr. disk og et manifest med SHA-256 for OVF-beskrivelsen og hver disk. Det oprindelige netværksnavn og BBHypers valgte diskcontroller medfølger til importguiden.
 
-BBHyper understøtter eksport af én selvstændig QCOW2-systemdisk fra en stoppet VM uden virtuel TPM. En ny VM får sine egne EFI-variabler og sin egen netværksidentitet. En anden OVF-importør skal kunne læse streamOptimized VMDK og kan bruge eksportens standardvalg af SATA, som kræver en SATA-driver i gæsten. Hvis VMDK-filen fylder mindst 8 GiB, skal importøren også kunne læse PAX-udvidelsen til TAR. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
+BBHyper understøtter eksport af systemdisken og op til otte tilsluttede QCOW2-datadiske fra en stoppet VM uden virtuel TPM. Frakoblede datadiske blokerer eksporten. Et arkiv indeholder diskens aktuelle indhold og ingen snapshothistorik. En ny VM får sine egne EFI-variabler og sin egen netværksidentitet. En anden OVF-importør skal kunne læse streamOptimized VMDK og kan bruge eksportens standardvalg af SATA, som kræver en SATA-driver i gæsten. Hvis VMDK-filen fylder mindst 8 GiB, skal importøren også kunne læse PAX-udvidelsen til TAR. [DMTF’s OVF-specifikation](https://www.dmtf.org/sites/default/files/standards/documents/DSP0243_2.1.0.pdf)
 
 ### Udvid en systemdisk
 

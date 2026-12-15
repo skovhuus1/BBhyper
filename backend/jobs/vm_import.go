@@ -98,6 +98,9 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 		if err != nil || !created {
 			return err
 		}
+		if err := bindAddress(ctx, tx, actor, host, id, spec.Name, spec.NetworkVLAN, spec.NetworkGeneration, spec.CloudInit.Address, spec.CloudInit.Gateway, spec.CloudInit.DNS); err != nil {
+			return err
+		}
 		var available, modernCPU bool
 		if err := tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmDiskImport":true}'
 			AND (NOT $3::boolean OR capabilities @> '{"vmPackageImport":true}')

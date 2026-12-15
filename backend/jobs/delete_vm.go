@@ -75,6 +75,9 @@ func completeVMDeletion(ctx context.Context, tx pgx.Tx, job Job, deleted agent.V
 		WHERE host_id=$1 AND kind='vm' AND external_id=$2`, job.HostID, deleted.ID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE address_reservations SET vm_id=NULL WHERE organization_id=$1 AND host_id=$2 AND vm_id=$3`, job.OrganizationID, job.HostID, deleted.ID); err != nil {
+		return err
+	}
 	if deleted.TemporaryISO != nil {
 		return registerISOCleanup(ctx, tx, job.ID, deleted.ID, *deleted.TemporaryISO)
 	}

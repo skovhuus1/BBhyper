@@ -96,6 +96,9 @@ func (s *Server) resumeVMImport(w http.ResponseWriter, r *http.Request) {
 }
 
 func replyVMImportError(w http.ResponseWriter, err error) {
+	if addressError(w, err) {
+		return
+	}
 	var failure agent.VMError
 	switch {
 	case errors.Is(err, jobs.ErrVMImportExportPermission), errors.Is(err, jobs.ErrVMRecoveryPermission):

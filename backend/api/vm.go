@@ -91,6 +91,9 @@ func (s *Server) submitVM(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var vmError agent.VMError
+	if addressError(w, err) {
+		return
+	}
 	var mediaError media.Error
 	switch {
 	case errors.Is(err, catalog.ErrImageNotFound):

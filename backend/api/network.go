@@ -108,3 +108,49 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadGateway, "host_unavailable", "The host did not complete the network check.")
 	}
 }
+
+func addressError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, jobs.ErrIPConflict):
+		writeError(w, http.StatusConflict, "ipam_conflict", "Check the address pool, reservation, host and guest name.")
+	case errors.Is(err, jobs.ErrIPPermission):
+		writeError(w, http.StatusForbidden, "ipam_permission", "Network management is required for a reserved address.")
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *Server) addressPlan(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, jobs.IPPermission)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodPost {
+		var c jobs.AddressChange
+		if !decodeBody(w, r, &c, 4096) {
+			return
+		}
+		err := s.jobs.ChangeAddresses(r.Context(), user, c)
+		if addressError(w, err) {
+			return
+		}
+		if errors.Is(err, jobs.ErrInvalid) {
+			writeError(w, 400, "ipam_invalid", "Invalid network address parameters.")
+			return
+		}
+		if err != nil {
+			s.internalError(w, "change address plan", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	plan, err := s.jobs.AddressPlan(r.Context(), user)
+	if err != nil {
+		s.internalError(w, "read address plan", err)
+		return
+	}
+	writeJSON(w, 200, plan)
+}

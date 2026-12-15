@@ -99,6 +99,11 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 		}
 		if profile != nil {
 			if created {
+				if n := profile.Network; n != nil {
+					if err := bindAddress(ctx, tx, actor, host, id, vm.Name, vm.NetworkVLAN, vm.NetworkGeneration, n.Address, n.Gateway, strings.Join(n.DNS, ",")); err != nil {
+						return err
+					}
+				}
 				var supported bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"ubuntuAutoinstall":true,"catalogVM":true}'
 					AND (NOT $3::boolean OR capabilities @> '{"ubuntuStaticNetwork":true}')

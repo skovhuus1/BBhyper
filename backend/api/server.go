@@ -302,6 +302,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /api/v1/hosts/{id}/vms/{vm}/console-preview", s.vmConsolePreview)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups/preview", s.previewPortGroup)
+	mux.HandleFunc("GET /api/v1/network/addresses", s.addressPlan)
+	mux.HandleFunc("POST /api/v1/network/addresses", s.addressPlan)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/port-groups", s.submitPortGroup)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/network/uplinks", s.getGuestUplinks)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/network/uplinks/preview", s.previewGuestUplink)

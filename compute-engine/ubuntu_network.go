@@ -16,6 +16,9 @@ type UbuntuNetwork struct {
 	DNS     []string `json:"dns"`
 }
 
+// Valid checks the IPv4 profile against the guest provisioning rules.
+func (n *UbuntuNetwork) Valid() bool { return n.valid() }
+
 func (n *UbuntuNetwork) valid() bool {
 	if n == nil {
 		return true

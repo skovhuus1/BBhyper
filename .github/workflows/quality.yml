@@ -213,6 +213,8 @@ jobs:
           sudo env BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/agent-zfs-policy.test" -test.v -test.run '^TestNativeZFSVMStorageEdit$' -test.timeout 1m
       - name: Klargør Ubuntu-runnerens Bubblewrap-profil til diskverifikation
         run: bash tests/runner-bubblewrap.sh
+      - name: Kontrollér import med tre QCOW2-lag og frakoblede kilder
+        run: sudo env BBHYPER_TEST_DISK_IMPORT=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeQCOWChain$' -test.timeout 2m
       - name: Afprøv gendannelse og diskflytning på monteret lager
         run: |
           sudo modprobe loop

@@ -431,6 +431,11 @@ func run(ctx context.Context, args []string) error {
 		return runBackup(ctx, args[1:])
 	case "convert-disk":
 		flags := flag.NewFlagSet("convert-disk", flag.ContinueOnError)
+		var parents []string
+		flags.Func("parent", "Absolute QCOW2 parent path, nearest first (repeat for every layer)", func(path string) error {
+			parents = append(parents, path)
+			return nil
+		})
 		source := flags.String("source", "", "Absolute path to the standalone source disk")
 		format := flags.String("format", "", "Source format (raw, qcow2, vhd, vhdx or vmdk)")
 		target := flags.String("destination", "", "Absolute path for the new QCOW2 disk")
@@ -440,7 +445,15 @@ func run(ctx context.Context, args []string) error {
 		if flags.NArg() != 0 || *source == "" || *format == "" || *target == "" {
 			return errors.New("provide --source, --format and --destination")
 		}
-		result, err := compute.ConvertDisk(ctx, *source, *format, *target)
+		var result compute.DiskConversion
+		var err error
+		if len(parents) == 0 {
+			result, err = compute.ConvertDisk(ctx, *source, *format, *target)
+		} else if *format == "qcow2" {
+			result, err = compute.ConvertQCOWChain(ctx, *source, parents, *target)
+		} else {
+			return errors.New("--parent requires qcow2")
+		}
 		if err != nil {
 			return err
 		}

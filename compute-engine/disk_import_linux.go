@@ -246,8 +246,16 @@ func (sandbox diskToolSandbox) inspectDisk(ctx context.Context, files []*os.File
 	}
 	details := image.FormatSpecific.Data
 	if image.Format != driver || image.VirtualSize == 0 || image.VirtualSize > math.MaxInt64 ||
-		image.BackingFilename != "" || image.Encrypted || details.DataFile != "" || details.Corrupt {
+		image.BackingFilename != sandbox.expectedBacking || image.Encrypted || details.DataFile != "" || details.Corrupt {
 		return diskImage{}, errors.New("disk must be standalone, unencrypted, and free of snapshot dependencies")
+	}
+	if sandbox.expectedBacking != "" {
+		var metadata struct {
+			Format string `json:"backing-filename-format"`
+		}
+		if driver != "qcow2" || json.Unmarshal(data, &metadata) != nil || metadata.Format != "qcow2" {
+			return diskImage{}, ErrImportFormat
+		}
 	}
 	if len(image.Snapshots) != 0 && (!managedSnapshots || driver != "qcow2") {
 		return diskImage{}, errors.New("only a managed QCOW2 system disk may contain internal snapshots during conversion")
@@ -301,6 +309,8 @@ func diskOwnerCredential(disk openDiskImport) *syscall.Credential {
 const diskToolSocketDirectory = "/run/bbh-disk-tool"
 
 type diskToolSandbox struct {
+	expectedBacking  string
+	chain            []*os.File
 	socketDirectory  string
 	writeSocket      bool
 	credential       *syscall.Credential
@@ -317,6 +327,16 @@ func (sandbox diskToolSandbox) command(ctx context.Context, files []*os.File, to
 		"--ro-bind", "/usr/lib64", "/usr/lib64",
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--proc", "/proc", "--dev", "/dev",
+	}
+	// Only the explicitly opened read-only layers are visible. Never mount
+	// the source directory or derive a host pathname from image metadata.
+	if len(sandbox.chain) > 0 {
+		args = append(args, "--dir", "/chain")
+		files = append([]*os.File(nil), files...)
+		for _, layer := range sandbox.chain {
+			args = append(args, "--symlink", "/proc/self/fd/"+strconv.Itoa(3+len(files)), "/chain/"+filepath.Base(layer.Name()))
+			files = append(files, layer)
+		}
 	}
 	if sandbox.socketDirectory != "" {
 		bind := "--ro-bind"

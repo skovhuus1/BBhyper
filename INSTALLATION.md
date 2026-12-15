@@ -743,7 +743,19 @@ Eksportér en disk fra den stoppede kildemaskine. På BBHyper-værten skal der v
   --destination /srv/imports/guest.qcow2
 ```
 
-Debian 13-værten skal have `qemu-utils` og `bubblewrap`. Den lokale destinationsmappe skal ligge på et filsystem med understøttelse af unavngivne midlertidige filer (`O_TMPFILE`), eksempelvis ext4. Konvertering understøtter selvstændige diske. Eksportér snapshotkæder eller opdelte VMDK-diske som ét uafhængigt diskimage på kildesiden. Kommandoen udfører diskforberedelse og efterlader den eksporterede kildefil uændret. [QEMU-diskkonvertering](https://www.qemu.org/docs/master/tools/qemu-img.html) [Debians Bubblewrap-manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html)
+Debian 13-værten skal have `qemu-utils` og `bubblewrap`. Den lokale destinationsmappe skal ligge på et filsystem med understøttelse af unavngivne midlertidige filer (`O_TMPFILE`), eksempelvis ext4. Konvertering understøtter selvstændige diske. Eksportér andre snapshotformater og opdelte VMDK-diske som ét uafhængigt diskimage på kildesiden. Kommandoen udfører diskforberedelse og efterlader den eksporterede kildefil uændret. [QEMU-diskkonvertering](https://www.qemu.org/docs/master/tools/qemu-img.html) [Debians Bubblewrap-manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html)
+
+### Saml en ekstern QCOW2-kæde til import
+
+Brug offline kopier i samme mappe. Angiv hvert underliggende lag fra nærmeste forælder til grunddisk. Hver reference skal være et enkelt filnavn med eksplicit QCOW2-format. Alle lag skal have samme virtuelle størrelse, være ejet af den bruger, der kører kommandoen, og være beskyttet mod skrivning fra gruppe og andre. Hardlinks og symbolske links til lagene afvises.
+
+```bash
+/usr/lib/bbhyper/bbhyper-compute convert-disk --format qcow2 \
+  --source /srv/exports/top.qcow2 --parent /srv/exports/mid.qcow2 \
+  --parent /srv/exports/base.qcow2 --destination /srv/imports/current.qcow2
+```
+
+Resultatet er én uafhængig disk med tilstanden i øverste lag. Historikken bliver i kildefilerne. Brug højst 32 lag i alt. Kommandoen sammenligner indholdet og kontrollerer kildernes identitet igen før publicering. Uden `--parent` afvises eksterne afhængigheder fortsat.
 
 ### Opret en VM fra en eksisterende virtuel disk
 

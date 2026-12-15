@@ -346,7 +346,13 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			destination := targetName + "/bbhyper-replica-" + replicaID
 			snapshot := destination + "@" + first.snapshotTag(point.OperationID)
 			clone := targetName + "/bbhyper-vm-" + cloneVM
-			run(t, "zfs", "clone", "-o", "volmode=dev", "-o", "readonly=on", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
+			// Register the block device only after the read-only property is stable.
+			// Some kernels race in zvol_os_set_disk_ro when both happen during clone.
+			run(t, "zfs", "clone", "-o", "volmode=none", "-o", "readonly=on", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
+			run(t, "zfs", "set", "volmode=dev", clone)
+			if got := run(t, "zfs", "get", "-H", "-o", "value", "readonly", clone); got != "on" {
+				t.Fatal("writable verification clone", got)
+			}
 			ref := VMVolumeRef{PoolGUID: targetGUID, VolumeGUID: run(t, "zfs", "get", "-Hp", "-o", "value", "guid", clone)}
 			disk, err := OpenVMVolumeForRead(ctx, cloneVM, ref, replicaSize)
 			if err != nil {

@@ -7,11 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -68,7 +70,8 @@ func TestLocalAccountDirectory(t *testing.T) {
 	admin, adminToken := user(org, "super-admin")
 	auditor, auditToken := user(org, "auditor")
 	_, readOnlyToken := user(org, "read-only")
-	foreign, foreignToken := user(organization(), "super-admin")
+	foreignOrg := organization()
+	foreign, foreignToken := user(foreignOrg, "super-admin")
 
 	call := func(method, path, session string, input any, csrf bool, status int) []byte {
 		t.Helper()
@@ -123,6 +126,56 @@ func TestLocalAccountDirectory(t *testing.T) {
 		t.Fatalf("the directory showed an account in a different organization: %+v", listing)
 	}
 
+	// Check every built-in role and live grant inheritance.
+	{
+		var roles []string
+		must(db.QueryRow(ctx, "SELECT array_agg(id ORDER BY id) FROM roles WHERE organization_id IS NULL").Scan(&roles))
+		if len(roles) < 11 {
+			t.Fatal("missing built-in roles", roles)
+		}
+		for _, role := range roles {
+			id, cookie := user(org, role)
+			expected := http.StatusForbidden
+			if role == "super-admin" || role == "auditor" {
+				expected = http.StatusOK
+			}
+			call(http.MethodGet, directory, cookie, nil, false, expected)
+			check := func(withAuditor bool) {
+				t.Helper()
+				var current sessionResponse
+				must(json.Unmarshal(call(http.MethodGet, "/api/v1/session", cookie, nil, false, http.StatusOK), &current))
+				var grants []string
+				must(db.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT permission_id FROM role_permissions
+ WHERE role_id=$1 OR ($2 AND role_id='auditor') ORDER BY permission_id)`, role, withAuditor).Scan(&grants))
+				if current.User == nil || current.User.ID != id || current.User.OrganizationID != org || !slices.Equal(current.User.Permissions, grants) {
+					t.Fatalf("unexpected session grants for %s", role)
+				}
+			}
+			check(false)
+			_, err := db.Exec(ctx, "INSERT INTO role_assignments(user_id,role_id,scope_kind,scope_id) VALUES($1,$2,'organization',$3)", id, role, foreignOrg)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+				t.Fatalf("foreign scope for %s: %v", role, err)
+			}
+			if role == "auditor" {
+				continue
+			}
+			_, err = db.Exec(ctx, "INSERT INTO role_assignments(user_id,role_id,scope_kind,scope_id) VALUES($1,'auditor','organization',$2)", id, org)
+			must(err)
+			check(true)
+			var result auth.AccountDirectory
+			must(json.Unmarshal(call(http.MethodGet, directory, cookie, nil, false, http.StatusOK), &result))
+			for _, account := range result.Accounts {
+				if account.ID == foreign {
+					t.Fatal("foreign user visible")
+				}
+			}
+			_, err = db.Exec(ctx, "DELETE FROM role_assignments WHERE user_id=$1 AND role_id='auditor'", id)
+			must(err)
+			check(false)
+			call(http.MethodGet, directory, cookie, nil, false, expected)
+		}
+	}
 	disabled := false
 	enabled := true
 	disable := auth.ChangeAccountInput{Active: &disabled}

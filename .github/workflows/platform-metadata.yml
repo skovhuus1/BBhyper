@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/platform-metadata.yml'
+      - 'migrations/*.sql'
       - 'backup-engine/platform_metadata*.go'
       - 'backup-engine/s3_*.go'
       - 'backup-engine/native_*.go'

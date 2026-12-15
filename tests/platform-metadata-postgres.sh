@@ -3,6 +3,7 @@ set -euo pipefail
 
 test "$#" = 1
 binary=$(realpath -- "$1")
+cd "$(dirname "$0")/.."
 test -x "$binary"
 fixture="bbh-metadata-test-$(cat /proc/sys/kernel/random/uuid)"
 source="$fixture-source"

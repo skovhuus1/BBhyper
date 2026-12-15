@@ -202,6 +202,9 @@ func TestNativePlatformMetadataPostgres(t *testing.T) {
 	if source == "" || target == "" {
 		t.Skip("requires two disposable PostgreSQL 17 containers supplied by the test runner")
 	}
+	if !strings.HasPrefix(source, "bbh-metadata-test-") || !strings.HasSuffix(source, "-source") || target != strings.TrimSuffix(source, "-source")+"-target" {
+		t.Fatal("requires a disposable metadata fixture pair")
+	}
 	if source == target {
 		t.Fatal("the restore must use a separate PostgreSQL instance")
 	}
@@ -222,8 +225,33 @@ func TestNativePlatformMetadataPostgres(t *testing.T) {
 	}
 	run(source, nil, "createdb", "-U", "postgres", "bbhyper_source")
 	run(target, nil, "createdb", "-U", "postgres", "bbhyper_recovered")
-	run(source, nil, "psql", "-X", "-U", "postgres", "-d", "bbhyper_source", "-v", "ON_ERROR_STOP=1", "-c",
-		"create table assignments (vm text primary key, disk text, policy text); insert into assignments values ('test-vm','existing-pool','backup-admin')")
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatal("run the fixture from the repository root", err)
+	}
+	var schema bytes.Buffer
+	for _, file := range files {
+		sql, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		schema.WriteString("BEGIN;\n")
+		schema.Write(sql)
+		schema.WriteString("\nCOMMIT;\n")
+	}
+	schema.WriteString(`WITH org AS (INSERT INTO organizations(name) VALUES ('Recovery lab') RETURNING id)
+ INSERT INTO address_pools(organization_id,vlan,subnet,first_ip,last_ip,gateway,dns)
+ SELECT id,202,'192.0.2.0/24','192.0.2.10','192.0.2.40','192.0.2.1','192.0.2.1' FROM org;`)
+	run(source, &schema, "psql", "-Xq", "-U", "postgres", "-d", "bbhyper_source", "-v", "ON_ERROR_STOP=1")
+	readState := func(container, db string) string {
+		return run(container, nil, "psql", "-XAt", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-c",
+			`SELECT name,vlan,subnet,first_ip,last_ip,gateway,dns FROM address_pools p JOIN organizations o ON p.organization_id=o.id;
+ SELECT role_id,permission_id FROM role_permissions ORDER BY role_id,permission_id;`)
+	}
+	before := readState(source, "bbhyper_source")
+	if !strings.Contains(before, "Recovery lab|202|192.0.2.0/24") || !strings.Contains(before, "backup-admin|") {
+		t.Fatal("missing source policy")
+	}
 	output := t.TempDir()
 	bundle := filepath.Join(output, "metadata.age")
 	receipt, err := capturePlatformMetadata(t.Context(), root, bundle, header, identity.Recipient(),
@@ -236,6 +264,18 @@ func TestNativePlatformMetadataPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Do not permit a restore to accidentally read the live node or its database.
+	if err := os.Rename(root, root+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(root+"-offline", root); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := exec.CommandContext(t.Context(), "docker", "stop", "-t", "5", source).Run(); err != nil {
+		t.Fatal(err)
+	}
 	staging := filepath.Join(output, "stage")
 	if _, err := StagePlatformMetadata(t.Context(), bundle, receipt.SHA256, staging, identity); err != nil {
 		t.Fatal(err)
@@ -246,8 +286,23 @@ func TestNativePlatformMetadataPostgres(t *testing.T) {
 	}
 	defer dump.Close()
 	run(target, dump, "pg_restore", "-U", "postgres", "--exit-on-error", "--single-transaction", "-d", "bbhyper_recovered")
-	if got := run(target, nil, "psql", "-XAt", "-U", "postgres", "-d", "bbhyper_recovered", "-c", "select * from assignments"); got != "test-vm|existing-pool|backup-admin" {
-		t.Fatalf("the restored database did not preserve the mapping: %q", got)
+	if got := readState(target, "bbhyper_recovered"); got != before {
+		t.Fatal("restored organization, network pool or role permissions differ")
+	}
+	for name, want := range map[string]string{
+		"etc/bbhyper-agent/agent-id":             header.Node + "\n",
+		"etc/bbhyper/vms/fixture.json":           `{"disk":"keep-existing-volume"}`,
+		"var/lib/bbhyper/credentials/master-key": "fixture-secret-for-management",
+	} {
+		path := filepath.Join(staging, "node", name)
+		content, err := os.ReadFile(path)
+		if err != nil || string(content) != want {
+			t.Fatalf("restore %s: %v", name, err)
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm()&0077 != 0 {
+			t.Fatalf("unsafe permissions for %s", name)
+		}
 	}
 	t.Log("BBHYPER_METADATA_POSTGRES_RESTORED Verified encrypted node metadata and restored the management database on a separate PostgreSQL instance")
 }

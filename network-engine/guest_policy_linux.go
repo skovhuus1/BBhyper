@@ -47,6 +47,16 @@ func guestPolicyScript(id, tap string, policy GuestPolicy) string {
 			hook = "ingress"
 		}
 		fmt.Fprintf(&script, "chain guest_%s {\ntype filter hook %s device %s priority 0; policy accept;\n", direction, hook, strconv.Quote(tap))
+		if direction == "out" {
+			// Classify before the first matching rule can accept traffic.
+			// Linux PRIO maps 6 to the interactive band and 2 to bulk.
+			switch policy.Priority {
+			case "high":
+				script.WriteString("meta priority set 0:6 counter\n")
+			case "low":
+				script.WriteString("meta priority set 0:2 counter\n")
+			}
+		}
 		if direction == "out" && policy.Addresses != (GuestAddresses{}) {
 			writeGuestAddressRules(&script, MAC(id), policy.Addresses)
 		}

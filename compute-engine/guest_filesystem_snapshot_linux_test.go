@@ -121,6 +121,27 @@ func TestNativeGuestFilesystemSnapshot(t *testing.T) {
 		verifyFixtureSnapshotRotation(t, ctx, vm, paths, monitor, disk, operation)
 	}
 
+	// Expire the request after QGA has positively confirmed the freeze.
+	// A canceled outer context must not prevent the independent thaw.
+	timed, cancelTimed := context.WithTimeout(ctx, 3*time.Second)
+	reachedFreeze := false
+	err = withFrozenGuestFilesystems(timed, paths, monitor, NewID(), "", func(work context.Context) error {
+		reachedFreeze = true
+		<-work.Done()
+		return work.Err()
+	})
+	cancelTimed()
+	if !reachedFreeze || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("snapshot did not reach the deadline while frozen: %v", err)
+	}
+	if err := withManagedGuestAgent(ctx, socket, func(agent *guestAgent) error {
+		requireFixtureFreezeStatus(t, agent, "thawed")
+		return verifyRestoreApplication(ctx, agent, "/bin/write-test-filesystem", nil)
+	}); err != nil {
+		t.Fatalf("guest write after deadline: %v", err)
+	}
+	t.Log("BBHYPER_GUEST_THAW_AFTER_TIMEOUT_OK")
+
 	request, abort := context.WithCancel(ctx)
 	defer abort()
 	err = withFrozenGuestFilesystems(request, paths, monitor, NewID(), "", func(work context.Context) error {

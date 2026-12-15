@@ -62,6 +62,14 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 		args[nic+1] = "user,model=virtio-net-pci,restrict=on,mac=" + netengine.MAC(vm.ID)
 		vm.NetworkVLAN = 1
 	}
+	console := filepath.Join(paths, "offline-console.log")
+	if !network {
+		serial := slices.Index(args, "-serial")
+		if serial < 0 {
+			t.Fatal("missing serial console without network")
+		}
+		args[serial+1] = "file:" + console
+	}
 	guest, err := startQEMU(ctx, args)
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +107,12 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 			t.Fatalf("QEMU Guest Agent did not become responsive: %+v, %v", report, err)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	if !network {
+		data, err := os.ReadFile(console)
+		if err != nil || !strings.Contains(string(data), "BBHYPER_OFFLINE_GUEST_CONSOLE_OK") {
+			t.Fatalf("no guest output on serial console without network: %v", err)
+		}
 	}
 	if err := Apply(ctx, monitor, "pause"); err != nil {
 		t.Fatal(err)

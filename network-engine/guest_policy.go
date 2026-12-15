@@ -22,6 +22,7 @@ type GuestRules [MaxGuestRules]GuestRule
 type GuestPolicy struct {
 	Addresses GuestAddresses `json:"allowedIPs"`
 	Rules     GuestRules     `json:"rules"`
+	Priority  string         `json:"priority,omitempty"`
 }
 
 type GuestRule struct {
@@ -48,6 +49,11 @@ func (r GuestRule) valid() bool {
 }
 
 func (p GuestPolicy) Valid() bool {
+	switch p.Priority {
+	case "", "high", "low":
+	default:
+		return false
+	}
 	addresses := p.Addresses.values()
 	rules := p.Rules.values()
 	for i, ip := range addresses {

@@ -67,29 +67,36 @@ func VMSupportedNestedVirtualization() NestedVirtualizationStatus {
 }
 
 func nestedCPUStatus(cpu string, read func(string) ([]byte, error)) NestedVirtualizationStatus {
+	// A vCPU may be scheduled on any online processor. Checking just the
+	// first flags line can advertise a feature missing on another core.
+	var module string
 	for line := range strings.SplitSeq(cpu, "\n") {
 		key, value, found := strings.Cut(line, ":")
 		if !found || strings.TrimSpace(key) != "flags" {
 			continue
 		}
 		flags := strings.Fields(value)
-		var module string
+		var current string
 		switch {
 		case slices.Contains(flags, "vmx"):
-			module = "kvm_intel"
+			current = "kvm_intel"
 		case slices.Contains(flags, "svm"):
-			module = "kvm_amd"
+			current = "kvm_amd"
 		default:
 			return NestedNoCPU
 		}
-		config, err := read("/sys/module/" + module + "/parameters/nested")
-		switch strings.ToUpper(strings.TrimSpace(string(config))) {
-		case "1", "Y":
-			if err == nil {
-				return NestedReady
-			}
+		if module != "" && module != current {
+			return NestedNoCPU
 		}
-		return NestedDisabled
+		module = current
 	}
-	return NestedNoCPU
+	if module == "" {
+		return NestedNoCPU
+	}
+	config, err := read("/sys/module/" + module + "/parameters/nested")
+	value := strings.TrimSpace(string(config))
+	if err == nil && (value == "1" || strings.EqualFold(value, "Y")) {
+		return NestedReady
+	}
+	return NestedDisabled
 }

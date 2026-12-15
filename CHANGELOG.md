@@ -2,6 +2,10 @@
 
 ## 0.1.0-dev.164
 
+- Virtuelle netkort kan vælge høj, normal eller lav prioritet for udgående trafik på værter med prioriterede udgangskøer.
+- Ved virtualisering i en VM kontrollerer værten CPU-flag på alle synlige processorer.
+- KVM- og QEMU-prøver dækker skift fra PXE til disk, seriel konsol uden netværk og optøning efter tidsudløb.
+
 - Administration kan oprette og tilbagekalde tidsbegrænsede API-tokens med én læserettighed pr. token.
 
 - Replikering skelner mellem et manglende replikapunkt og en utilgængelig mappe til koordinering af genstart og overførsel.

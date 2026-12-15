@@ -37,7 +37,7 @@ permissions:
 jobs:
   file-recovery:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +75,14 @@ jobs:
               bash /build-restore-check-guest.sh /tmp/restore-guest.iso
               BBHYPER_TEST_RESTORE_GUEST=/tmp/restore-guest.iso \
                 /backup-recovery.test -test.v -test.run "^TestNative(RestoreHealthCheck|GuestAgentChannel|VMBootOrder|QEMUCPUTopology)$" -test.timeout 5m
+              BBHYPER_TEST_GUEST_FILESYSTEM=1 bash /build-restore-check-guest.sh /tmp/freeze-guest.iso
+              BBHYPER_TEST_FILESYSTEM_GUEST=/tmp/freeze-guest.iso \
+                /backup-recovery.test -test.v -test.run "^TestNativeGuestFilesystemSnapshot$" -test.timeout 2m > /tmp/freeze.log || {
+                  cat /tmp/freeze.log
+                  exit 1
+                }
+              cat /tmp/freeze.log
+              grep -Fq BBHYPER_GUEST_THAW_AFTER_TIMEOUT_OK /tmp/freeze.log
               /backup-recovery.test -test.v -test.run "^TestNativeBackupFileRecovery(Filesystems)?$" -test.timeout 5m
               /backup-recovery.test -test.v -test.run "^TestNativeBackupDataDiskFileRecovery$" -test.timeout 5m
               BBHYPER_TEST_MANAGED_BACKUP=1 /backup-catalog.test -test.v -test.run "^TestNativeManagedBackup(Catalog|Copy)$"

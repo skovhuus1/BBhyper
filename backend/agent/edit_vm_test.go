@@ -287,6 +287,7 @@ func TestEditVMAdditionalAdapterTrafficControls(t *testing.T) {
 		t.Fatalf("same-operation retry changed the accepted rate: %+v, %v", replay, err)
 	}
 	var policy network.GuestPolicy
+	policy.Priority = "low"
 	policy.Addresses[0] = netip.MustParseAddr("192.0.2.10")
 	policy.Rules[0] = network.GuestRule{Direction: "out", Action: "drop", Protocol: "udp", Port: 53}
 	change := VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{Revision: result.Revision,

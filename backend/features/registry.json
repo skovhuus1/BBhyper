@@ -381,7 +381,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Automatisk registrering med TPM 2.0 er implementeret. Validering på fysiske værter står åben.",
+      "testStatus": "Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Automatisk registrering med TPM 2.0 er implementeret. Validering på fysiske værter står åben. Skift fra PXE til disk med fortsat tilgængelig TFTP er tilføjet til QEMU-prøven.",
       "validationEvidence": [
         "TestNativeVMBootOrder bekræftede i QEMU på buildbærbaren, at BIOS valgte systemdisk, ISO og et PXE-program fra en isoleret TFTP-server i tre særskilte starter. TestVMBootOrderArguments bekræftede automatisk rækkefølge og fravalg af de enheder, der manglede.",
         "Chromium på buildbærbaren bekræftede, at den valgte rækkefølge sendes med VM-konfigurationens revision, og at ældre værtsagenter fortsat viser automatisk rækkefølge.",
@@ -589,10 +589,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "På AMD-værten BB oprettede en Linux-gæst en indre KVM-VM og verificerede dens portoutput og halt. Med standardprofil var virtualiseringsflaget skjult. Fysisk Intel og versioneret ISO afventer.",
+      "status": "Implemented",
+      "testStatus": "Den versionerede ISO-prøve har kørt en indre KVM-gæst med CPU-virtualisering slået til og verificeret standardprofilen med skjulte flag. Kontrollen er udvidet til samtlige synlige processorer. Fysisk Intel-hardware er ikke afprøvet i denne gennemgang.",
       "validationEvidence": [
-        "TestNativeNestedVirtualization på BB med WSL2, Debian 6.12.118 og QEMU 10.0.13 observerede begge forventede serielle markører på commit be50f924fda5f4c7593eaa1c7ad5d1f5a2a5e8f0."
+        "TestNativeNestedVirtualization på BB med WSL2, Debian 6.12.118 og QEMU 10.0.13 observerede begge forventede serielle markører på commit be50f924fda5f4c7593eaa1c7ad5d1f5a2a5e8f0.",
+        "Kørsel 49616413281, job 152810874047, registrerede BBHYPER_NESTED_CPU_HIDDEN og BBHYPER_NESTED_KVM_EXECUTED fra den indre VM. Værten rapporterer særskilt manglende KVM, CPU-understøttelse og deaktiveret kernelmodul."
       ],
       "deliveryTrack": "Product",
       "compatibility": "KVM med eksponeret nested virtualization og kompatibel CPU",
@@ -648,7 +649,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer.",
+      "testStatus": "BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer. Ekstra prøve af tidsudløb under frysning og konsol uden net er tilføjet.",
       "validationEvidence": [
         "TestGuestAgentAddressesIdentifyObservedAdapter på buildbærbaren skelnede et observeret netkort uden adresser fra en fremmed MAC. Chrome med kontrollerede management-svar viste gæsteagentens status direkte i IP-feltet og fjernede tidligere adresser efter afbrudt opslag eller svar for en anden VM.",
         "Chromium med simuleret management-API viste IPv4 og IPv6 ved matchende MAC i VM’ens netværkstabel. Prøven viste ingen netkort-IP ved en fremmed MAC eller en pauset VM og kontrollerede dansk og engelsk uden vandret rulning fra 320 til 1536 px.",
@@ -1246,7 +1247,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "En stoppet VM kan gemme en udgående grænse pr. netkort. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.",
+      "testStatus": "Udgående rategrænse og prioritet kan vælges pr. netkort. Prioritet kræver en Linux-udgangskø med prioritering. Belastningsprøven med Open vSwitch og to netværksnavnerum afventer.",
       "validationEvidence": [
         "Open vSwitch-prøven på buildbærbaren bekræftede, at 1250 kB/s installerede en 10 Mbit/s Linux-policer, som droppede overskydende testpakker. En værdi uden for intervallet ændrede ikke OVS-konfigurationen, og porten blev genskabt uden policeren efter nulstilling.",
         "Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.",

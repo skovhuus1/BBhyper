@@ -278,6 +278,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.VMMultipleNetworkAdapters = result.Capabilities.VMEdit && len(result.Capabilities.PortGroups) > 0
 			result.Capabilities.VMNetworkHotplug = result.Capabilities.VMEdit && result.Capabilities.KVMDevice
 			result.Capabilities.VMGuestPolicy = result.Capabilities.VMNetworkRate && network.GuestPolicyAvailable(ctx)
+			result.Capabilities.VMNetworkPriority = result.Capabilities.VMGuestPolicy
 			_, module := os.Stat("/sys/module/vxlan")
 			result.Capabilities.VXLANManagement = result.Capabilities.PortGroupLifecycle && module == nil
 			result.Capabilities.VXLANMonitoring = result.Capabilities.VXLANManagement

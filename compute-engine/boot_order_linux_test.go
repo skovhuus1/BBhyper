@@ -55,38 +55,56 @@ func TestNativeVMBootOrder(t *testing.T) {
 			monitor, trace := filepath.Join(dir, "qmp.sock"), filepath.Join(dir, "boot.log")
 			vm := Definition{Version: Version, ID: NewID(), Name: "Boot order fixture", VCPUs: 1, MemoryMiB: 384,
 				DiskGiB: 1, NetworkVLAN: 1, GuestAgentEnabled: true, BootOrder: test.order}
-			args, err := qemuArguments(vm, disk, monitor, iso, "tcg")
-			if err != nil {
-				t.Fatal(err)
-			}
-			adapter := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "tap,id=guestnet,") })
-			if adapter == -1 {
-				t.Fatal("VM netdev missing")
-			}
-			args[adapter] = "user,id=guestnet,restrict=on,tftp=" + dir + ",bootfile=boot.nbp"
-			args = append(args, "-debugcon", "file:"+trace)
-			guest, err := startQEMU(ctx, args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = guest.Process.Kill(); _ = guest.Wait() }()
-			for ctx.Err() == nil {
-				marker, _ := os.ReadFile(trace)
-				if len(marker) != 0 {
-					if test.mark == 0 || !slices.Contains(marker, test.mark) {
-						t.Fatalf("booted the wrong device: %q", marker)
-					}
-					return
+			boot := func(mark byte) {
+				t.Helper()
+				if err := os.Remove(trace); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
 				}
-				if test.mark == 0 {
-					report, err := readGuestAgent(ctx, vm, monitor, false)
-					if err == nil && report.State == GuestAgentResponsive {
+				args, err := qemuArguments(vm, disk, monitor, iso, "tcg")
+				if err != nil {
+					t.Fatal(err)
+				}
+				adapter := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "tap,id=guestnet,") })
+				if adapter == -1 {
+					t.Fatal("VM netdev missing")
+				}
+				args[adapter] = "user,id=guestnet,restrict=on,tftp=" + dir + ",bootfile=boot.nbp"
+				args = append(args, "-debugcon", "file:"+trace)
+				guest, err := startQEMU(ctx, args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = guest.Process.Kill(); _ = guest.Wait() }()
+				for ctx.Err() == nil {
+					marker, _ := os.ReadFile(trace)
+					if len(marker) != 0 {
+						if mark == 0 || !slices.Contains(marker, mark) {
+							t.Fatalf("booted the wrong device: %q", marker)
+						}
 						return
 					}
+					if mark == 0 {
+						report, err := readGuestAgent(ctx, vm, monitor, false)
+						if err == nil && report.State == GuestAgentResponsive {
+							return
+						}
+					}
+					time.Sleep(100 * time.Millisecond)
 				}
-				time.Sleep(100 * time.Millisecond)
+				t.Fatal("the preferred boot device did not start")
 			}
-			t.Fatal("the preferred boot device did not start")
+			boot(test.mark)
+			if test.mark == 'N' {
+				// Keep the PXE server and installation media available on restart.
+				// Changing just the boot order must select this VM's system disk.
+				before := vm.Revision()
+				vm.BootOrder = "disk,network,cdrom"
+				if vm.Revision() == before {
+					t.Fatal("boot order did not change revision")
+				}
+				boot('D')
+				t.Log("BBHYPER_PXE_TO_SYSTEM_DISK_OK")
+			}
 		})
 	}
 }

@@ -15,6 +15,11 @@ on:
       - 'go.mod'
       - 'go.sum'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/guest-network.yml'
+      - 'network-engine/**'
+      - 'backend/agent/network_native_linux_test.go'
 
 permissions:
   contents: read

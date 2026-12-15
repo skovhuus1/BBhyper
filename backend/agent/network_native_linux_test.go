@@ -180,6 +180,7 @@ func testNativeMultipleNetworkAdapters(t *testing.T, ctx context.Context, provid
 	verifyPolicy := os.Getenv("BBHYPER_TEST_GUEST_POLICY") == "1"
 	var policy network.GuestPolicy
 	if verifyPolicy {
+		policy.Priority = "high"
 		policy.Addresses[0] = netip.MustParseAddr("10.77.0.2")
 		policy.Rules[0] = network.GuestRule{Direction: "out", Action: "drop", Protocol: "tcp", Port: 9999}
 		edit, err = provider.EditVM(ctx, vm, VMEditInput{OperationID: compute.NewID(), VMEdit: VMEdit{

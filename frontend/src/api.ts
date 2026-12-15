@@ -239,6 +239,7 @@ export interface Host {
     vmNetworkHotplug?: boolean;
     vmMultipleNetworkAdapters?: boolean;
     vmGuestPolicy?: boolean;
+    vmNetworkPriority?: boolean;
     vmCpuTopology?: boolean;
     vmCpuPolicy?: boolean;
     vmStartPolicy?: boolean;
@@ -424,7 +425,7 @@ export type VMGuestRule = {
 };
 
 export type DiskSnapshotDependencies = { snapshots: number; withClones?: number; withHolds?: number; bookmarks?: number };
-export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[] };
+export type VMGuestPolicy = { allowedIPs: string[]; rules: VMGuestRule[]; priority?: "high" | "low" };
 export type VMCPUTopology = { sockets: number; cores: number; threads: number };
 export type VMCPUPolicy = { weight: number; quotaPercent: number };
 export type VMStartPolicy = { autostart: boolean; delaySeconds: number; dependencies?: string[] };

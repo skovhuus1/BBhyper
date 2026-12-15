@@ -8,6 +8,21 @@ import (
 	"testing"
 )
 
+func TestNestedVirtualizationRequiresConsistentCPUFlags(t *testing.T) {
+	for _, tt := range []struct {
+		second string
+		want   NestedVirtualizationStatus
+	}{
+		{"vmx fpu", NestedReady}, {"fpu", NestedNoCPU}, {"svm", NestedNoCPU}, {"", NestedNoCPU},
+	} {
+		reads := 0
+		status := nestedCPUStatus("processor: 0\nflags: vmx\nprocessor: 1\nflags: "+tt.second, func(string) ([]byte, error) { reads++; return []byte("Y"), nil })
+		if status != tt.want || reads > 1 || (status != NestedReady && reads != 0) {
+			t.Fatalf("flags %q: got %s with %d module reads", tt.second, status, reads)
+		}
+	}
+}
+
 func TestNestedVirtualizationHostAndQEMUArguments(t *testing.T) {
 	for _, host := range []struct {
 		flags, module, config string

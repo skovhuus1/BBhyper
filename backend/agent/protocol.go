@@ -129,6 +129,7 @@ type Capabilities struct {
 	VMNetworkHotplug          bool                               `json:"vmNetworkHotplug,omitempty"`
 	VMMultipleNetworkAdapters bool                               `json:"vmMultipleNetworkAdapters,omitempty"`
 	VMGuestPolicy             bool                               `json:"vmGuestPolicy,omitempty"`
+	VMNetworkPriority         bool                               `json:"vmNetworkPriority,omitempty"`
 	VMCPUTopology             bool                               `json:"vmCpuTopology,omitempty"`
 	VMCPUPolicy               bool                               `json:"vmCpuPolicy,omitempty"`
 	VMStartPolicy             bool                               `json:"vmStartPolicy,omitempty"`

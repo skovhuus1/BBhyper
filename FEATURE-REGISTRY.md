@@ -232,7 +232,7 @@ Eksport af VM-diske og konfiguration i transportable formater.
 Netværksinstallation og konfigurerbar bootrækkefølge.
 
 - Implementering — In development
-- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Automatisk registrering med TPM 2.0 er implementeret. Validering på fysiske værter står åben.
+- Test — Brugerdefineret gæsteopstartsorden er afprøvet. BIOS- og UEFI-PXE installerede samme signerede ISO på hver sin tomme disk og startede derefter fra disken med netkortet frakoblet. Automatisk registrering med TPM 2.0 er implementeret. Validering på fysiske værter står åben. Skift fra PXE til disk med fortsat tilgængelig TFTP er tilføjet til QEMU-prøven.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kontrolleret PXE-netværk og PXE-kompatibel gæst eller værtsfirmware
 - Rolle — Infrastructure Operator
@@ -349,13 +349,14 @@ GPU-passthrough og vGPU på understøttet hardware.
 
 Virtualisering inde i virtuelle maskiner.
 
-- Implementering — In development
-- Test — På AMD-værten BB oprettede en Linux-gæst en indre KVM-VM og verificerede dens portoutput og halt. Med standardprofil var virtualiseringsflaget skjult. Fysisk Intel og versioneret ISO afventer.
+- Implementering — Implemented
+- Test — Den versionerede ISO-prøve har kørt en indre KVM-gæst med CPU-virtualisering slået til og verificeret standardprofilen med skjulte flag. Kontrollen er udvidet til samtlige synlige processorer. Fysisk Intel-hardware er ikke afprøvet i denne gennemgang.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — KVM med eksponeret nested virtualization og kompatibel CPU
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/18)
 - Verifikationsbevis — TestNativeNestedVirtualization på BB med WSL2, Debian 6.12.118 og QEMU 10.0.13 observerede begge forventede serielle markører på commit be50f924fda5f4c7593eaa1c7ad5d1f5a2a5e8f0.
+- Verifikationsbevis — Kørsel 49616413281, job 152810874047, registrerede BBHYPER_NESTED_CPU_HIDDEN og BBHYPER_NESTED_KVM_EXECUTED fra den indre VM. Værten rapporterer særskilt manglende KVM, CPU-understøttelse og deaktiveret kernelmodul.
 
 **Acceptkriterier**
 
@@ -381,7 +382,7 @@ Direkte adgang til understøttede virtuelle PCI-funktioner.
 IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
 - Implementering — In development
-- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer.
+- Test — BBHyper kan konfigurere en privat gæsteagentkanal på en stoppet VM, vise svarstatus og IP-adresser og anmode gæsten om kontrolleret nedlukning. Værtens lokale QCOW2-snapshot kan fryse og optø en gæst. Systemd-genoptagelse er afprøvet i et disponibelt QEMU-miljø. Planlagte backupjobs med frysning afventer. Ekstra prøve af tidsudløb under frysning og konsol uden net er tilføjet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, QEMU Guest Agent
 - Kompatibilitet — Installeret QEMU Guest Agent med godkendt og tilsluttet kanal
 - Rolle — Infrastructure Operator
@@ -741,7 +742,7 @@ Subnet, puljer og reservationer.
 Båndbreddebegrænsning og trafikprioritering.
 
 - Implementering — In development
-- Test — En stoppet VM kan gemme en udgående grænse pr. netkort. Værten installerer grænsen gennem Open vSwitch ved næste start. Trafikprioritering og belastning med konkurrerende VM’er afventer.
+- Test — Udgående rategrænse og prioritet kan vælges pr. netkort. Prioritet kræver en Linux-udgangskø med prioritering. Belastningsprøven med Open vSwitch og to netværksnavnerum afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Trafikstyring understøttet af OVS- eller Linux-dataplan
 - Rolle — Network Administrator

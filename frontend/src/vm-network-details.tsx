@@ -285,6 +285,11 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
                   </dd>
                 </div>
                 <div>
+                  <dt>{t("Udgående prioritet", "Outbound priority")}</dt>
+                  <dd>{adapter.policy?.priority === "high" ? t("Høj", "High") : adapter.policy?.priority === "low" ? t("Lav", "Low") :
+                    host?.capabilities.vmNetworkPriority ? t("Standard", "Default") : unavailable}</dd>
+                </div>
+                <div>
                   <dt>{t("Tilladte kilde-IP’er", "Allowed source IPs")}</dt>
                   <dd>{allowedIPs.length ? <AddressList addresses={allowedIPs} /> :
                     <span>{policySupported || adapter.policy ? t("Alle", "All") : unavailable}</span>}</dd>
@@ -311,6 +316,7 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
                   mutable={rateMutable} onQueued={onQueued} onClose={closeEditor} />}
               {editor?.kind === "policy" && editor.slot === adapter.slot && policySupported && rateCSRF &&
                 <VMNetworkPolicy id={editorID} vm={vm} slot={adapter.slot} policy={adapter.policy} t={t} csrf={rateCSRF}
+                  prioritySupported={!!host?.capabilities.vmNetworkPriority}
                   mutable={policyMutable} onQueued={onQueued} onClose={closeEditor} />}
             </section>;
           })}

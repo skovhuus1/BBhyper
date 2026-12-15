@@ -428,3 +428,7 @@ På en vært fra den nye ISO viser den lokale grafiske fuldskærmskonsol webpane
 - [Versionshistorik](CHANGELOG.md)
 - [Sikkerhed](SECURITY.md)
 - [Gendannelse](RECOVERY.md)
+
+### Prioritet for udgående VM-trafik
+
+Vælg en stoppet VM og åbn netkortets trafikpolitik. Høj og lav prioritet markerer udgående trafik på værtens TAP med henholdsvis Linux-prioritet 6 og 2. Standard fjerner markeringen ved næste start. Hastighedsgrænsen i kB/s gælder uafhængigt af prioriteten. Funktionen kræver en opdateret agent og en udgangskø, der bruger prioriteten, eksempelvis Linux [PRIO](https://man7.org/linux/man-pages/man8/tc-prio.8.html). BBHyper ændrer ikke kødisciplinen på eksisterende fysiske uplinks. Prioritet reserverer ingen båndbredde og overføres ikke til næste fysiske switch.

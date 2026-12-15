@@ -152,6 +152,9 @@ set -eu
 /bin/busybox mount -t devtmpfs dev /dev
 exec > /dev/ttyS0 2>&1
 . /etc/load-devices
+if [ ! -d /sys/class/net/eth0 ]; then
+    echo BBHYPER_OFFLINE_GUEST_CONSOLE_OK
+fi
 if [ -f /etc/mount-test-filesystem ]; then
     . /etc/mount-test-filesystem
 fi

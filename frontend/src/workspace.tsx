@@ -509,6 +509,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
     recovery: t("Gendannelsescenter", "Recovery Center"), jobs: t("Opgaver", "Jobs"), audit: t("Auditlog", "Audit log"),
     metrics: t("Målingseksport", "Metrics export"),
+    tokens: t("API-tokens", "API tokens"),
     accounts: t("Brugere og rettigheder", "Users and permissions"), monitor: t("Overvågning", "Monitoring"), alerts: t("Alarmer", "Alerts"), updates: t("Opdateringscenter", "Update Center"),
   };
   const pathHost = scope.kind === "cluster" ? clusters.get(scope.id)?.hosts[0] : scopeHost;

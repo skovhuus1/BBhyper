@@ -6,11 +6,13 @@ type Request = { id: string; revision: string; slot?: number; guestPolicy: VMGue
 const maxAddresses = 16;
 const maxRules = 12;
 
-export function VMNetworkPolicy({ id, vm, slot, policy, csrf, t, mutable, onQueued, onClose }: {
+export function VMNetworkPolicy({ id, vm, slot, policy, prioritySupported, csrf, t, mutable, onQueued, onClose }: {
+  prioritySupported: boolean;
   id: string; vm: Resource; slot: number; policy?: VMGuestPolicy; csrf: string; t: Translate;
   mutable: boolean; onQueued: (id: string) => void; onClose: () => void;
 }) {
   const [revision] = useState(vm.configurationRevision);
+  const [priority, setPriority] = useState<VMGuestPolicy["priority"]>(policy?.priority);
   const [addresses, setAddresses] = useState(policy?.allowedIPs.join("\n") ?? "");
   const [rules, setRules] = useState(() => (policy?.rules ?? []).map((rule, id) => ({ rule, id })));
   const [nextRule, setNextRule] = useState(rules.length);
@@ -56,7 +58,7 @@ export function VMNetworkPolicy({ id, vm, slot, policy, csrf, t, mutable, onQueu
       setFailure(new RequestError(400, "invalid_vm_guest_policy"));
       return;
     }
-    void send({ id: crypto.randomUUID(), revision, slot: slot || undefined, guestPolicy: { allowedIPs, rules: rules.map(({rule}) => ({
+    void send({ id: crypto.randomUUID(), revision, slot: slot || undefined, guestPolicy: { allowedIPs, priority, rules: rules.map(({rule}) => ({
       ...rule, peer: rule.peer?.trim() || undefined,
     })) } });
   }
@@ -66,6 +68,16 @@ export function VMNetworkPolicy({ id, vm, slot, policy, csrf, t, mutable, onQueu
     {!available && <p className="error" role="alert">{t("Værtens forbindelse eller VM’ens tilstand er ændret. Åbn redigeringen igen.",
       "The host connection or VM state has changed. Open the editor again.")}</p>}
     <fieldset disabled={busy || !!retry || !available}>
+      {prioritySupported && <>
+        <label>{t("Udgående prioritet", "Outbound priority")}
+          <select value={priority ?? ""} onChange={event => setPriority(event.target.value === "high" ? "high" : event.target.value === "low" ? "low" : undefined)}>
+            <option value="">{t("Standard", "Default")}</option>
+            <option value="high">{t("Høj", "High")}</option>
+            <option value="low">{t("Lav", "Low")}</option>
+          </select>
+        </label>
+        <p className="field-note">{t("Gælder ved kø på værten, når udgangen bruger Linux-prioritetskøer. Hastighedsgrænsen gælder fortsat.", "Applies under contention on host outputs with Linux priority queues. The rate limit still applies.")}</p>
+      </>}
       <label>{t("Tilladte kilde-IP’er", "Allowed source IPs")}
         <textarea value={addresses} onChange={event => setAddresses(event.target.value)} rows={3} autoFocus
           maxLength={1024} aria-describedby="vif-source-address-note" spellCheck={false} />

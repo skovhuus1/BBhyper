@@ -72,7 +72,7 @@ func TestNativeGuestPolicyPriority(t *testing.T) {
 	must("tc", "qdisc", "add", "dev", sink, "root", "handle", "1:", "tbf", "rate", "8mbit", "burst", "32kb", "latency", "40ms")
 	must("tc", "qdisc", "add", "dev", sink, "parent", "1:1", "handle", "10:", "prio")
 	for band := 1; band <= 3; band++ {
-		must("tc", "qdisc", "replace", "dev", sink, "parent", fmt.Sprintf("10:%d",band), "pfifo", "limit", "32")
+		must("tc", "qdisc", "replace", "dev", sink, "parent", fmt.Sprintf("10:%d", band), "pfifo", "limit", "32")
 	}
 	for i := range ids {
 		ip("netns", "exec", fmt.Sprintf("bbh-prio-%d", i), "ping", "-c", "1", "-W", "2", "192.0.2.12")

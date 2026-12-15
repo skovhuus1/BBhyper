@@ -48,3 +48,22 @@ if host_probe; then exit 1; fi
 ip netns exec "$host" nft list table netdev bbh_scoped | grep -E 'counter packets [1-9][0-9]* bytes .* drop'
 ip netns exec "$host" "$compute" network firewall remove
 host_probe
+
+# The same cluster rule must win over different local allowances on each node.
+shared='{"version":1,"cluster":[{"direction":"out","action":"drop","protocol":"any","peer":"192.0.2.0/24"}],"nodes":[
+ {"name":"east","host":[{"direction":"out","action":"allow","protocol":"any"}],"ports":[{"kind":"host","device":"testhost"}]},
+ {"name":"west","ports":[{"kind":"host","device":"testpeer","rules":[{"direction":"out","action":"allow","protocol":"any"}]}]}
+]}'
+if ip netns exec "$host" "$compute" network firewall apply --node unknown <<< "$shared"; then exit 1; fi
+for action in check apply; do
+    ip netns exec "$host" "$compute" network firewall "$action" --node east <<< "$shared"
+    ip netns exec "$peer" "$compute" network firewall "$action" --node west <<< "$shared"
+    if [[ $action == check ]]; then host_probe; fi
+done
+if host_probe; then exit 1; fi
+if ip netns exec "$host" ping -c1 -W1 192.0.2.2; then exit 1; fi
+for ns in "$host" "$peer"; do
+    ip netns exec "$ns" nft list table netdev bbh_scoped | grep -E 'counter packets [1-9][0-9]* bytes .* drop'
+    ip netns exec "$ns" "$compute" network firewall remove
+done
+host_probe

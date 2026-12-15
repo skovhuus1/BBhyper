@@ -2289,3 +2289,14 @@ bbhyper-compute network firewall apply < policy.json
 Første match gælder i rækkefølgen klynge, vært, port. Retningen er set fra gæsten for vm og container og fra værten for host. Øvrig trafik tillades af denne tabel. Andre tabeller, herunder beskyttelse mod falske afsenderadresser, gælder stadig. Kontrollér adgangen til administration via en separat konsol før aktivering.
 
 Aktivering udskifter hele netdev-tabellen bbh_scoped i én nft-transaktion. Gem den tidligere fil til tilbagerulning. Kommandoen `bbhyper-compute network firewall remove` fjerner hele denne tabel. Fordel selv klyngereglerne til alle berørte værter og tilpas portlisten på hver vært. Kontrollér portnavne og genanvend filen efter genstart eller genskabelse af en port.
+
+For en klynge kan samme fil bruges på flere værter. Her afviser begge værter udgående SMTP, også når en lokal regel tillader trafikken.
+
+```json
+{"version":1,"cluster":[{"direction":"out","action":"drop","protocol":"tcp","port":25}],"nodes":[
+  {"name":"east","ports":[{"kind":"host","device":"ens3"}]},
+  {"name":"west","ports":[{"kind":"host","device":"ens4"}]}
+]}
+```
+
+Brug `bbhyper-compute network firewall check --node east < cluster.json` på east og tilsvarende med west på west. Alle medlemmers regler valideres, og den valgte værts porte kontrolleres lokalt. Når alle kontroller er bestået, gentages kommandoerne med apply. Aktivering og tilbagerulning er separate pr. vært. Hvis en vært fejler, genanvendes den tidligere fil på de værter, som allerede har skiftet.

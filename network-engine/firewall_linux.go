@@ -26,6 +26,47 @@ type FirewallPort struct {
 	Rules  GuestRules `json:"rules"`
 }
 
+// Each member receives the same document. Validate all members before
+// selecting the local rules so a malformed peer cannot be silently ignored.
+type ClusterFirewall struct {
+	Version int              `json:"version"`
+	Cluster GuestRules       `json:"cluster"`
+	Nodes   []FirewallMember `json:"nodes"`
+}
+
+type FirewallMember struct {
+	Name  string         `json:"name"`
+	Host  GuestRules     `json:"host"`
+	Ports []FirewallPort `json:"ports"`
+}
+
+var firewallMemberName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
+
+func (c ClusterFirewall) ForNode(name string) (Firewall, error) {
+	var selected Firewall
+	if len(c.Nodes) == 0 || len(c.Nodes) > 256 {
+		return Firewall{}, errors.New("expected 1 to 256 firewall members")
+	}
+	seen := make(map[string]bool)
+	for _, member := range c.Nodes {
+		if !firewallMemberName.MatchString(member.Name) || seen[member.Name] {
+			return Firewall{}, errors.New("invalid or duplicate firewall member")
+		}
+		seen[member.Name] = true
+		local := Firewall{Version: c.Version, Cluster: c.Cluster, Host: member.Host, Ports: member.Ports}
+		if _, err := local.Script(); err != nil {
+			return Firewall{}, fmt.Errorf("member %s: %w", member.Name, err)
+		}
+		if member.Name == name {
+			selected = local
+		}
+	}
+	if !seen[name] {
+		return Firewall{}, errors.New("member missing from cluster firewall")
+	}
+	return selected, nil
+}
+
 var firewallDevice = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$")
 var firewallTap = regexp.MustCompile("^bbv[0-9a-f]{12}$")
 

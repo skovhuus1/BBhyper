@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -85,6 +86,13 @@ func (f Firewall) Apply(ctx context.Context, check bool) error {
 	script, err := f.Script()
 	if err != nil {
 		return err
+	}
+	// Some kernels accept a hook for an absent device. Never replace a
+	// working ruleset while a requested link is missing.
+	for _, port := range f.Ports {
+		if _, err := net.InterfaceByName(port.Device); err != nil {
+			return fmt.Errorf("firewall interface %q: %w", port.Device, err)
+		}
 	}
 	return firewallTransaction(ctx, script, check)
 }

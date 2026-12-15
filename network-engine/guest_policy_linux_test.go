@@ -187,8 +187,16 @@ func TestNativeGuestPolicyTraffic(t *testing.T) {
 	bad := f
 	bad.Cluster = GuestRules{}
 	bad.Ports = append(bad.Ports, FirewallPort{Kind: "container", Device: "vethNotPresent"})
+	if err := bad.Apply(ctx, true); err == nil {
+		t.Fatal("missing port passed preflight")
+	}
 	if err := bad.Apply(ctx, false); err == nil {
 		t.Fatal("missing port accepted")
+	}
+	datagram(false)
+	// Force a kernel rejection after the destroy command in the same batch.
+	if err := firewallTransaction(ctx, "destroy table netdev bbh_scoped\ndelete table netdev bbh_nonexistent_test\n", false); err == nil {
+		t.Fatal("invalid transaction accepted")
 	}
 	datagram(false)
 	if err := RemoveFirewall(ctx); err != nil {

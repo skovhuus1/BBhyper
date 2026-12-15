@@ -41,7 +41,7 @@ jobs:
           go-version-file: go.mod
       - name: Kontrollér BGP EVPN type 2 og 3, VNI-isolation og fjernelse
         run: |
-          sudo apt-get update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
           sudo apt-get install -y --no-install-recommends frr iproute2 iputils-ping
           go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
           sudo bash tests/native-evpn.sh "$RUNNER_TEMP/compute"
@@ -66,7 +66,7 @@ jobs:
             '
       - name: Klargør Open vSwitch og testgæster
         run: |
-          sudo apt-get update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
           sudo apt-get install -y --no-install-recommends \
             busybox-static cpio grub-pc-bin iproute2 iputils-ping nftables openvswitch-switch python3 qemu-system-x86 qemu-guest-agent qemu-utils xorriso zstd
           mkdir "$RUNNER_TEMP/docker-fixture"

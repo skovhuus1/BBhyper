@@ -2271,3 +2271,21 @@ params=(--local 192.0.2.1 --peer 192.0.2.2 --asn 65020 --vni 7020)
 Indlæs den viste BGP-konfiguration i den dedikerede FRRouting-instans efter gennemgang. Den annoncerer alle lokale VNI’er i denne instans. Brug kun én konfiguration pr. gatewaypar. Gentag up for yderligere VNI’er. Forbind kun det tilhørende gæstenets separate adgangsport til bbebr7020. Kommandoen overtager ingen eksisterende kort og ændrer ikke FRR-filer. Broerne er midlertidige og skal genskabes ved opstart. Kør ikke en eksisterende punkt-til-punkt-tunnel og EVPN på samme segment.
 
 Kontrollér ruter med `vtysh -c 'show bgp l2vpn evpn'` og adresser med `bridge fdb show dev bbevx7020`. Ved nedtagning skal du først frakoble adgangsporten, køre `"${gateway[@]}" down "${params[@]}"` og fjerne BGP-konfigurationen, når sidste VNI er væk. Se [FRRouting om EVPN](https://docs.frrouting.org/en/latest/evpn.html).
+
+### Firewall på udvalgte porte
+
+Gem hele værtens ønskede regelsæt i policy.json. Erstat eksemplets port med Docker-containerens aktuelle veth på værten. Brug kind vm med gæstens TAP-navn eller host med værtens kortnavn til andre porte.
+
+```json
+{"version":1,"cluster":[],"host":[],"ports":[{"kind":"container","device":"veth1234567","rules":[{"direction":"out","action":"drop","protocol":"tcp","port":25}]}]}
+```
+
+```sh
+bbhyper-compute network firewall preview < policy.json
+bbhyper-compute network firewall check < policy.json
+bbhyper-compute network firewall apply < policy.json
+```
+
+Første match gælder i rækkefølgen klynge, vært, port. Retningen er set fra gæsten for vm og container og fra værten for host. Øvrig trafik tillades af denne tabel. Andre tabeller, herunder beskyttelse mod falske afsenderadresser, gælder stadig. Kontrollér adgangen til administration via en separat konsol før aktivering.
+
+Aktivering udskifter hele netdev-tabellen bbh_scoped i én nft-transaktion. Gem den tidligere fil til tilbagerulning. Kommandoen `bbhyper-compute network firewall remove` fjerner hele denne tabel. Fordel selv klyngereglerne til alle berørte værter og tilpas portlisten på hver vært. Kontrollér portnavne og genanvend filen efter genstart eller genskabelse af en port.

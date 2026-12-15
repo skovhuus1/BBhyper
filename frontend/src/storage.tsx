@@ -10,6 +10,7 @@ import Multipath from "./multipath";
 import RecoveryDisks from "./recovery-disks";
 import { DatastoreVMDisks, type DatastoreVMDisk } from "./datastore-vm-disks";
 import { vmDiskLocations, type VMStoreKey } from "./vm-disk-locations";
+import { storageRows } from "./storage-rows";
 
 const MetricHistory = lazy(() => import("./metric-history"));
 
@@ -79,6 +80,10 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
   const percentage = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   const capacity = (bytes?: number) => bytes != null ? amount.format(bytes / 2 ** 30) + " GiB" : "—";
   const observed = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const rows = shown.map(host => ({
+    host,
+    ...storageRows(host.capabilities, storageByHost.get(host.id) ?? [], disksByHost.get(host.id)?.keys() ?? []),
+  }));
   const now = Date.now();
 
   return <>
@@ -89,7 +94,7 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
       { id: "storage-policies", label: t("Lagerpolitikker", "Storage policies") },
     ]} />}
     {loaded && shown.length > 0 && <PageSummary label={t("Lageroverblik", "Storage overview")} items={[
-      {label:t("Lagerområder", "Storage locations"), value:shown.reduce((count, host) => count + (storageByHost.get(host.id)?.length ?? 0), 0), icon:"storage"},
+      {label:t("Lagerområder", "Storage locations"), value:rows.reduce((sum, row) => sum + row.count, 0), icon:"storage"},
       {label:t("ZFS-puljer", "ZFS pools"), value:shown.reduce((count, host) => count + (host.capabilities.zfs?.pools?.length ?? 0), 0), icon:"cluster"},
       {label:t("Forbundne værter", "Connected hosts"), value:shown.filter(host => host.status === "reachable").length + " / " + shown.length, icon:"host"},
     ]} />}
@@ -101,29 +106,15 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
         {hosts.map(host => <option key={host.id} value={host.id}>{host.datacenter} / {host.name}</option>)}
       </select></label>
     </div>}
-    <div className="page-section-target workspace-panel-stack" id="storage-inventory" tabIndex={-1}>{shown.map(host => {
-      const local = storageByHost.get(host.id) ?? [];
+    <div className="page-section-target workspace-panel-stack" id="storage-inventory" tabIndex={-1}>{rows.map(({ host, local, pools, storeNames, mountOptions, extraKeys }) => {
       const zfs = host.capabilities.zfs;
       const lastContact = host.lastContact ? Date.parse(host.lastContact) : NaN;
       const current = host.status === "reachable" && Number.isFinite(lastContact) && now - lastContact < 120_000;
       const canCreate = current && zfs?.poolCreation && csrf;
-      const pools = zfs?.pools ?? [];
       const disksByStore = disksByHost.get(host.id);
       const activeStore = disks?.hostId === host.id ? disks.storeKey : undefined;
-      const storeNames = new Map<VMStoreKey, string>();
-      for (const resource of local) {
-        if (resource.storageVMStoreId) storeNames.set(`mounted:${resource.storageVMStoreId}`, resource.name);
-      }
-      for (const pool of pools) {
-        if (pool.guid) storeNames.set(`zfs:${pool.guid}`, pool.name);
-      }
-      const mountOptions = new Map((host.capabilities.vmDataStores ?? []).map(store => [store.id, store]));
       const hostSpace = host.capabilities.vmHostStorage;
-      const extraKeys = new Set<VMStoreKey>();
-      if (host.capabilities.vmCreate || disksByStore?.has("host")) extraKeys.add("host");
-      for (const id of mountOptions.keys()) extraKeys.add(`mounted:${id}`);
-      for (const key of disksByStore?.keys() ?? []) extraKeys.add(key);
-      const extraStores = [...extraKeys].filter(key => !storeNames.has(key)).map(key => {
+      const extraStores = extraKeys.map(key => {
         const mountOption = key.startsWith("mounted:") ? mountOptions.get(key.slice("mounted:".length)) : undefined;
         const onZFS = key.startsWith("zfs:");
         const name = key === "host" ? t("Lokalt værtslager", "Local host storage") : mountOption?.name ??

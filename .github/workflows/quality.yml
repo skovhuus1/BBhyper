@@ -98,6 +98,7 @@ jobs:
         run: |
           npm ci
           npm audit
+          node --test tests/*.test.mjs
           npm run build
 
   san-multipath:

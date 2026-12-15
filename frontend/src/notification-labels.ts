@@ -14,9 +14,24 @@ const alertKinds: Record<string, [string, string]> = {
   "ha.failover.guest-interrupted": ["Gæstetjek afbrudt efter HA-overtagelse", "Guest check interrupted after HA failover"],
 };
 
-export function alertTitle(kind: string, t: Translate) {
+type AlertInfo = { kind: string; severity: string; source: string };
+
+export function alertTitle({ kind, severity }: AlertInfo, t: Translate) {
+  // record_job_alert assigns critical only to recovery_required jobs.
+  if (kind === "job.failed" && severity === "critical") {
+    return t("Opgaven kræver kontrol", "Job requires review");
+  }
   const label = alertKinds[kind];
   return label ? t(...label) : kind;
+}
+
+export function alertSource({ kind, source }: AlertInfo, t: Translate) {
+  if (kind !== "job.failed") return source;
+  switch (source) {
+    case "storage.local.change": return t("Ændring af lokalt lager", "Local datastore change");
+    case "storage.zfs.pool.create": return t("Oprettelse af ZFS-pulje", "ZFS pool creation");
+    default: return source;
+  }
 }
 
 export function alertSeverity(severity: string, t: Translate) {

@@ -109,10 +109,15 @@ func (r TPMProfileRequest) Recipient() (TPMProfileRecipient, error) {
 		if key.Curve != elliptic.P256() {
 			return TPMProfileRecipient{}, ErrPairing
 		}
+		point, err := key.Bytes()
+		if err != nil || len(point) != 65 || point[0] != 4 {
+			return TPMProfileRecipient{}, ErrPairing
+		}
+		// Uncompressed P-256 is 0x04 followed by two 32-byte coordinates.
 		template = tpm2.ECCEKTemplate
 		template.Unique = tpm2.NewTPMUPublicID(tpm2.TPMAlgECC, &tpm2.TPMSECCPoint{
-			X: tpm2.TPM2BECCParameter{Buffer: key.X.FillBytes(make([]byte, 32))},
-			Y: tpm2.TPM2BECCParameter{Buffer: key.Y.FillBytes(make([]byte, 32))},
+			X: tpm2.TPM2BECCParameter{Buffer: point[1:33:33]},
+			Y: tpm2.TPM2BECCParameter{Buffer: point[33:]},
 		})
 	case *rsa.PublicKey:
 		if key.N.BitLen() != 2048 || key.E != 65537 {

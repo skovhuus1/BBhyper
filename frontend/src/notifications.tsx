@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Host, type Resource } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
-import { alertSeverity, alertTitle } from "./notification-labels";
+import { alertSeverity, alertSource, alertTitle } from "./notification-labels";
 
 type Alert = {
   id: string;
@@ -145,11 +145,11 @@ export default function Notifications({ csrf, hosts, resources, language, t, can
           <th scope="col">{t("Handling", "Action")}</th>
         </tr></thead>
         <tbody>{page.alerts.map(alert => <tr key={alert.id}>
-          <td><strong>{alertTitle(alert.kind, t)}</strong><br />
+          <td><strong>{alertTitle(alert, t)}</strong><br />
             {(alert.kind === "job.failed" || hostNames.has(alert.hostId)) ?
               <button type="button" className="notification-link" onClick={() => alert.kind === "job.failed" ? openJob(alert.subjectId) :
                 openResource(alert.hostId, resourceIds.has(alert.subjectId) ? alert.subjectId : undefined)}>
-                {alert.source}
+                {alertSource(alert, t)}
               </button> : <span>{alert.source}</span>}</td>
           <td><span className="status" data-state={alertSeverity(alert.severity, t).state}>
             <i aria-hidden="true" />{alertSeverity(alert.severity, t).label}

@@ -1,5 +1,12 @@
 # Versionshistorik
 
+## 0.1.0-dev.163
+
+- Agenten stopper genoptagelse af lokale lagerændringer og ZFS-oprettelser, hvis den gemte jobfil mangler oplysninger om den oprindelige anmodning.
+- Notifikationscenteret og alarmlisten viser, når en opgave kræver kontrol. De viser også læsbare navne for lokale lagerændringer og oprettelse af ZFS-puljer.
+- Lageroversigten tæller de viste rækker for den valgte vært eller alle værter, inklusive værtslager og ZFS-puljer.
+- Prometheus-eksport og TPM-validering bruger de aktuelle Go-funktioner.
+
 ## 0.1.0-dev.162
 
 - **Opret lokalt lager** frigiver agentens eksklusive adgang, før `mkfs.ext4` selv tager eksklusiv adgang til disken. Agenten fastholder den valgte enhed og kontrollerer fortsat signaturer, diskidentitet og filsystemets UUID.

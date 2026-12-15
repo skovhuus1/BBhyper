@@ -44,12 +44,12 @@ func createZFSPoolWithRecord(ctx context.Context, dir, id string, plan storage.Z
 	}
 	filename := filepath.Join(dir, id+".json")
 	revision := plan.Revision()
-	record := zfsPoolCreateRecord{Revision: revision}
+	var record zfsPoolCreateRecord
 	data, err := os.ReadFile(filename)
 	replay := err == nil
 	switch {
 	case replay:
-		if json.Unmarshal(data, &record) != nil {
+		if json.Unmarshal(data, &record) != nil || record.Revision == "" {
 			return storage.ZFSPoolCreated{}, VMError{"zfs_pool_create_unconfirmed"}
 		}
 		if record.Revision != revision {
@@ -65,6 +65,7 @@ func createZFSPoolWithRecord(ctx context.Context, dir, id string, plan storage.Z
 			return storage.ZFSPoolCreated{}, VMError{record.Error}
 		}
 	case errors.Is(err, os.ErrNotExist):
+		record.Revision = revision
 		if err := saveOperationRecord(filename, record); err != nil {
 			return storage.ZFSPoolCreated{}, VMError{"zfs_pool_create_unconfirmed"}
 		}

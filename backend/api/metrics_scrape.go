@@ -33,7 +33,7 @@ func (s *Server) scrapeMetrics(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "collect metrics for scrape", err)
 		return
 	}
-	format := expfmt.NegotiateAccept(r.Header, expfmt.FmtOpenMetrics_1_0_0, expfmt.FmtText)
+	format := expfmt.NegotiateAccept(r.Header, expfmt.NewFormat(expfmt.TypeOpenMetrics), expfmt.NewFormat(expfmt.TypeTextPlain))
 	var out bytes.Buffer
 	if err := encodeResourceMetrics(&out, format, resources); err != nil {
 		s.internalError(w, "encode metrics scrape", err)

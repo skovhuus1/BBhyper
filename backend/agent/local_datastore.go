@@ -59,26 +59,16 @@ func (l Linux) ChangeLocalDatastore(ctx context.Context, id string, change stora
 	if !hostos.GuestRuntimeAllowed(hostos.InstallationRole()) || !storage.LocalDatastoreReady() {
 		return LocalDatastoreResult{}, VMError{"local_datastore_unsupported"}
 	}
-	record := localDatastoreRecord{Change: change}
 	filename := filepath.Join(localDatastoreJobs, id+".json")
-	data, err := os.ReadFile(filename)
-	switch {
-	case err == nil:
-		if json.Unmarshal(data, &record) != nil || record.Change != change {
-			return LocalDatastoreResult{}, VMError{"local_datastore_conflict"}
-		}
-		if record.Result != nil {
-			if !record.Result.Matches(id, change) {
-				return LocalDatastoreResult{}, VMError{"local_datastore_unconfirmed"}
-			}
-			return *record.Result, nil
-		}
-	case errors.Is(err, os.ErrNotExist):
-		if err := saveOperationRecord(filename, record); err != nil {
+	record, err := loadLocalDatastoreRecord(filename, change)
+	if err != nil {
+		return LocalDatastoreResult{}, err
+	}
+	if record.Result != nil {
+		if !record.Result.Matches(id, change) {
 			return LocalDatastoreResult{}, VMError{"local_datastore_unconfirmed"}
 		}
-	default:
-		return LocalDatastoreResult{}, VMError{"local_datastore_unconfirmed"}
+		return *record.Result, nil
 	}
 
 	result := LocalDatastoreResult{Name: change.Name}
@@ -109,6 +99,27 @@ func (l Linux) ChangeLocalDatastore(ctx context.Context, id string, change stora
 		return LocalDatastoreResult{}, VMError{"local_datastore_unconfirmed"}
 	}
 	return result, nil
+}
+
+func loadLocalDatastoreRecord(filename string, change storage.LocalDatastoreChange) (localDatastoreRecord, error) {
+	// A replay must prove its identity from disk, never from request defaults.
+	var record localDatastoreRecord
+	data, err := os.ReadFile(filename)
+	if errors.Is(err, os.ErrNotExist) {
+		record.Change = change
+		err = saveOperationRecord(filename, record)
+	} else if err == nil {
+		if json.Unmarshal(data, &record) != nil || !record.Change.Valid() {
+			return localDatastoreRecord{}, VMError{"local_datastore_unconfirmed"}
+		}
+		if record.Change != change {
+			return localDatastoreRecord{}, VMError{"local_datastore_conflict"}
+		}
+	}
+	if err != nil {
+		return localDatastoreRecord{}, VMError{"local_datastore_unconfirmed"}
+	}
+	return record, nil
 }
 
 func (c *Client) ListLocalDatastores(ctx context.Context, agentID string) (storage.LocalDatastoreInventory, error) {

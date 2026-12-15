@@ -163,6 +163,17 @@ func (s *Service) changeUpdateJob(ctx context.Context, actor auth.User, id, acti
 			err = tx.QueryRow(ctx, `UPDATE jobs SET status=$2,finished_at=now(),error_code='' WHERE id=$1
 				RETURNING `+columns, id, state).Scan(job.destinations()...)
 		case action == "retry" && job.ErrorCode != "update_boot_workloads_active" && job.ErrorCode != "update_boot_backup_active" && (job.Status == "failed" || job.Status == "recovery_required" || job.Status == "canceled"):
+			if kind == BootUpdate {
+				var command BootUpdateRequest
+				if json.Unmarshal(job.Request, &command) != nil {
+					return ErrInvalid
+				}
+				if command.Action == "reboot" {
+					if err := checkClusterReboot(ctx, tx, actor.OrganizationID, job.HostID, id); err != nil {
+						return err
+					}
+				}
+			}
 			state = "queued"
 			err = tx.QueryRow(ctx, `UPDATE jobs SET status=$2,error_code='',attempts=0,available_at=now(),
 				started_at=NULL,finished_at=NULL,result=NULL WHERE id=$1 RETURNING `+columns, id, state).Scan(job.destinations()...)

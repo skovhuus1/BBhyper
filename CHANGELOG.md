@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Klyngeværter kontrolleres før kø, genforsøg og udførelse af en opdateringsgenstart. Kørende gæster, en anden genstart, fejlet installation eller forældet værtsstatus blokerer næste trin.
+
 - Firewall på aktive porte kan kontrolleres og anvendes i én nftables-transaktion med fælles klyngeregler, værtsregler og lokale regler for VM-, veth- og værtsporte.
 
 - Kabinetpladser kan forbindes med SMART-inventaret via et entydigt SCSI-serienummer. Kabinetfejl vises særskilt fra SMART-status.

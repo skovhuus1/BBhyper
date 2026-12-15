@@ -1136,7 +1136,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.",
+      "testStatus": "VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. CLI kan kontrollere og anvende fælles regler for klynge, vært og aktive VM-, container- eller værtsporte i en atomisk nftables-transaktion pr. vært. Automatisk distribution og genaktivering ved ændret port afventer.",
       "validationEvidence": [
         "Chromium med simuleret management-API åbnede aktiv politik i netværkstabellen, viste reglen og indsendte en ny IPv4- og IPv6-kildeliste med en TCP-regel og VM-konfigurationens revision. Redigeringen var skjult ved ren læseadgang.",
         "TestEditVMAdditionalAdapterTrafficControls gemte en selvstændig politik for det valgte netkort og afviste et netkort, som manglede. Chromium med simuleret API sendte en politik for VIF #1 fra dansk desktop og engelsk mobil med netværkstilladelse."
@@ -1515,7 +1515,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Evakuering og klyngeudrulning afventer.",
+      "testStatus": "Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Kø, genforsøg og udførelse kontrollerer nu gæster og status for øvrige klyngemedlemmer under en fælles lås. Automatisk evakuering og fuld klyngeudrulning afventer.",
       "validationEvidence": [
         "En disponibel Debian 13-VM importerede opdateringspakken fra 0.1.0-dev.81 offline med en midlertidig signeringsnøgle. Prøven verificerede genbrug og afviste ændrede pakkebytes og en ældre version.",
         "På Debian 13 valgte GitHub-klienten en signeret udgivelse fra flere HTTPS-sider og gemte pakken i den lokale cache. Prøven verificerede kanalvalg, tokenafgrænsning, genbrug og oprydning efter afbrudt hentning.",

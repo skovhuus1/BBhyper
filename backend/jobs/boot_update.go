@@ -85,6 +85,11 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 	if err != nil || !added {
 		return job, err
 	}
+	if request.Action == "reboot" {
+		if err := checkClusterReboot(ctx, tx, actor.OrganizationID, hostID, id); err != nil {
+			return Job{}, err
+		}
+	}
 	var current update.BootNodeObservation
 	var canReboot bool
 	err = tx.QueryRow(ctx, `SELECT boot_update,capabilities @> '{"bootReboot":true}'::jsonb FROM host_connections WHERE id=$1 AND organization_id=$2
@@ -124,6 +129,15 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 	if job.Attempts > 1 {
 		if receipt, ok := s.observedBootResult(ctx, job, request.BootNodeCommand); ok {
 			return receipt, nil
+		}
+	}
+	if request.Action == "reboot" {
+		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return checkClusterReboot(ctx, tx, job.OrganizationID, job.HostID, job.ID) })
+		if errors.Is(err, ErrConflict) {
+			return nil, agent.VMError{Code: "update_boot_changed"}
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	work, stop := context.WithTimeout(ctx, agent.UpdateDeliveryTimeout+time.Minute)

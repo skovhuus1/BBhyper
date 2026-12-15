@@ -354,4 +354,62 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if detail.Status != "completed" || current.Update == nil || current.Update.State != "scheduled" {
 		t.Fatalf("an interrupted reply lost a confirmed host result: %+v", detail)
 	}
+	// Two administrators cannot concurrently reboot two different members.
+	cluster, peer := compute.NewID(), compute.NewID()
+	mustExec(`INSERT INTO host_clusters(id,organization_id,datacenter_id,name)
+ SELECT $1,organization_id,datacenter_id,'Cluster update' FROM host_connections WHERE id=$2`, cluster, host)
+	mustExec(`UPDATE host_connections SET cluster_id=$2,boot_update_seen_at=now(),last_contact=now() WHERE id=$1`, host, cluster)
+	mustExec(`INSERT INTO host_connections(id,organization_id,datacenter_id,cluster_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact,boot_update_seen_at,boot_update)
+ SELECT $1,organization_id,datacenter_id,cluster_id,gen_random_uuid(),'Peer','https://peer.invalid','peer',version,kernel,capabilities,status,now(),now(),now(),boot_update FROM host_connections WHERE id=$2`, peer, host)
+	submit := func(node string) (Job, error) {
+		return service.SubmitRebootForUpdate(ctx, actor, node, compute.NewID(), planID, current.Revision)
+	}
+	reject := func(node string) {
+		t.Helper()
+		if _, err := submit(node); !errors.Is(err, ErrConflict) {
+			t.Fatalf("expected cluster admission conflict: %v", err)
+		}
+	}
+	mustExec(`UPDATE host_connections SET status='unreachable' WHERE id=$1`, peer)
+	reject(host)
+	mustExec(`UPDATE host_connections SET status='reachable' WHERE id=$1`, peer)
+	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm','busy','{"status":"running"}',now())`, host)
+	reject(host)
+	mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id='busy'`, host)
+	type attempt struct {
+		job Job
+		err error
+	}
+	results := make(chan attempt, 2)
+	for _, node := range []string{host, peer} {
+		go func() { j, e := submit(node); results <- attempt{j, e} }()
+	}
+	a, b := <-results, <-results
+	if a.err != nil {
+		a, b = b, a
+	}
+	must(a.err)
+	if !errors.Is(b.err, ErrConflict) {
+		t.Fatalf("concurrent reboot not blocked: %v", b.err)
+	}
+	next := peer
+	if a.job.HostID == peer {
+		next = host
+	}
+	receipt := *current.Update
+	receipt.State = "rebooting"
+	receipt.OperationID = a.job.ID
+	mustExec(`UPDATE jobs SET status='completed',finished_at=now(),result=$2 WHERE id=$1`, a.job.ID, receipt)
+	reject(next)
+	for _, state := range []string{"rebooting", "failed", "installed"} {
+		receipt.State = state
+		mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now() WHERE id=$1`, a.job.HostID, update.ObserveBootNode(&receipt))
+		if state != "installed" {
+			reject(next)
+		}
+	}
+	nextJob, err := submit(next)
+	must(err)
+	_, err = service.ChangeBootUpdateJob(ctx, actor, nextJob.ID, "cancel")
+	must(err)
 }

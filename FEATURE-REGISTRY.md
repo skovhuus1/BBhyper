@@ -681,7 +681,7 @@ VLAN, VXLAN og EVPN.
 Firewall pr. VM, container, host og cluster.
 
 - Implementering — In development
-- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. Kontroller for containere, værter og klynger afventer.
+- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. CLI kan kontrollere og anvende fælles regler for klynge, vært og aktive VM-, container- eller værtsporte i en atomisk nftables-transaktion pr. vært. Automatisk distribution og genaktivering ved ændret port afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang
 - Rolle — Network Administrator
@@ -898,7 +898,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Evakuering og klyngeudrulning afventer.
+- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Kø, genforsøg og udførelse kontrollerer nu gæster og status for øvrige klyngemedlemmer under en fælles lås. Automatisk evakuering og fuld klyngeudrulning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator

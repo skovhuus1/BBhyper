@@ -46,7 +46,11 @@ func TestDisposableDocker(t *testing.T) {
 		exec.Command("docker", "rm", "-f", name).Run()
 		exec.Command("docker", "volume", "rm", name).Run()
 	}()
-	run(DockerRequest{Action: "create", Name: name, Image: "bbh-docker-ci:local", Volume: name, Mount: "/data", Port: 48812, Target: 80})
+	run(DockerRequest{Action: "create", Name: name, Image: "bbh-docker-ci:local", Volume: name, Mount: "/data", Port: 48812, Target: 80, CPUPercent: 50, MemoryMiB: 64})
+	limits, err := exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}", name).Output()
+	if err != nil || strings.TrimSpace(string(limits)) != "500000000 67108864" {
+		t.Fatalf("unexpected CPU and RAM limits: %s (%v)", limits, err)
+	}
 	lookup := func() DockerContainer {
 		for _, c := range run(DockerRequest{Action: "list"}).Containers {
 			if c.Names == name {

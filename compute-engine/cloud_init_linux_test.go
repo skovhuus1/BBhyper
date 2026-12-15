@@ -253,7 +253,14 @@ func TestCloudDockerBoot(t *testing.T) {
 		}
 		return res
 	}
-	run(DockerRequest{Action: "create", Image: "bbh-cloud:local", Name: "cloud-test", Port: 8080, Target: 80, Volume: "cloud-data", Mount: "/data", Environment: "TZ=Europe/Copenhagen"})
+	run(DockerRequest{Action: "create", Image: "bbh-cloud:local", Name: "cloud-test", Port: 8080, Target: 80, Volume: "cloud-data", Mount: "/data", Environment: "TZ=Europe/Copenhagen", CPUPercent: 50, MemoryMiB: 64})
+	err = withManagedGuestAgent(ctx, socket, func(a *guestAgent) error {
+		return verifyRestoreApplication(ctx, a, "/bin/sh", []string{"-ec",
+			`test "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' cloud-test)" = "500000000 67108864"`})
+	})
+	if err != nil {
+		t.Fatal("Docker limits in guest", err)
+	}
 	items := run(list).Containers
 	if len(items) != 1 || items[0].State != "running" || items[0].Names != "cloud-test" {
 		t.Fatal(items)

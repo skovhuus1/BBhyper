@@ -2,6 +2,7 @@
 
 ## 0.1.0-dev.164
 
+- Docker-panelet kan begrænse CPU og RAM pr. app ved oprettelse. Tomme felter bevarer standardindstillingerne.
 - Netværk viser IPv4-puljer og reservationer. VM-guiden kan hente IP, gateway og DNS til cloud-init og automatisk Ubuntu-installation. Adresser kontrolleres igen ved oprettelse af jobbet.
 
 - Topologi sammenligner en VM’s netkort med målværtens VLAN, generation, tagging, NAT, uplinks og MTU før en planlagt flytning.

@@ -51,3 +51,23 @@ func TestDockerSettings(t *testing.T) {
 		t.Fatal("duplicate mount")
 	}
 }
+
+func TestDockerResourceLimits(t *testing.T) {
+	r := DockerRequest{Action: "create", Name: "web", Image: "nginx"}
+	if strings.Contains(strings.Join(r.arguments(), " "), "--cpus") || strings.Contains(strings.Join(r.arguments(), " "), "--memory") {
+		t.Fatal("default limits changed")
+	}
+	r.CPUPercent, r.MemoryMiB = 125, 256
+	if !strings.Contains(strings.Join(r.arguments(), " "), "--cpus 1.25 --memory 256m nginx") {
+		t.Fatal(r.arguments())
+	}
+	for _, bounds := range [][2]uint32{{10001, 64}, {10, 5}, {100, 1048577}} {
+		r.CPUPercent, r.MemoryMiB = bounds[0], bounds[1]
+		if r.Valid() {
+			t.Fatal(bounds)
+		}
+	}
+	if (DockerRequest{Action: "list", CPUPercent: 10}).Valid() {
+		t.Fatal("list accepted limits")
+	}
+}

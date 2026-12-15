@@ -122,6 +122,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         }
         void run("create",{name:field("name"),image:field("image"),port:Number(field("port")),target:Number(field("target")),
           volume:field("volume"),mount:field("mount"),restart:field("restart"),environment:field("environment"),
+          cpuPercent:Number(field("cpuPercent")),memoryMiB:Number(field("memoryMiB")),
           extraPorts:field("extraPorts"),extraVolumes:field("extraVolumes")});
       }}><fieldset className="fields vm-fields" disabled={busy||!items}>
         <label>{t("Navn","Name")}<input name="name" defaultValue={sample?.name} required minLength={2} maxLength={63} placeholder="web" /></label>
@@ -133,8 +134,12 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         <label>{t("Mappe i containeren","Container path")}<input name="mount" defaultValue={sample?.mount} placeholder="/usr/share/nginx/html" maxLength={255}/></label>
         <p className="field-note full">{t("Angiv begge lagerfelter eller ingen. Docker genbruger en volumen med samme navn. Som standard genstarter containeren, medmindre du stopper den.","Use both storage fields or neither. Docker reuses a volume of the same name. By default the container restarts unless stopped.")}</p>
         <details className="full">
-          <summary>{t("Flere porte, lager, miljøvariabler og genstart","More ports, storage, environment and restart")}</summary>
+          <summary>{t("CPU, RAM, flere porte, lager, miljøvariabler og genstart","CPU, RAM, more ports, storage, environment and restart")}</summary>
           <div className="fields vm-fields">
+            <label>{t("CPU-loft i % · 100 = én kerne","CPU limit in % · 100 = one core")}
+              <input type="number" name="cpuPercent" min="1" max="10000" placeholder={t("Ingen ekstra grænse","No extra limit")}/></label>
+            <label>{t("RAM-loft i MiB","RAM limit in MiB")}
+              <input type="number" name="memoryMiB" min="6" max="1048576" placeholder={t("Ingen ekstra grænse","No extra limit")}/></label>
             <label>{t("Ekstra porte · én pr. linje","Extra ports · one per line")}
               <textarea name="extraPorts" rows={3} maxLength={400} placeholder={"8443:443/tcp\n5353:53/udp"}/></label>
             <label>{t("Ekstra volumener · én pr. linje","Extra volumes · one per line")}

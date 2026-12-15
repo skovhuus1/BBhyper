@@ -1217,15 +1217,16 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Installationsprøven kontrollerer inventaret ved afslutning af både valg og fjernelse af standard-LAN. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.",
+      "status": "Implemented",
+      "testStatus": "Bestået for undernet, adressepuljer og statiske reservationer på isoleret IPv4. Den lokale internetdeling har separat DHCP og DNS. IPv6 og administration af eksterne DHCP-servere er ikke omfattet.",
       "validationEvidence": [
         "En ny offlineinstalleret BBHyper-vært i QEMU på BB kørte NAT-tjenesten med ét virtuelt Ethernet-kort som uplink. Et separat Linux-netværksnamespace på gæsteswitchen fik IPv4 via DHCP, slog et offentligt navn op og hentede indhold over certifikatverificeret HTTPS. Værtens standardrute og NAT-gruppens generation blev bevaret efter genstart af tjenesten.",
         "På den installerede vært oprettede og startede BBHypers compute-CLI en softwareemuleret Linux-VM med NAT-portgruppen. Gæsten modtog 172.30.254.15 via DHCP og hentede en offentlig side via DNS og certifikatverificeret HTTPS. Værtens standardrute forblev den samme.",
         "På gamer-pc’en kørte dev.151 en Linux-gæst med QMP-bekræftet KVM-acceleration i et disponibelt Linux-netværksnamespace med Open vSwitch og ét uplink. Gæsten på NAT-portgruppen fik IPv4, gateway og DNS gennem DHCP og hentede indhold fra Debian over certifikatverificeret HTTPS. Gæsten på et andet VLAN fik ingen lease fra NAT. Efter genstart af gatewaytjenesten fungerede HTTPS igen, og standardrute og TCP-lyttere var uændrede.",
         "På en opgraderet dev.154-testvært aktiverede BBHypers compute-kommando internetdeling efter installation af Debians slirp4netns. Værten rapporterede NAT-portgruppen i management-inventaret. En isoleret klient fik IPv4, gateway og DNS via DHCP, hentede en side med certifikatverificeret HTTPS og efterlod værtens standardrute uændret.",
         "En isoleret klient på gæsteswitchen fik 192.0.2.15/24 fra den eksterne QEMU-test-router og pingede 192.0.2.2 gennem den utaggede uplink på gamer-pc’en. Chrome med simuleret API verificerede standardvalget, dansk og engelsk samt manuelle valg af NAT og frakobling.",
-        "GitHub Actions 48291431554 verificerede udskiftning til et udpeget utagget LAN over HTTPS på en offlineinstalleret vært. Gæsteklienten fik DHCP fra den eksterne test-router gennem gæsteswitchen."
+        "GitHub Actions 48291431554 verificerede udskiftning til et udpeget utagget LAN over HTTPS på en offlineinstalleret vært. Gæsteklienten fik DHCP fra den eksterne test-router gennem gæsteswitchen.",
+        "GitHub Actions 49647453007 afprøvede overlap, samtidige reservationer, organisationsgrænser, observerede adresser og afvisning uden rettighed i PostgreSQL. KVM-gæsten brugte importjobbets 192.0.2.20/24, standardrute og DNS på to opstarter. Den lokale browserprøve med simulerede data kontrollerede reservation og næste ledige adresse."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk",

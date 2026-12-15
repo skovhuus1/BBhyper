@@ -725,8 +725,8 @@ Separate management-, storage-, migrations- og backupnetværk.
 
 Subnet, puljer og reservationer.
 
-- Implementering — In development
-- Test — Internetdeling har en lokal IPv4-portgruppe med DHCP og DNS. VM-guiden vælger en konfigureret LAN-portgruppe til routerens DHCP. Installationsprøven kontrollerer inventaret ved afslutning af både valg og fjernelse af standard-LAN. Brugerdefinerede undernet, adressepuljer, reservationer og IPv6 afventer.
+- Implementering — Implemented
+- Test — Bestået for undernet, adressepuljer og statiske reservationer på isoleret IPv4. Den lokale internetdeling har separat DHCP og DNS. IPv6 og administration af eksterne DHCP-servere er ikke omfattet.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Understøttet DHCP-tjeneste og isoleret IPv4- eller IPv6-netværk
 - Rolle — Network Administrator
@@ -737,6 +737,7 @@ Subnet, puljer og reservationer.
 - Verifikationsbevis — På en opgraderet dev.154-testvært aktiverede BBHypers compute-kommando internetdeling efter installation af Debians slirp4netns. Værten rapporterede NAT-portgruppen i management-inventaret. En isoleret klient fik IPv4, gateway og DNS via DHCP, hentede en side med certifikatverificeret HTTPS og efterlod værtens standardrute uændret.
 - Verifikationsbevis — En isoleret klient på gæsteswitchen fik 192.0.2.15/24 fra den eksterne QEMU-test-router og pingede 192.0.2.2 gennem den utaggede uplink på gamer-pc’en. Chrome med simuleret API verificerede standardvalget, dansk og engelsk samt manuelle valg af NAT og frakobling.
 - Verifikationsbevis — GitHub Actions 48291431554 verificerede udskiftning til et udpeget utagget LAN over HTTPS på en offlineinstalleret vært. Gæsteklienten fik DHCP fra den eksterne test-router gennem gæsteswitchen.
+- Verifikationsbevis — GitHub Actions 49647453007 afprøvede overlap, samtidige reservationer, organisationsgrænser, observerede adresser og afvisning uden rettighed i PostgreSQL. KVM-gæsten brugte importjobbets 192.0.2.20/24, standardrute og DNS på to opstarter. Den lokale browserprøve med simulerede data kontrollerede reservation og næste ledige adresse.
 
 **Acceptkriterier**
 

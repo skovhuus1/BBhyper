@@ -10,6 +10,8 @@ import (
 // Only fixed operations on a dedicated Docker VM are supported. Never forward
 // arbitrary Docker flags, host paths, shell commands or socket mounts.
 type DockerRequest struct {
+	CPUPercent   uint32 `json:"cpuPercent,omitempty"`
+	MemoryMiB    uint32 `json:"memoryMiB,omitempty"`
 	Action       string `json:"action"`
 	Restart      string `json:"restart,omitempty"`
 	ExtraPorts   string `json:"extraPorts,omitempty"`
@@ -62,6 +64,16 @@ func (r DockerRequest) arguments() []string {
 			return nil
 		}
 		args := []string{"run", "--detach", "--restart=" + restart, "--name", r.Name}
+		// Zero leaves the resource under the VM's existing limits.
+		if r.CPUPercent > 10000 || r.MemoryMiB > 1048576 || (r.MemoryMiB != 0 && r.MemoryMiB < 6) {
+			return nil
+		}
+		if r.CPUPercent > 0 {
+			args = append(args, "--cpus", strconv.FormatFloat(float64(r.CPUPercent)/100, 'f', 2, 64))
+		}
+		if r.MemoryMiB > 0 {
+			args = append(args, "--memory", strconv.Itoa(int(r.MemoryMiB))+"m")
+		}
 		// Reject partial pairs, repeated host ports and duplicate mount targets.
 		ports := map[string]bool{}
 		addPort := func(host, container uint16, protocol string) bool {

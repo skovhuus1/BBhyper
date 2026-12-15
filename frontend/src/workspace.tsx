@@ -207,10 +207,26 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const mobileMenuButton = useRef<HTMLButtonElement>(null);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const inventoryTree = useId();
-  const [inventoryOpen, setInventoryOpen] = useState(() => !window.matchMedia("(max-width: 52rem)").matches);
+  const [inventoryOpen, setInventoryOpen] = useState(true);
+  const [railHidden, setRailHidden] = useState(() => localStorage.getItem("bbhyper-rail") === "hidden");
+  const [refreshing, setRefreshing] = useState(false);
+  const [inventoryError, setInventoryError] = useState<unknown>(null);
+  const [refreshed, setRefreshed] = useState<Date>();
+  const inventorySequence = useRef(0);
   const [hostDetailID, setHostDetailID] = useState<string>();
   const refreshInventory = useCallback(() => {
-    void api<Inventory>("/inventory").then(setData, setFailure);
+    const order = ++inventorySequence.current;
+    setRefreshing(true);
+    void api<Inventory>("/inventory").then(result => {
+      if (order !== inventorySequence.current) return;
+      setData(result);
+      setInventoryError(null);
+      setRefreshed(new Date());
+    }, error => {
+      if (order === inventorySequence.current) setInventoryError(error);
+    }).finally(() => {
+      if (order === inventorySequence.current) setRefreshing(false);
+    });
   }, []);
 
   useEffect(() => {
@@ -241,10 +257,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
+        const order = inventorySequence.current;
         const result = await api<Inventory>("/inventory");
-        if (active) setData(result);
+        if (active && order === inventorySequence.current) { setData(result); setInventoryError(null); }
       } catch (error) {
-        if (active) setFailure((current: unknown) => current ?? error);
+        if (active) setInventoryError(error);
       } finally {
         if (active) next = setTimeout(read, 15_000);
       }
@@ -540,7 +557,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     const root = roots.get(host.id);
     const hostScope: Scope = { kind: "host", id: host.id };
     const guests = guestsByHost.get(host.id) ?? [];
-    return <TreeBranch key={host.id} title={host.name} icon="host" initialOpen={inventory.hosts.length === 1} active={currentScope && sameScope(currentScope,hostScope) && selectedID === root?.id}
+    return <TreeBranch key={host.id} title={host.name} icon="host" initialOpen={inventory.hosts.length === 1} active={currentScope && sameScope(currentScope,hostScope) && !kind && (!selectedID || selectedID === root?.id)}
       onSelect={() => chooseScope(hostScope,root?.id)} onMenu={(event, anchored) => openHostMenu(event, host, anchored)} t={t}>
       {(["vm", "container"] as const).map(guestKind => {
         const members = guests.filter(guest => guest.kind === guestKind);
@@ -731,8 +748,14 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     name={menuName} x={resourceMenu.x} y={resourceMenu.y} close={closeResourceMenu}
     choices={menuVM ? vmMenuItems(menuVM) : menuHost ? hostMenuItems(menuHost) : []} />;
 
-  return <div className="shell">
+  return <div className="shell" data-rail-hidden={railHidden || undefined}>
     <header className="global-bar platform-bar">
+      <button type="button" className="platform-icon desktop-rail-toggle" aria-controls="platform-navigation" aria-expanded={!railHidden}
+        aria-label={railHidden ? t("Vis navigation", "Show navigation") : t("Skjul navigation", "Hide navigation")}
+        onClick={() => {
+          localStorage.setItem("bbhyper-rail", railHidden ? "open" : "hidden");
+          setRailHidden(!railHidden);
+        }}>{glyph("list")}</button>
       <button ref={mobileMenuButton} type="button" className="platform-icon platform-navigation-toggle"
         aria-label={t("Navigation", "Navigation")} aria-expanded={navigationOpen} aria-controls="platform-navigation"
         onClick={() => setNavigationOpen(open => !open)}>{glyph("list")}</button>
@@ -799,7 +822,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <nav className="workspaces" aria-label={t("Arbejdsområder", "Workspaces")}>
           {(canRead || canInspectNodes || canApprovePXE) && <button className="nav-item" aria-current={activeView === "hosts" ? "page" : undefined} onClick={() => navigate("hosts")}>{glyph("host")}{t("Værter", "Hosts")}</button>}
           {canRead && <button className="nav-item" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined} onClick={() => { navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</button>}
-          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network")}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
+          {canRead && <button className="nav-item" aria-current={activeView === "network" ? "page" : undefined} onClick={() => navigate("network", scope)}>{glyph("link")}{t("Gæstenetværk", "Guest networks")}</button>}
           {canReadMetrics && canRead && <button className="nav-item" aria-current={activeView === "monitor" ? "page" : undefined}
             onClick={() => navigate("monitor", scope)}>{glyph("pulse")}{t("Overvågning", "Monitoring")}</button>}
           {(canReadJobs || canReadAudit) && <button className="nav-item"
@@ -851,6 +874,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             </li>)}
             {!(activeView === "overview" && showDashboard && scopeHost) && <li aria-current="page">{pageLabels[activeView]}</li>}
           </ol>
+          <div className="inventory-refresh">
+            <span role="status">{refreshed && t("Opdateret ", "Refreshed ") + refreshed.toLocaleTimeString(language === "da" ? "da-DK" : "en-GB")}</span>
+            <button type="button" onClick={refreshInventory} disabled={refreshing} aria-busy={refreshing}>
+              {glyph("update")}{refreshing ? t("Henter…", "Loading…") : t("Opdatér inventar", "Refresh inventory")}
+            </button>
+          </div>
         </nav>}
         {canRead && scope.kind !== "all" && activeView !== "jobs" && <nav className="platform-context" aria-label={t("Ressourcevisninger", "Resource views")}>
           <a href="#workspace" aria-current={activeView === "overview" && !kind ? "page" : undefined}
@@ -872,10 +901,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <a href="#workspace" aria-current={view === "audit" ? "page" : undefined}
               onClick={event => { event.preventDefault(); navigate("audit"); }}>{glyph("overview")}{pageLabels.audit}</a>
           </nav>}
+        {inventoryError !== null && <p role="alert" className="error">{errorText(inventoryError,t)}</p>}
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}
         {view !== "jobs" && <Activity mode={jobID ? "hidden" : "visible"}>
-        {(view === "overview" || view === "datacenters") && canRead ? showDashboard ?
+        {(view === "overview" || view === "datacenters") && canRead ? showDashboard ? (showVM && canCreateVM || showContainer && canManageContainers) ? createForms :
           <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
             clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
             t={t} language={language} onFilter={setKind} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
@@ -883,7 +913,6 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               global={scope.kind === "all"} language={language} t={t} onSelect={showJob} onAll={() => navigate("jobs")} />}
             onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}
             renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>
-              {createForms}
               {(view === "datacenters" || scope.kind === "datacenter") && data && hosts.length > 0 && <InfrastructureTopology hosts={hosts} t={t}
                 onDatacenter={id => chooseScope({ kind: "datacenter", id })}
                 onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)} />}

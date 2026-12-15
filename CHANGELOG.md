@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.164
 
+- Værtsoversigten samler kapacitet, handlinger og opgaver. Grafen har valg af 1, 6 og 24 timer og kan aflæses med piletaster. Navigationspanelet kan skjules.
+- VM-guiden får sin egen arbejdsflade og samler IP og DNS under Netværk. Nye brugere starter i lyst tema. Tidligere temavalg bevares.
+
 - Import af et nyt QCOW2- eller RAW-cloud-image kan vedhæfte en skrivebeskyttet NoCloud-profil med SSH-nøgle og valgfri IPv4. Den samme VM bruger samme instance-id ved genstart.
 
 - ISO-upload genoptages automatisk op til tre gange fra værtens bekræftede position ved midlertidigt forbindelsestab.

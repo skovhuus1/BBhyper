@@ -237,12 +237,13 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Ubuntu Autoinstall verificeret i KVM med værtsagent. VM-guide, krypteret profil og genoptagelse af installationsjob afprøvet med testagent.",
+      "status": "Implemented",
+      "testStatus": "Ubuntu 24.04 er afprøvet både fra cloud-image og med automatisk ISO-installation på isolerede KVM-værter.",
       "validationEvidence": [
         "Chrome-prøve med management, PGlite og testagent genoptog installationsjobbet efter genstart af worker. Profilen forblev krypteret, gentagelser var idempotente, og oprydning blev først køsat ved testagentens verificerede kvittering.",
         "Commit 40ba3be installerede Ubuntu 24.04.5 fra Canonicals signerede ISO i KVM. Værtsagenten modtog begge kvitteringer, registrerede ISO-frigivelsen, bevarede bibliotekets ISO og verificerede gæsten efter genstart af VM-tjenesten.",
-        "Browserens fejlprøve simulerede en afvist kvittering fra den installerede gæst. Opgaven meldte fejl og køsatte ingen ISO-oprydning."
+        "Browserens fejlprøve simulerede en afvist kvittering fra den installerede gæst. Opgaven meldte fejl og køsatte ingen ISO-oprydning.",
+        "GitHub Actions 49634537371, job 152864444961. TestNativeCloudInitImport importerede samme cloud-image to gange og bekræftede bruger, offentlig nøgle via SSH, statisk IPv4 og DNS ved begge starter samt bevarede lokale ændringer i authorized_keys og hjemmemappen. Job 152864444482 afprøvede separat ISO-installation."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt image med cloud-init og understøttet datasource",

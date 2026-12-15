@@ -147,8 +147,11 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
   const hardware = selectedHost?.capabilities.hostHardware;
   const hostPoint = selectedHost?.status === "reachable" ? histories[hostRecords[0]?.id]?.points.at(-1) : undefined;
   const runtime = selectedHost?.capabilities.kvmDevice ? "KVM / QEMU" : selectedHost?.capabilities.qemu?.available ? "QEMU" : undefined;
-  const percent = (usage: Usage) => usage.total ? 100 * usage.used / usage.total : undefined;
 
+
+  const local = Boolean(selectedHost && !hostDetails);
+  const primary = local ? actions.filter(action => ["add", "container"].includes(action.icon)) : [];
+  const shortcuts = actions.filter(action => !primary.includes(action));
   const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setClock(new Date()), 30_000);
@@ -178,12 +181,13 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
           </div>}
         </div>
       </div>
-      {selectedHost && <dl className="dashboard-hero-meters">
-        <div><dt>{icon("pulse")}CPU</dt><dd><Meter value={percent(cpu)} channel="cpu" />{cpu.total > 0 && <small>{number.format(cpu.used)} / {number.format(cpu.total)} vCPU</small>}</dd></div>
-        <div><dt>{icon("host")}RAM</dt><dd><Meter value={percent(ram)} channel="ram" />{ram.total > 0 && <small>{bytes(ram.used)} / {bytes(ram.total)}</small>}</dd></div>
-        <div><dt>{icon("storage")}{t("Lager", "Storage")}</dt><dd><Meter value={percent(storage)} channel="disk" />{storage.total > 0 && <small>{bytes(storage.used)} / {bytes(storage.total)}</small>}</dd></div>
-      </dl>}
-      {!hostDetails && <div className="dashboard-clock">
+      {local && selectedHost && <div className="overview-primary">
+        {primary.map(({icon: name, label, run}) => <button key={name} type="button" className={name === "add" ? "primary" : "secondary"}
+          onClick={run}>{icon(name)}{label}</button>)}
+        <button type="button" className="secondary" aria-haspopup="menu" aria-label={t("Handlinger for ", "Actions for ") + selectedHost.name}
+          onClick={event => onHostMenu(event, selectedHost, true)}>{t("Flere handlinger", "More actions")} <span aria-hidden="true">⌄</span></button>
+      </div>}
+      {!hostDetails && !local && <div className="dashboard-clock">
         <time dateTime={clock.toISOString()}>{clock.toLocaleDateString(locale, {dateStyle: "full"})}
           <strong>{clock.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})}</strong>
         </time>
@@ -210,16 +214,17 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
         <div className="dashboard-pair dashboard-usage">
           <section className="surface dash-panel">
             <h2>{icon("host")}{t("Ressourceforbrug", "Resource usage")}</h2>
-            <div className="dashboard-rings">
-              <Ring label="CPU" usage={cpu} channel="cpu" description={cpu.total ? number.format(cpu.used) + " / " + number.format(cpu.total) + " vCPU" : "—"} />
-              <Ring label="RAM" usage={ram} channel="ram" description={ram.total ? bytes(ram.used) + " / " + bytes(ram.total) : "—"} />
-              <Ring label={t("Lager", "Storage")} usage={storage} channel="disk" description={storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"} />
+            <div className={selectedHost ? "host-capacity" : "dashboard-rings"}>
+              <Ring compact={Boolean(selectedHost)} label="CPU" usage={cpu} channel="cpu" description={cpu.total ? number.format(cpu.used) + " / " + number.format(cpu.total) + " vCPU" : "—"} />
+              <Ring compact={Boolean(selectedHost)} label="RAM" usage={ram} channel="ram" description={ram.total ? bytes(ram.used) + " / " + bytes(ram.total) : "—"} />
+              <Ring compact={Boolean(selectedHost)} label={t("Lager", "Storage")} usage={storage} channel="disk" description={storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"} />
             </div>
           </section>
           <UsageChart points={points} ioWaitPercent={ioWaitPercent} t={t} locale={locale} />
         </div>
-        <div className="dashboard-pair dashboard-tables">
-          {!hostDetails && <section className="surface dash-panel">
+        {local && recentJobs}
+        {(!local || virtualMachines.length > 0) && <div className="dashboard-pair dashboard-tables">
+          {!hostDetails && !local && <section className="surface dash-panel">
             <h2>{icon("host")}{t("Værter", "Hosts")} <button type="button" className="dash-count" onClick={() => onFilter("host")}>{hosts.length}</button></h2>
             <div className="table-wrap">
               <table>
@@ -266,7 +271,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             <h2>{icon("storage")}{t("Lager", "Storage")}</h2>
             <dl className="dashboard-datacenter">
               <div><dt>{t("Brugt kapacitet", "Used capacity")}</dt><dd>{storage.total ? bytes(storage.used) + " / " + bytes(storage.total) : "—"}</dd></div>
-              <div><dt>{t("Forbrug", "Usage")}</dt><dd><Meter value={percent(storage)} channel="disk" /></dd></div>
+              <div><dt>{t("Forbrug", "Usage")}</dt><dd><Meter value={storage.total ? 100 * storage.used / storage.total : undefined} channel="disk" /></dd></div>
             </dl>
             {hostLinks?.disks && <button className="secondary host-detail-link" type="button" onClick={hostLinks.disks}>{t("Åbn fysiske diske", "Open physical disks")}</button>}
           </section>}
@@ -279,8 +284,8 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
             </dl>
             {hostLinks?.network && <button className="secondary host-detail-link" type="button" onClick={hostLinks.network}>{t("Åbn netværk", "Open networking")}</button>}
           </section>}
-        </div>
-        {!hostDetails && recentJobs}
+        </div>}
+        {!hostDetails && !local && recentJobs}
       </div>
       <aside className="dashboard-side">
         {hostDetails ? <section className="surface dash-panel dashboard-health-panel">
@@ -301,14 +306,16 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
               </button>)}</div>
           </div>}
           <dl className="dashboard-datacenter">
-            <div><dt>{icon("pulse")}{t("Værter online", "Hosts online")}</dt><dd>{online} / {hosts.length}</dd></div>
-            <div><dt>{icon("cluster")}{t("Klynger", "Clusters")}</dt><dd>{clusterCount}</dd></div>
+            {local && <><div><dt>{icon("vm")}{t("Virtuelle maskiner", "Virtual machines")}</dt><dd><button type="button" aria-label={t("Vis virtuelle maskiner", "View virtual machines")} className="workspace-link" onClick={() => onFilter("vm")}>{virtualMachines.length}</button></dd></div>
+              <div><dt>{icon("container")}{t("Containere", "Containers")}</dt><dd><button type="button" aria-label={t("Vis containere", "View containers")} className="workspace-link" onClick={() => onFilter("container")}>{containers.length}</button></dd></div></>}
+            {!local && <div><dt>{icon("pulse")}{t("Værter online", "Hosts online")}</dt><dd>{online} / {hosts.length}</dd></div>}
+            {!local && <div><dt>{icon("cluster")}{t("Klynger", "Clusters")}</dt><dd>{clusterCount}</dd></div>}
             <div><dt>{icon("storage")}{t("Tilgængeligt lager", "Available storage")}</dt><dd>{storage.total ? bytes(Math.max(0, storage.total - storage.used)) : "—"}</dd></div>
           </dl>
         </section>}
-        {actions.length > 0 && <section className="surface dash-panel">
+        {shortcuts.length > 0 && <section className="surface dash-panel">
           <h2>{icon("bolt")}{t("Hurtige handlinger", "Quick actions")}</h2>
-          <div className="dashboard-quick">{actions.map(({ icon: name, label, run }) =>
+          <div className="dashboard-quick">{shortcuts.map(({ icon: name, label, run }) =>
             <button type="button" key={label} onClick={run}>{icon(name)}{label}</button>)}</div>
         </section>}
       </aside>
@@ -328,8 +335,12 @@ export function Meter({ value, channel }: { value?: number; channel: string }) {
   </span>;
 }
 
-function Ring({ label, usage, channel, description }: { label: string; usage: Usage; channel: string; description: string }) {
+function Ring({ label, usage, channel, description, compact }: { compact?: boolean; label: string; usage: Usage; channel: string; description: string }) {
   const value = usage.total ? Math.round(100 * Math.max(0, Math.min(1, usage.used / usage.total))) : null;
+  if (compact) return <div className="host-capacity-row" data-channel={channel}>
+    <strong>{label}</strong><span>{description}</span><b>{value == null ? "—" : value + "%"}</b>
+    {value != null && <progress aria-label={label} max={100} value={value} />}
+  </div>;
   return <div className="dashboard-ring" data-channel={channel}>
     <div className="dashboard-ring-outer" style={{ backgroundImage: `conic-gradient(var(--channel) ${value ?? 0}%, var(--ring-track) 0)` }}>
       <strong>{value == null ? "—" : value + "%"}</strong>
@@ -342,8 +353,18 @@ function UsageChart({ points, ioWaitPercent, t, locale }: {
   points: Point[]; ioWaitPercent?: number; t: Translate; locale: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [hours, setHours] = useState(24);
+  const [cursor, setCursor] = useState<number>();
   const end = points.at(-1)?.at ?? Date.now();
-  const start = end - 24 * 60 * 60 * 1000;
+  const start = end - hours * 60 * 60 * 1000;
+  const samples = points.filter(point => point.at >= start && (point.cpu != null || point.ram != null || point.ioWait != null));
+  const selected = cursor == null ? undefined : samples.find(point => point.at === cursor);
+  const formatValue = (value?: number) => value == null ? "—" : value.toLocaleString(locale, { maximumFractionDigits: 1 }) + " %";
+  function inspect(at: number) {
+    if (!samples.length) return;
+    const nearest = samples.reduce((best, point) => Math.abs(point.at - at) < Math.abs(best.at - at) ? point : best);
+    setCursor(Math.abs(nearest.at - at) <= 7 * 60000 ? nearest.at : undefined);
+  }
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
@@ -382,20 +403,40 @@ function UsageChart({ points, ioWaitPercent, t, locale }: {
     return () => observer.disconnect();
   }, [points, start, end]);
   const clock = (at: number) => new Date(at).toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"});
+  function sampleText(point: Point) {
+    return clock(point.at) + " · CPU " + formatValue(point.cpu) + " · RAM " + formatValue(point.ram) + " · I/O " + formatValue(point.ioWait);
+  }
   const waitLabel = t("I/O-ventetid", "I/O wait");
   const waitValue = ioWaitPercent == null ? "—" : (ioWaitPercent / 100).toLocaleString(locale, {
     style: "percent", maximumFractionDigits: 1,
   });
   return <section className="surface dash-panel dashboard-chart">
-    <h2>{icon("pulse")}{t("Forbrug", "Usage")} <small>{t("Seneste 24 timer", "Last 24 hours")}</small></h2>
+    <h2>{icon("pulse")}{t("Forbrug", "Usage")}
+      <span className="chart-period" role="group" aria-label={t("Tidsrum", "Time range")}>
+        {[1, 6, 24].map(option => <button key={option} type="button" aria-pressed={option === hours}
+          onClick={() => { setHours(option); setCursor(undefined); }}>{option} {t("t", "h")}</button>)}
+      </span>
+    </h2>
     <div className="dashboard-chart-labels"><span data-channel="cpu">CPU</span><span data-channel="ram">RAM</span>
       <span data-channel="disk" title={waitLabel}>I/O · {waitValue}</span>
     </div>
     <div className="dashboard-chart-area">
       <div className="chart-axis" aria-hidden="true"><span>100 %</span><span>75 %</span><span>50 %</span><span>25 %</span><span>0 %</span></div>
-      <div className="chart-plot">
+      <div className="chart-plot" onPointerMove={event => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        inspect(start + (event.clientX - bounds.left) / bounds.width * (end - start));
+      }} onPointerLeave={() => setCursor(undefined)}>
+        {selected && <div className="sample-line" style={{ left: (selected.at - start) / (end - start) * 100 + "%" }} />}
+        {samples.length > 0 && <input className="sample-range" type="range" min={0} max={samples.length - 1}
+          aria-label={t("Aflæs måling", "Inspect sample")}
+          aria-valuetext={sampleText(selected ?? samples[samples.length - 1])}
+          value={selected ? samples.indexOf(selected) : samples.length - 1}
+          onChange={event => setCursor(samples[Number(event.target.value)]?.at)}
+          onFocus={() => setCursor(value => value ?? samples.at(-1)?.at)} onBlur={() => setCursor(undefined)}
+          onKeyDown={event => { if (event.key === "Escape") setCursor(undefined); }} />}
+        {selected && <output className="sample-label">{sampleText(selected)}</output>}
         <canvas ref={canvas} aria-label={t("Historiske målinger for CPU, RAM og I/O-ventetid", "Historical CPU, RAM and I/O wait")} role="img" />
-        {!points.length && <p>{t("Ingen målinger i perioden", "No measurements in this period")}</p>}
+        {!samples.length && <p>{t("Ingen målinger i perioden", "No measurements in this period")}</p>}
       </div>
     </div>
     <div className="dashboard-chart-times" aria-hidden="true">{Array.from({ length: 5 }, (_, i) =>

@@ -282,6 +282,9 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     const active = form.querySelector('[data-wizard-step="' + step + '"]');
     const invalid = active?.querySelector<HTMLInputElement>(":is(input, select, textarea):invalid");
     if (invalid) showInvalidInput(invalid);
+    else if (step === 3 && importing && !diskSource) {
+      setError(new RequestError(409, "vm_import_changed"));
+    } else if (step === 4 && staleImportNetwork) return;
     else showStep(step + 1);
   }
 
@@ -460,9 +463,10 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     }
   }
 
-  return <section className="surface" aria-labelledby="create-vm-heading">
+  return <section className="surface create-vm-view" aria-labelledby="create-vm-heading">
     <header className="section-heading"><h2 id="create-vm-heading">{exportSource ?
-      t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2></header>
+      t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2>
+      {guided && <span className="wizard-count">{t("Trin", "Step")} {step + 1} / {steps.length}</span>}</header>
     {!destinations.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
     {exportSource && !exportHost?.capabilities.vmExportImport && <p className="empty">
       {t("Eksportværten er utilgængelig.", "The export host is unavailable.")}</p>}
@@ -472,7 +476,15 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
         {steps.map((label, index) => <li key={label}>
           <button type="button" aria-current={index === step ? "step" : undefined}
             disabled={saving || upload || browse || checkingDisk || pending.current !== null}
-            onClick={() => showStep(index)}>
+            onClick={event => {
+              if (index > step && event.currentTarget.form) {
+                const earlier = Array.from(event.currentTarget.form.querySelectorAll<HTMLElement>("[data-wizard-step]"))
+                  .find(section => Number(section.dataset.wizardStep) < index && section.querySelector("input:invalid, select:invalid, textarea:invalid"));
+                const invalid = earlier?.querySelector<HTMLInputElement>("input:invalid, select:invalid, textarea:invalid");
+                if (invalid) return showInvalidInput(invalid);
+              }
+              showStep(index);
+            }}>
             <span aria-hidden="true">{index + 1}</span>{label}
           </button>
         </li>)}
@@ -503,12 +515,13 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {destinations.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
         </select></label>
-        <label>{t("VM-navn", "VM name")}<input name="name" required maxLength={160} value={vmName} onChange={event => {
+        <label>{t("VM-navn", "VM name")}<input name="name" required pattern=".*\S.*" placeholder={t("Fx webserver-01", "For example webserver-01")} maxLength={160} value={vmName} onChange={event => {
           nameEdited.current = true;
           setVMName(event.target.value);
         }} /></label>
         </div>
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 1} data-wizard-step={1}>
+        {importing && <p className="field-note full">{t("VM’en starter fra den importerede disk. Vælg disken under Lager.", "The VM boots from the imported disk. Select it under Storage.")}</p>}
         {!importing && <>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : uploadedStorageId ? "uploaded:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
@@ -592,12 +605,6 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <label>{t("Gæstens hostname", "Guest hostname")}<input name="hostname" autoComplete="off" maxLength={63} required /></label>
           <label>{t("Gæstens brugernavn", "Guest username")}<input name="username" autoComplete="off" maxLength={31} required /></label>
           <label>{t("Tidszone", "Time zone")}<input name="timezone" defaultValue="Etc/UTC" maxLength={80} required /></label>
-          {host?.capabilities.ubuntuStaticNetwork && Boolean(networkVlan) && <>
-            <p className="field-note full">{t("Lad felterne stå tomme for DHCP. Statisk IPv4 kræver et præfiks og 1–3 DNS-servere.", "Leave blank for DHCP. Static IPv4 requires a prefix and 1–3 DNS servers.")}</p>
-            <label>{t("Statisk IPv4", "Static IPv4")}<input name="guest-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
-            <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="guest-gateway" placeholder="192.0.2.1" maxLength={15} /></label>
-            <label>{t("DNS-servere", "DNS servers")}<input name="guest-dns" placeholder="192.0.2.2, 192.0.2.3" maxLength={50} /></label>
-          </>}
           <label>{t("Gæstens adgangskode", "Guest password")}<input name="guest-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} /></label>
           <label className="full">{t("Offentlige SSH-nøgler", "Public SSH keys")}
             <textarea name="ssh-keys" rows={3} maxLength={9607} placeholder={t("Én nøgle pr. linje", "One key per line")} /></label>
@@ -742,12 +749,6 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
               <label>{t("Værtsnavn", "Hostname")}<input name="cloud-hostname" maxLength={63} required /></label>
               <label>{t("Brugernavn", "Username")}<input name="cloud-username" maxLength={31} required /></label>
               <label className="full">{t("Offentlig SSH-nøgle", "Public SSH key")}<input name="cloud-key" maxLength={1200} required /></label>
-              {Boolean(networkVlan) && <>
-                <p className="field-note full">{t("Udfyld IPv4 og DNS for statisk adresse, ellers bruges imagets standard.", "Set IPv4 and DNS for static addressing, or leave blank for image defaults.")}</p>
-                <label>{t("Statisk IPv4", "Static IPv4")}<input name="cloud-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
-                <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="cloud-gateway" maxLength={15} /></label>
-                <label>{t("DNS-servere", "DNS servers")}<input name="cloud-dns" placeholder="192.0.2.53" maxLength={50} /></label>
-              </>}
             </>}
           </>}
           {(host?.capabilities.vmMountedDiskImport || systemDiskStorageId) && <label>{t("Lager til den importerede disk", "Storage for the imported disk")}
@@ -811,6 +812,18 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           </select>
           {networkHelp && <small className="field-note" id={networkLabelID + "-help"}>{networkHelp}</small>}
         </label>
+          {automatic && !importing && host?.capabilities.ubuntuStaticNetwork && Boolean(networkVlan) && <>
+            <p className="field-note full">{t("Lad felterne stå tomme for DHCP. Statisk IPv4 kræver et præfiks og 1–3 DNS-servere.", "Leave blank for DHCP. Static IPv4 requires a prefix and 1–3 DNS servers.")}</p>
+            <label>{t("Statisk IPv4", "Static IPv4")}<input name="guest-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
+            <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="guest-gateway" placeholder="192.0.2.1" maxLength={15} /></label>
+            <label>{t("DNS-servere", "DNS servers")}<input name="guest-dns" placeholder="192.0.2.2, 192.0.2.3" maxLength={50} /></label>
+          </>}
+              {configureCloud && importing && host?.capabilities.vmCloudInit && diskSource && !diskSource.recovery && !diskSource.export && /\.(qcow2|raw)$/i.test(diskSource.name) && Boolean(networkVlan) && <>
+                <p className="field-note full">{t("Udfyld IPv4 og DNS for statisk adresse, ellers bruges imagets standard.", "Set IPv4 and DNS for static addressing, or leave blank for image defaults.")}</p>
+                <label>{t("Statisk IPv4", "Static IPv4")}<input name="cloud-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
+                <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="cloud-gateway" maxLength={15} /></label>
+                <label>{t("DNS-servere", "DNS servers")}<input name="cloud-dns" placeholder="192.0.2.53" maxLength={50} /></label>
+              </>}
         {host && <GuestInternetChoice host={host} vlan={networkVlan} generation={networkGeneration}
           choose={setNetworkSelection} t={t} />}
         {importAdapters.length > 0 && <fieldset className="full restore-network-fields" disabled={importAdaptersUnsupported}>
@@ -1178,11 +1191,19 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
     return () => { controller.abort(); clearTimeout(next); };
   }, []);
   const hostNames = new Map(hosts.map(host => [host.id, host.name]));
-  const recent = rows?.filter(job => (global || hostNames.has(job.hostId) || (job.kind === "vm.replica.network-check" &&
-    job.request.destinationHosts?.some(host => hostNames.has(host)))) && (!kindPrefix || job.kind.startsWith(kindPrefix))).slice(0, 4);
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const inScope = rows?.filter(job => (global || hostNames.has(job.hostId) || (job.kind === "vm.replica.network-check" &&
+    job.request.destinationHosts?.some(host => hostNames.has(host)))) && (!kindPrefix || job.kind.startsWith(kindPrefix)));
+  const attention = inScope?.filter(job => job.status === "failed" || job.status === "recovery_required");
+  const recent = attentionOnly ? attention : inScope?.slice(0, 4);
   const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "short", timeStyle: "short" });
   return <section className="surface dash-panel dashboard-jobs">
-    <h2>{t("Seneste opgaver", "Recent jobs")}<button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
+    <h2><span>{attentionOnly ? t("Opgaver til kontrol", "Jobs to review") : t("Seneste opgaver", "Recent jobs")}</span>
+      {(attentionOnly || Boolean(attention?.length)) && <button className="attention-filter" type="button"
+        aria-pressed={attentionOnly} onClick={() => setAttentionOnly(!attentionOnly)}>
+        {attentionOnly ? t("Vis seneste", "Show recent") : t("Kræver kontrol", "Needs review") + " (" + attention?.length + ")"}
+      </button>}
+      <button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
     {unavailable && <p className="empty" role="status">{t("Opgaver kunne ikke opdateres.", "Jobs could not be refreshed.")}</p>}
     {recent?.length ? <div className="table-wrap">
       <table>
@@ -1193,7 +1214,7 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
           const { percent, duration, pending } = taskTiming(job);
           const target = "name" in job.request && typeof job.request.name === "string" && job.request.name.trim() ?
             job.request.name : hostNames.get(job.hostId);
-          return <tr key={job.id}>
+          return <tr key={job.id} data-attention={["recovery_required", "failed"].includes(job.status) || undefined}>
             <td><button className="dash-row-name" type="button" onClick={() => onSelect(job.id)}>{jobLabel(job, t)}</button></td>
             <td>{target ?? "—"}</td>
             <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
@@ -1203,7 +1224,7 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
           </tr>;
         })}</tbody>
       </table>
-    </div> : !unavailable && <p className="empty">{rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
+    </div> : !unavailable && <p className="empty">{rows && attentionOnly ? t("Ingen opgaver kræver kontrol.", "No jobs need review.") : rows ? t("Ingen opgaver endnu.", "No jobs yet.") : t("Indlæser opgaver…", "Loading jobs…")}</p>}
   </section>;
 }
 

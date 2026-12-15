@@ -9,7 +9,7 @@ import "./platform.css";
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem("bbhyper-language") === "en" ? "en" : "da");
-  const [theme, setTheme] = useState(() => localStorage.getItem("bbhyper-color-mode") === "light" ? "light" : "dark");
+  const [theme, setTheme] = useState(() => localStorage.getItem("bbhyper-color-mode") === "dark" ? "dark" : "light");
   const [session, setSession] = useState<Session | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const t: Translate = (da, en) => language === "da" ? da : en;

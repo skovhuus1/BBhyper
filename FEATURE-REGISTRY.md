@@ -149,8 +149,8 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 
 Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 
-- Implementering — In development
-- Test — Ubuntu Autoinstall verificeret i KVM med værtsagent. VM-guide, krypteret profil og genoptagelse af installationsjob afprøvet med testagent.
+- Implementering — Implemented
+- Test — Ubuntu 24.04 er afprøvet både fra cloud-image og med automatisk ISO-installation på isolerede KVM-værter.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Kompatibelt image med cloud-init og understøttet datasource
 - Rolle — Infrastructure Operator
@@ -158,6 +158,7 @@ Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 - Verifikationsbevis — Chrome-prøve med management, PGlite og testagent genoptog installationsjobbet efter genstart af worker. Profilen forblev krypteret, gentagelser var idempotente, og oprydning blev først køsat ved testagentens verificerede kvittering.
 - Verifikationsbevis — Commit 40ba3be installerede Ubuntu 24.04.5 fra Canonicals signerede ISO i KVM. Værtsagenten modtog begge kvitteringer, registrerede ISO-frigivelsen, bevarede bibliotekets ISO og verificerede gæsten efter genstart af VM-tjenesten.
 - Verifikationsbevis — Browserens fejlprøve simulerede en afvist kvittering fra den installerede gæst. Opgaven meldte fejl og køsatte ingen ISO-oprydning.
+- Verifikationsbevis — GitHub Actions 49634537371, job 152864444961. TestNativeCloudInitImport importerede samme cloud-image to gange og bekræftede bruger, offentlig nøgle via SSH, statisk IPv4 og DNS ved begge starter samt bevarede lokale ændringer i authorized_keys og hjemmemappen. Job 152864444482 afprøvede separat ISO-installation.
 
 **Acceptkriterier**
 

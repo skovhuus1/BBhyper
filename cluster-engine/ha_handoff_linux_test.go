@@ -147,6 +147,40 @@ func TestNativeHAFencingGate(t *testing.T) {
 		t.Fatalf("a restarted source reached fencing: %v, calls=%d", err, called)
 	}
 	revoke(restartedSourceLease)
+	// A source that reappears during the remote call invalidates even a
+	// well-formed response. Admission alone cannot authorize the final write.
+	var returned clientv3.LeaseID
+	returningSource := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		returned = publish(restartedSource)
+		return FenceProof{Handoff: move, Evidence: "response from before source reboot"}, nil
+	})
+	if _, err := store.Transfer(ctx, winner, returningSource); !errors.Is(err, ErrHAHandoffBlocked) || returned == clientv3.NoLease {
+		t.Fatalf("source returned during fencing: %v", err)
+	}
+	observePending(winner, winner.Destination, true)
+	revoke(returned)
+	// Multiple retries after a controller timeout must leave the same owner.
+	// Even a proof returned alongside the error is not confirmation.
+	timedOut := testFencer(func(_ context.Context, move Handoff) (FenceProof, error) {
+		return FenceProof{Handoff: move, Evidence: "partial reply"}, context.DeadlineExceeded
+	})
+	failures := make(chan error, 6)
+	for range cap(failures) {
+		go func() {
+			_, err := store.Transfer(ctx, winner, timedOut)
+			failures <- err
+		}()
+	}
+	for range cap(failures) {
+		if err := <-failures; !errors.Is(err, ErrFencingUnconfirmed) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("uncertain isolation did not stop takeover: %v", err)
+		}
+	}
+	unchanged, err := store.Observe(ctx, vm)
+	check(err)
+	if unchanged.Claim != previous || unchanged.Pending == nil || *unchanged.Pending != winner || unchanged.Fenced != nil {
+		t.Fatal("uncertain fencing changed ownership")
+	}
 	_, err = client.Delete(ctx, hostPresenceKey(vm.ClusterID, winner.Destination.NodeID))
 	check(err)
 	observePending(winner, NodeBoot{}, false)

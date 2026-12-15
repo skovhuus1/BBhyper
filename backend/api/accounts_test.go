@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"github.com/jackc/pgx/v5/pgconn"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,10 +16,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/migrations"
 )
@@ -314,7 +316,9 @@ func TestLocalAccountDirectory(t *testing.T) {
 	}
 
 	// Access CLI over TLS against the same directory and grants.
-	{
+	if addr := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); addr != "" {
+		cache := redis.NewClient(&redis.Options{Addr: addr})
+		defer cache.Close()
 		dir := t.TempDir()
 		bin, ca := filepath.Join(dir, "access"), filepath.Join(dir, "test.pem")
 		if output, err := exec.CommandContext(ctx, "go", "build", "-o", bin, "../cmd/bbhyper-access").CombinedOutput(); err != nil {
@@ -327,7 +331,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 			return account.ID
 		}
 		localID, otherID := createCLI(localName, adminToken), createCLI(otherName, foreignToken)
-		api := &Server{auth: authentication, db: db, log: log, secure: true}
+		api := &Server{auth: authentication, db: db, log: log, secure: true, redis: cache}
 		ts := httptest.NewUnstartedServer(nil)
 		api.origin = "https://" + ts.Listener.Addr().String()
 		ts.Config.Handler = api.Handler()
@@ -373,14 +377,18 @@ func TestLocalAccountDirectory(t *testing.T) {
 		checkCLI(localName, localID, org, "auditor", localName, 1)
 		var roles []string
 		must(db.QueryRow(ctx, "SELECT ARRAY(SELECT id FROM roles WHERE organization_id IS NULL ORDER BY id)").Scan(&roles))
-		for _, role := range roles {
-			_, err := db.Exec(ctx, "UPDATE role_assignments SET role_id=$1 WHERE user_id=$2", role, localID)
+		for i, role := range roles {
+			// Use independent accounts so real per-account login limits apply.
+			name := localName + "-" + strconv.Itoa(i)
+			id := createCLI(name, adminToken)
+			_, err := db.Exec(ctx, "UPDATE role_assignments SET role_id=$1 WHERE user_id=$2", role, id)
 			must(err)
-			checkCLI(localName, localID, org, role, "", 0)
+			checkCLI(name, id, org, role, "", 0)
 			if role == "read-only" {
-				checkCLI(localName, localID, org, role, localName, -1)
+				checkCLI(name, id, org, role, localName, -1)
 			}
 		}
+		t.Logf("verified HTTPS CLI, sign-out and isolation for %d standard roles", len(roles))
 	}
 
 }

@@ -626,6 +626,7 @@ export function errorText(error: unknown, t: Translate) {
     case "backup_retention_changed": return t("Gendannelsespunkterne eller deres beskyttelse er ændret. Lav en ny forhåndsvisning.", "Recovery points or their protection have changed. Generate a new preview.");
     case "backup_retention_busy": return t("Backupmålet er optaget. Prøv igen, når den aktuelle opgave er færdig.", "The repository is busy. Retry when the current operation finishes.");
     case "backup_retention_conflict": return t("Opgave-id’et er allerede i brug.", "The job ID is already in use.");
+    case "backup_retention_failed": return t("Oprydningen af sikkerhedskopier mislykkedes. Kontrollér de resterende gendannelsespunkter.", "Backup cleanup failed. Check the remaining recovery points.");
     case "backup_retention_unavailable": return t("Værten kan ikke køre backupbevaring.", "The host cannot run backup retention.");
     case "backup_retention_unknown": return t("Værten har endnu ikke bekræftet resultatet. Genoptag opgaven for at hente den seneste status.", "The host has not confirmed the result. Resume the job to recover its latest status.");
     case "backup_retention_resume": return t("Opgaven kan kun genoptages, når den afventer genoptagelse.", "The job can only resume while it is awaiting recovery.");
@@ -727,6 +728,7 @@ export function errorText(error: unknown, t: Translate) {
     case "invalid_snapshot_plan": return t("Kontrollér de fem cron-felter og antallet af snapshots, der skal bevares.", "Check the five cron fields and the number of snapshots to keep.");
     case "snapshot_plan_changed": return t("Snapshotplanen er ændret. Åbn planen igen.", "The snapshot schedule has changed. Open it again.");
     case "snapshot_plan_permission":
+    case "invalid_snapshot_rotation": return t("Kontrollér vært, virtuel maskine og opgave-id for snapshotrotationen.", "Check the host, virtual machine and job ID for snapshot rotation.");
     case "snapshot_authorization_revoked": return t("Den nødvendige snapshotrettighed mangler.", "The required snapshot permission is missing.");
     case "snapshot_target_not_found":
     case "snapshot_vm_not_found": return t("Kilde-VM’en eller dens vært blev ikke fundet.", "The source VM or its host was not found.");
@@ -786,6 +788,7 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_delete_in_use": return t("En VM eller en aktiv opgave bruger ISO’en eller kan referere til den.", "A VM or an active job uses or may reference this ISO.");
     case "iso_delete_reference_unknown": return t("Værten kunne ikke kontrollere alle VM’ernes ISO-referencer. Filen er bevaret.", "The host could not check every VM ISO reference. The file was kept.");
     case "iso_delete_unavailable": return t("Værten understøtter endnu ikke sletning fra ISO-biblioteket.", "The host does not support removal from the ISO library yet.");
+    case "iso_delete_unconfirmed": return t("Værten kunne ikke bekræfte sletningen. Kontrollér ISO-biblioteket, før du genoptager opgaven.", "The host could not confirm deletion. Check the ISO library before resuming the job.");
     case "iso_delete_resume": return t("Sletteopgaven afventer ikke genoptagelse.", "The deletion job is not awaiting recovery.");
     case "iso_external_selection": return t("Vælg eksterne ISO-filer for at ændre deres synlighed.", "Select external ISO files to change their visibility.");
     case "iso_library_hidden": return t("Denne ISO-revision er skjult i biblioteket på værten.", "This ISO revision is hidden from the library on the host.");

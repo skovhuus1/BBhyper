@@ -1,5 +1,11 @@
 # Versionshistorik
 
+## 0.1.0-dev.164
+
+- Opgaver viser hele historikken i sider med 30 job. Statusfilteret gælder hele historikken, og tekstsøgning gælder den viste side.
+- Jobkøen håndterer udløbne genforsøg og viser den konkrete fejl ved ugyldig VM-eksport, lagerflytning og ubekræftet ISO-sletning.
+- Udgivelsen afventer kort bekræftelse af main, hvis GitHub stadig viser den forrige commit.
+
 ## 0.1.0-dev.163
 
 - Agenten stopper genoptagelse af lokale lagerændringer og ZFS-oprettelser, hvis den gemte jobfil mangler oplysninger om den oprindelige anmodning.

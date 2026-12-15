@@ -1198,26 +1198,37 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   const [query, setQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("");
   const [rows, setRows] = useState<Job[] | null>(null);
+  const [pages, setPages] = useState<string[]>([]);
+  const [older, setOlder] = useState("");
+  const before = pages.at(-1) ?? "";
+  function navigate(stack: string[]) {
+    setPages(stack);
+    setRows(null);
+    setOlder("");
+    setFailure(null);
+  }
   const [failure, setFailure] = useState<unknown>(null);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ view: "history", before, status: selectedStatus });
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const items = await api<Job[]>("/jobs");
-        if (active) {
-          setRows(items);
+        const page = await api<{ jobs: Job[]; next: string }>("/jobs?" + params, "GET", undefined, undefined, { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setRows(page.jobs);
+          setOlder(page.next);
           setFailure(null);
         }
       } catch (error) {
-        if (active) setFailure(error);
+        if (!controller.signal.aborted) setFailure(error);
       } finally {
-        if (active) next = setTimeout(read, 2000);
+        if (!controller.signal.aborted) next = setTimeout(read, 2000);
       }
     }
     void read();
-    return () => { active = false; clearTimeout(next); };
-  }, []);
+    return () => { controller.abort(); clearTimeout(next); };
+  }, [before, selectedStatus]);
 
   const byID = new Map(hosts.map(host => [host.id, host.name]));
   const vmNames = new Map(resources.filter(resource => resource.kind === "vm")
@@ -1257,7 +1268,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     return job.request.name;
   };
   const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
-  const statuses = [...new Set(rows?.map(job => job.status) ?? [])];
+  const statuses = ["queued", "running", "retrying", "completed", "failed", "recovery_required", "canceled"];
   const queryText = query.trim().toLocaleLowerCase(language);
   const filtered = rows?.filter(job => (!selectedStatus || job.status === selectedStatus) &&
     [title(job), jobLabel(job, t), byID.get(job.hostId)].some(value => value?.toLocaleLowerCase(language).includes(queryText)));
@@ -1276,14 +1287,21 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     ]} />}
     <div className="inventory-layout jobs-layout" data-open={id !== ""}>
       <section className="surface jobs-list">
-        <header className="section-heading"><h2>{t("Opgaveliste", "Job list")}</h2></header>
+        <header className="section-heading"><h2>{t("Opgaveliste", "Job list")}</h2>
+          <nav className="job-pages" aria-label={t("Opgavehistorik", "Job history")}>
+            {pages.length > 1 && <button className="secondary" type="button" onClick={() => navigate([])}>{t("Nyeste", "Latest")}</button>}
+            <button type="button" className="secondary" disabled={!before} onClick={() => navigate(pages.slice(0, -1))}>{t("Nyere", "Newer")}</button>
+            <span aria-live="polite">{t("Side", "Page")} {pages.length + 1}</span>
+            <button type="button" className="secondary" disabled={!older} onClick={() => navigate([...pages, older])}>{t("Ældre", "Older")}</button>
+          </nav>
+        </header>
         <div className="filters jobs-filters">
-          <label><span className="sr-only">{t("Søg i opgaver", "Search jobs")}</span>
+          <label><span className="sr-only">{t("Søg på denne side", "Search this page")}</span>
             <input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}
-              placeholder={t("Søg i opgaver…", "Search jobs…")} />
+              placeholder={t("Søg på denne side…", "Search this page…")} />
           </label>
           <label><span className="sr-only">{t("Filtrér efter status", "Filter by status")}</span>
-            <select value={selectedStatus} onChange={event => setSelectedStatus(event.currentTarget.value)}>
+            <select value={selectedStatus} onChange={event => { setSelectedStatus(event.currentTarget.value); navigate([]); }}>
               <option value="">{t("Alle statusser", "All statuses")}</option>
               {statuses.map(status => <option key={status} value={status}>{stateText(status, t)}</option>)}
             </select>

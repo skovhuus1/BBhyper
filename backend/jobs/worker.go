@@ -66,7 +66,7 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger, kinds ...string) {
 func (s *Service) readyKinds(ctx context.Context, kinds []string) ([]string, error) {
 	rows, err := s.db.Query(ctx, `SELECT DISTINCT kind FROM jobs
 		WHERE kind=ANY($2::text[]) AND status IN ('queued','retrying','running') AND (
-			(status IN ('queued','retrying') AND attempts<$1 AND available_at<=now()) OR
+			(status IN ('queued','retrying') AND (attempts<$1 OR status='retrying') AND available_at<=now()) OR
 			(status='running' AND lease_until<=now()))`, maxAttempts, kinds)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,8 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 		_, err := tx.Exec(ctx, `WITH expired AS (
 			UPDATE jobs SET status='recovery_required',error_code=$3,
 				finished_at=now(),lease_token=NULL,lease_until=NULL
-			WHERE kind=$2 AND status='running' AND lease_until<=now() AND attempts>=$1
+			WHERE kind=$2 AND attempts>=$1 AND ((status='running' AND lease_until<=now())
+				OR (status='retrying' AND available_at<=now()))
 			RETURNING id
 		)
 		INSERT INTO job_events (job_id,status,detail)
@@ -186,6 +187,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		return s.deferZFSScrub(record, job, lease, pendingScrub.status)
 	}
 	status, reason := "completed", ""
+	allowBusyRetry := false
 	if errors.Is(err, errStorageMoveCanceled) {
 		status = "canceled"
 		result = nil
@@ -193,7 +195,7 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		var retry bool
 		reason, retry = failure(job.Kind, err)
 		status = "failed"
-		allowBusyRetry := reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation || job.Kind == DeleteISO ||
+		allowBusyRetry = reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation || job.Kind == DeleteISO ||
 			((job.Kind == PowerVM || job.Kind == EditVM || job.Kind == DeleteVM || job.Kind == ResizeVMDisk || job.Kind == SetVMDiskLimits) &&
 				time.Since(job.CreatedAt) < 2*time.Minute))
 		if job.Kind == ChangeContainer && (reason == container.JobUnknown ||
@@ -228,11 +230,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 				AND ($5::jsonb IS NULL OR $5='null'::jsonb) THEN result ELSE $5 END,
 			available_at=now()+CASE WHEN kind='cluster.quorum.membership' THEN interval '50 seconds'
 				ELSE make_interval(secs => attempts*3) END,
-			attempts=CASE WHEN kind IN ('iso.download','iso.delete','vm.create-with-media','vm.finish-installation') AND $4='host_busy' THEN greatest(attempts-1,0)
-				WHEN kind IN ('vm.power','vm.edit','vm.delete','vm.disk.resize','vm.disk.limits') AND $4='host_busy' AND created_at>=now()-interval '2 minutes' THEN greatest(attempts-1,0)
-				ELSE attempts END,
+			attempts=CASE WHEN $6 THEN greatest(attempts-1,0) ELSE attempts END,
 			finished_at=CASE WHEN $3='retrying' THEN NULL ELSE now() END,lease_token=NULL,lease_until=NULL
-			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result)
+			WHERE id=$1 AND lease_token=$2 AND status='running'`, job.ID, lease, status, reason, result, allowBusyRetry)
 		if err != nil || change.RowsAffected() == 0 {
 			return err
 		}
@@ -478,6 +478,9 @@ func (s *Service) provisionVM(ctx context.Context, job Job, request agent.VMRequ
 }
 
 func unknownResult(kind string) string {
+	if kind == DeleteISO {
+		return "iso_delete_unconfirmed"
+	}
 	if kind == ProvisionQuorumMember {
 		return "quorum_provision_unconfirmed"
 	}
@@ -680,10 +683,10 @@ func failure(kind string, err error) (code string, retry bool) {
 		if kind == ImportVM && compute.ValidVMImportError(input.Code) {
 			return input.Code, false
 		}
-		if kind == ExportVM && compute.ValidVMExportError(input.Code) {
+		if kind == ExportVM && (input.Code == "invalid_vm_export" || compute.ValidVMExportError(input.Code)) {
 			return input.Code, false
 		}
-		if kind == MoveVMStorage && compute.ValidStorageMoveError(input.Code) {
+		if kind == MoveVMStorage && (input.Code == "invalid_vm_storage_move" || compute.ValidStorageMoveError(input.Code)) {
 			return input.Code, false
 		}
 		if kind == ReplicateLocalDisk && (compute.LocalReplicationFailure(input.Code) ||

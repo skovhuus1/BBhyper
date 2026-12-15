@@ -196,6 +196,18 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if q := r.URL.Query(); q.Get("view") == "history" {
+		page, err := s.jobs.History(r.Context(), user.OrganizationID, q.Get("before"), q.Get("status"))
+		switch {
+		case errors.Is(err, jobs.ErrInvalid):
+			writeError(w, http.StatusBadRequest, "invalid_job_history", "Invalid job cursor or status.")
+		case err != nil:
+			s.internalError(w, "read job history", err)
+		default:
+			writeJSON(w, http.StatusOK, page)
+		}
+		return
+	}
 	data, err := s.jobs.List(r.Context(), user.OrganizationID)
 	if err != nil {
 		s.internalError(w, "list VM jobs", err)

@@ -185,6 +185,8 @@
 .status[data-state="storage-full"] i, .status[data-state="storage-error"] i { background: currentColor; }
 .job-table-progress { display: inline-flex; gap: .45rem; align-items: center; white-space: nowrap; }
 .job-table-progress progress { width: 4.5rem; height: .5rem; accent-color: var(--accent); }
+.jobs-list .section-heading, .job-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.job-pages { margin-inline-start: auto; font-size: .875rem; }
 .jobs-list .status[data-state="completed"] { color: var(--positive); background: var(--positive-bg); }
 .jobs-list .status[data-state="running"] { color: var(--accent); background: var(--soft); border-color: var(--line); }
 .jobs-list .status[data-state="running"] i { background: currentColor; }

@@ -470,6 +470,48 @@ func (s *Service) List(ctx context.Context, organizationID string) ([]Job, error
 	return s.list(ctx, organizationID)
 }
 
+type HistoryPage struct {
+	Jobs []Job  `json:"jobs"`
+	Next string `json:"next"`
+}
+
+func (s *Service) History(ctx context.Context, org, before, status string) (HistoryPage, error) {
+	const limit = 30
+	switch status {
+	case "", "queued", "running", "retrying", "completed", "failed", "recovery_required", "canceled":
+	default:
+		return HistoryPage{}, ErrInvalid
+	}
+	var cursor *string
+	if before != "" {
+		if !agent.ValidID(before) {
+			return HistoryPage{}, ErrInvalid
+		}
+		cursor = &before
+	}
+	// Match jobs_org_created_idx: older timestamps first after the cursor,
+	// breaking timestamp ties by increasing ID. Status may change between polls.
+	rows, err := s.db.Query(ctx, `WITH anchor AS (
+		SELECT created_at AS stamp,id AS boundary FROM jobs WHERE organization_id=$1 AND id=$2
+	)
+	SELECT `+columns+` FROM jobs LEFT JOIN anchor ON true
+	WHERE organization_id=$1 AND ($3::text='' OR status=$3)
+	AND ($2::uuid IS NULL OR created_at<stamp OR (created_at=stamp AND id>boundary))
+	ORDER BY created_at DESC,id LIMIT $4`, org, cursor, status, limit+1)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	items, err := collectJobs(rows)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	page := HistoryPage{Jobs: items}
+	if len(items) > limit {
+		page.Jobs, page.Next = items[:limit], items[limit-1].ID
+	}
+	return page, nil
+}
+
 func (s *Service) CountRunning(ctx context.Context, organizationID string) (int64, error) {
 	var count int64
 	err := s.db.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE organization_id=$1 AND status='running'`,
@@ -483,6 +525,10 @@ func (s *Service) list(ctx context.Context, organizationID string, kinds ...stri
 	if err != nil {
 		return nil, err
 	}
+	return collectJobs(rows)
+}
+
+func collectJobs(rows pgx.Rows) ([]Job, error) {
 	return pgx.AppendRows(make([]Job, 0), rows, func(row pgx.CollectableRow) (Job, error) {
 		var job Job
 		err := row.Scan(job.destinations()...)

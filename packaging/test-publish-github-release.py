@@ -204,6 +204,21 @@ class PublishTests(unittest.TestCase):
             publisher.update_release(self.args)
         self.assertIsNone(self.github.release)
 
+    def test_main_confirmation_retries_only_stale_reads(self):
+        with patch.object(publisher, "main_commit", side_effect=[PREVIOUS_COMMIT] * 3 + [COMMIT]), \
+                patch.object(publisher.time, "sleep") as sleep, patch.object(publisher, "gh") as write:
+            publisher.advance_main(REPO, COMMIT)
+        write.assert_called_once()
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_unconfirmed_or_divergent_main_stops_publication(self):
+        for observed, waits in [(PREVIOUS_COMMIT, 4), ("c" * 40, 0)]:
+            with self.subTest(observed=observed), patch.object(publisher, "gh"), patch.object(publisher, "main_commit",
+                    side_effect=[PREVIOUS_COMMIT] + [observed] * 5), patch.object(publisher.time, "sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "not confirmed main"):
+                    publisher.advance_main(REPO, COMMIT)
+                self.assertEqual(sleep.call_count, waits)
+
     def test_publisher_advances_main_once_after_asset_verification(self):
         self.args.advance_main = True
         self.github.interrupt_upload = True

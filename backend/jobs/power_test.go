@@ -175,6 +175,23 @@ func TestVMPowerQueue(t *testing.T) {
 	must(err)
 	_, err = db.Exec(ctx, "UPDATE jobs SET attempts=$2 WHERE id=$1", deleteID, maxAttempts-1)
 	must(err)
+	// Simulate the busy window expiring in the database after the worker
+	// took its timestamp. A retry must still be claimable.
+	service.deleteVM = func(context.Context, string, string, string, agent.VMDeleteInput) (agent.VMDeleteResult, error) {
+		_, err := db.Exec(ctx, "UPDATE jobs SET created_at=now()-interval '3 minutes' WHERE id=$1", deleteID)
+		must(err)
+		return agent.VMDeleteResult{}, agent.VMError{Code: "host_busy"}
+	}
+	claimed, lease, err = service.claim(ctx, DeleteVM)
+	must(err)
+	must(service.execute(ctx, claimed, lease))
+	detail, err = service.Get(ctx, org, deleteID)
+	must(err)
+	if detail.Status != "retrying" || detail.Attempts != maxAttempts-1 {
+		t.Fatalf("busy deletion exhausted the retry budget: %+v", detail)
+	}
+	_, err = db.Exec(ctx, "UPDATE jobs SET available_at=now() WHERE id=$1", deleteID)
+	must(err)
 	calls := 0
 	ref := media.CacheReference{ID: compute.NewID(), SHA256: original.Revision()}
 	service.deleteVM = func(_ context.Context, organization, target, guest string, input agent.VMDeleteInput) (agent.VMDeleteResult, error) {

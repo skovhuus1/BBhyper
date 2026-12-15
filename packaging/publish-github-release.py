@@ -59,11 +59,21 @@ def require_main_fast_forward(repository: str, commit: str) -> None:
 
 
 def advance_main(repository: str, commit: str) -> None:
-    if main_commit(repository) != commit:
-        gh("api", "--method", "PATCH", f"repos/{repository}/git/refs/heads/main",
-           "-f", f"sha={commit}", "-F", "force=false", "--silent")
-    if main_commit(repository) != commit:
-        raise ValueError("GitHub has not confirmed main at the tested release commit.")
+    previous = main_commit(repository)
+    if previous == commit:
+        return
+    gh("api", "--method", "PATCH", f"repos/{repository}/git/refs/heads/main",
+       "-f", f"sha={commit}", "-F", "force=false", "--silent")
+    # A successful ref update can be followed by a stale read. Never repeat the write.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        current = main_commit(repository)
+        if current == commit:
+            return
+        if current != previous:
+            break
+    raise ValueError("GitHub has not confirmed main at the tested release commit.")
 
 
 def inspect_asset(path: Path, allow_large: bool = False) -> tuple[int, str]:

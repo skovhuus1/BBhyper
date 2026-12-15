@@ -801,8 +801,8 @@ Kopiér virtuel netværkstrafik til autoriseret analyse.
 
 Valider VLAN, MTU, uplinks og netværksforbindelser.
 
-- Implementering — In development
-- Test — VXLAN-status, rute-MTU, transportlink og pakketal verificeret i KVM. Statisk management-gateway kan prøves i panelet og bekræftes over en fjern mTLS-forbindelse. Afprøvning på installerede værter og skift af management-IP afventer.
+- Implementering — Implemented
+- Test — Bestået for sammenligning af VM-netkort og automatisk gendannelse af management-ruten i virtuelle miljøer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adgang til validerede VLAN-, MTU-, uplink- og konsolkontroller
 - Rolle — Network Administrator
@@ -812,6 +812,7 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 - Verifikationsbevis — En lokal Chrome-prøve af cfa2f36 viste status fra to HTTPS-testagenter og genoptog verifikation efter et simuleret rutesvigt.
 - Verifikationsbevis — Netværksoverblikket læser de fysiske adaptere via værtsagentens eksisterende mTLS-inventar og sammenholder bekræftede uplinks med VLAN og VM-inventar. Manglende adaptermålinger vises særskilt.
 - Verifikationsbevis — På gamer-PC’en kontrollerede Go-prøven Linux-værdier for hastighed, duplex og trafik. Chromium viste 2,5 Gbit/s og målte trafik ind og ud i en simuleret adaptervisning på dansk desktop og engelsk mobil. Efter nulstilling af tællerne viste panelet ingen hastighed for det berørte interval.
+- Verifikationsbevis — Netværkstesten sammenlignede primære og ekstra netkort. Den lokale browserprøve viste manglende VLAN 30, MTU 1500 mod 1400 og et afbrudt uplink. I GitHub Actions 49643265781 afbrød en forkert gateway management-forbindelsen. Systemd-timeren gendannede ruten, og både timer- og socketprøven bestod. Kontrollen er rådgivende og starter ingen migration.
 
 **Acceptkriterier**
 

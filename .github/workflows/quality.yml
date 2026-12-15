@@ -227,7 +227,7 @@ jobs:
           go test -c -o "$RUNNER_TEMP/cluster-failover.test" ./cluster-engine
           (cd cluster-engine && sudo env BBHYPER_TEST_ZFS_FAILOVER=1 BBHYPER_TEST_HA_STARTUP_SYSTEMD=1 BBHYPER_TEST_MULTIPLE_NICS=1 BBHYPER_TEST_ETCD_BINARY="$RUNNER_TEMP/etcd" \
             BBHYPER_TEST_CLUSTER_COMPUTE=/usr/lib/bbhyper/bbhyper-compute "$RUNNER_TEMP/cluster-failover.test" \
-            -test.v -test.run '^TestNative(ClusterVMFailover|HAStartupAdmission)$' -test.timeout 3m)
+            -test.v -test.run '^TestNative(ClusterVMFailover|HAStartupAdmission|ClusterStartup)$' -test.timeout 5m)
       - name: Afprøv automatisk balancering med native OpenZFS og PostgreSQL
         env:
           BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable

@@ -35,6 +35,32 @@ permissions:
   contents: read
 
 jobs:
+  guest-firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér Secure Boot, EFI og TPM inde fra gæsten efter genstart
+        run: |
+          sudo test -c /dev/kvm
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/firmware.test" ./compute-engine
+          docker run --rm --privileged \
+            --mount "type=bind,src=$RUNNER_TEMP/firmware.test,dst=/firmware.test,readonly" \
+            --mount "type=bind,src=$PWD/tests/build-restore-check-guest.sh,dst=/build.sh,readonly" \
+            --env DEBIAN_FRONTEND=noninteractive debian:13-slim bash -euc '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends linux-image-amd64 busybox-static cpio \
+                grub-pc-bin grub-efi-amd64-signed shim-signed qemu-guest-agent xorriso xz-utils zstd \
+                fdisk dosfstools mtools qemu-system-x86 qemu-utils ovmf swtpm tpm2-tools libtss2-tcti-device0t64
+              export BBHYPER_TEST_ESP_DISK=/tmp/esp.qcow2 BBHYPER_TEST_GUEST_FIRMWARE=1
+              BBHYPER_TEST_GUEST_FILESYSTEM_FIRMWARE=1 bash /build.sh /tmp/bios.iso
+              /firmware.test -test.v -test.run "^TestNative(GuestFirmwareRestart|SecureBootGuest)$" -test.timeout 4m
+            '
   file-recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

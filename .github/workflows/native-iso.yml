@@ -21,7 +21,8 @@ permissions:
 
 concurrency:
   group: bbh-native-iso-${{ github.event_name == 'pull_request' && inputs.version == '' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.version == '' }}
+  # Let the active installation finish while subsequent PR batches queue.
+  cancel-in-progress: false
 
 env:
   BBHYPER_VERSION: ${{ inputs.version || format('0.1.0-dev.{0}', github.run_number) }}

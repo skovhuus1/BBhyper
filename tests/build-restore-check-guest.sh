@@ -89,6 +89,17 @@ middle="$variables/BBHyperSnapshotMiddle-$guid"
 after="$variables/BBHyperSnapshotAfter-$guid"
 index=0x1500010
 case "$1" in
+    boot-probe)
+        secure="$variables/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+        test "$(/bin/busybox tail -c +5 "$secure" | /bin/busybox od -An -tu1 | /bin/busybox tr -d ' ')" = 1
+        if [ -e "$before" ]; then
+            /bin/test-snapshot-firmware verify
+            echo BBHYPER_SECURE_BOOT_RESTORED
+        else
+            /bin/test-snapshot-firmware initialize
+            echo BBHYPER_SECURE_BOOT_INITIALIZED
+        fi
+        ;;
     initialize)
         printf '\007\000\000\000original' > "$before"
         /usr/bin/tpm2 nvdefine "$index" -C o -s 8 -a 'ownerread|ownerwrite'
@@ -152,6 +163,15 @@ set -eu
 /bin/busybox mount -t devtmpfs dev /dev
 exec > /dev/ttyS0 2>&1
 . /etc/load-devices
+if [ -e /etc/probe-firmware ]; then
+    if [ -d /sys/firmware/efi ]; then
+        /bin/test-snapshot-firmware boot-probe
+    else
+        echo BBHYPER_BIOS_BOOT_OK
+    fi
+    /bin/busybox sync
+    /bin/busybox poweroff -f
+fi
 if [ ! -d /sys/class/net/eth0 ]; then
     echo BBHYPER_OFFLINE_GUEST_CONSOLE_OK
 fi
@@ -187,6 +207,11 @@ if /bin/busybox wget -T 2 -O /dev/null "http://192.0.2.2:$1/"; then
 fi
 EOF
 chmod +x "$root/init" "$root/bin/check-app" "$root/sbin/poweroff"
+if [[ -n ${BBHYPER_TEST_ESP_DISK:-} ]]; then
+    test -x "$root/bin/test-snapshot-firmware"
+    touch "$root/etc/probe-firmware"
+    grub_options=(--directory=/usr/lib/grub/i386-pc)
+fi
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet | gzip -1) > "$boot/guest.img"
 install -m 0644 "$kernel" "$boot/vmlinuz"
 cat > "$boot/grub/grub.cfg" <<'EOF'
@@ -198,3 +223,20 @@ menuentry "BBHyper restore check fixture" {
 }
 EOF
 grub-mkrescue "${grub_options[@]}" --output="$output" "$work/media"
+if [[ -n ${BBHYPER_TEST_ESP_DISK:-} ]]; then
+    # A separate GPT disk boots through Debian's signed shim, GRUB and kernel.
+    esp="$work/esp.fat"
+    truncate -s 256M "$esp"
+    mkfs.vfat -F 32 "$esp"
+    mmd -i "$esp" ::EFI ::EFI/BOOT ::EFI/debian
+    mcopy -i "$esp" /usr/lib/shim/shimx64.efi.signed ::EFI/BOOT/BOOTX64.EFI
+    mcopy -i "$esp" /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed ::EFI/BOOT/grubx64.efi
+    mcopy -i "$esp" -s "$boot" ::/
+    for path in EFI/debian EFI/BOOT; do
+        mcopy -i "$esp" "$boot/grub/grub.cfg" "::/$path/grub.cfg"
+    done
+    truncate -s 1G "$work/guest.raw"
+    printf 'label: gpt\nstart=2048,size=524288,type=U\n' | sfdisk "$work/guest.raw"
+    dd if="$esp" of="$work/guest.raw" bs=1M seek=1 conv=notrunc status=none
+    qemu-img convert -f raw -O qcow2 "$work/guest.raw" "$BBHYPER_TEST_ESP_DISK"
+fi

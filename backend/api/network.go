@@ -111,6 +111,8 @@ func (s *Server) portGroupError(w http.ResponseWriter, err error) {
 
 func addressError(w http.ResponseWriter, err error) bool {
 	switch {
+	case errors.Is(err, jobs.ErrIPObserved):
+		writeError(w, http.StatusConflict, "ipam_observed", "An existing guest has reported the address on this VLAN.")
 	case errors.Is(err, jobs.ErrIPConflict):
 		writeError(w, http.StatusConflict, "ipam_conflict", "Check the address pool, reservation, host and guest name.")
 	case errors.Is(err, jobs.ErrIPPermission):

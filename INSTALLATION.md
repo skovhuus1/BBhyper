@@ -2238,3 +2238,11 @@ Et stort image kan tage længere end panelets svartid. Opdatér status før du g
 ## Kontrollér netværket før en flytning
 
 Vælg en visning med begge værter, åbn **Netværk → Topologi** og vælg kildeværten over kortet. Vælg derefter VM og målvært. Sammenligningen viser portgrupper, VLAN-generation, NAT, tagging, link og MTU for hvert tilknyttet netkort. Ukendte uplinks kan være tilsigtet på et net med VXLAN. Kontrollér i så fald tunnelens aktuelle status under **VXLAN**. Sammenligningen er rådgivende og tester ingen pakker mellem værterne.
+
+## Reservér en statisk IPv4-adresse
+
+1. Åbn **Netværk → IP-adresser** med adgang til portgruppeadministration. Vælg **Ny adressepulje**, eller udfyld den første pulje. Angiv VLAN, undernet med præfikslængde, første og sidste adresse samt DNS. En eventuel gateway skal være i undernettet og uden for puljen.
+2. Hold intervallet uden for eksterne DHCP-puljer og eksisterende statiske tildelinger. BBHyper deler adresseregisteret på tværs af organisationens værter pr. VLAN. Tallet for ledige adresser viser frie pladser i registeret. Ved reservation og joboprettelse kontrolleres også kendte adresser fra VM’ernes primære og ekstra netkort. Ukendte enheder og eksterne DHCP-leases kan ikke ses.
+3. Vælg en online vært med den ønskede portgruppe, skriv VM-navnet og reservér adressen. Den lokale NAT-gruppe med egen DHCP er undtaget.
+4. Brug samme vært, navn og VLAN i VM-guiden. Ved cloud-init eller automatisk Ubuntu-installation skal du vælge **Hent reservation** under **Netværk**. Kontrollér IPv4, gateway og DNS før du opretter gæsten. Tildeling fra en pulje kræver både VM-oprettelse og portgruppeadministration.
+5. Når VM’en slettes gennem BBHyper, bliver reservationen ledig til samme navn. Vælg **Frigiv** og bekræft for at gøre adressen tilgængelig for andre navne. En fejlet oprettelse kan først frigives efter en nyere observation fra en tilgængelig vært, hvor VM’en ikke findes. Et job med uafklaret resultat beholder reservationen. En pulje kan kun fjernes, når alle reservationer er frigivet.

@@ -6,12 +6,17 @@ import "./addresses.css";
 
 const endpoint="/network/addresses";
 
-export function StaticAddress({host,vlan,generation,name,prefix,canManage,t}:{
-  host:string;vlan:number;generation?:string;name:string;prefix:"guest"|"cloud";canManage:boolean;t:Translate;
+export type StaticSettings={address:string;gateway:string;dns:string;loading:boolean};
+export function StaticAddress({host,vlan,generation,name,prefix,canManage,t,onChange}:{
+  onChange:(value:StaticSettings|undefined)=>void;host:string;vlan:number;generation?:string;name:string;prefix:"guest"|"cloud";canManage:boolean;t:Translate;
 }){
   const [values,set]=useState({address:"",gateway:"",dns:""});
   const [busy,lock]=useState(false);
   const [notice,notify]=useState("");
+  useEffect(()=>{
+    onChange({...values,loading:busy});
+    return ()=>onChange(undefined);
+  },[values,busy,onChange]);
   async function lookup(){
     lock(true);notify("");
     try{
@@ -44,14 +49,17 @@ export function Addresses({hosts,csrf,t}:{hosts:Host[];csrf?:string;t:Translate}
   const [busy,lock]=useState(false);
   const [confirm,ask]=useState("");
   const [failure,fail]=useState("");
-  async function refresh(change?:object,signal?:AbortSignal){
+  type Change={action:"create";pool:Omit<import("./ipam").Pool,"id">}
+    | {action:"reserve";host:string;id:string;generation?:string;address:FormDataEntryValue|null;guest:FormDataEntryValue|null}
+    | {action:"release"|"remove";id:string};
+  async function refresh(change?:Change,signal?:AbortSignal){
     lock(true);fail("");ask("");
     try{
       if(change)await api(endpoint,"POST",change,csrf);
       const updated=await api<Plan>(endpoint,"GET",undefined,undefined,{signal});
       if(!signal?.aborted){
-        if(change && "action" in change && change.action==="create" && "pool" in change){
-          const added=updated.pools.find(p=>p.first===(change.pool as {first:string}).first && p.vlan===(change.pool as {vlan:number}).vlan);
+        if(change?.action==="create"){
+          const added=updated.pools.find(p=>p.first===change.pool.first && p.vlan===change.pool.vlan);
           if(added)select(added.id);
         }
         show(updated);create(false);
@@ -107,7 +115,7 @@ export function Addresses({hosts,csrf,t}:{hosts:Host[];csrf?:string;t:Translate}
         return <button type="button" key={item.id} aria-pressed={pool.id===item.id} disabled={busy}
           onClick={()=>{select(item.id);ask("");fail("");}}>
           <strong>VLAN {item.vlan} · {item.subnet}</strong><span>{item.first} – {item.last}</span>
-          <progress aria-label={t("Reserverede adresser","Reserved addresses")} max={occupancy.capacity} value={occupancy.used}/>
+          <progress aria-hidden="true" max={occupancy.capacity} value={occupancy.used}/>
           <span>{occupancy.used} {t("reserveret","reserved")} · {occupancy.free} {t("ledige","free")}</span>
         </button>;
       })}</div>

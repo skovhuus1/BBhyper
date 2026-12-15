@@ -97,6 +97,17 @@ func TestAddressPoolQueue(t *testing.T) {
 	if err := service.ChangeAddresses(ctx, foreign, reserve); !errors.Is(err, ErrIPConflict) {
 		t.Fatal("cross-organization write", err)
 	}
+	observed := insert(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm','fixture',
+ '{"networkVlan":202,"networkObservedIps":["192.0.2.19"],"additionalNetworkAdapters":[{"vlan":202,"observedIps":["192.0.2.20"]}]}',now()) RETURNING id::text`, newHost(org))
+	for _, ip := range []string{"192.0.2.19", "192.0.2.20"} {
+		duplicate := reserve
+		duplicate.Address = ip
+		if err := service.ChangeAddresses(ctx, actor, duplicate); !errors.Is(err, ErrIPObserved) {
+			t.Fatal("observed address", ip, err)
+		}
+	}
+	_, err = db.Exec(ctx, `UPDATE host_resources SET present=false WHERE id=$1`, observed)
+	must(err)
 	race := make(chan error, 2)
 	for range 2 {
 		go func() { race <- service.ChangeAddresses(ctx, actor, reserve) }()

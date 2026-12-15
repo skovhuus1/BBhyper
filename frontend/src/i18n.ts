@@ -249,6 +249,7 @@ function describeError(code: string, t: Translate, fallback?: string) {
       "The destination ISO cache cannot register the temporary copy.");
     case "iso_share_mismatch": return t("ISO’ens indhold er forskelligt på de to værter. Vælg et medie, der matcher på begge værter.",
       "The ISO content differs between the two hosts. Choose media that matches on both hosts.");
+    case "ipam_observed": return t("En VM har rapporteret adressen på dette VLAN. Vælg en anden adresse.","A VM reported this address on the same VLAN. Choose another address.");
     case "ipam_permission": return t("Kun netværksadministratorer kan tildele adresser i en administreret pulje.","Only network administrators can allocate addresses from a managed pool.");
     case "ipam_invalid": return t("Kontrollér undernet, adresseinterval, gateway og DNS. Gateway skal være uden for puljen.","Check subnet, range, gateway and DNS. The gateway must be outside the pool.");
     case "ipam_conflict": return t("Puljen overlapper, eller reservationen passer ikke. Kontrollér ledige adresser, VM-navn, vært og VLAN.","Overlapping pool or reservation mismatch. Check available addresses, VM name, host and VLAN.");

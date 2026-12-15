@@ -1,4 +1,4 @@
-import { StaticAddress } from "./addresses";
+import { StaticAddress, type StaticSettings } from "./addresses";
 import { GuestInternetChoice } from "./guest-internet-choice";
 import { PageSummary } from "./page-summary";
 import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
@@ -49,6 +49,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
   const [hostID, setHostID] = useState(exportSource?.hostID ?? restoredDisk?.hostID ?? hosts[0]?.id ?? "");
   const [vmName, setVMName] = useState("");
   const [step, setStep] = useState(0);
+  const [staticSettings,setStaticSettings]=useState<StaticSettings>();
   const wizardTitle = useRef<HTMLHeadingElement>(null);
   const guided = !exportSource && !restoredDisk;
   const steps = [t("Navn og vært", "Name and host"), t("Installationsmedie", "Installation media"),
@@ -288,7 +289,8 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
     if (invalid) showInvalidInput(invalid);
     else if (step === 3 && importing && !diskSource) {
       setError(new RequestError(409, "vm_import_changed"));
-    } else if (step===4 && dockerMode && !networkVlan) {
+    } else if (step===4 && staticSettings?.loading) return;
+    else if (step===4 && dockerMode && !networkVlan) {
       setError(new RequestError(400,"docker_setup"));
     } else if (step === 4 && staleImportNetwork) return;
     else showStep(step + 1);
@@ -305,7 +307,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
       showInvalidInput(invalid);
       return;
     }
-    if ((!host && !pending.current) || browse || upload || busy.current) return;
+    if ((!host && !pending.current) || browse || upload || busy.current || staticSettings?.loading) return;
     if (!pending.current && importing && (!diskImportAvailable || !diskSource || importAdaptersUnsupported)) {
       setError(new RequestError(409, diskImportAvailable && !importAdaptersUnsupported ? "vm_import_changed" : "vm_import_unavailable"));
       return;
@@ -828,12 +830,12 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
         </label>
           {automatic && !importing && host?.capabilities.ubuntuStaticNetwork && Boolean(networkVlan) && <>
             <p className="field-note full">{t("Lad felterne stå tomme for DHCP. Statisk IPv4 kræver et præfiks og 1–3 DNS-servere.", "Leave blank for DHCP. Static IPv4 requires a prefix and 1–3 DNS servers.")}</p>
-            <StaticAddress key={[host.id,networkVlan,networkGeneration,vmName].join("/")} host={host.id} vlan={networkVlan}
+            <StaticAddress onChange={setStaticSettings} key={[host.id,networkVlan,networkGeneration,vmName].join("/")} host={host.id} vlan={networkVlan}
               generation={networkGeneration} name={vmName} prefix="guest" canManage={canManageIP && !networkChoice?.internetSharing} t={t}/>
           </>}
               {configureCloud && importing && host?.capabilities.vmCloudInit && diskSource && !diskSource.recovery && !diskSource.export && /\.(qcow2|raw)$/i.test(diskSource.name) && Boolean(networkVlan) && <>
                 <p className="field-note full">{t("Udfyld IPv4 og DNS for statisk adresse, ellers bruges imagets standard.", "Set IPv4 and DNS for static addressing, or leave blank for image defaults.")}</p>
-                <StaticAddress key={[host.id,networkVlan,networkGeneration,vmName].join("/")} host={host.id} vlan={networkVlan}
+                <StaticAddress onChange={setStaticSettings} key={[host.id,networkVlan,networkGeneration,vmName].join("/")} host={host.id} vlan={networkVlan}
               generation={networkGeneration} name={vmName} prefix="cloud" canManage={canManageIP && !networkChoice?.internetSharing} t={t}/>
               </>}
         {host && <GuestInternetChoice host={host} vlan={networkVlan} generation={networkGeneration}
@@ -879,6 +881,11 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
           {!importing && (sataSupported || newDiskBus === "sata") &&
             <><dt>{t("Diskcontroller", "Disk controller")}</dt><dd>{newDiskBus === "sata" ? "SATA" : "VirtIO"}</dd></>}
           <dt>{t("Netværk", "Network")}</dt><dd>{networkChoice ? networkLabel(networkChoice) : t("Uden netværk", "No network")}</dd>
+          {staticSettings && <>
+            <dt>IPv4</dt><dd>{staticSettings.loading ? t("Henter…","Loading…") : staticSettings.address || (importing?t("Image-standard","Image default"):"DHCP")}</dd>
+            {staticSettings.gateway && <><dt>Gateway</dt><dd>{staticSettings.gateway}</dd></>}
+            {staticSettings.dns && <><dt>DNS</dt><dd>{staticSettings.dns}</dd></>}
+          </>}
         </dl>
       </aside>}
       </div>

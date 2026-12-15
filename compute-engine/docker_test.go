@@ -23,3 +23,31 @@ func TestDockerConstraints(t *testing.T) {
 		t.Fatal("malformed inventory presented as empty")
 	}
 }
+
+func TestDockerSettings(t *testing.T) {
+	r := DockerRequest{Action: "create", Image: "nginx:alpine", Name: "site", Port: 8000, Target: 80, ExtraPorts: "8443:443/tcp\n8000:53/udp", ExtraVolumes: "data:/data", Environment: "TZ=Europe/Copenhagen\nWELCOME=Hello world", Restart: "no"}
+	args := strings.Join(r.arguments(), "|")
+	for _, s := range []string{"--restart=no", "--publish|8000:53/udp", "--env|WELCOME=Hello world", "--mount|type=volume,source=data,target=/data"} {
+		if !strings.Contains(args, s) {
+			t.Fatal(args)
+		}
+	}
+	for _, bad := range []string{"8000:9999", "1:0", "80:8443/sctp", "65536:1", "-1:80"} {
+		r.ExtraPorts = bad
+		if r.Valid() {
+			t.Fatal(bad)
+		}
+	}
+	r.ExtraPorts = ""
+	for _, bad := range []string{"NO_VALUE", "A=1\nA=2", "--env=1", "B=a\x00b"} {
+		r.Environment = bad
+		if r.Valid() {
+			t.Fatal("invalid environment")
+		}
+	}
+	r.Environment = ""
+	r.ExtraVolumes = "test:/dir\nother:/dir"
+	if r.Valid() {
+		t.Fatal("duplicate mount")
+	}
+}

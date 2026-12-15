@@ -10,14 +10,18 @@ import (
 // Only fixed operations on a dedicated Docker VM are supported. Never forward
 // arbitrary Docker flags, host paths, shell commands or socket mounts.
 type DockerRequest struct {
-	Action string `json:"action"`
-	ID     string `json:"id,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Image  string `json:"image,omitempty"`
-	Port   uint16 `json:"port,omitempty"`
-	Target uint16 `json:"target,omitempty"`
-	Volume string `json:"volume,omitempty"`
-	Mount  string `json:"mount,omitempty"`
+	Action       string `json:"action"`
+	Restart      string `json:"restart,omitempty"`
+	ExtraPorts   string `json:"extraPorts,omitempty"`
+	ExtraVolumes string `json:"extraVolumes,omitempty"`
+	Environment  string `json:"environment,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Image        string `json:"image,omitempty"`
+	Port         uint16 `json:"port,omitempty"`
+	Target       uint16 `json:"target,omitempty"`
+	Volume       string `json:"volume,omitempty"`
+	Mount        string `json:"mount,omitempty"`
 }
 type DockerContainer struct {
 	ID     string
@@ -34,6 +38,7 @@ type DockerResult struct {
 	Truncated  bool              `json:"truncated,omitempty"`
 }
 
+var envKey = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
 var dockerID = regexp.MustCompile("^[0-9a-f]{64}$")
 var dockerName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,62}$")
 var dockerImage = regexp.MustCompile("^[a-z0-9][a-z0-9._/-]*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$")
@@ -47,15 +52,72 @@ func (r DockerRequest) arguments() []string {
 			(r.Port == 0) != (r.Target == 0) || (r.Volume == "") != (r.Mount == "") {
 			return nil
 		}
-		args := []string{"run", "--detach", "--restart=unless-stopped", "--name", r.Name}
-		if r.Port != 0 {
-			args = append(args, "--publish", strconv.Itoa(int(r.Port))+":"+strconv.Itoa(int(r.Target))+"/tcp")
+		restart := r.Restart
+		if restart == "" {
+			restart = "unless-stopped"
 		}
-		if r.Volume != "" {
-			if !dockerName.MatchString(r.Volume) || len(r.Mount) > 255 || !dockerMount.MatchString(r.Mount) {
+		switch restart {
+		case "always", "unless-stopped", "no", "on-failure":
+		default:
+			return nil
+		}
+		args := []string{"run", "--detach", "--restart=" + restart, "--name", r.Name}
+		// Reject partial pairs, repeated host ports and duplicate mount targets.
+		ports := map[string]bool{}
+		addPort := func(host, container uint16, protocol string) bool {
+			if host == 0 || container == 0 || (protocol != "tcp" && protocol != "udp") {
+				return false
+			}
+			key := strconv.Itoa(int(host)) + "/" + protocol
+			if ports[key] {
+				return false
+			}
+			ports[key] = true
+			args = append(args, "--publish", strconv.Itoa(int(host))+":"+strconv.Itoa(int(container))+"/"+protocol)
+			return true
+		}
+		if r.Port != 0 && !addPort(r.Port, r.Target, "tcp") {
+			return nil
+		}
+		for line := range strings.Lines(r.ExtraPorts) {
+			value, proto, ok := strings.Cut(strings.TrimSpace(line), "/")
+			if !ok {
+				proto = "tcp"
+			}
+			from, to, _ := strings.Cut(value, ":")
+			h, e1 := strconv.ParseUint(from, 10, 16)
+			c, e2 := strconv.ParseUint(to, 10, 16)
+			if e1 != nil || e2 != nil || len(ports) >= 16 || !addPort(uint16(h), uint16(c), proto) {
 				return nil
 			}
-			args = append(args, "--mount", "type=volume,source="+r.Volume+",target="+r.Mount)
+		}
+		mounts := map[string]bool{}
+		addVolume := func(name, path string) bool {
+			if !dockerName.MatchString(name) || len(path) > 255 || !dockerMount.MatchString(path) || mounts[path] {
+				return false
+			}
+			mounts[path] = true
+			args = append(args, "--mount", "type=volume,source="+name+",target="+path)
+			return true
+		}
+		if r.Volume != "" && !addVolume(r.Volume, r.Mount) {
+			return nil
+		}
+		for line := range strings.Lines(r.ExtraVolumes) {
+			name, path, _ := strings.Cut(strings.TrimSpace(line), ":")
+			if len(mounts) >= 16 || !addVolume(name, path) {
+				return nil
+			}
+		}
+		keys := map[string]bool{}
+		for line := range strings.Lines(r.Environment) {
+			pair := strings.TrimSuffix(line, "\n")
+			key, _, ok := strings.Cut(pair, "=")
+			if !ok || !envKey.MatchString(key) || strings.ContainsAny(pair, "\x00\r") || keys[key] || len(keys) >= 32 {
+				return nil
+			}
+			keys[key] = true
+			args = append(args, "--env", pair)
 		}
 		return append(args, r.Image)
 	case "list":

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Resource, type Host } from "./api";
+import { api, RequestError, type Resource, type Host } from "./api";
 import type { Translate } from "./i18n";
 import { PageSummary } from "./page-summary";
 
@@ -44,9 +44,17 @@ export function Docker({hosts,resources,t,csrf,setup,onSetup,onVMs}:Props) {
 
 function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(value:boolean)=>void}) {
   const [items,setItems] = useState<Item[]>();
+  const [search,filter] = useState("");
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState("");
   const [creating,create] = useState(false);
+  const [preset,pick] = useState("");
+  const templates=[
+    {image:"nginx:alpine",name:"web",port:8080,target:80,volume:"",mount:""},
+    {image:"redis:7-alpine",name:"redis",volume:"redis-data",mount:"/data"},
+    {image:"httpd:2.4-alpine",name:"apache",port:8081,target:80,volume:"",mount:""}
+  ];
+  const sample=templates.find(item=>item.image===preset);
   const [remove,confirm] = useState<Item>();
   const [logs,showLogs] = useState<{name:string;text:string}>();
   const path = "/hosts/"+encodeURIComponent(vm.hostId)+"/vms/"+encodeURIComponent(vm.externalId)+"/docker";
@@ -60,12 +68,16 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         else if(action==="logs") {
           showLogs({name,text:(result.output || t("Ingen loglinjer","No log entries"))+(result.truncated?" …":"")});
           return;
-        } else create(false);
+        } else {create(false);if(action==="create") filter("");}
       }
       const result = await request({action:"list"});
       if(result.failed) throw new Error();
       setItems(result.containers ?? []);
-    } catch {
+    } catch (error) {
+      if(error instanceof RequestError && error.code==="invalid_docker_request") {
+        setMessage(t("Kontrollér navn, image og indstillinger. Angiv porte og lager i par, og undgå dubletter.","Check the name, image and settings. Enter ports and storage in pairs and avoid duplicates."));
+        return;
+      }
       if(!signal?.aborted) {
         setItems(undefined);
         setMessage(t("Status er ukendt. Kontrollér Docker og QEMU-gæsteagenten i VM’en. Første opstart og download kan tage tid. Opdatér før du prøver igen.","Status unknown. Check Docker and the QEMU guest agent in the VM. First boot and downloads can take time. Refresh before retrying."));
@@ -77,6 +89,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
     const timer=setTimeout(()=>void run("list",{},"",controller.signal),0);
     return ()=>{clearTimeout(timer);controller.abort();lock(false);};
   },[path]);
+  const visible=items?.filter(item=>[item.Names,item.Image,item.Ports,item.Status].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const running=items?.filter(i=>i.State==="running").length;
   return <>
     {items && <PageSummary label="Docker" items={[
@@ -87,28 +100,64 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
     <section className="surface detail" aria-busy={busy}>
       <header className="section-heading"><h2>{vm.name}</h2><div className="vm-heading-actions">
         <button type="button" className="secondary" disabled={busy} onClick={()=>void run("list")}>{busy?t("Arbejder…","Working…"):t("Opdatér","Refresh")}</button>
-        <button type="button" disabled={busy||!items} aria-expanded={creating} onClick={()=>{create(!creating);confirm(undefined);showLogs(undefined);}}>{creating?t("Annullér","Cancel"):t("Tilføj container","Add container")}</button>
+        <button type="button" disabled={busy||!items} aria-expanded={creating} onClick={()=>{pick("");create(!creating);confirm(undefined);showLogs(undefined);}}>{creating?t("Annullér","Cancel"):t("Tilføj container","Add container")}</button>
       </div></header>
       {message && <p role="alert" className="error" style={{overflowWrap:"anywhere"}}>{message}</p>}
-      {creating && <form onSubmit={event=>{
+      {creating && <>
+      <label>{t("Start med en skabelon eller vælg selv image","Start with a template or enter an image")}
+        <select value={preset} disabled={busy} onChange={event=>{pick(event.target.value);setMessage("");}}>
+          <option value="">{t("Tom formular","Blank form")}</option>
+          {templates.map(item=><option key={item.image} value={item.image}>{item.image} · {item.port ? "TCP "+item.port : t("Intern","Internal")}</option>)}
+        </select>
+      </label>
+      <p className="field-note">{t("Skift af skabelon nulstiller felterne. Gennemgå porte og lager før start.","Changing template resets the fields. Review ports and storage before starting.")}</p>
+      <form key={preset} onSubmit={event=>{
         event.preventDefault();
         const data=new FormData(event.currentTarget);
-        void run("create",{name:data.get("name"),image:data.get("image"),port:Number(data.get("port")),target:Number(data.get("target")),volume:data.get("volume"),mount:data.get("mount")});
+        const field=(key:string)=>String(data.get(key)??"").trim();
+        if(Boolean(field("port"))!==Boolean(field("target")) || Boolean(field("volume"))!==Boolean(field("mount"))) {
+          setMessage(t("Udfyld begge portfelter og begge lagerfelter, eller lad hvert par stå tomt.","Complete each pair of port and storage fields or leave both blank."));
+          return;
+        }
+        void run("create",{name:field("name"),image:field("image"),port:Number(field("port")),target:Number(field("target")),
+          volume:field("volume"),mount:field("mount"),restart:field("restart"),environment:field("environment"),
+          extraPorts:field("extraPorts"),extraVolumes:field("extraVolumes")});
       }}><fieldset className="fields vm-fields" disabled={busy||!items}>
-        <label>{t("Navn","Name")}<input name="name" required minLength={2} maxLength={63} placeholder="web" /></label>
-        <label>Image<input name="image" required maxLength={255} placeholder="nginx:alpine" /></label>
-        <label>{t("Port på VM’en","VM port")}<input type="number" name="port" min="1" max="65535" placeholder="8080" /></label>
-        <label>{t("Port i containeren","Container port")}<input type="number" name="target" min="1" max="65535" placeholder="80" /></label>
+        <label>{t("Navn","Name")}<input name="name" defaultValue={sample?.name} required minLength={2} maxLength={63} placeholder="web" /></label>
+        <label>Image<input name="image" defaultValue={sample?.image} required maxLength={255} placeholder="nginx:alpine" /></label>
+        <label>{t("Port på VM’en","VM port")}<input type="number" name="port" defaultValue={sample?.port} min="1" max="65535" placeholder="8080" /></label>
+        <label>{t("Port i containeren","Container port")}<input type="number" name="target" defaultValue={sample?.target} min="1" max="65535" placeholder="80" /></label>
         <p className="field-note full">{t("Udfyld begge porte for at offentliggøre TCP på alle VM’ens netkort. Lad begge stå tomme for intern brug.","Fill in both ports to publish TCP on all VM interfaces. Leave both empty for internal use.")}</p>
-        <label>{t("Navngivet volumen","Named volume")}<input name="volume" placeholder="webdata" maxLength={63}/></label>
-        <label>{t("Mappe i containeren","Container path")}<input name="mount" placeholder="/usr/share/nginx/html" maxLength={255}/></label>
-        <p className="field-note full">{t("Angiv begge lagerfelter eller ingen. Docker genbruger en volumen med samme navn. Containeren genstarter automatisk, medmindre du stopper den.","Use both storage fields or neither. Docker reuses a volume of the same name. The container restarts automatically unless stopped.")}</p>
+        <label>{t("Navngivet volumen","Named volume")}<input name="volume" defaultValue={sample?.volume} placeholder="webdata" maxLength={63}/></label>
+        <label>{t("Mappe i containeren","Container path")}<input name="mount" defaultValue={sample?.mount} placeholder="/usr/share/nginx/html" maxLength={255}/></label>
+        <p className="field-note full">{t("Angiv begge lagerfelter eller ingen. Docker genbruger en volumen med samme navn. Som standard genstarter containeren, medmindre du stopper den.","Use both storage fields or neither. Docker reuses a volume of the same name. By default the container restarts unless stopped.")}</p>
+        <details className="full">
+          <summary>{t("Flere porte, lager, miljøvariabler og genstart","More ports, storage, environment and restart")}</summary>
+          <div className="fields vm-fields">
+            <label>{t("Ekstra porte · én pr. linje","Extra ports · one per line")}
+              <textarea name="extraPorts" rows={3} maxLength={400} placeholder={"8443:443/tcp\n5353:53/udp"}/></label>
+            <label>{t("Ekstra volumener · én pr. linje","Extra volumes · one per line")}
+              <textarea name="extraVolumes" rows={3} maxLength={600} placeholder={"data:/data\nconfig:/config"}/></label>
+            <label>{t("Miljøvariabler uden hemmeligheder","Non-secret environment variables")}
+              <textarea name="environment" rows={3} maxLength={900} placeholder="TZ=Europe/Copenhagen"/></label>
+            <label>{t("Genstartspolitik","Restart policy")}<select name="restart">
+              <option value="unless-stopped">{t("Medmindre stoppet manuelt","Unless stopped manually")}</option>
+              <option value="always">{t("Altid","Always")}</option>
+              <option value="on-failure">{t("Ved fejl","On failure")}</option>
+              <option value="no">{t("Aldrig","Never")}</option>
+            </select></label>
+          </div>
+        </details>
         <button type="submit">{t("Hent og start","Pull and start")}</button>
-      </fieldset></form>}
+      </fieldset></form></>}
       {items?.length===0 && <p className="empty">{t("Ingen containere endnu. Vælg Tilføj container for at starte din første app.","No containers yet. Choose Add container to start your first app.")}</p>}
-      {items && items.length>0 && <div className="table-wrap"><table><thead><tr>
+      {items && items.length>0 && <label>{t("Find container","Find container")}
+        <input type="search" value={search} onChange={event=>{filter(event.target.value);confirm(undefined);}} placeholder={t("Navn, image, port eller status","Name, image, port or status")}/>
+      </label>}
+      {items && items.length>0 && !visible?.length && <p className="empty">{t("Ingen match","No matches")}</p>}
+      {visible && visible.length>0 && <div className="table-wrap"><table><thead><tr>
         <th>{t("Navn","Name")}</th><th>Status</th><th>{t("Porte","Ports")}</th><th>{t("Handlinger","Actions")}</th>
-      </tr></thead><tbody>{items.map(i=>{
+      </tr></thead><tbody>{visible.map(i=>{
         const active=i.State==="running"||i.State==="restarting";
         const stopped=["exited","created","dead"].includes(i.State);
         const button=(action:string,label:string)=><button type="button" className="secondary" disabled={busy} onClick={()=>void run(action,{id:i.ID},i.Names)}>{label}</button>;

@@ -108,7 +108,8 @@ export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, re
   const localMedia = Array.from(new Set([...(host?.capabilities.isoMedia ?? []), ...uploaded]));
   const portGroups = host?.capabilities.portGroups ?? [];
   const defaultLAN = portGroups.find(group => group.vlan === host?.capabilities.defaultLANVlan && !group.internetSharing);
-  const selectedNetwork = networkSelection ?? (!importing && host?.status === "reachable" ? defaultLAN : undefined);
+  const selectedNetwork = networkSelection ?? (host?.status === "reachable" ?
+    dockerMode ? portGroups.find(group=>group.internetSharing) ?? defaultLAN : !importing ? defaultLAN : undefined : undefined);
   const networkVlan = selectedNetwork?.vlan ?? 0;
   const networkGeneration = selectedNetwork?.generation;
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
@@ -285,6 +286,8 @@ export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, re
     if (invalid) showInvalidInput(invalid);
     else if (step === 3 && importing && !diskSource) {
       setError(new RequestError(409, "vm_import_changed"));
+    } else if (step===4 && dockerMode && !networkVlan) {
+      setError(new RequestError(400,"docker_setup"));
     } else if (step === 4 && staleImportNetwork) return;
     else showStep(step + 1);
   }
@@ -370,6 +373,7 @@ export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, re
     }
     const form = new FormData(event.currentTarget);
     if (dockerMode && !pending.current && (!importing || !form.has("cloud-init") || !networkVlan)) {
+      showStep(!networkVlan ? 4 : 3);
       setError(new RequestError(400,"docker_setup"));
       return;
     }
@@ -470,7 +474,7 @@ export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, re
   }
 
   return <section className="surface create-vm-view" aria-labelledby="create-vm-heading">
-    <header className="section-heading"><h2 id="create-vm-heading">{exportSource ?
+    <header className="section-heading"><h2 id="create-vm-heading">{dockerMode ? t("Opret Docker-vært","Create Docker host") : exportSource ?
       t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2>
       {guided && <span className="wizard-count">{t("Trin", "Step")} {step + 1} / {steps.length}</span>}</header>
     {!destinations.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
@@ -527,7 +531,8 @@ export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, re
         }} /></label>
         </div>
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 1} data-wizard-step={1}>
-        {importing && <p className="field-note full">{t("VM’en starter fra den importerede disk. Vælg disken under Lager.", "The VM boots from the imported disk. Select it under Storage.")}</p>}
+        {dockerMode && <p className="field-note full">{t("Vælg en frisk Debian- eller Ubuntu-cloud-disk under Lager. Ved første opstart installeres Docker Engine og QEMU-gæsteagenten.","Select a fresh Debian or Ubuntu cloud disk under Storage. Docker Engine and QEMU guest agent install on first boot.")}</p>}
+        {importing && !dockerMode && <p className="field-note full">{t("VM’en starter fra den importerede disk. Vælg disken under Lager.", "The VM boots from the imported disk. Select it under Storage.")}</p>}
         {!importing && <>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : uploadedStorageId ? "uploaded:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>

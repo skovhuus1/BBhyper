@@ -51,3 +51,37 @@ func TestVMGuestAgentRequiresHostAndVMIdentity(t *testing.T) {
 		t.Fatal("a token alone granted access to guest-agent addresses")
 	}
 }
+
+func TestDockerAgentIdentity(t *testing.T) {
+	host, vm := compute.NewID(), compute.NewID()
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{25}, 32))
+	handler, err := Handler(token, host, nil, nil, nil, nil, nil, nil, nil, nil, NativeOperations{Docker: func(_ context.Context, id string, r compute.DockerRequest) (compute.DockerResult, error) {
+		if id != vm || r.Action != "list" {
+			return compute.DockerResult{}, VMError{"vm_not_found"}
+		}
+		return compute.DockerResult{Containers: []compute.DockerContainer{{Names: "web"}}}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, trust, identity := startTestAgent(t, handler)
+	client, err := NewClient(server.URL, token, trust, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	r := compute.DockerRequest{Action: "list"}
+	result, err := client.Docker(t.Context(), host, vm, r)
+	if err != nil || len(result.Containers) != 1 || result.Containers[0].Names != "web" {
+		t.Fatal(result, err)
+	}
+	if _, err := client.Docker(t.Context(), compute.NewID(), vm, r); err == nil {
+		t.Fatal("wrong host")
+	}
+	if _, err := client.Docker(t.Context(), host, compute.NewID(), r); err == nil {
+		t.Fatal("wrong VM")
+	}
+	if _, err := client.Docker(t.Context(), host, vm, compute.DockerRequest{Action: "exec"}); err == nil {
+		t.Fatal("arbitrary command")
+	}
+}

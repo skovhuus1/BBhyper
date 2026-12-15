@@ -2232,3 +2232,5 @@ Installationen bruger gæstens nye VirtIO-disk og et privat NoCloud-medie. Denne
 5. Angiv eventuelt en navngivet volumen og en absolut mappe i containeren. **Fjern** kræver en stoppet container og en bekræftelse. Volumener bevares, mens containerens eget skrivbare lag slettes.
 
 Et stort image kan tage længere end panelets svartid. Opdatér status før du gentager en handling. Vælg betroede images. Alle administratorer med adgang til Docker-værten kan se dens containere og de seneste 100 loglinjer. Undgå hemmeligheder i loggen.
+
+Åbn **Flere porte, lager, miljøvariabler og genstart** for flere bindinger. Skriv én pr. linje, eksempelvis `8443:443/tcp`, `5353:53/udp`, `config:/config` eller `TZ=Europe/Copenhagen` i de respektive felter. Grænsen er 16 porte, 16 volumener og 32 variabler. Miljøvariabler kan læses i VM’en og er uegnede til adgangskoder.

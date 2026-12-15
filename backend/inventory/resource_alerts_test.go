@@ -174,6 +174,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 			Capabilities: agent.Capabilities{
 				HostHardware: &agent.HostHardware{
 					CPUTemperature: new(91.0), Fans: []agent.FanReading{{Name: "fan1", Alarm: true}},
+					Power:        []agent.PowerSensor{{Name: "psu1/power1", Alarm: new(true)}},
 					Mains:        []agent.MainsReading{{Name: "AC0", Online: false}},
 					MemoryErrors: []agent.MemoryErrors{{Name: "mc0", Corrected: new(int64(3)), Uncorrected: new(int64(1))}},
 					RAID:         []agent.RAIDReading{{Name: "md0", Level: "raid1", Degraded: 1, Members: map[string]bool{"sda1": true}}},
@@ -184,12 +185,13 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		observe := func(snapshot agent.Snapshot) {
 			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, snapshot) }))
 		}
-		kinds := []string{"disk.smart", "disk.failed", "raid.degraded", "host.temperature", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.fan", "storage.pool-fault"}
+		kinds := []string{"disk.smart", "disk.failed", "raid.degraded", "host.temperature", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.power-sensor", "host.fan", "storage.pool-fault"}
 		observe(snap)
 		open := active(kinds...)
 		observe(snap)
 		observe(agent.Snapshot{})
 		h := snap.Capabilities.HostHardware
+		h.Power[0].Alarm = nil
 		h.CPUTemperature = new(87.0)
 		snap.Disks.Devices[0].SMART = nil
 		observe(snap)
@@ -199,13 +201,14 @@ func TestInventoryResourceAlerts(t *testing.T) {
 				t.Fatalf("duplicate or lost %s", kind)
 			}
 		}
-		if again["host.temperature"].Observations != 2 || again["disk.smart"].Observations != 2 {
+		if again["host.temperature"].Observations != 2 || again["disk.smart"].Observations != 2 || again["host.power-sensor"].Observations != 2 {
 			t.Fatal("uncertain observation changed alarm")
 		}
 		h.CPUTemperature = new(85.0)
 		h.Fans[0].Alarm = false
 		h.Fans[0].RPM = new(int64(900))
 		h.Mains[0].Online = true
+		h.Power[0].Alarm = new(false)
 		h.MemoryErrors[0].Corrected = new(int64(0))
 		h.MemoryErrors[0].Uncorrected = new(int64(0))
 		h.RAID[0].Degraded = 0

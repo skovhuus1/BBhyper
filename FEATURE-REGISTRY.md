@@ -187,7 +187,7 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Snapshotkæder og direkte kilde-API’er afventer.
+- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Kørsel 49652272879 genimporterede to datadiske, bevarede slots og identiteter ved gentagelse og afviste en beskadiget sidste disk uden delvis publicering. Snapshotkæder og direkte kilde-API’er afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
@@ -662,7 +662,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 VLAN, VXLAN og EVPN.
 
 - Implementering — In development
-- Test — Lokal VLAN-isolation og punkt-til-punkt VXLAN med IPv4- og IPv6-transport verificeret. EVPN afventer.
+- Test — Lokal VLAN-isolation og punkt-til-punkt VXLAN med IPv4- og IPv6-transport verificeret. En separat gatewayfunktion genererer iBGP-konfiguration og administrerer en Linux-bro pr. VNI. Ruter og isolation bestod i den første virtuelle prøve. Kontrol af nedtagning efter netlink-ændringen afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator
@@ -1704,7 +1704,7 @@ OpenID Connect, TOTP og WebAuthn.
 Granulære adgangsrettigheder.
 
 - Implementering — In development
-- Test — Adgangstest for organisationsroller og tilbagekaldelse i aktive sessioner bestået.
+- Test — Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. Arv på lavere niveauer og samlet CLI-prøve afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Organisationer, ressourcetræ og versioneret rettighedsmodel
 - Rolle — Super Administrator
@@ -2006,7 +2006,7 @@ Diagnostikpakker med fjernelse af følsomme oplysninger.
 RAID, diske, temperatur, strømforsyninger og sensorer.
 
 - Implementering — In development
-- Test — Linux-telemetri omfatter CPU, blæsere, netstrøm, EDAC-hukommelsesfejl og Linux MD-medlemmer. Fysiske tests og ekstern RAID-controller afventer.
+- Test — Linux-telemetri omfatter CPU, blæsere, netstrøm, effektmålinger, individuelle sensoralarmer, EDAC-hukommelsesfejl og Linux MD-medlemmer. Fysiske tests og ekstern RAID-controller afventer.
 - Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
 - Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
 - Rolle — Infrastructure Operator

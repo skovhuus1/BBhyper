@@ -31,7 +31,16 @@ type FanReading struct {
 	Alarm bool   `json:"alarm,omitempty"`
 }
 
+type PowerSensor struct {
+	Name       string `json:"name"`
+	Label      string `json:"label,omitempty"`
+	Microwatts *int64 `json:"microwatts,omitempty"`
+	Alarm      *bool  `json:"alarm,omitempty"`
+}
+
 type MainsReading struct {
+	Model  string `json:"model,omitempty"`
+	Serial string `json:"serial,omitempty"`
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
 }
@@ -52,6 +61,7 @@ type RAIDReading struct {
 }
 
 type HostHardware struct {
+	Power          []PowerSensor  `json:"power,omitempty"`
 	MemoryErrors   []MemoryErrors `json:"memoryErrors,omitempty"`
 	RAID           []RAIDReading  `json:"raid,omitempty"`
 	Fans           []FanReading   `json:"fans,omitempty"`
@@ -84,7 +94,7 @@ func (h HostHardware) valid() bool {
 			}
 		}
 	}
-	if len(h.Fans) > maxHardwareReadings || len(h.Mains) > maxHardwareReadings {
+	if len(h.Power) > maxHardwareReadings || len(h.Fans) > maxHardwareReadings || len(h.Mains) > maxHardwareReadings {
 		return false
 	}
 	for _, fan := range h.Fans {
@@ -93,8 +103,15 @@ func (h HostHardware) valid() bool {
 			return false
 		}
 	}
+	seen := map[string]bool{}
+	for _, sensor := range h.Power {
+		if !validLabel(sensor.Name, 128) || seen[sensor.Name] || sensor.Label != "" && !validLabel(sensor.Label, 128) || sensor.Microwatts == nil && sensor.Alarm == nil || sensor.Microwatts != nil && (*sensor.Microwatts < 0 || *sensor.Microwatts > 1<<53-1) {
+			return false
+		}
+		seen[sensor.Name] = true
+	}
 	for _, supply := range h.Mains {
-		if !validLabel(supply.Name, 128) {
+		if !validLabel(supply.Name, 128) || supply.Model != "" && !validLabel(supply.Model, 128) || supply.Serial != "" && !validLabel(supply.Serial, 128) {
 			return false
 		}
 	}

@@ -52,6 +52,11 @@ func hostSignals(host string, snapshot agent.Snapshot, observed time.Time) []har
 		for _, fan := range h.Fans {
 			add("host.fan", fan.Name, fan.Name, "warning", fan.Fault || fan.Alarm)
 		}
+		for _, sensor := range h.Power {
+			if sensor.Alarm != nil {
+				add("host.power-sensor", sensor.Name, sensor.Name, "critical", *sensor.Alarm)
+			}
+		}
 		for _, power := range h.Mains {
 			add("host.mains", power.Name, power.Name, "critical", !power.Online)
 		}

@@ -2254,3 +2254,20 @@ Vælg Docker, og opret en dedikeret Linux-VM med cloud-init, netværk og SSH-nø
 Brug **Tilføj container** til et nyt image, eller vælg **Lokale images** og **Brug image** for at genbruge det præcise SHA-256-ID uden download. CPU angives i procent af én virtuel kerne. 150 svarer til halvanden kerne. RAM angives i MiB. Tomme felter lader VM’ens egne grænser gælde. Brug navngivne volumener til vedvarende data, og undlad hemmeligheder i miljøfelterne.
 
 Stop en container før fjernelse. Lokale ændringer i containerens skrivbare lag går tabt. Navngivne volumener og images bevares. Fjern et ubrugt image separat fra **Lokale images**. Docker kan afvise fjernelsen, hvis flere tags eller en stoppet container stadig refererer til samme ID. BBHyper bruger ikke tvungen sletning.
+
+## EVPN på et dedikeret gatewaypar
+
+Brug én isoleret Linux-gateway pr. side med FRRouting, zebra, bgpd, iproute2 og BBHypers compute-værktøj. Brug kun et administreret, betroet transportnet. Begge endepunkter skal have direkte IPv4-forbindelse og mindst 1550 byte MTU. Hold managementforbindelsen separat. Denne konfiguration bruger samme private AS på begge sider og en separat Linux-bro pr. VNI.
+
+På den første gateway kan du danne konfigurationen og oprette broen sådan. Byt om på adresserne på den anden gateway.
+
+```bash
+gateway=(/usr/lib/bbhyper/bbhyper-compute network evpn)
+params=(--local 192.0.2.1 --peer 192.0.2.2 --asn 65020 --vni 7020)
+"${gateway[@]}" config "${params[@]}"
+"${gateway[@]}" up "${params[@]}"
+```
+
+Indlæs den viste BGP-konfiguration i den dedikerede FRRouting-instans efter gennemgang. Den annoncerer alle lokale VNI’er i denne instans. Brug kun én konfiguration pr. gatewaypar. Gentag up for yderligere VNI’er. Forbind kun det tilhørende gæstenets separate adgangsport til bbebr7020. Kommandoen overtager ingen eksisterende kort og ændrer ikke FRR-filer. Broerne er midlertidige og skal genskabes ved opstart. Kør ikke en eksisterende punkt-til-punkt-tunnel og EVPN på samme segment.
+
+Kontrollér ruter med `vtysh -c 'show bgp l2vpn evpn'` og adresser med `bridge fdb show dev bbevx7020`. Ved nedtagning skal du først frakoble adgangsporten, køre `"${gateway[@]}" down "${params[@]}"` og fjerne BGP-konfigurationen, når sidste VNI er væk. Se [FRRouting om EVPN](https://docs.frrouting.org/en/latest/evpn.html).

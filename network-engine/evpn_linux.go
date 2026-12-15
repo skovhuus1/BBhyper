@@ -1,11 +1,14 @@
 package network
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"strconv"
+	"syscall"
 
 	"time"
 )
@@ -90,48 +93,29 @@ func (g EVPNGateway) Stop(ctx context.Context) error {
 		return err
 	}
 	br, vx := g.Bridge(), g.tunnel()
-	// Use netlink via ip instead of sysfs, which can reflect another netns.
-	out, err := run(ctx, "/usr/sbin/ip", "-j", "-d", "link", "show")
+	// iproute2 detail output is not valid JSON on all supported kernels.
+	links, err := evpnLinks()
 	if err != nil {
 		return err
 	}
-	var links []struct {
-		Name   string `json:"ifname"`
-		Alias  string `json:"ifalias"`
-		Master string `json:"master"`
-		Info   struct {
-			Kind string `json:"info_kind"`
-		} `json:"linkinfo"`
+	var tunnel bool
+	owner, found := links[br]
+	if !found || owner.alias != g.owner() || owner.kind != "bridge" || owner.master != 0 {
+		return errors.New("EVPN bridge ownership mismatch")
 	}
-	if err = json.Unmarshal([]byte(out), &links); err != nil {
-		return err
-	}
-	var bridge, tunnel bool
-	for _, link := range links {
-		if link.Master == br && link.Name != vx {
+
+	for name, link := range links {
+		if link.master == owner.index && name != vx {
 			return errors.New("detach access ports from the EVPN bridge first")
 		}
-		if link.Name != br && link.Name != vx {
-			continue
-		}
-		if link.Alias != g.owner() {
-			return errors.New("EVPN link ownership mismatch")
-		}
-		if link.Name == br {
-			if link.Info.Kind != "bridge" || link.Master != "" {
-				return errors.New("unexpected bridge configuration")
-			}
-			bridge = true
-		} else {
-			if link.Info.Kind != "vxlan" || link.Master != br {
-				return errors.New("unexpected tunnel configuration")
+		if name == vx {
+			if link.alias != g.owner() || link.kind != "vxlan" || link.master != owner.index {
+				return errors.New("EVPN tunnel ownership mismatch")
 			}
 			tunnel = true
 		}
 	}
-	if !bridge {
-		return errors.New("managed EVPN bridge not found")
-	}
+
 	if tunnel {
 		if _, err := run(ctx, "/usr/sbin/ip", "link", "del", vx); err != nil {
 			return err
@@ -139,4 +123,68 @@ func (g EVPNGateway) Stop(ctx context.Context) error {
 	}
 	_, err = run(ctx, "/usr/sbin/ip", "link", "del", br)
 	return err
+}
+
+type evpnLink struct {
+	index, master uint32
+	alias, kind   string
+}
+
+func evpnLinks() (map[string]evpnLink, error) {
+	data, err := syscall.NetlinkRIB(unix.RTM_GETLINK, unix.AF_UNSPEC)
+	if err != nil {
+		return nil, err
+	}
+	messages, err := syscall.ParseNetlinkMessage(data)
+	if err != nil {
+		return nil, err
+	}
+	links := map[string]evpnLink{}
+	for _, msg := range messages {
+		if msg.Header.Flags&unix.NLM_F_DUMP_INTR != 0 {
+			return nil, errors.New("interrupted EVPN link dump")
+		}
+		if msg.Header.Type != unix.RTM_NEWLINK {
+			continue
+		}
+		if len(msg.Data) < unix.SizeofIfInfomsg {
+			return nil, errors.New("short link record")
+		}
+		link := evpnLink{index: binary.NativeEndian.Uint32(msg.Data[4:8])}
+		attrs, err := syscall.ParseNetlinkRouteAttr(&msg)
+		if err != nil {
+			return nil, err
+		}
+		name := ""
+		for _, attr := range attrs {
+			switch attr.Attr.Type & 0x3fff {
+			case unix.IFLA_IFNAME:
+				name = string(bytes.TrimRight(attr.Value, "\x00"))
+			case unix.IFLA_IFALIAS:
+				link.alias = string(bytes.TrimRight(attr.Value, "\x00"))
+			case unix.IFLA_MASTER:
+				if len(attr.Value) != 4 {
+					return nil, errors.New("invalid master index")
+				}
+				link.master = binary.NativeEndian.Uint32(attr.Value)
+			case unix.IFLA_LINKINFO:
+				for nested := attr.Value; len(nested) >= 4; {
+					size := int(binary.NativeEndian.Uint16(nested))
+					aligned := (size + 3) &^ 3
+					if size < 4 || aligned > len(nested) {
+						return nil, errors.New("invalid link attributes")
+					}
+					if binary.NativeEndian.Uint16(nested[2:4])&0x3fff == unix.IFLA_INFO_KIND {
+						link.kind = string(bytes.TrimRight(nested[4:size], "\x00"))
+					}
+					nested = nested[aligned:]
+				}
+			}
+		}
+		if name == "" || link.index == 0 {
+			return nil, errors.New("missing link identity")
+		}
+		links[name] = link
+	}
+	return links, nil
 }

@@ -53,6 +53,10 @@ func TestLinuxHardwareSensors(t *testing.T) {
 		"hwmon/hwmon0/fan3_input": "2000", "hwmon/hwmon0/fan3_fault": "1",
 		"hwmon/hwmon0/fan4_input": "bad", "hwmon/hwmon0/fan5_input": "-1",
 		"hwmon/hwmon0/fan6_input": "300", "hwmon/hwmon0/fan6_enable": "0",
+		"hwmon/hwmon0/power1_input": "125000000", "hwmon/hwmon0/power1_label": "PSU A", "hwmon/hwmon0/power1_alarm": "1",
+		"hwmon/hwmon1/power1_average": "0", "hwmon/hwmon1/power1_alarm": "unknown",
+		"hwmon/hwmon1/power1_crit_alarm": "0", "hwmon/hwmon1/power2_input": "-1",
+		"power_supply/AC0/model_name": "PS-750", "power_supply/AC0/serial_number": "s1",
 		"power_supply/AC0/type": "Mains", "power_supply/AC0/online": "0",
 		"power_supply/AC1/type": "Mains", "power_supply/AC1/online": "1",
 		"power_supply/AC2/type": "Mains", "power_supply/AC2/online": "unknown",
@@ -74,6 +78,13 @@ func TestLinuxHardwareSensors(t *testing.T) {
 	var got HostHardware
 	if err := json.Unmarshal(data, &got); err != nil || !got.valid() || len(got.Fans) != 3 || len(got.Mains) != 2 {
 		t.Fatalf("invalid sensor inventory: %s (%v)", data, err)
+	}
+	if len(got.Power) != 3 || got.Mains[0].Model != "PS-750" || got.Mains[0].Serial != "s1" {
+		t.Fatal(got)
+	}
+	first, second, crit := got.Power[0], got.Power[1], got.Power[2]
+	if first.Label != "PSU A" || first.Microwatts == nil || *first.Microwatts != 125000000 || first.Alarm == nil || !*first.Alarm || second.Microwatts == nil || *second.Microwatts != 0 || second.Alarm != nil || crit.Alarm == nil || *crit.Alarm || first.Name == second.Name {
+		t.Fatal(got.Power)
 	}
 	a, b, c := got.Fans[0], got.Fans[1], got.Fans[2]
 	if a.Name != "hwmon0/fan1 · Chassis" || a.RPM == nil || *a.RPM != 0 || a.Alarm ||

@@ -10,6 +10,7 @@ const alertKinds: Record<string, [string, string]> = {
   "replication.peer-delayed": ["Replikering mellem værter er forsinket", "Peer replication delayed"],
   "host.temperature": ["Høj CPU-temperatur", "High CPU temperature"],
   "host.fan": ["Blæseralarm", "Fan alarm"],
+  "host.power-sensor": ["Alarm fra strømsensor", "Power sensor alarm"],
   "host.mains": ["Netstrøm afbrudt", "Mains power lost"],
   "host.ecc-corrected": ["Rettede ECC-fejl registreret", "Corrected ECC errors recorded"],
   "host.ecc-uncorrected": ["Urettede ECC-fejl registreret", "Uncorrected ECC errors recorded"],

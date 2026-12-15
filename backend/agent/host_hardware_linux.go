@@ -22,7 +22,7 @@ func readHostHardware(clock metricClock) *HostHardware {
 	hardware.readSensors("/sys/class")
 	hardware.readReliability("/sys")
 	if hardware.Model == "" && hardware.Serial == "" && hardware.UptimeSeconds == 0 &&
-		hardware.CPUTemperature == nil && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 &&
+		hardware.CPUTemperature == nil && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 && len(hardware.Power) == 0 &&
 		len(hardware.RAID) == 0 && len(hardware.MemoryErrors) == 0 {
 		return nil
 	}
@@ -109,6 +109,7 @@ func (h *HostHardware) readSensors(root string) {
 			h.Fans = append(h.Fans, fan)
 		}
 	}
+	h.readPowerSensors(root)
 	// Mains reports input availability. Batteries and USB devices have other semantics.
 	supplies, _ := filepath.Glob(filepath.Join(root, "power_supply", "*"))
 	for _, dir := range supplies {
@@ -120,7 +121,7 @@ func (h *HostHardware) readSensors(root string) {
 			continue
 		}
 		if state := metricFile(filepath.Join(dir, "online")); state == "0" || state == "1" {
-			h.Mains = append(h.Mains, MainsReading{Name: name, Online: state == "1"})
+			h.Mains = append(h.Mains, MainsReading{Name: name, Online: state == "1", Model: sensorLabel(filepath.Join(dir, "model_name")), Serial: sensorLabel(filepath.Join(dir, "serial_number"))})
 		}
 	}
 }
@@ -159,4 +160,60 @@ func readCPUTemperature() *float64 {
 		}
 	}
 	return highest
+}
+
+func sensorLabel(path string) string {
+	text := metricFile(path)
+	if validLabel(text, 128) {
+		return text
+	}
+	return ""
+}
+
+func (h *HostHardware) readPowerSensors(root string) {
+	// Keep independent alarm channels distinct. An unavailable channel is not
+	// a clear signal, and zero output alone never implies a failed supply.
+	paths, _ := filepath.Glob(filepath.Join(root, "hwmon", "hwmon*", "power[0-9]*_*"))
+	seen := map[string]bool{}
+	for _, path := range paths {
+		if len(h.Power) >= maxHardwareReadings {
+			return
+		}
+		dir := filepath.Dir(path)
+		channel, attr, _ := strings.Cut(filepath.Base(path), "_")
+		if _, err := strconv.ParseUint(strings.TrimPrefix(channel, "power"), 10, 16); err != nil {
+			continue
+		}
+		device := filepath.Base(dir)
+		if target, err := filepath.EvalSymlinks(filepath.Join(dir, "device")); err == nil {
+			device = filepath.Base(target) + "-" + sensorLabel(filepath.Join(dir, "name"))
+		}
+		base := filepath.Join(dir, channel)
+		reading := PowerSensor{Name: device + "/" + channel, Label: sensorLabel(base + "_label")}
+		switch attr {
+		case "input", "average", "alarm":
+			reading.Microwatts = metricNumber(metricFile(base + "_input"))
+			if reading.Microwatts == nil {
+				reading.Microwatts = metricNumber(metricFile(base + "_average"))
+			}
+			if reading.Microwatts != nil && *reading.Microwatts > 1<<53-1 {
+				reading.Microwatts = nil
+			}
+		case "crit_alarm", "max_alarm", "cap_alarm":
+			reading.Name += "/" + strings.TrimSuffix(attr, "_alarm")
+			base += "_" + strings.TrimSuffix(attr, "_alarm")
+		default:
+			continue
+		}
+		if seen[reading.Name] || !validLabel(reading.Name, 128) {
+			continue
+		}
+		if state := metricFile(base + "_alarm"); state == "0" || state == "1" {
+			reading.Alarm = new(state == "1")
+		}
+		if reading.Microwatts != nil || reading.Alarm != nil {
+			h.Power = append(h.Power, reading)
+			seen[reading.Name] = true
+		}
+	}
 }

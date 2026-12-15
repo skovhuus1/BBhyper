@@ -307,7 +307,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Snapshotkæder og direkte kilde-API’er afventer.",
+      "testStatus": "VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Kørsel 49652272879 genimporterede to datadiske, bevarede slots og identiteter ved gentagelse og afviste en beskadiget sidste disk uden delvis publicering. Snapshotkæder og direkte kilde-API’er afventer.",
       "validationEvidence": [
         "Værtskonsollen konverterede RAW, QCOW2, VHD, VHDX, VMDK monolithicSparse og VMDK streamOptimized til QCOW2 på Debian 13. QEMU sammenlignede diskindholdet, og kildefilernes SHA-256 var uændret. Disk med backing-fil, snapshot eller forkert format samt et eksisterende destinationsnavn blev afvist.",
         "QEMU med TCG startede en VMDK-import via SATA og modtog bootmarkøren. Gæsten kørte videre mens systemdisken blev udvidet fra 12 MiB til 1 GiB. Efter en simuleret afbrydelse blev den samme disk registreret uden adgang til kilden. En separat prøve med systemd DynamicUser læste det importerede image fra VM’ens private StateDirectory.",
@@ -1104,7 +1104,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Lokal VLAN-isolation og punkt-til-punkt VXLAN med IPv4- og IPv6-transport verificeret. EVPN afventer.",
+      "testStatus": "Lokal VLAN-isolation og punkt-til-punkt VXLAN med IPv4- og IPv6-transport verificeret. En separat gatewayfunktion genererer iBGP-konfiguration og administrerer en Linux-bro pr. VNI. Ruter og isolation bestod i den første virtuelle prøve. Kontrol af nedtagning efter netlink-ændringen afventer.",
       "validationEvidence": [
         "CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart.",
         "CI 46558039442 viste gæstetrafik over VXLAN mellem to Linux-netværksmiljøer med dedikerede OVS-dæmoner, VNI-isolation, persistering og rollback.",
@@ -2823,7 +2823,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Adgangstest for organisationsroller og tilbagekaldelse i aktive sessioner bestået.",
+      "testStatus": "Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. Arv på lavere niveauer og samlet CLI-prøve afventer.",
       "validationEvidence": [
         "CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.",
         "TestLocalAccountDirectory afprøvede brugeroprettelse, rolleændring, organisationsadskillelse, CSRF, revisionslog og tilbagekaldelse af sessioner i PostgreSQL på buildmaskinen.",
@@ -3337,7 +3337,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Linux-telemetri omfatter CPU, blæsere, netstrøm, EDAC-hukommelsesfejl og Linux MD-medlemmer. Fysiske tests og ekstern RAID-controller afventer.",
+      "testStatus": "Linux-telemetri omfatter CPU, blæsere, netstrøm, effektmålinger, individuelle sensoralarmer, EDAC-hukommelsesfejl og Linux MD-medlemmer. Fysiske tests og ekstern RAID-controller afventer.",
       "validationEvidence": [
         "Agenten læser DMI, Linux-oppetid og tilgængelige CPU-sensorer. Værtsoversigten er afprøvet i Chromium med et testinventar for de felter. Fysisk sensorvalidering afventer."
       ],

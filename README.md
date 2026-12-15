@@ -374,6 +374,18 @@ Et konfigureret gæstebudget beskytter også HA-reserven mod nye almindelige VM-
 
 Panelet viser bekræftede HA-overtagelser i alarmer og historik. På VM’er med gæsteagent kontrollerer destinationsværten, om agenten svarer efter opstarten, og gemmer resultatet i quorum. Efter et udfald indhenter management de gemte hændelser og køer dem til aktive notifikationskanaler. [Overtag en HA-beskyttet VM](INSTALLATION.md#overtag-en-ha-beskyttet-vm)
 
+### Værtssensorer
+
+Kolonnen **Sensorer** viser CPU-temperatur, blæserhastigheder og netstrøm på tilgængelige værter. Agenten læser op til 64 blæsere via Linux hwmon og 64 netindgange af typen Mains via power_supply. Ved sensorfejl udelades hastigheden. En måling på 0 RPM udløser ikke i sig selv en alarm. Netstrøm viser den rapporterede indgangsstatus og kan ikke afgøre, om en redundant strømforsyning er defekt.
+
+### Opgavehistorik og alarmer
+
+Under **Opgaver** kan du bladre mellem sider med 30 job. Statusfilteret gælder hele historikken. Tekstsøgning og optællinger gælder den viste side, som opdateres hvert andet sekund. Vælg **Nyeste** for at komme tilbage fra en ældre side.
+
+`GET /api/v1/jobs?view=history` kræver `tasks.read` og giver `jobs` og `next`. Brug værdien fra `next` som `before` på næste side, og behold et eventuelt `status`-filter. En tom `next` afslutter listen. Uden `view=history` er svaret fortsat en liste over de seneste 30 job.
+
+Brugere med både `notifications.read` og `tasks.read` kan se den aktuelle fejl i notifikationscenteret og på den aktive jobalarm. Afsluttede alarmer viser aldrig en fejl fra et senere forsøg. Se opgavens journal for de enkelte forsøg.
+
 ## Start udviklingsmiljøet
 
 Kør på en Linux-testmaskine med Docker og Docker Compose. Installer og verificér adgang til den lokale testinstans.

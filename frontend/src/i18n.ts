@@ -23,8 +23,16 @@ export function nestedVirtualizationErrorText(code: string, t: Translate) {
   }
 }
 
+export function jobErrorText(code: string, t: Translate) {
+  return describeError(code, t, t("Opgavekode", "Job code") + " · " + code);
+}
+
 export function errorText(error: unknown, t: Translate) {
   const code = error instanceof RequestError ? error.code : "";
+  return describeError(code, t);
+}
+
+function describeError(code: string, t: Translate, fallback?: string) {
   switch (code) {
     case "invalid_credentials": return t("Adgangen blev afvist. Kontrollér oplysningerne.", "Access was rejected. Check your credentials.");
     case "invalid_account": return t("Angiv et gyldigt brugernavn og en adgangskode på mindst otte tegn.", "Enter a valid username and a password of at least eight characters.");
@@ -811,6 +819,6 @@ export function errorText(error: unknown, t: Translate) {
     case "iso_source_response": return t("Downloadkilden returnerede et ugyldigt filrespons.", "The download source returned an invalid file response.");
     case "iso_transfer_interrupted": return t("ISO-overførslen blev afbrudt.", "The ISO transfer was interrupted.");
     case "catalog_image_missing": return t("Mediet er ikke tilgængeligt i kataloget. Opdatér visningen og vælg igen.", "The image is unavailable in the catalog. Refresh and choose again.");
-    default: return t("Handlingens resultat kunne ikke hentes. Kontrollér forbindelsen.", "The request could not be completed. Check the connection.");
+    default: return fallback ?? t("Handlingens resultat kunne ikke hentes. Kontrollér forbindelsen.", "The request could not be completed. Check the connection.");
   }
 }

@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.164
 
+- Værtsoversigten viser blæserhastigheder, sensoralarm og netstrøm, når Linux rapporterer dem.
+- Supportpakken bevarer kendte fejlkoder for lokalt lager og ZFS uden at medtage diskoplysninger fra jobanmodningen.
+- Aktive jobalarmer viser årsagen til fejlen for brugere med adgang til opgaver. Ukendte koder vises i journalen.
 - Opgaver viser hele historikken i sider med 30 job. Statusfilteret gælder hele historikken, og tekstsøgning gælder den viste side.
 - Jobkøen håndterer udløbne genforsøg og viser den konkrete fejl ved ugyldig VM-eksport, lagerflytning og ubekræftet ISO-sletning.
 - Udgivelsen afventer kort bekræftelse af main, hvis GitHub stadig viser den forrige commit.

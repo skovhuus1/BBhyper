@@ -1872,7 +1872,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 Alarmer via e-mail, webhooks og webinterface.
 
 - Implementering — In development
-- Test — Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.
+- Test — Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer. Visning af fejlkoden fra det aktuelle job er tilføjet for brugere med opgaveadgang. Fremsendelse af fejlkoden til eksterne kanaler er ikke omfattet.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
 - Rolle — Infrastructure Operator
@@ -1909,7 +1909,7 @@ Automatisk backup baseret på VM-tags.
 Samlet opgavehistorik og realtime-status.
 
 - Implementering — In development
-- Test — VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17.
+- Test — VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17. Opgavelisten har sideinddeling og statusfilter på tværs af historikken. Tekstsøgning er afgrænset til den viste side.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
 - Rolle — Read Only
@@ -1962,7 +1962,7 @@ Central logopsamling og syslog.
 Diagnostikpakker med fjernelse af følsomme oplysninger.
 
 - Implementering — In development
-- Test — API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI.
+- Test — API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI. Tidslinjen medtager nu kendte koder for lokalt lager, ZFS og ISO-sletning. Den udvidede prøve kontrollerer også filtrering af fritekst efter en kendt kode.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelig afgrænset diagnostik og gennemprøvet redaktion
 - Rolle — Infrastructure Operator
@@ -1979,7 +1979,7 @@ Diagnostikpakker med fjernelse af følsomme oplysninger.
 RAID, diske, temperatur, strømforsyninger og sensorer.
 
 - Implementering — In development
-- Test — Værtsoversigten viser rapporteret systemmodel, serienummer, oppetid og CPU-temperatur, når Linux stiller oplysningerne til rådighed. RAID-controllere, blæsere og strømforsyninger er endnu ikke dækket af den visning.
+- Test — Værtsoversigten viser systemmodel, serienummer, oppetid, CPU-temperatur, blæsermålinger og netstrøm ved understøttelse i Linux. Fysisk validering, RAID-controllere og individuel status for redundante strømforsyninger afventer.
 - Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
 - Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
 - Rolle — Infrastructure Operator

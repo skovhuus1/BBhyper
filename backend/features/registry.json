@@ -3129,7 +3129,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer.",
+      "testStatus": "Værts- og jobalarmer bestod i Compose. Alarmlevering er afprøvet på PostgreSQL 17. Topbjælken viser antallet af ukvitterede alarmer og tilbyder kvittering. De fem nye ressourcealarmer er afprøvet i PGlite. De øvrige hændelseskilder i §37 afventer. Visning af fejlkoden fra det aktuelle job er tilføjet for brugere med opgaveadgang. Fremsendelse af fejlkoden til eksterne kanaler er ikke omfattet.",
       "validationEvidence": [
         "TestNotificationLifecycle leverede samme alarm til SMTP og signeret HTTPS-webhook i PGlite og verificerede cooldown, kvittering, vedligeholdelsesvinduer, retry og genoptagelse af køen.",
         "TestSMTPRequiresTLS accepterede implicit TLS og STARTTLS og afviste SMTP uden TLS. TestWebhookProfilesAndBoundary kontrollerede profiler for Slack, Discord og Teams mod en lokal HTTPS-modtager.",
@@ -3189,7 +3189,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17.",
+      "testStatus": "VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17. Opgavelisten har sideinddeling og statusfilter på tværs af historikken. Tekstsøgning er afgrænset til den viste side.",
       "validationEvidence": [
         "CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.",
         "CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.",
@@ -3279,7 +3279,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI.",
+      "testStatus": "API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI. Tidslinjen medtager nu kendte koder for lokalt lager, ZFS og ISO-sletning. Den udvidede prøve kontrollerer også filtrering af fritekst efter en kendt kode.",
       "validationEvidence": [
         "En disponibel database med en VM-opstartsfejl og indlagte testhemmeligheder gav et ZIP-arkiv med vært, VM-konfiguration og tidslinje. Adskillelse mellem værter og organisationer, CSRF, læserolle og revisionslog bestod.",
         "Produktionsbuildet blev afprøvet i Chromium på BB. Download, værtsmenu, fejlvisning og skjult handling for en læserolle bestod."
@@ -3309,7 +3309,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Værtsoversigten viser rapporteret systemmodel, serienummer, oppetid og CPU-temperatur, når Linux stiller oplysningerne til rådighed. RAID-controllere, blæsere og strømforsyninger er endnu ikke dækket af den visning.",
+      "testStatus": "Værtsoversigten viser systemmodel, serienummer, oppetid, CPU-temperatur, blæsermålinger og netstrøm ved understøttelse i Linux. Fysisk validering, RAID-controllere og individuel status for redundante strømforsyninger afventer.",
       "validationEvidence": [
         "Agenten læser DMI, Linux-oppetid og tilgængelige CPU-sensorer. Værtsoversigten er afprøvet i Chromium med et testinventar for de felter. Fysisk sensorvalidering afventer."
       ],

@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Host, type Resource } from "./api";
-import { errorText, type Language, type Translate } from "./i18n";
+import { errorText, jobErrorText, type Language, type Translate } from "./i18n";
 import { alertSeverity, alertSource, alertTitle } from "./notification-labels";
 
 type Alert = {
+  jobErrorCode?: string;
   id: string;
   hostId: string;
   subjectId: string;
@@ -150,7 +151,9 @@ export default function Notifications({ csrf, hosts, resources, language, t, can
               <button type="button" className="notification-link" onClick={() => alert.kind === "job.failed" ? openJob(alert.subjectId) :
                 openResource(alert.hostId, resourceIds.has(alert.subjectId) ? alert.subjectId : undefined)}>
                 {alertSource(alert, t)}
-              </button> : <span>{alert.source}</span>}</td>
+              </button> : <span>{alert.source}</span>}
+            {alert.jobErrorCode && <><br /><small>{jobErrorText(alert.jobErrorCode, t)}</small></>}
+          </td>
           <td><span className="status" data-state={alertSeverity(alert.severity, t).state}>
             <i aria-hidden="true" />{alertSeverity(alert.severity, t).label}
           </span><br />

@@ -2,7 +2,7 @@ import { GuestInternetChoice } from "./guest-internet-choice";
 import { PageSummary } from "./page-summary";
 import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, RequestError, type CatalogImage, type CatalogSnapshot, type DiskImportSource, type ExternalISO, type GuestFirmware, type Host, type ISOJob, type Job, type JobDetail, type PeerISOSource, type PortGroupJob, type Resource, type VMImportRequest, type VMRequest, type VMStoragePolicy } from "./api";
-import { errorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
+import { errorText, jobErrorText, quorumMembershipLabel, type Language, type Translate } from "./i18n";
 import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
 import { containerActionName } from "./containers";
@@ -1216,8 +1216,9 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
       try {
         const page = await api<{ jobs: Job[]; next: string }>("/jobs?" + params, "GET", undefined, undefined, { signal: controller.signal });
         if (!controller.signal.aborted) {
-          setRows(page.jobs);
-          setOlder(page.next);
+          // A management node from before dev.164 returns the original job array.
+          setRows(Array.isArray(page) ? page : page.jobs);
+          setOlder(Array.isArray(page) ? "" : page.next);
           setFailure(null);
         }
       } catch (error) {
@@ -2036,7 +2037,7 @@ function JobDetails({ id, title, byID, resources, format, hosts, language, t, ca
         </dl>}
         <ol className="job-events">{detail.events.map((item, index) => <li key={index}>
           <strong>{stateText(item.status,t)}</strong> <time dateTime={item.at}>{format(item.at)}</time>
-          {item.detail && <small>{errorText(new RequestError(0,item.detail),t)}</small>}
+          {item.detail && <small>{jobErrorText(item.detail, t)}</small>}
           {detail.kind === "host.restart" && item.status === "failed" && item.detail === "host_restart_update_pending" &&
             index === detail.events.length - 1 && openHostUpdate &&
             <button type="button" className="secondary" onClick={() => openHostUpdate(detail.hostId)}>

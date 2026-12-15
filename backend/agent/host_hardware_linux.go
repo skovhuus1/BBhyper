@@ -19,10 +19,55 @@ func readHostHardware(clock metricClock) *HostHardware {
 		}
 	}
 	hardware.CPUTemperature = readCPUTemperature()
-	if hardware == (HostHardware{}) {
+	hardware.readSensors("/sys/class")
+	if hardware.Model == "" && hardware.Serial == "" && hardware.UptimeSeconds == 0 &&
+		hardware.CPUTemperature == nil && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 {
 		return nil
 	}
 	return &hardware
+}
+
+func (h *HostHardware) readSensors(root string) {
+	inputs, _ := filepath.Glob(filepath.Join(root, "hwmon", "hwmon*", "fan[0-9]*_input"))
+	for _, path := range inputs {
+		if len(h.Fans) >= maxHardwareReadings {
+			break
+		}
+		base := strings.TrimSuffix(path, "_input")
+		if _, err := strconv.ParseUint(strings.TrimPrefix(filepath.Base(base), "fan"), 10, 16); err != nil {
+			continue
+		}
+		name := filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(base)
+		if label := metricFile(base + "_label"); validLabel(label, 80) {
+			name += " · " + label
+		}
+		if !validLabel(name, 128) || metricFile(base+"_enable") == "0" {
+			continue
+		}
+		fan := FanReading{Name: name, Fault: metricFile(base+"_fault") == "1", Alarm: metricFile(base+"_alarm") == "1"}
+		if !fan.Fault {
+			if rpm := metricNumber(metricFile(path)); rpm != nil && *rpm >= 0 && *rpm <= 1_000_000 {
+				fan.RPM = rpm
+			}
+		}
+		if fan.RPM != nil || fan.Fault || fan.Alarm {
+			h.Fans = append(h.Fans, fan)
+		}
+	}
+	// Mains reports input availability. Batteries and USB devices have other semantics.
+	supplies, _ := filepath.Glob(filepath.Join(root, "power_supply", "*"))
+	for _, dir := range supplies {
+		if len(h.Mains) >= maxHardwareReadings {
+			break
+		}
+		name := filepath.Base(dir)
+		if !validLabel(name, 128) || metricFile(filepath.Join(dir, "type")) != "Mains" {
+			continue
+		}
+		if state := metricFile(filepath.Join(dir, "online")); state == "0" || state == "1" {
+			h.Mains = append(h.Mains, MainsReading{Name: name, Online: state == "1"})
+		}
+	}
 }
 
 func readDMI(field string) string {

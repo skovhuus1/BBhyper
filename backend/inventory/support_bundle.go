@@ -105,6 +105,8 @@ func supportJobKind(value string) string {
 		"cluster.quorum.provision", "update.download", "update.deliver", "update.plan", "update.prepare", "update.boot",
 		"backup.create", "backup.copy", "backup.verify", "backup.restore", "backup.restore-disk", "backup.check", "backup.retention",
 		"storage.zfs.dataset.change", "storage.zfs.scrub", "storage.zfs.pool.create", "storage.multipath.path",
+		"storage.local.change", "network.uplink.change", "network.portgroup.create-shared",
+		"vm.storage.replicate", "vm.storage.replicate-peer", "vm.replica.check", "vm.replica.network-check", "backup.prepare-files",
 		"iso.download", "iso.delete")
 }
 
@@ -120,6 +122,12 @@ func supportEventCode(value string) string {
 		"vm_memory_target_pending", "vm_memory_target_unconfirmed",
 		"backup_create_unavailable", "backup_verify_timeout", "backup_restore_timeout",
 		"update_boot_interrupted", "update_delivery_interrupted", "update_plan_interrupted",
+		"invalid_local_datastore_change", "local_datastore_unconfirmed", "local_datastore_disk_changed",
+		"local_datastore_in_use", "local_datastore_conflict", "local_datastore_unsupported",
+		"invalid_zfs_pool_create", "zfs_pool_disk_changed", "zfs_pool_name_in_use", "zfs_pool_create_conflict",
+		"zfs_pool_create_unsupported", "zfs_pool_create_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_data_errors",
+		"invalid_vm_export", "invalid_vm_storage_move", "iso_delete_unconfirmed", "backup_retention_failed",
+		"host_busy", "host_unavailable", "vm_delete_unknown", "vm_result_unknown", "vm_storage_move_unknown",
 		"iso_transfer_interrupted", "iso_disk_space", "iso_checksum", "compute_unavailable":
 		return value
 	default:

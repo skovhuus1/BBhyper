@@ -35,6 +35,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault, privateRelay string) *Service {
 }
 
 type Alert struct {
+	JobErrorCode   string     `json:"jobErrorCode,omitempty"`
 	ID             string     `json:"id"`
 	HostID         string     `json:"hostId"`
 	SubjectID      string     `json:"subjectId"`
@@ -53,11 +54,12 @@ type Alert struct {
 }
 
 type InboxAlert struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Severity  string    `json:"severity"`
-	Source    string    `json:"source"`
-	FirstSeen time.Time `json:"firstSeen"`
+	JobErrorCode string    `json:"jobErrorCode,omitempty"`
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	Severity     string    `json:"severity"`
+	Source       string    `json:"source"`
+	FirstSeen    time.Time `json:"firstSeen"`
 }
 
 type Inbox struct {
@@ -66,11 +68,17 @@ type Inbox struct {
 	Critical int          `json:"critical"`
 }
 
+// Resolved incidents must never display a later attempt's error. Expose only
+// the structured code, not a job request, result or host log.
+const currentJobError = `COALESCE((SELECT j.error_code FROM jobs j
+	WHERE a.kind='job.failed' AND a.resolved_at IS NULL AND j.organization_id=a.organization_id
+	AND j.id=a.subject_id AND j.kind=a.source_name AND j.status IN ('failed','recovery_required')), '')`
+
 func (s *Service) Inbox(ctx context.Context, org string) (Inbox, error) {
 	inbox := Inbox{Alerts: []InboxAlert{}}
 	rows, err := s.db.Query(ctx, `SELECT id::text,kind,severity,source_name,first_seen,
-		count(*) OVER (),count(*) FILTER (WHERE severity='critical') OVER ()
-		FROM alerts WHERE organization_id=$1 AND resolved_at IS NULL AND acknowledged_at IS NULL
+		count(*) OVER (),count(*) FILTER (WHERE severity='critical') OVER (),`+currentJobError+`
+		FROM alerts a WHERE organization_id=$1 AND resolved_at IS NULL AND acknowledged_at IS NULL
 		ORDER BY (severity='critical') DESC,first_seen DESC,id DESC LIMIT 50`, org)
 	if err != nil {
 		return Inbox{}, err
@@ -78,7 +86,7 @@ func (s *Service) Inbox(ctx context.Context, org string) (Inbox, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var alert InboxAlert
-		if err := rows.Scan(&alert.ID, &alert.Kind, &alert.Severity, &alert.Source, &alert.FirstSeen, &inbox.Total, &inbox.Critical); err != nil {
+		if err := rows.Scan(&alert.ID, &alert.Kind, &alert.Severity, &alert.Source, &alert.FirstSeen, &inbox.Total, &inbox.Critical, &alert.JobErrorCode); err != nil {
 			return Inbox{}, err
 		}
 		inbox.Alerts = append(inbox.Alerts, alert)
@@ -101,7 +109,7 @@ func (s *Service) ListAlerts(ctx context.Context, org, before string, history bo
 	rows, err := s.db.Query(ctx, `SELECT a.id::text,COALESCE(a.host_id::text,''),a.subject_id::text,a.kind,a.severity,a.source_name,
 		a.first_seen,a.last_seen,a.observations,a.acknowledged_at,a.resolved_at,
 		a.resolved_at IS NULL AND EXISTS (SELECT 1 FROM notification_maintenance m WHERE `+activeMaintenance+`),
-		d.pending,d.delivered,d.failed
+		d.pending,d.delivered,d.failed,`+currentJobError+`
 		FROM (
 			SELECT * FROM alerts WHERE organization_id=$1 AND (resolved_at IS NOT NULL)=$2
 			AND ($3::uuid IS NULL OR (first_seen,id)<(SELECT first_seen,id FROM alerts WHERE organization_id=$1 AND id=$3))
@@ -119,7 +127,7 @@ func (s *Service) ListAlerts(ctx context.Context, org, before string, history bo
 	alerts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Alert, error) {
 		var a Alert
 		err := row.Scan(&a.ID, &a.HostID, &a.SubjectID, &a.Kind, &a.Severity, &a.Source, &a.FirstSeen, &a.LastSeen,
-			&a.Observations, &a.AcknowledgedAt, &a.ResolvedAt, &a.Suppressed, &a.Pending, &a.Delivered, &a.Failed)
+			&a.Observations, &a.AcknowledgedAt, &a.ResolvedAt, &a.Suppressed, &a.Pending, &a.Delivered, &a.Failed, &a.JobErrorCode)
 		return a, err
 	})
 	if len(alerts) > page {

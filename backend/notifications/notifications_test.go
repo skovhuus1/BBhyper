@@ -238,9 +238,14 @@ func TestNotificationLifecycle(t *testing.T) {
 		t.Fatal("nonterminal retry opened an alarm")
 	}
 	exec("UPDATE jobs SET status='failed' WHERE id=$1", job)
-	exec("UPDATE jobs SET status='recovery_required' WHERE id=$1", job)
+	exec("UPDATE jobs SET status='recovery_required',error_code='vm_result_unknown' WHERE id=$1", job)
+	inbox, err = service.Inbox(ctx, org)
+	must(err)
+	if len(inbox.Alerts) != 1 || inbox.Alerts[0].JobErrorCode != "vm_result_unknown" {
+		t.Fatalf("missing active job failure: %+v", inbox)
+	}
 	if items := list(org, false); len(items) != 1 || items[0].Kind != "job.failed" || items[0].SubjectID != job ||
-		items[0].Severity != "critical" || items[0].Observations != 2 || items[0].Pending != 1 {
+		items[0].Severity != "critical" || items[0].Observations != 2 || items[0].Pending != 1 || items[0].JobErrorCode != "vm_result_unknown" {
 		t.Fatalf("job threshold: %+v", items)
 	}
 	must(service.DisableChannel(ctx, actor, channel))
@@ -253,6 +258,11 @@ func TestNotificationLifecycle(t *testing.T) {
 		t.Fatal("job recovery was not recorded")
 	}
 
+	for _, alert := range list(org, true) {
+		if alert.JobErrorCode != "" {
+			t.Fatal("resolved incident used current job error")
+		}
+	}
 	exec(`INSERT INTO alerts (organization_id,subject_id,kind,severity,source_name)
 		SELECT $1,gen_random_uuid(),'job.failed',CASE WHEN n=1 THEN 'critical' ELSE 'warning' END,n::text
 		FROM generate_series(1,51) n`, foreign)

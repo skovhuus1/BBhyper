@@ -28,6 +28,24 @@ export function alertTitle({ kind, severity }: AlertInfo, t: Translate) {
 export function alertSource({ kind, source }: AlertInfo, t: Translate) {
   if (kind !== "job.failed") return source;
   switch (source) {
+    case "backup.create": return t("VM-backup", "VM backup");
+    case "backup.verify": return t("Kontrol af backup", "Backup verification");
+    case "backup.copy": return t("Kopiering af backup", "Backup copy");
+    case "backup.restore": return t("Gendannelse af VM", "VM restore");
+    case "backup.restore-disk": return t("Gendannelse af disk", "Disk restore");
+    case "backup.retention": return t("Backupbevaring", "Backup retention");
+    case "backup.check": return t("Gendannelsestest", "Restore check");
+    case "vm.storage.replicate": return t("Lokal replikering", "Local replication");
+    case "vm.storage.replicate-peer": return t("Replikering mellem værter", "Replication between hosts");
+    case "vm.export": return t("Eksport af VM", "VM export");
+    case "vm.import": return t("Import af VM", "VM import");
+    case "vm.storage.move": return t("Flytning af VM-lager", "VM storage move");
+    case "iso.delete": return t("Sletning af ISO", "ISO deletion");
+    case "update.download": return t("Hentning af opdatering", "Update download");
+    case "update.deliver": return t("Overførsel af opdatering", "Update delivery");
+    case "update.plan": return t("Opdateringsplan", "Update plan");
+    case "update.prepare": return t("Klargøring af opdatering", "Update preparation");
+    case "update.boot": return t("Opstart med opdatering", "Update boot");
     case "storage.local.change": return t("Ændring af lokalt lager", "Local datastore change");
     case "storage.zfs.pool.create": return t("Oprettelse af ZFS-pulje", "ZFS pool creation");
     default: return source;

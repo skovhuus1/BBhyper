@@ -24,14 +24,44 @@ type Runtime struct {
 	Version   string `json:"version,omitempty"`
 }
 
+type FanReading struct {
+	Name  string `json:"name"`
+	RPM   *int64 `json:"rpm,omitempty"`
+	Fault bool   `json:"fault,omitempty"`
+	Alarm bool   `json:"alarm,omitempty"`
+}
+
+type MainsReading struct {
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+}
+
+const maxHardwareReadings = 64
+
 type HostHardware struct {
-	Model          string   `json:"model,omitempty"`
-	Serial         string   `json:"serial,omitempty"`
-	UptimeSeconds  int64    `json:"uptimeSeconds,omitempty"`
-	CPUTemperature *float64 `json:"cpuTemperature,omitempty"`
+	Fans           []FanReading   `json:"fans,omitempty"`
+	Mains          []MainsReading `json:"mains,omitempty"`
+	Model          string         `json:"model,omitempty"`
+	Serial         string         `json:"serial,omitempty"`
+	UptimeSeconds  int64          `json:"uptimeSeconds,omitempty"`
+	CPUTemperature *float64       `json:"cpuTemperature,omitempty"`
 }
 
 func (h HostHardware) valid() bool {
+	if len(h.Fans) > maxHardwareReadings || len(h.Mains) > maxHardwareReadings {
+		return false
+	}
+	for _, fan := range h.Fans {
+		if !validLabel(fan.Name, 128) || (fan.RPM == nil && !fan.Fault && !fan.Alarm) ||
+			(fan.RPM != nil && (fan.Fault || *fan.RPM < 0 || *fan.RPM > 1_000_000)) {
+			return false
+		}
+	}
+	for _, supply := range h.Mains {
+		if !validLabel(supply.Name, 128) {
+			return false
+		}
+	}
 	return (h.Model == "" || validLabel(h.Model, 160)) && (h.Serial == "" || validLabel(h.Serial, 160)) &&
 		h.UptimeSeconds >= 0 && h.UptimeSeconds <= 10_000_000_000 &&
 		(h.CPUTemperature == nil || *h.CPUTemperature >= -50 && *h.CPUTemperature <= 150)

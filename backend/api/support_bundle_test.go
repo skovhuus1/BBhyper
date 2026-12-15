@@ -103,6 +103,15 @@ func TestHostSupportBundleExport(t *testing.T) {
 		must(err)
 	}
 
+	storageID := compute.NewID()
+	_, err = db.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request,status)
+		VALUES ($1,$2,$3,$4,'storage.local.change',$5,'failed')`, storageID, org, user, host, map[string]string{"disk": marker})
+	must(err)
+	_, err = db.Exec(ctx, `INSERT INTO job_events (job_id,status,detail,occurred_at) VALUES
+		($1,'failed','local_datastore_disk_changed',now()-interval '2 minutes'),
+		($1,'retrying',$2,now()-interval '3 minutes')`, storageID, "local_datastore_disk_changed"+marker)
+	must(err)
+
 	request := func(hostID, token string, withCSRF bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/"+hostID+"/support-bundle", nil)
@@ -152,7 +161,7 @@ func TestHostSupportBundleExport(t *testing.T) {
 		"manifest.json":  {`"schema": 1`, `"eventsTruncated": false`},
 		"host.json":      {host, "0.1.0-dev.134", "6.12.3", "unreachable", "compute"},
 		"resources.json": {vmID, `"memoryBytes": 1073741824`, `"vlan": 123`, `"guestFirmware": "uefi"`, `"stale": true`},
-		"timeline.json":  {vmID, jobID, "vm_start_failed", "vm.power"},
+		"timeline.json":  {vmID, jobID, "vm_start_failed", "vm.power", storageID, "storage.local.change"},
 	} {
 		if !json.Valid(files[file]) {
 			t.Fatalf("%s is missing or invalid JSON", file)
@@ -165,8 +174,9 @@ func TestHostSupportBundleExport(t *testing.T) {
 	}
 	var timeline []struct{ Status, Code string }
 	must(json.Unmarshal(files["timeline.json"], &timeline))
-	if len(timeline) != 2 || timeline[0].Status != "failed" || timeline[0].Code != "vm_start_failed" ||
-		timeline[1].Status != "retrying" || timeline[1].Code != "" {
+	if len(timeline) != 4 || timeline[0].Status != "failed" || timeline[0].Code != "vm_start_failed" ||
+		timeline[1].Status != "retrying" || timeline[1].Code != "" ||
+		timeline[2].Code != "local_datastore_disk_changed" || timeline[3].Code != "" {
 		t.Fatalf("incorrect diagnostic timeline: %+v", timeline)
 	}
 	var count int

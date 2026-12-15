@@ -13,6 +13,10 @@ test("recovery alerts are distinct from failed jobs in both languages", () => {
   assert.equal(alertTitle(alert, en), "Job requires review");
   assert.equal(alertTitle({ ...alert, severity: "warning" }, da), "Job fejlet");
   assert.equal(alertSource({ ...alert, source: "storage.zfs.pool.create" }, en), "ZFS pool creation");
+  assert.equal(alertSource({ ...alert, source: "backup.restore" }, da), "Gendannelse af VM");
+  assert.equal(alertSource({ ...alert, source: "vm.storage.move" }, en), "VM storage move");
+  assert.equal(alertSource({ ...alert, source: "update.download" }, da), "Hentning af opdatering");
+  assert.equal(alertSource({ ...alert, source: "future.operation" }, en), "future.operation");
   const host = { ...alert, kind: "host.unreachable" };
   assert.equal(alertTitle(host, da), "Vært utilgængelig");
   assert.equal(alertSource(host, da), host.source);

@@ -30,6 +30,11 @@ func (s *Server) getAlerts(w http.ResponseWriter, r *http.Request) {
 		s.notificationError(w, err)
 		return
 	}
+	if !user.Can("tasks.read") {
+		for i := range items {
+			items[i].JobErrorCode = ""
+		}
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Alerts []notifications.Alert `json:"alerts"`
 		Next   string                `json:"next"`
@@ -45,6 +50,11 @@ func (s *Server) getAlertInbox(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.notificationError(w, err)
 		return
+	}
+	if !user.Can("tasks.read") {
+		for i := range inbox.Alerts {
+			inbox.Alerts[i].JobErrorCode = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, inbox)
 }

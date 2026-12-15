@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "./api";
-import { errorText, type Language, type Translate } from "./i18n";
+import { errorText, jobErrorText, type Language, type Translate } from "./i18n";
 import { alertSeverity, alertSource, alertTitle } from "./notification-labels";
 
-type InboxAlert = { id: string; kind: string; severity: string; source: string; firstSeen: string };
+type InboxAlert = { id: string; kind: string; severity: string; source: string; firstSeen: string; jobErrorCode?: string };
 type Inbox = { alerts: InboxAlert[]; critical: number; total: number };
 
 export function NotificationCenter({ csrf, t, language, openAlerts }: {
@@ -123,6 +123,7 @@ export function NotificationCenter({ csrf, t, language, openAlerts }: {
             <div className="notification-item">
               <span className="status" data-state={severity.state}><i aria-hidden="true" />{severity.label}</span>
               <strong>{alertTitle(alert, t)}</strong>
+              {alert.jobErrorCode && <small>{jobErrorText(alert.jobErrorCode, t)}</small>}
               <span>{alertSource(alert, t)} · <time dateTime={alert.firstSeen}>{format.format(new Date(alert.firstSeen))}</time></span>
             </div>
             {csrf && <button className="secondary" type="button" aria-disabled={Boolean(acknowledging)}

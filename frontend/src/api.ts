@@ -186,7 +186,11 @@ export interface Host {
     installationRole?: "all-in-one" | "compute" | "backup" | "quorum";
     hostRestartBootId?: string;
     hostConsole?: boolean;
-    hostHardware?: { model?: string; serial?: string; uptimeSeconds?: number; cpuTemperature?: number };
+    hostHardware?: {
+      model?: string; serial?: string; uptimeSeconds?: number; cpuTemperature?: number;
+      fans?: { name: string; rpm?: number; alarm?: boolean; fault?: boolean }[];
+      mains?: { name: string; online: boolean }[];
+    };
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;

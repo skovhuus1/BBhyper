@@ -1794,7 +1794,7 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
         {clearScope && <button className="secondary trailing" type="button" onClick={clearScope}>{t("Vis alle værter", "Show all hosts")}</button>}
       </header>
       <div className="table-wrap"><table>
-        <thead><tr>{[t("Vært", "Host"), "Status", t("Model", "Model"), "CPU", "RAM", t("Temperatur", "Temperature"),
+        <thead><tr>{[t("Vært", "Host"), "Status", t("Model", "Model"), "CPU", "RAM", t("Sensorer", "Sensors"),
           t("Oppetid", "Uptime"), t("Hypervisor", "Hypervisor"), ...(canManageSSH ? ["SSH"] : []), t("Handlinger", "Actions")].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{hosts.map(host => {
           const live = host.status === "reachable";
@@ -1815,7 +1815,15 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
           <td><Status value={host.status} t={t} /></td>
           <td>{hardware?.model || "—"}<small>{host.datacenter}{host.cluster && " / " + host.cluster}</small></td>
           <td><Meter value={cpu} channel="cpu" /></td><td><Meter value={memory} channel="ram" /></td>
-          <td>{live && hardware?.cpuTemperature != null ? locale.format(hardware.cpuTemperature) + " °C" : "—"}</td>
+          <td>{live && hardware?.cpuTemperature != null ? locale.format(hardware.cpuTemperature) + " °C" : "—"}
+            {live && hardware?.fans?.map(fan => <small key={fan.name}>
+              {fan.name} · {fan.fault ? t("Sensorfejl", "Sensor fault") : fan.rpm != null ? locale.format(fan.rpm) + " RPM" : "—"}
+              {fan.alarm && <strong> · {t("Alarm", "Alarm")}</strong>}
+            </small>)}
+            {live && hardware?.mains?.map(supply => <small key={supply.name}>
+              {supply.name} · {supply.online ? t("Netstrøm tilsluttet", "Mains online") : <strong>{t("Netstrøm afbrudt", "Mains offline")}</strong>}
+            </small>)}
+          </td>
           <td>{live ? hostUptime(hardware?.uptimeSeconds, t) : "—"}</td>
           <td>{host.version ? "BBHyper " + host.version : "—"}<small>{live && [host.capabilities.qemu?.available && (host.capabilities.kvmDevice ? "KVM / QEMU" : "QEMU"),
             host.capabilities.lxc?.available && "LXC"].filter(Boolean).join(" · ")}</small></td>

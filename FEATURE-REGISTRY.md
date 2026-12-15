@@ -7,8 +7,8 @@ Kompatibilitetskrav angiver forudsætninger. Versionsstøtte og verifikationsbev
 
 Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clusters og datacentre.
 
-- Implementering — In development
-- Test — Én lokal node verificeret. Node-testen for webpanelet kontrollerer to datacentre med identisk klyngenavn og VLAN. PostgreSQL-prøven er udvidet med tre TLS-testagenter fordelt på to organisationer.
+- Implementering — Implemented
+- Test — To datacentre med ens klyngenavne og VLAN er afprøvet med PostgreSQL, tre virtuelle TLS-agenter og to organisationer. Webpanelets filtrering er afprøvet med Node.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, BBHyper Universal Backup Engine
 - Kompatibilitet — BBHyper-værter og understøttede agentversioner
 - Rolle — Super Administrator
@@ -16,6 +16,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 - Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.
 - Verifikationsbevis — På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.
 - Verifikationsbevis — Chromium på gamer-PC’en afprøvede den kompakte venstremenu, foldning med tastatur og automatisk åbning af den aktive undermenu på dansk desktop og engelsk mobil mod simuleret API.
+- Verifikationsbevis — Kørsel 49600085710 på 5a48541 omfattede TestDatacenterInventoryAcrossRegistrations. Efter genoprettelse af tjenesten havde hver vært egne VM’er, containere, lager og portgruppe. Den anden organisation så kun sin egen vært. Panelet afgrænser efter id og bevarer placeringen ved skift til containere.
 
 **Acceptkriterier**
 
@@ -1049,14 +1050,15 @@ Automatisk sikker genstart ved hostnedbrud.
 
 N+1- og N+2-kapacitetsreservation.
 
-- Implementering — In development
-- Test — Quorum kontrollerer N+1/N+2 for godkendte HA-VM’er mod konfigurerede værtsbudgetter. HA-overtagelser indregner udestående reservationer og bekræftede ejerskifter. Et konfigureret gæstebudget håndhæves også ved almindelig VM-opstart. Fysisk validering af reserven afventer.
+- Implementering — Implemented
+- Test — N+1 og N+2 er verificeret mod konfigurerede værtsbudgetter med tre etcd-medlemmer og virtuelle gæster. Fysisk validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Valideret ressourcekapacitet og klynge med redundans til det valgte N-niveau
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/53)
 - Verifikationsbevis — Tre etcd 3.6.16-medlemmer på buildbærbaren afviste en manuel overtagelse, der ville bruge den eneste egnede vært for en anden VM. To samtidige overtagelser fik én reservation, og den anden VM kunne vælge en alternativ vært efter bekræftet ejerskifte.
 - Verifikationsbevis — Debian med systemd og QEMU på buildbærbaren afviste én af to samtidige almindelige VM-starter, startede den HA-beskyttede gæst i den afsatte reserve og startede derefter den afviste VM, efter at den første blev stoppet.
+- Verifikationsbevis — Kørsel 49600085710 på 5a48541 bestod TestNativeHAAdmission, TestNativeHATakeoverCapacity og TestNativeHAStartupAdmission. Testene afviste utilstrækkelig kapacitet ved simuleret tab af to værter og forhindrede to samtidige godkendelser i at bruge samme reserve. Kun én af to almindelige gæster fik lov at starte under systemd.
 
 **Acceptkriterier**
 
@@ -1158,8 +1160,8 @@ Testbare failover-planer med opstartsafhængigheder.
 
 Forebyg split-brain og samtidige writes.
 
-- Implementering — In development
-- Test — Ejerskab, VM-opstart, Redfish-protokol, quorumstatus, medlemsændringer og klargøring af reserverede medlemmer er afprøvet. En dedikeret quorumvært kan vælges fra det samlede ISO. Den installerede værts stemme og opstart efter genstart, automatisk certifikatudstedelse, automatisk failover og fysisk BMC-validering afventer.
+- Implementering — Implemented
+- Test — Ejerskab ved netværksbrud, tab af stemmer, manglende fencing og genoptagelse er testet med tre etcd-medlemmer, Redfish-simulator og virtuelle gæster. Fysisk BMC-validering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — etcd/Raft-stemmer, witness ved behov og dokumenteret fencing
 - Rolle — Datacenter Administrator
@@ -1174,6 +1176,7 @@ Forebyg split-brain og samtidige writes.
 - Verifikationsbevis — Browser- og databaseprøven afprøvede medlemsændringer gennem management og mTLS-agent, herunder rettigheder, én aktiv opgave pr. klynge og eksplicit genoptagelse. TestNativeQuorumMembership afprøvede med etcd 3.5.16 og 3.6.16, at en automatisk genopretning bevarede en reserveret stemme og kunne genskabe en mistet kvittering for en allerede anvendt ændring.
 - Verifikationsbevis — TestNativeQuorumNodeService startede et reserveret medlem gennem systemd på buildbærbaren og bekræftede samme medlems-id ved genforsøg og efter tildeling af stemmeret. Browser- og databaseprøven afprøvede upload gennem management og en mTLS-testagent. Den afviste forkert vært og reservation, gemte materialet krypteret under genforsøg og fjernede den private kopi ved en bekræftet afslutning.
 - Verifikationsbevis — TestNativeQuorumNodeService dannede destinationsværtens tre private nøgler i en separat systemd-proces, afviste en ændret reservation og gennemførte tilslutningen med den offentlige fil fra signeringskommandoen. Den slettede de midlertidige nøglekopier ved bekræftet opstart og genbrugte den fuldførte konfiguration efter genstart og tildeling af stemmeret. Chrome og mTLS-testagenten kontrollerede, at et etcd-id over JavaScripts sikre heltalsgrænse nåede uændret frem.
+- Verifikationsbevis — Kørsel 49600085710 på 5a48541 bestod TestNativeOwnershipQuorum, TestNativeRedfishFencing, TestNativeHAFencingGate og TestNativeClusterVMFailover. Under afbrudt overdragelse afviste quorum en ny skriver uden gyldigt bevis. Efter ejerskiftet blev den gamle ejers krav afvist. Manuel og automatisk overtagelse samt genstart fra gendannet quorum bestod i det virtuelle miljø.
 
 **Acceptkriterier**
 

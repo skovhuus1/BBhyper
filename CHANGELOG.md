@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- OVA-eksport medtager tilsluttede datadiske i deres egne slots, kontrollerer indholdet og gemmer SHA-256 for både OVF og alle diske. Frakoblede diske og vTPM blokerer eksporten.
+
 - Gendannelsesprøven bruger nu platformens SQL-migrationer og sammenligner roller, IP-pulje, VM-reference og nøglemateriale med en separat gendannet instans.
 
 - Oversigten skelner mellem Docker-VM’er og LXC. Tryk på Docker-VM’er for at åbne appoversigten.

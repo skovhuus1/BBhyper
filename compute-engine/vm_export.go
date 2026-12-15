@@ -7,7 +7,7 @@ const VMExportDirectory = "/var/lib/bbhyper/vm-exports"
 var (
 	ErrExportChanged     = errors.New("the VM definition or disk changed")
 	ErrExportTPM         = errors.New("portable OVA export of a VM with TPM state is unavailable")
-	ErrExportDataDisks   = errors.New("portable OVA export of a VM with data disks is unavailable")
+	ErrExportDataDisks   = errors.New("portable OVA export of a VM with disconnected data disks is unavailable")
 	ErrExportSource      = errors.New("the VM has no provisioned system disk")
 	ErrExportConflict    = errors.New("export identifier is already registered for another request")
 	ErrExportUnavailable = errors.New("VM export is unavailable on this host")

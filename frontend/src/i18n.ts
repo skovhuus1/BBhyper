@@ -382,7 +382,7 @@ function describeError(code: string, t: Translate, fallback?: string) {
     case "vm_data_disk_storage_unavailable": return t("Det valgte lager er ikke længere tilgængeligt på værten.", "The selected storage is no longer available on the host.");
     case "vm_data_disk_local_only": return t("Lokale datadiske kan tilføjes til VM’er med lokalt ejerskab.", "Local data disks can be added to VMs with local ownership.");
     case "vm_data_disk_pending": return t("Disken er klargjort. Værten prøver igen at bekræfte tilslutningen.", "The disk is prepared. The host is retrying attachment confirmation.");
-    case "vm_export_data_disks": return t("Brug en kold VM-backup til at gemme systemdisken og datadiskene.", "Use a cold VM backup to preserve the system disk and data disks.");
+    case "vm_export_data_disks": return t("Tilslut frakoblede datadiske før OVA-eksport, eller brug en kold backup.", "Reconnect detached data disks before OVA export or use a cold backup.");
     case "invalid_vm_disk_resize": return t("Kontrollér VM-revisionen og den ønskede størrelse i GiB.", "Check the VM revision and the requested capacity in GiB.");
     case "vm_disk_resize_size": return t("Den nye størrelse skal udvide systemdisken.", "The new capacity must extend the system disk.");
     case "vm_disk_resize_running": return t("Start VM’en, før du udvider systemdisken.", "Start the VM before extending its system disk.");

@@ -55,6 +55,19 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 
 	var vm Definition
 	var source openDiskImport
+	type dataSource struct {
+		disk  VMDataDisk
+		input openDiskImport
+	}
+	var pinned []dataSource
+	defer func() {
+		if source.file != nil {
+			source.file.Close()
+		}
+		for _, s := range pinned {
+			s.input.file.Close()
+		}
+	}()
 	err = WithDefinitionLock(ctx, definitions, false, func() error {
 		var err error
 		vm, err = stoppedExportVM(ctx, definitions, id)
@@ -69,12 +82,24 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 			return err
 		}
 		source, err = openColdSystemDisk(ctx, vm, layout)
-		return err
+		if err != nil {
+			return err
+		}
+		for _, d := range vm.DataDisks {
+			if d.ID == "" {
+				continue
+			}
+			input, err := openDataDiskForBackupTracking(ctx, id, d, layout)
+			if err != nil {
+				return err
+			}
+			pinned = append(pinned, dataSource{d, input})
+		}
+		return nil
 	})
 	if err != nil {
 		return VMExport{}, err
 	}
-	defer source.file.Close()
 
 	disk, err := newUnpublishedFile(directory, "unpublished VMDK")
 	if err != nil {
@@ -89,10 +114,34 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 	if err != nil {
 		return VMExport{}, err
 	}
-	if err := checkDiskCapacity("/proc/self/fd/"+strconv.FormatUint(uint64(directory.Fd()), 10), uint64(size.Size())+(64<<10)); err != nil {
+	members := []ovaMember{{ovaDiskName, disk, size.Size()}}
+	var extra []ovaExtraDisk
+	required := uint64(size.Size()) + (64 << 10)
+	for _, s := range pinned {
+		out, err := newUnpublishedFile(directory, "unpublished data VMDK")
+		if err != nil {
+			return VMExport{}, err
+		}
+		defer out.Close()
+		d := s.disk
+		virtual, err := convertExportDisk(ctx, s.input, out, "qcow2", d.SizeGiB<<30)
+		if err != nil {
+			return VMExport{}, fmt.Errorf("data disk %d: %w", d.Slot, err)
+		}
+		info, err := out.Stat()
+		if err != nil {
+			return VMExport{}, err
+		}
+		key := fmt.Sprintf("data-%d", d.Slot)
+		extra = append(extra, ovaExtraDisk{key, info.Size(), virtual, d.Slot, 64 + d.Slot})
+		members = append(members, ovaMember{key + ".vmdk", out, info.Size()})
+		required += uint64(info.Size())
+		capacity += virtual
+	}
+	if err := checkDiskCapacity("/proc/self/fd/"+strconv.FormatUint(uint64(directory.Fd()), 10), required); err != nil {
 		return VMExport{}, err
 	}
-	descriptor, err := encodeExportOVF(vm, size.Size(), capacity, exportOVFAdapters(vm, groups))
+	descriptor, err := encodeExportOVF(vm, size.Size(), vm.SystemDiskBytes(), exportOVFAdapters(vm, groups), extra...)
 	if err != nil {
 		return VMExport{}, err
 	}
@@ -102,7 +151,7 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 	}
 	defer archive.Close()
 	digest := sha256.New()
-	if err := writeOVA(ctx, io.MultiWriter(archive, digest), descriptor, disk, size.Size()); err != nil {
+	if err := writeOVA(ctx, io.MultiWriter(archive, digest), descriptor, members); err != nil {
 		return VMExport{}, err
 	}
 	total, err := archive.Seek(0, io.SeekCurrent)
@@ -116,6 +165,22 @@ func exportVMRevision(ctx context.Context, spec VMExportSpec, target, definition
 		current, err := stoppedExportVM(ctx, definitions, id)
 		if err != nil {
 			return err
+		}
+		if len(pinned) > 0 {
+			layout, err := InspectVMState(state, id)
+			if err != nil {
+				return err
+			}
+			for _, s := range pinned {
+				reopened, err := openDataDiskForBackupTracking(ctx, id, s.disk, layout)
+				if err != nil {
+					return ErrExportChanged
+				}
+				reopened.file.Close()
+				if importDiskRevision(reopened.info) != importDiskRevision(s.input.info) {
+					return ErrExportChanged
+				}
+			}
 		}
 		var after unix.Stat_t
 		if err := unix.Fstat(int(source.file.Fd()), &after); err != nil {
@@ -153,7 +218,7 @@ func stoppedExportVM(ctx context.Context, directory, id string) (Definition, err
 	if vm.GuestFirmware.TPM2 {
 		return Definition{}, ErrExportTPM
 	}
-	if vm.DataDisks != (VMDataDisks{}) {
+	if vm.DataDisks.hasDisconnected() {
 		return Definition{}, ErrExportDataDisks
 	}
 	power, err := PowerState(ctx, id)
@@ -175,6 +240,13 @@ func newUnpublishedFile(directory *os.File, name string) (*os.File, error) {
 }
 
 func exportSystemDisk(ctx context.Context, vm Definition, source openDiskImport, destination *os.File) (uint64, error) {
+	format := "qcow2"
+	if vm.ZFSVolume.Valid() {
+		format = "raw"
+	}
+	return convertExportDisk(ctx, source, destination, format, vm.SystemDiskBytes())
+}
+func convertExportDisk(ctx context.Context, source openDiskImport, destination *os.File, format string, expected uint64) (uint64, error) {
 	sandbox := diskToolSandbox{credential: diskOwnerCredential(source)}
 	if sandbox.credential != nil {
 		// qemu-img reopens its descriptors as the source owner. The VMDK inode has no directory entry.
@@ -183,16 +255,12 @@ func exportSystemDisk(ctx context.Context, vm Definition, source openDiskImport,
 		}
 	}
 	files := []*os.File{source.file, destination}
-	format := "qcow2"
-	if vm.ZFSVolume.Valid() {
-		format = "raw"
-	}
 	input, err := sandbox.inspectDisk(ctx, files, format, importSource, importSource, format == "qcow2")
 	if err != nil {
 		return 0, err
 	}
-	if input.VirtualSize != vm.SystemDiskBytes() {
-		return 0, errors.New("system disk capacity differs from the VM definition")
+	if input.VirtualSize != expected {
+		return 0, errors.New("disk capacity differs from the VM definition")
 	}
 	if _, err := sandbox.image(ctx, files, "convert", "-f", format, "-O", "vmdk",
 		"-o", "subformat=streamOptimized", "-c", importSource, importTarget); err != nil {
@@ -232,7 +300,13 @@ func exportOVFAdapters(vm Definition, groups string) []OVFNetworkAdapter {
 	return result
 }
 
-func writeOVA(ctx context.Context, output io.Writer, descriptor []byte, disk *os.File, size int64) error {
+type ovaMember struct {
+	name string
+	file *os.File
+	size int64
+}
+
+func writeOVA(ctx context.Context, output io.Writer, descriptor []byte, members []ovaMember) error {
 	archive := tar.NewWriter(output)
 	add := func(name string, count int64, source io.Reader) error {
 		format := tar.FormatUSTAR
@@ -249,12 +323,15 @@ func writeOVA(ctx context.Context, output io.Writer, descriptor []byte, disk *os
 	if err := add(ovaOVFName, int64(len(descriptor)), bytes.NewReader(descriptor)); err != nil {
 		return err
 	}
-	diskHash := sha256.New()
-	data := io.TeeReader(io.NewSectionReader(disk, 0, size), diskHash)
-	if err := add(ovaDiskName, size, data); err != nil {
-		return err
+	manifest := fmt.Sprintf("SHA256(%s)= %x\n", ovaOVFName, sha256.Sum256(descriptor))
+	for _, member := range members {
+		diskHash := sha256.New()
+		data := io.TeeReader(io.NewSectionReader(member.file, 0, member.size), diskHash)
+		if err := add(member.name, member.size, data); err != nil {
+			return err
+		}
+		manifest += fmt.Sprintf("SHA256(%s)= %x\n", member.name, diskHash.Sum(nil))
 	}
-	manifest := fmt.Sprintf("SHA256(%s)= %x\n", ovaDiskName, diskHash.Sum(nil))
 	if err := add(ovaMFName, int64(len(manifest)), strings.NewReader(manifest)); err != nil {
 		return err
 	}

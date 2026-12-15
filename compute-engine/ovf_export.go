@@ -26,12 +26,15 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
   xmlns:bbh="` + bbhyperOVF + `">
   <References>
     <File ovf:id="system-file" ovf:href="` + ovaDiskName + `" ovf:size="{{.DiskSize}}"/>
-  </References>
+    {{range .Extra}}<File ovf:id="{{.ID}}-file" ovf:href="{{.ID}}.vmdk" ovf:size="{{.Size}}"/>
+    {{end}}</References>
   <DiskSection>
     <Info>System disk</Info>
     <Disk ovf:diskId="system" ovf:fileRef="system-file" ovf:capacity="{{.Capacity}}"
       ovf:format="http://www.vmware.com/interfaces/specifications/vmdk.html#streamOptimized"/>
-  </DiskSection>{{if .Networks}}
+    {{range .Extra}}<Disk ovf:diskId="{{.ID}}" ovf:fileRef="{{.ID}}-file" ovf:capacity="{{.Capacity}}"
+      ovf:format="http://www.vmware.com/interfaces/specifications/vmdk.html#streamOptimized"/>
+    {{end}}</DiskSection>{{if .Networks}}
   <NetworkSection>
     <Info>Source networks</Info>{{range .Networks}}
     <Network ovf:name="{{xml .}}"><Description>Choose a destination network during import.</Description></Network>{{end}}
@@ -75,7 +78,15 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
         <rasd:InstanceID>4</rasd:InstanceID>
         <rasd:Parent>3</rasd:Parent>
         <rasd:ResourceType>17</rasd:ResourceType>
-      </Item>{{range .Adapters}}
+      </Item>{{range .Extra}}
+      <Item>
+        <rasd:AddressOnParent>{{.Slot}}</rasd:AddressOnParent>
+        <rasd:ElementName>Data disk {{.Slot}}</rasd:ElementName>
+        <rasd:HostResource>ovf:/disk/{{.ID}}</rasd:HostResource>
+        <rasd:InstanceID>{{.Instance}}</rasd:InstanceID>
+        <rasd:Parent>3</rasd:Parent>
+        <rasd:ResourceType>17</rasd:ResourceType>
+      </Item>{{end}}{{range .Adapters}}
       <Item bbh:slot="{{.Slot}}" bbh:model="{{.Model}}">
         <rasd:AutomaticAllocation>false</rasd:AutomaticAllocation>
         {{if .SourceNetwork}}<rasd:Connection>{{xml .SourceNetwork}}</rasd:Connection>{{end}}
@@ -92,7 +103,14 @@ var ovaDescriptor = template.Must(template.New("ovf").Funcs(template.FuncMap{
 </Envelope>
 `))
 
-func encodeExportOVF(vm Definition, size int64, capacity uint64, adapters []OVFNetworkAdapter) ([]byte, error) {
+type ovaExtraDisk struct {
+	ID             string
+	Size           int64
+	Capacity       uint64
+	Slot, Instance uint8
+}
+
+func encodeExportOVF(vm Definition, size int64, capacity uint64, adapters []OVFNetworkAdapter, extra ...ovaExtraDisk) ([]byte, error) {
 	firmware := FirmwareBIOS
 	if vm.GuestFirmware.Mode == FirmwareUEFI {
 		firmware = "efi"
@@ -131,6 +149,7 @@ func encodeExportOVF(vm Definition, size int64, capacity uint64, adapters []OVFN
 		Networks             []string
 		Adapters             []descriptorAdapter
 		Firmware, Controller string
-	}{vm, size, capacity, networks, items, firmware, controller})
+		Extra                []ovaExtraDisk
+	}{vm, size, capacity, networks, items, firmware, controller, extra})
 	return result.Bytes(), err
 }

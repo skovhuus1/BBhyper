@@ -23,11 +23,12 @@ const (
 )
 
 type UbuntuProfile struct {
-	Hostname     string   `json:"hostname"`
-	Username     string   `json:"username"`
-	PasswordHash string   `json:"passwordHash,omitempty"`
-	SSHKeys      []string `json:"sshKeys,omitempty"`
-	Timezone     string   `json:"timezone,omitempty"`
+	Network      *UbuntuNetwork `json:"network,omitempty"`
+	Hostname     string         `json:"hostname"`
+	Username     string         `json:"username"`
+	PasswordHash string         `json:"passwordHash,omitempty"`
+	SSHKeys      []string       `json:"sshKeys,omitempty"`
+	Timezone     string         `json:"timezone,omitempty"`
 }
 
 type ubuntuCredentialData struct {
@@ -44,6 +45,9 @@ var (
 )
 
 func (p UbuntuProfile) Normalize() (UbuntuProfile, error) {
+	if !p.Network.valid() {
+		return UbuntuProfile{}, errors.New("invalid static Ubuntu IPv4 configuration")
+	}
 	if !guestHostname.MatchString(p.Hostname) || !guestUsername.MatchString(p.Username) || p.Username == "root" {
 		return UbuntuProfile{}, errors.New("invalid guest hostname or username")
 	}
@@ -131,7 +135,7 @@ func SaveUbuntuProfile(directory, id string, profile UbuntuProfile) error {
 	}
 	if existing.Profile.Hostname != profile.Hostname || existing.Profile.Username != profile.Username ||
 		existing.Profile.Timezone != profile.Timezone || existing.Profile.PasswordHash != profile.PasswordHash ||
-		!slices.Equal(existing.Profile.SSHKeys, profile.SSHKeys) {
+		!existing.Profile.Network.equal(profile.Network) || !slices.Equal(existing.Profile.SSHKeys, profile.SSHKeys) {
 		return errors.New("the VM already has a different Ubuntu installation profile")
 	}
 	return nil

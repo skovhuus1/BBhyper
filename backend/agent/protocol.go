@@ -111,6 +111,7 @@ type Capabilities struct {
 	HostConsole           bool                    `json:"hostConsole,omitempty"`
 	HostRestartBootID     string                  `json:"hostRestartBootId,omitempty"`
 	VMFinishInstallation  bool                    `json:"vmFinishInstallation,omitempty"`
+	UbuntuStaticNetwork   bool                    `json:"ubuntuStaticNetwork,omitempty"`
 	UbuntuAutoinstall     bool                    `json:"ubuntuAutoinstall,omitempty"`
 	CatalogVM             bool                    `json:"catalogVM,omitempty"`
 	ISOImport             bool                    `json:"isoImport,omitempty"`
@@ -509,6 +510,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		templates[key] = true
+	}
+	if s.Capabilities.UbuntuStaticNetwork && !s.Capabilities.UbuntuAutoinstall {
+		return ErrProtocol
 	}
 	if s.Capabilities.UbuntuAutoinstall && (!s.Capabilities.VMFinishInstallation || !s.Capabilities.KVMDevice) {
 		return ErrProtocol

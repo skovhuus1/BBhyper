@@ -3,6 +3,8 @@ package agent
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
+	"golang.org/x/crypto/ssh"
 	"net"
 	"os"
 	"os/exec"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"virtualization-platform/network-engine"
 
 	"virtualization-platform/compute-engine"
 )
@@ -47,12 +50,38 @@ func TestNativeUbuntuAgent(t *testing.T) {
 	profile := &compute.UbuntuProfile{Hostname: "bbhyper-ubuntu", Username: "bbhyperqa",
 		Timezone: "Europe/Copenhagen", PasswordHash: strings.TrimSpace(string(hash))}
 	provider := Linux{AgentID: compute.NewID(), Version: "ci"}
+	if os.Getenv("BBHYPER_TEST_UBUNTU_NETWORK") == "1" {
+		op := compute.NewID()
+		plan, err := provider.PlanPortGroup(ctx, op, PortGroupChange{PortGroup: network.PortGroup{VLAN: 203, Name: "Autoinstall"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = provider.ApplyPortGroup(ctx, op, plan); err != nil {
+			t.Fatal(err)
+		}
+		public, _, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := ssh.NewPublicKey(public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile.SSHKeys = []string{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}
+		profile.Network = &compute.UbuntuNetwork{Address: "192.0.2.10/24", DNS: []string{"192.0.2.53"}}
+	}
 	inventory, err := provider.Inventory(ctx)
 	if err != nil || !inventory.Capabilities.UbuntuAutoinstall {
 		t.Fatalf("the agent cannot use Ubuntu Autoinstall: %v, %v", inventory.Capabilities, err)
 	}
 	request := VMRequest{Name: "CI Ubuntu Autoinstall", VCPUs: 2, MemoryMiB: 4096,
 		DiskGiB: 16, ISO: filepath.Base(image), ISOSHA256: digest, Start: true, UbuntuProfile: profile}
+	if profile.Network != nil {
+		if !inventory.Capabilities.UbuntuStaticNetwork {
+			t.Fatal("missing network capability")
+		}
+		request.NetworkVLAN = 203
+	}
 	result, err := provider.CreateVM(ctx, id, request)
 	if err != nil || result != (VMResult{ID: id, State: "starting"}) {
 		t.Fatalf("the agent did not queue systemd: %v, %v", result, err)

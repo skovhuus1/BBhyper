@@ -743,8 +743,8 @@ Subnet, puljer og reservationer.
 
 Båndbreddebegrænsning og trafikprioritering.
 
-- Implementering — In development
-- Test — Udgående rategrænse og prioritet kan vælges pr. netkort. Prioritet kræver en Linux-udgangskø med prioritering. Belastningsprøven med Open vSwitch og to netværksnavnerum afventer.
+- Implementering — Implemented
+- Test — Konkurrerende trafik, ombytning og fjernelse af politik er afprøvet på Linux med prioriterede udgangskøer.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Trafikstyring understøttet af OVS- eller Linux-dataplan
 - Rolle — Network Administrator
@@ -753,6 +753,7 @@ Båndbreddebegrænsning og trafikprioritering.
 - Verifikationsbevis — Chromium på buildbærbaren afprøvede dansk, engelsk, mobilvisning og ændring af hastighedsgrænsen med VM-konfigurationens revision.
 - Verifikationsbevis — Chromium med simuleret management-API indsendte 1250 kB/s fra netværksfanen og genbrugte job-id og revision, da den første forespørgsel gav et midlertidigt serverproblem.
 - Verifikationsbevis — TestEditVMAdditionalAdapterTrafficControls bekræftede, at en udgående grænse kunne gemmes og genforsøges på ét ekstra netkort uden at ændre de øvrige porte. Chromium med simuleret API redigerede VIF #1 på dansk desktop og engelsk mobil.
+- Verifikationsbevis — GitHub Actions 49630750854, job 152850856937. TestNativeGuestPolicyPriority målte 5,86 og 1,87 Mbit/s, derefter 1,87 og 5,86 ved byttet prioritet og over 35 for begge efter fjernelse. Den native gæsteprøve afprøvede politik på et ekstra netkort.
 
 **Acceptkriterier**
 

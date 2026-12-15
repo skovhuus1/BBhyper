@@ -440,3 +440,7 @@ Værtsoversigten viser tællere fra [Linux EDAC](https://docs.kernel.org/admin-g
 Når agenten afgiver en gyldig quorumobservation uden bekræftet quorum, viser systemet en kritisk alarm for den pågældende vært. Agentens TLS-certifikat giver en advarsel 30 dage før udløb og en kritisk alarm fra syv dage før udløb. En vellykket kontrol i opdateringscenteret opdaterer alarmen for den valgte kanal. En fejlet kontrol bevarer den tidligere alarm.
 
 Replikering kontrolleres hvert minut. Tiden måles fra seneste bekræftede optagelse for samme mål. Før første punkt får planen ét RPO-interval fra aktivering. Pause og sletning lukker den aktive alarm. Manglende målinger og tidsstempler i fremtiden tæller ikke som en vellykket overførsel.
+
+### Statisk IPv4 ved Ubuntu Autoinstall
+
+Vælg et primært VLAN og en vært med `ubuntuStaticNetwork`. Lad netværksfelterne stå tomme for standardopsætningen. API-feltet `autoinstall.network` kan eksempelvis være `{"address":"192.0.2.10/24","gateway":"192.0.2.1","dns":["192.0.2.53"]}`. Gateway er valgfri og skal ligge på samme subnet. Angiv en til tre forskellige DNS-servere. Installationsprogrammet finder kortet på MAC-adressen. Gæsten kontrollerer adressen, eventuel standardrute, de angivne DNS-servere og SSH-nøgler før kvittering. Kontrollen tester opsætningen lokalt og kræver ingen kontakt med en ekstern DNS-server. En eksisterende profil kan ikke overskrives ved at gentage samme job med andre adresser.

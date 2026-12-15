@@ -373,9 +373,14 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       username: String(form.get("username") ?? "").trim(),
       password: String(form.get("guest-password") ?? "") || undefined,
       sshKeys: String(form.get("ssh-keys") ?? "").split(/\r?\n/).map(key => key.trim()).filter(Boolean),
+      network: ["guest-address", "guest-gateway", "guest-dns"].some(key => String(form.get(key) ?? "").trim()) ? {
+        address: String(form.get("guest-address") ?? "").trim(),
+        gateway: String(form.get("guest-gateway") ?? "").trim() || undefined,
+        dns: String(form.get("guest-dns") ?? "").trim().split(/[,\s]+/).filter(Boolean),
+      } : undefined,
       timezone: String(form.get("timezone") ?? "").trim(),
     } : undefined;
-    if (profile && !profile.password && !profile.sshKeys.length) {
+    if (profile && ((!profile.password && !profile.sshKeys.length) || (profile.network && (!profile.network.address || !profile.network.dns.length)))) {
       setError(new RequestError(400,"vm_autoinstall_profile"));
       return;
     }
@@ -577,6 +582,12 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <label>{t("Gæstens hostname", "Guest hostname")}<input name="hostname" autoComplete="off" maxLength={63} required /></label>
           <label>{t("Gæstens brugernavn", "Guest username")}<input name="username" autoComplete="off" maxLength={31} required /></label>
           <label>{t("Tidszone", "Time zone")}<input name="timezone" defaultValue="Etc/UTC" maxLength={80} required /></label>
+          {host?.capabilities.ubuntuStaticNetwork && Boolean(networkVlan) && <>
+            <p className="field-note full">{t("Lad felterne stå tomme for DHCP. Statisk IPv4 kræver et præfiks og 1–3 DNS-servere.", "Leave blank for DHCP. Static IPv4 requires a prefix and 1–3 DNS servers.")}</p>
+            <label>{t("Statisk IPv4", "Static IPv4")}<input name="guest-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
+            <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="guest-gateway" placeholder="192.0.2.1" maxLength={15} /></label>
+            <label>{t("DNS-servere", "DNS servers")}<input name="guest-dns" placeholder="192.0.2.2, 192.0.2.3" maxLength={50} /></label>
+          </>}
           <label>{t("Gæstens adgangskode", "Guest password")}<input name="guest-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} /></label>
           <label className="full">{t("Offentlige SSH-nøgler", "Public SSH keys")}
             <textarea name="ssh-keys" rows={3} maxLength={9607} placeholder={t("Én nøgle pr. linje", "One key per line")} /></label>

@@ -232,6 +232,7 @@ export interface Host {
     isoUpload?: boolean;
     catalogVM?: boolean;
     ubuntuAutoinstall?: boolean;
+    ubuntuStaticNetwork?: boolean;
     guestFirmware?: { uefi?: boolean; secureBoot?: boolean; tpm2?: boolean };
     vmGuestAgent?: boolean;
     vmObservedNetworkAddresses?: boolean;
@@ -538,7 +539,7 @@ export interface VMRequest {
   catalogImageId?: string;
   keepISO?: boolean;
   networkVlan?: number;
-  autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[] };
+  autoinstall?: { hostname: string; username: string; timezone?: string; password?: string; sshKeys?: string[]; network?: { address: string; gateway?: string; dns: string[] } };
   networkGeneration?: string;
   guestFirmware?: GuestFirmware;
   guestAgentEnabled?: boolean;

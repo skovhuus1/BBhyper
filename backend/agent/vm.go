@@ -98,7 +98,7 @@ func (l Linux) CreateVM(ctx context.Context, id string, request VMRequest) (VMRe
 		poolGUID = request.StoragePlacement.PoolGUID
 		machine.StoragePolicy = request.StoragePlacement.Policy
 	}
-	if request.UbuntuProfile != nil && !request.Start {
+	if request.UbuntuProfile != nil && (!request.Start || request.UbuntuProfile.Network != nil && request.NetworkVLAN == 0) {
 		return VMResult{}, VMError{"invalid_vm"}
 	}
 	if runtime.GOOS != "linux" {

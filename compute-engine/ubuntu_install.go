@@ -336,7 +336,7 @@ func ubuntuSeed(ctx context.Context, preparation string, d Definition, credentia
 	if err != nil {
 		return "", err
 	}
-	userData, err := ubuntuCloudConfig(credential, d.DiskBus)
+	userData, err := ubuntuCloudConfig(credential, d)
 	if err != nil {
 		return "", err
 	}
@@ -354,8 +354,13 @@ func ubuntuSeed(ctx context.Context, preparation string, d Definition, credentia
 	return image, nil
 }
 
-func ubuntuCloudConfig(credential ubuntuCredentialData, diskBus string) ([]byte, error) {
-	profile := credential.Profile
+func ubuntuCloudConfig(credential ubuntuCredentialData, d Definition) ([]byte, error) {
+	profile, err := credential.Profile.Normalize()
+	if err != nil {
+		return nil, err
+	}
+	credential.Profile = profile
+	diskBus := d.DiskBus
 	password := profile.PasswordHash
 	if password == "" {
 		password = "!"
@@ -380,22 +385,35 @@ func ubuntuCloudConfig(credential ubuntuCredentialData, diskBus string) ([]byte,
 		"apt":               map[string]any{"geoip": false, "fallback": "offline-install"},
 		"updates":           "security",
 		"shutdown":          "poweroff",
-		"late-commands":     [][]string{ubuntuLateCommand(credential)},
-		"error-commands":    [][]string{{"/bin/sh", "-c", ubuntuWriteReceipt(ubuntuFailure, credential.Proof)}},
+
+		"error-commands": [][]string{{"/bin/sh", "-c", ubuntuWriteReceipt(ubuntuFailure, credential.Proof)}},
 	}
+	var verify string
+	if profile.Network != nil {
+		config, check, err := profile.Network.config(d)
+		if err != nil {
+			return nil, err
+		}
+		install["network"] = config
+		verify = check
+	}
+	install["late-commands"] = [][]string{ubuntuLateCommand(credential, verify)}
 	body, err := json.MarshalIndent(map[string]any{"autoinstall": install}, "", "  ")
 	return append([]byte("#cloud-config\n"), body...), err
 }
 
-func ubuntuLateCommand(credential ubuntuCredentialData) []string {
+func ubuntuLateCommand(credential ubuntuCredentialData, verify string) []string {
 	unit := "[Unit]\nDescription=Verify the installed BBHyper Ubuntu guest\n" +
 		"Wants=cloud-config.service\nAfter=cloud-config.service\n" +
 		"ConditionPathExists=!/var/lib/bbhyper-install-verified\n\n" +
 		"[Service]\nType=oneshot\nExecStart=/bin/sh /usr/lib/bbhyper-install-verify\n" +
 		"StandardOutput=journal+console\nStandardError=journal+console\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"
+	if verify != "" {
+		unit = strings.Replace(unit, "After=cloud-config.service", "Wants=network-online.target\nAfter=cloud-config.service network-online.target systemd-resolved.service", 1)
+	}
 	check := strings.NewReplacer("@hostname@", credential.Profile.Hostname, "@username@", credential.Profile.Username,
-		"@timezone@", credential.Profile.Timezone).Replace(ubuntuGuestCheck)
+		"@timezone@", credential.Profile.Timezone).Replace(ubuntuGuestCheck) + ubuntuSSHCheck(credential.Profile) + verify
 	reportFailure := "set -eu\nfailed() {\n" +
 		"printf 'BBHyper guest verification: %s\\n' \"$1\" >&2\n" +
 		ubuntuWriteReceipt(ubuntuBootFailure, credential.Proof) + "\nexit 1\n}\n"

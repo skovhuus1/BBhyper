@@ -11,6 +11,11 @@ on:
       - '.github/workflows/ubuntu-autoinstall.yml'
       - 'go.mod'
       - 'go.sum'
+  pull_request:
+    paths:
+      - 'compute-engine/ubuntu*'
+      - 'backend/agent/ubuntu*'
+      - '.github/workflows/ubuntu-autoinstall.yml'
   workflow_dispatch:
 
 permissions:
@@ -37,7 +42,8 @@ jobs:
       - name: Hent og verificér Ubuntu Server 24.04
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gpgv openssl qemu-system-x86 qemu-utils xorriso
+          sudo apt-get install -y --no-install-recommends gpgv openssl qemu-system-x86 qemu-utils xorriso openvswitch-switch nftables iproute2
+          sudo systemctl start openvswitch-switch.service
           scratch=$(mktemp -d "$RUNNER_TEMP/bbhyper-ubuntu.XXXXXX")
           base=https://releases.ubuntu.com/noble/
           fetch() {
@@ -57,10 +63,10 @@ jobs:
           printf 'BBHYPER_TEST_UBUNTU_ISO=%s/%s\nBBHYPER_TEST_UBUNTU_SHA256=%s\n' "$scratch" "$name" "$digest" >> "$GITHUB_ENV"
       - name: Installér gæsten og verificér boot fra systemdisken
         run: |
-          sudo install -d -m 0755 /usr/lib/bbhyper /etc/bbhyper/vms /etc/credstore /var/lib/bbhyper/content/iso
+          sudo install -d -m 0755 /usr/lib/bbhyper /etc/bbhyper/vms /etc/credstore /etc/bbhyper/networks /var/lib/bbhyper/content/iso
           sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
           sudo install -m 0644 host-os/rootfs/etc/systemd/system/bbhyper-vm@.service /etc/systemd/system/bbhyper-vm@.service
           sudo install -m 0644 "$BBHYPER_TEST_UBUNTU_ISO" /var/lib/bbhyper/content/iso/"$(basename "$BBHYPER_TEST_UBUNTU_ISO")"
           sudo systemctl daemon-reload
-          sudo env BBHYPER_TEST_UBUNTU_AGENT_ISO="$BBHYPER_TEST_UBUNTU_ISO" BBHYPER_TEST_UBUNTU_SHA256="$BBHYPER_TEST_UBUNTU_SHA256" \
+          sudo env BBHYPER_TEST_UBUNTU_NETWORK=1 BBHYPER_TEST_UBUNTU_AGENT_ISO="$BBHYPER_TEST_UBUNTU_ISO" BBHYPER_TEST_UBUNTU_SHA256="$BBHYPER_TEST_UBUNTU_SHA256" \
             "$RUNNER_TEMP/bbhyper-ubuntu-agent.test" -test.v -test.run '^TestNativeUbuntuAgent$' -test.timeout 17m

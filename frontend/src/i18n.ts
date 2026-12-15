@@ -517,7 +517,7 @@ function describeError(code: string, t: Translate, fallback?: string) {
     case "vm_iso_locked": return t("Gæsten har låst DVD-drevet. Frigiv drevet i gæsten, og prøv igen.", "The guest has locked the DVD drive. Release it in the guest and retry.");
     case "vm_iso_pin_unavailable": return t("Værten kunne ikke bekræfte bevaring af ISO’en. Kontrollér lageret.", "The host could not confirm that the ISO can be kept. Check storage.");
     case "vm_autoinstall_pending": return t("Ubuntu-installationen har endnu ingen bekræftelse fra den installerede gæst.", "Ubuntu installation has no confirmation from the installed guest yet.");
-    case "vm_autoinstall_profile": return t("Kontrollér Ubuntu-profilen. Angiv en adgangskode på mindst 12 tegn eller en offentlig SSH-nøgle.", "Check the Ubuntu profile. Provide a password of at least 12 characters or a public SSH key.");
+    case "vm_autoinstall_profile": return t("Kontrollér Ubuntu-profilen og eventuelle IPv4- og DNS-adresser. Angiv en adgangskode på mindst 12 tegn eller en offentlig SSH-nøgle.", "Check the Ubuntu profile and any IPv4 and DNS addresses. Provide a password of at least 12 characters or a public SSH key.");
     case "vm_autoinstall_unavailable": return t("Den valgte vært understøtter ikke Ubuntu Autoinstall.", "The selected host does not support Ubuntu Autoinstall.");
     case "vm_autoinstall_failed": return t("Ubuntu-installeren meldte fejl.", "The Ubuntu installer reported an error.");
     case "vm_autoinstall_verification": return t("Den installerede gæst kunne ikke bekræfte den valgte profil.", "The installed guest could not verify the selected profile.");

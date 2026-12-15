@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Ubuntu Autoinstall kan sætte statisk IPv4, gateway og DNS på det primære netkort. Første opstart kontrollerer netværk og SSH-nøgler.
+
 - Alarmer omfatter også SMART, ECC, software-RAID, ZFS, blæsere, netstrøm, CPU-temperatur, quorum og agentens TLS-certifikat.
 - Forsinkede replikeringsplaner opretter alarmer efter deres RPO. Opdateringskontrol viser nye signerede versioner pr. kanal.
 

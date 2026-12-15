@@ -224,6 +224,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	result.Capabilities.VMFinishInstallation = result.Capabilities.VMCreate
 	result.Capabilities.UbuntuAutoinstall = result.Capabilities.VMCreate && result.Capabilities.KVMDevice &&
 		compute.UbuntuToolReady() && directoryWritable(compute.UbuntuCredentialsDir)
+	result.Capabilities.UbuntuStaticNetwork = result.Capabilities.UbuntuAutoinstall
 	result.Capabilities.ISOImport = guestRuntime && localStorage.resources[0].Status == "available" && directoryWritable(compute.MediaDir)
 	result.Capabilities.ISOUpload = result.Capabilities.ISOImport
 	result.Capabilities.ISOURL = result.Capabilities.ISOImport

@@ -21,16 +21,17 @@ var (
 )
 
 type UbuntuOptions struct {
-	Hostname string   `json:"hostname"`
-	Username string   `json:"username"`
-	Password string   `json:"password,omitempty"`
-	SSHKeys  []string `json:"sshKeys,omitempty"`
-	Timezone string   `json:"timezone,omitempty"`
+	Network  *compute.UbuntuNetwork `json:"network,omitempty"`
+	Hostname string                 `json:"hostname"`
+	Username string                 `json:"username"`
+	Password string                 `json:"password,omitempty"`
+	SSHKeys  []string               `json:"sshKeys,omitempty"`
+	Timezone string                 `json:"timezone,omitempty"`
 }
 
 func (s *Service) ubuntuProfile(ctx context.Context, id string, input UbuntuOptions) (compute.UbuntuProfile, error) {
 	profile := compute.UbuntuProfile{
-		Hostname: input.Hostname, Username: input.Username, SSHKeys: input.SSHKeys, Timezone: input.Timezone,
+		Network: input.Network, Hostname: input.Hostname, Username: input.Username, SSHKeys: input.SSHKeys, Timezone: input.Timezone,
 	}
 	if input.Password != "" {
 		if len(input.Password) < 12 || len(input.Password) > 128 || strings.ContainsFunc(input.Password, unicode.IsControl) {

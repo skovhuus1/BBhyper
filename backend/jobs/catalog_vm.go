@@ -51,7 +51,7 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 	if profile != nil {
 		boot := vm
 		boot.ISO, boot.ISOSHA256, boot.UbuntuProfile = request.Name, request.SHA256, profile
-		if !boot.Valid(id) {
+		if !boot.Valid(id) || profile.Network != nil && vm.NetworkVLAN == 0 {
 			return Job{}, ErrUbuntuProfile
 		}
 	}
@@ -101,7 +101,8 @@ func (s *Service) submitVMWithMedia(ctx context.Context, actor auth.User, host, 
 			if created {
 				var supported bool
 				if err := tx.QueryRow(ctx, `SELECT capabilities @> '{"ubuntuAutoinstall":true,"catalogVM":true}'
-					FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID).Scan(&supported); err != nil {
+					AND (NOT $3::boolean OR capabilities @> '{"ubuntuStaticNetwork":true}')
+ FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID, profile.Network != nil).Scan(&supported); err != nil {
 					return err
 				}
 				if !supported {

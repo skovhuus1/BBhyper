@@ -1,3 +1,4 @@
+import { Addresses } from "./addresses";
 import { PageSummary, PageTabPanel, PageTabs } from "./page-summary";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, RequestError, type Host, type Job, type PortGroupPreview, type Resource } from "./api";
@@ -44,6 +45,7 @@ export function GuestNetworks({ openVM, hosts, resources, canManage, canManageGa
   const sections = [
     { id: "network-overview", label: t("Overblik", "Overview"), icon: "overview" },
     ...(host ? [{ id: "network-local", label: t("Lokale portgrupper og VLAN", "Local port groups and VLANs"), icon: "link" }] : []),
+    ...(canManage ? [{id:"network-ipam",label:t("IP-adresser","IP addresses"),icon:"link"}] : []),
     ...(canManage ? [{ id: "network-shared", label: t("Fælles portgrupper", "Shared port groups"), icon: "cluster" }] : []),
     ...(host ? [{ id: "network-uplinks", label: t("Fysiske uplinks", "Physical uplinks"), icon: "host" }] : []),
     ...(host && canMirror ? [{ id: "network-mirrors", label: t("Portspegling", "Port mirroring"), icon: "link" }] : []),
@@ -214,6 +216,9 @@ export function GuestNetworks({ openVM, hosts, resources, canManage, canManageGa
           showSection("network-uplinks", "tab-network-uplinks");
         }} /> : <PageTabPanel id="network-overview" active={activeSection}>{noHosts}</PageTabPanel>}
       {host && <PageTabPanel id="network-local" active={activeSection}>{localPortGroups}</PageTabPanel>}
+      {canManage && <PageTabPanel id="network-ipam" active={activeSection}>
+        {activeSection==="network-ipam" && <Addresses hosts={hosts} csrf={csrf} t={t}/>}
+      </PageTabPanel>}
       {canManage && <PageTabPanel id="network-shared" active={activeSection}>
         <SharedPortGroups hosts={hosts} csrf={csrf} t={t} onQueued={onQueued} />
       </PageTabPanel>}

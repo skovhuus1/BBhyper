@@ -27,6 +27,16 @@ type AddressPool struct {
 	Gateway string `json:"gateway,omitempty"`
 	DNS     string `json:"dns"`
 }
+
+// Keep uncertain operations reserved. A terminal failure must be followed
+// by fresh inventory from the host with no VM before an explicit release.
+const releaseFailedAddress = `EXISTS (
+ SELECT 1 FROM jobs j JOIN host_connections h ON h.id=j.host_id
+ WHERE j.id=r.vm_id AND j.organization_id=r.organization_id AND j.host_id=r.host_id
+ AND j.status='failed' AND h.status='reachable' AND h.last_contact>j.finished_at
+ AND NOT EXISTS (SELECT 1 FROM host_resources v WHERE v.host_id=r.host_id AND v.kind='vm' AND v.external_id=r.vm_id::text AND v.present)
+)`
+
 type Reservation struct {
 	ID         string `json:"id"`
 	Pool       string `json:"pool"`
@@ -35,6 +45,7 @@ type Reservation struct {
 	Address    string `json:"address"`
 	Guest      string `json:"guest"`
 	VM         string `json:"vm,omitempty"`
+	Failed     bool   `json:"failed,omitempty"`
 }
 type AddressPlan struct {
 	Pools        []AddressPool `json:"pools"`
@@ -83,7 +94,7 @@ func (s *Service) AddressPlan(ctx context.Context, user auth.User) (AddressPlan,
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT id::text,pool_id::text,host_id::text,generation,host(address),guest,coalesce(vm_id::text,'') FROM address_reservations WHERE organization_id=$1 ORDER BY vlan,address`, user.OrganizationID)
+		rows, err = tx.Query(ctx, `SELECT id::text,pool_id::text,host_id::text,generation,host(address),guest,coalesce(vm_id::text,''),`+releaseFailedAddress+` FROM address_reservations r WHERE organization_id=$1 ORDER BY vlan,address`, user.OrganizationID)
 		if err != nil {
 			return err
 		}
@@ -139,7 +150,7 @@ func (s *Service) ChangeAddresses(ctx context.Context, user auth.User, c Address
  WHERE g->>'vlan'=p.vlan::text AND coalesce(g->>'generation','')=$4 AND coalesce(g->>'internetSharing','false')='false')
  ON CONFLICT DO NOTHING RETURNING id::text`, org, c.ID, c.Host, c.Generation, c.Address, name).Scan(&subject)
 		case "release":
-			err = tx.QueryRow(ctx, `DELETE FROM address_reservations WHERE organization_id=$1 AND id=$2 AND vm_id IS NULL RETURNING id::text`, org, c.ID).Scan(&subject)
+			err = tx.QueryRow(ctx, `DELETE FROM address_reservations r WHERE organization_id=$1 AND id=$2 AND (vm_id IS NULL OR `+releaseFailedAddress+`) RETURNING id::text`, org, c.ID).Scan(&subject)
 		case "remove":
 			err = tx.QueryRow(ctx, `DELETE FROM address_pools p WHERE organization_id=$1 AND id=$2 AND NOT EXISTS(SELECT 1 FROM address_reservations WHERE pool_id=p.id) RETURNING id::text`, org, c.ID).Scan(&subject)
 		default:

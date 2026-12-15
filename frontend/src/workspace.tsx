@@ -658,7 +658,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   const createForms = <>
-          {showVM && canCreateVM && <CreateVM key={vmDiskSource?.diskName ?? vmExportSource?.exportID ?? "create"}
+          {showVM && canCreateVM && <CreateVM canManageIP={canManagePortGroups} key={vmDiskSource?.diskName ?? vmExportSource?.exportID ?? "create"}
             hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
             exportSource={vmExportSource} restoredDisk={vmDiskSource}
             isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
@@ -1058,7 +1058,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <Quorum hosts={hosts} loaded={data !== null} language={language} t={t}
               csrf={canManageQuorum && canReadJobs ? csrf : undefined} onQueued={showJob} />
           </Suspense> :
-          view === "docker" && canDocker ? showVM && canCreateVM ? <CreateVM dockerMode
+          view === "docker" && canDocker ? showVM && canCreateVM ? <CreateVM canManageIP={canManagePortGroups} dockerMode
             hosts={hosts.filter(h=>h.status==="reachable" && h.capabilities.vmDocker && h.capabilities.vmCreate)}
             isoSources={[]} csrf={csrf} t={t} onClose={()=>setShowVM(false)} onCreated={id=>{setShowVM(false);showJob(id);}} canImport={canImport} /> :
             <Docker hosts={hosts} resources={scoped} csrf={csrf} t={t} setup={canCreateVM && hosts.some(h=>h.status==="reachable" && h.capabilities.vmDocker && h.capabilities.vmCreate)}

@@ -4,14 +4,18 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/crypto/ssh"
+
 	"io"
 	"log/slog"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/ssh"
+	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
 	"virtualization-platform/compute-engine"
 	"virtualization-platform/migrations"
@@ -109,6 +113,13 @@ func TestAddressPoolQueue(t *testing.T) {
 		Source:    compute.DiskImportSource{Name: "fresh.qcow2", Revision: strings.Repeat("a", 64), VirtualBytes: 4 << 30},
 		CloudInit: compute.CloudInit{Hostname: "cloudtest", Username: "testuser", SSHKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), Address: "192.0.2.20/24", DNS: pool.DNS, Gateway: pool.Gateway}}
 	id := compute.NewID()
+	// A later test claims the next available import across organizations.
+	defer func() {
+		_, err := db.Exec(ctx, "UPDATE jobs SET status='failed',finished_at=now() WHERE organization_id=$1 AND status='queued'", org)
+		if err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := service.SubmitVMImport(ctx, creator, host, id, spec); !errors.Is(err, ErrIPPermission) {
 		t.Fatal("unauthorized", err)
 	}
@@ -132,4 +143,28 @@ func TestAddressPoolQueue(t *testing.T) {
 	if err := service.ChangeAddresses(ctx, actor, AddressChange{Action: "release", ID: plan.Reservations[0].ID}); !errors.Is(err, ErrIPConflict) {
 		t.Fatal("released active address", err)
 	}
+
+	_, err = db.Exec(ctx, "UPDATE jobs SET status='completed',finished_at=now() WHERE id=$1", id)
+	must(err)
+	must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		return completeVMDeletion(ctx, tx, Job{OrganizationID: org, HostID: host}, agent.VMDeleteResult{ID: id})
+	}))
+	release := AddressChange{Action: "release", ID: plan.Reservations[0].ID}
+	must(service.ChangeAddresses(ctx, actor, release))
+	must(service.ChangeAddresses(ctx, actor, reserve))
+	second := compute.NewID()
+	_, err = service.SubmitVMImport(ctx, actor, host, second, spec)
+	must(err)
+	_, err = db.Exec(ctx, "UPDATE jobs SET status='failed',finished_at=now() WHERE id=$1", second)
+	must(err)
+	plan, err = service.AddressPlan(ctx, actor)
+	must(err)
+	release.ID = plan.Reservations[0].ID
+	if err := service.ChangeAddresses(ctx, actor, release); !errors.Is(err, ErrIPConflict) {
+		t.Fatal("released before inventory refresh", err)
+	}
+	_, err = db.Exec(ctx, "UPDATE host_connections SET last_contact=clock_timestamp() WHERE id=$1", host)
+	must(err)
+	must(service.ChangeAddresses(ctx, actor, release))
+	must(service.ChangeAddresses(ctx, actor, AddressChange{Action: "remove", ID: reserve.ID}))
 }

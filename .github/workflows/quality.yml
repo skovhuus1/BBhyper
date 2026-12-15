@@ -178,6 +178,11 @@ jobs:
           sudo systemctl start openvswitch-switch.service
           go test -c -o "$RUNNER_TEMP/storage-inventory.test" ./storage-engine
           sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror|VolumeCopy)$' -test.timeout 3m
+      - name: Vis kernefejl ved afbrudt ZFS-kopiering
+        if: failure()
+        run: |
+          free -h
+          sudo dmesg --level=err,warn | grep -Ei 'zfs|zvol|oom|killed process|blocked for more than|out of memory' | tail -n 40 || true
       - name: Start en VM på en zvol og afprøv backup, OVA og kold og live diskflytning
         run: |
           go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute

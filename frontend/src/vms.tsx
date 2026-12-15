@@ -1,3 +1,4 @@
+import { StaticAddress } from "./addresses";
 import { GuestInternetChoice } from "./guest-internet-choice";
 import { PageSummary } from "./page-summary";
 import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
@@ -29,8 +30,9 @@ function isWindowsISO(path: string) {
   );
 }
 
-export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
+export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
   dockerMode?: boolean;
+  canManageIP?: boolean;
   hosts: Host[];
   isoSources: Host[];
   exportSource?: { hostID: string; exportID: string };
@@ -826,15 +828,13 @@ export function CreateVM({ dockerMode=false, hosts, isoSources, exportSource, re
         </label>
           {automatic && !importing && host?.capabilities.ubuntuStaticNetwork && Boolean(networkVlan) && <>
             <p className="field-note full">{t("Lad felterne stå tomme for DHCP. Statisk IPv4 kræver et præfiks og 1–3 DNS-servere.", "Leave blank for DHCP. Static IPv4 requires a prefix and 1–3 DNS servers.")}</p>
-            <label>{t("Statisk IPv4", "Static IPv4")}<input name="guest-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
-            <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="guest-gateway" placeholder="192.0.2.1" maxLength={15} /></label>
-            <label>{t("DNS-servere", "DNS servers")}<input name="guest-dns" placeholder="192.0.2.2, 192.0.2.3" maxLength={50} /></label>
+            <StaticAddress key={[host.id,networkVlan,networkGeneration,vmName].join("/")} host={host.id} vlan={networkVlan}
+              generation={networkGeneration} name={vmName} prefix="guest" canManage={canManageIP && !networkChoice?.internetSharing} t={t}/>
           </>}
               {configureCloud && importing && host?.capabilities.vmCloudInit && diskSource && !diskSource.recovery && !diskSource.export && /\.(qcow2|raw)$/i.test(diskSource.name) && Boolean(networkVlan) && <>
                 <p className="field-note full">{t("Udfyld IPv4 og DNS for statisk adresse, ellers bruges imagets standard.", "Set IPv4 and DNS for static addressing, or leave blank for image defaults.")}</p>
-                <label>{t("Statisk IPv4", "Static IPv4")}<input name="cloud-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
-                <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="cloud-gateway" maxLength={15} /></label>
-                <label>{t("DNS-servere", "DNS servers")}<input name="cloud-dns" placeholder="192.0.2.53" maxLength={50} /></label>
+                <StaticAddress key={[host.id,networkVlan,networkGeneration,vmName].join("/")} host={host.id} vlan={networkVlan}
+              generation={networkGeneration} name={vmName} prefix="cloud" canManage={canManageIP && !networkChoice?.internetSharing} t={t}/>
               </>}
         {host && <GuestInternetChoice host={host} vlan={networkVlan} generation={networkGeneration}
           choose={setNetworkSelection} t={t} />}

@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Import af et nyt QCOW2- eller RAW-cloud-image kan vedhæfte en skrivebeskyttet NoCloud-profil med SSH-nøgle og valgfri IPv4. Den samme VM bruger samme instance-id ved genstart.
+
 - ISO-upload genoptages automatisk op til tre gange fra værtens bekræftede position ved midlertidigt forbindelsestab.
 - Ved BMC-installation skelner alarmer mellem en mislykket start og en start, der kræver manuel kontrol.
 

@@ -194,6 +194,7 @@ type Capabilities struct {
 	BackupMount               bool                               `json:"backupMount,omitempty"`
 	RecoveryDiskImport        bool                               `json:"recoveryDiskImport,omitempty"`
 	VMBackupTracking          bool                               `json:"vmBackupTracking,omitempty"`
+	VMCloudInit               bool                               `json:"vmCloudInit,omitempty"`
 	VMDiskImport              bool                               `json:"vmDiskImport,omitempty"`
 	VMMountedDiskImport       bool                               `json:"vmMountedDiskImport,omitempty"`
 	VMPackageImport           bool                               `json:"vmPackageImport,omitempty"`
@@ -483,7 +484,7 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMImportModernCPU && (!s.Capabilities.VMDiskImport || !s.Capabilities.VMModernCPU) {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMPackageImport && !s.Capabilities.VMDiskImport {
+	if (s.Capabilities.VMPackageImport || s.Capabilities.VMCloudInit) && !s.Capabilities.VMDiskImport {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMXVAImport && !s.Capabilities.VMPackageImport {

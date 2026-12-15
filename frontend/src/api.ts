@@ -200,6 +200,7 @@ export interface Host {
     vmModernCPU?: boolean;
     vmImportModernCPU?: boolean;
     vmDiskImport?: boolean;
+    vmCloudInit?: boolean;
     vmMountedDiskImport?: boolean;
     vmPackageImport?: boolean;
     vmXvaImport?: boolean;
@@ -569,6 +570,7 @@ export interface DiskImportSource {
 }
 
 export interface VMImportRequest {
+  cloudInit?: { hostname: string; username: string; sshKey: string; address?: string; gateway?: string; dns?: string };
   name: string;
   vcpus: number;
   memoryMiB: number;

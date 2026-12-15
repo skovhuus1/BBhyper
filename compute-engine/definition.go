@@ -35,6 +35,7 @@ const (
 )
 
 type Definition struct {
+	CloudInit                 CloudInit                   `json:"cloudInit,omitzero"`
 	Version                   int                         `json:"version"`
 	ID                        string                      `json:"id"`
 	Name                      string                      `json:"name"`
@@ -158,6 +159,11 @@ func (d *Definition) SetGuestPolicy(policy network.GuestPolicy) {
 }
 
 func (d Definition) Validate() error {
+	if d.CloudInit != (CloudInit{}) {
+		if _, err := d.CloudInit.profile(); err != nil || d.UbuntuAutoinstall || (d.CloudInit.Address != "" && d.NetworkVLAN == 0) {
+			return errors.New("invalid VM cloud-init settings")
+		}
+	}
 	clustered := d.Clustered()
 	protected := d.GuestPolicy != (network.GuestPolicy{})
 	multipleAdapters := d.Version == MultipleNetworkAdaptersVersion

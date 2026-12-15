@@ -75,6 +75,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
   const [diskName, setDiskName] = useState(restoredDisk?.diskName ?? "");
   const [diskSource, setDiskSource] = useState<DiskImportSource>();
   const [importNetworkSelections, setImportNetworkSelections] = useState<Record<number, string>>({});
+  const [configureCloud, setConfigureCloud] = useState(false);
   const [diskBus, setDiskBus] = useState<VMImportRequest["diskBus"]>("sata");
   const [systemDiskBus, setSystemDiskBus] = useState<VMRequest["diskBus"]>();
   const [modernCPU, setModernCPU] = useState<boolean>();
@@ -237,6 +238,7 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
     }
     busy.current = true;
     setCheckingDisk(true);
+    setConfigureCloud(false);
     setDiskSource(undefined);
     setError(null);
     try {
@@ -398,6 +400,14 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
       path: "/hosts/" + hostID + (importing ? "/disk-imports" : "/vms"),
       request: importing && diskSource ? {
         ...hardware, source: diskSource, diskBus, systemDiskStorageId: systemDiskStorageId || undefined,
+        cloudInit: form.has("cloud-init") ? {
+          hostname: String(form.get("cloud-hostname") ?? "").trim(),
+          username: String(form.get("cloud-username") ?? "").trim(),
+          sshKey: String(form.get("cloud-key") ?? "").trim().split(/\s+/).slice(0, 2).join(" "),
+          address: String(form.get("cloud-address") ?? "").trim() || undefined,
+          gateway: String(form.get("cloud-gateway") ?? "").trim() || undefined,
+          dns: String(form.get("cloud-dns") ?? "").trim().split(/[,\s]+/).join(",") || undefined,
+        } : undefined,
         additionalNetworks: importAdapters.length ? importAdapters.map(({ slot }) => {
           const group = groupForImport(importNetworkSelections[slot]);
           return { slot, vlan: group?.vlan ?? 0, generation: group?.generation };
@@ -723,6 +733,23 @@ export function CreateVM({ hosts, isoSources, exportSource, restoredDisk, csrf, 
           <p className="field-note full">{t("Opdatér værten for at vælge SATA til Windows-installationen.",
             "Update the host to select SATA for Windows Setup.")}</p>}
         {importing && <>
+          {host?.capabilities.vmCloudInit && diskSource && !diskSource.recovery && !diskSource.export && /\.(qcow2|raw)$/i.test(diskSource.name) && <>
+            <label className="full"><input type="checkbox" name="cloud-init" checked={configureCloud}
+              onChange={event => setConfigureCloud(event.target.checked)} />
+              {t("Konfigurér et nyt Linux-cloud-image med cloud-init", "Configure a fresh Linux cloud image with cloud-init")}</label>
+            {configureCloud && <>
+              <p className="field-note full">{t("Brug et ubrugt image med NoCloud. SSH-nøglen giver brugeren sudo uden adgangskode. Profilen gemmes i VM-definitionen.", "Use an unused NoCloud image. The SSH key grants the user passwordless sudo. The profile is saved in the VM definition.")}</p>
+              <label>{t("Værtsnavn", "Hostname")}<input name="cloud-hostname" maxLength={63} required /></label>
+              <label>{t("Brugernavn", "Username")}<input name="cloud-username" maxLength={31} required /></label>
+              <label className="full">{t("Offentlig SSH-nøgle", "Public SSH key")}<input name="cloud-key" maxLength={1200} required /></label>
+              {Boolean(networkVlan) && <>
+                <p className="field-note full">{t("Udfyld IPv4 og DNS for statisk adresse, ellers bruges imagets standard.", "Set IPv4 and DNS for static addressing, or leave blank for image defaults.")}</p>
+                <label>{t("Statisk IPv4", "Static IPv4")}<input name="cloud-address" placeholder="192.0.2.10/24" maxLength={18} /></label>
+                <label>{t("Gateway (valgfri)", "Gateway (optional)")}<input name="cloud-gateway" maxLength={15} /></label>
+                <label>{t("DNS-servere", "DNS servers")}<input name="cloud-dns" placeholder="192.0.2.53" maxLength={50} /></label>
+              </>}
+            </>}
+          </>}
           {(host?.capabilities.vmMountedDiskImport || systemDiskStorageId) && <label>{t("Lager til den importerede disk", "Storage for the imported disk")}
             <select value={systemDiskStorageId} onChange={event => {
               setSystemDiskStorageId(event.target.value);

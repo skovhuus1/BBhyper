@@ -96,6 +96,9 @@ func DispatchVMImport(ctx context.Context, id string, spec VMImportSpec) (VMImpo
 	if !spec.Valid(id) {
 		return VMImportStatus{}, ErrImportFormat
 	}
+	if spec.CloudInit != (CloudInit{}) && !UbuntuToolReady() {
+		return VMImportStatus{}, ErrImportUnavailable
+	}
 	if !trustedImportDir(importJobs) && !VMImportReady() {
 		return VMImportStatus{}, ErrImportUnavailable
 	}

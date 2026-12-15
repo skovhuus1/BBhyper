@@ -103,11 +103,12 @@ func (s *Service) SubmitVMImport(ctx context.Context, actor auth.User, host, id 
 			AND (NOT $3::boolean OR capabilities @> '{"vmPackageImport":true}')
 			AND (NOT $4::boolean OR capabilities @> '{"vmXvaImport":true}')
 			AND (NOT $5::boolean OR capabilities @> '{"vmMultipleNetworkAdapters":true}')
-			AND (NOT $6::boolean OR capabilities @> '{"recoveryDiskImport":true}'),
+			AND (NOT $6::boolean OR capabilities @> '{"recoveryDiskImport":true}')
+            AND (NOT $7::boolean OR capabilities @> '{"vmCloudInit":true}'),
 			capabilities @> '{"vmImportModernCPU":true}'
 			FROM host_connections WHERE id=$1 AND organization_id=$2`, host, actor.OrganizationID,
 			spec.Source.Packaged(), compute.DiskImportSourceFormat(spec.Source.Name) == "xva",
-			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "", fromRecovery).Scan(&available, &modernCPU); err != nil {
+			spec.Source.Suggested.AdditionalNetworkAdapters != "" || spec.Source.Suggested.PrimaryNICModel != "", fromRecovery, spec.CloudInit != (compute.CloudInit{})).Scan(&available, &modernCPU); err != nil {
 			return err
 		}
 		if !available {

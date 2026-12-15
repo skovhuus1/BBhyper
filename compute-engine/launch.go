@@ -253,6 +253,14 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	mounted = nil
 	defer closeVMDataDiskFiles(dataFiles)
 	files = append(files, dataFiles...)
+	if d.CloudInit != (CloudInit{}) {
+		var cleanup func()
+		args, cleanup, err = d.attachCloudSeed(ctx, runtime, args)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+	}
 	systemDisk := d.systemDiskLocation(disk)
 	if d.GuestFirmware.TPM2 {
 		return runWithGuestTPM(ctx, state, runtime, func(ctx context.Context) error {

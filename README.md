@@ -444,3 +444,7 @@ Replikering kontrolleres hvert minut. Tiden måles fra seneste bekræftede optag
 ### Statisk IPv4 ved Ubuntu Autoinstall
 
 Vælg et primært VLAN og en vært med `ubuntuStaticNetwork`. Lad netværksfelterne stå tomme for standardopsætningen. API-feltet `autoinstall.network` kan eksempelvis være `{"address":"192.0.2.10/24","gateway":"192.0.2.1","dns":["192.0.2.53"]}`. Gateway er valgfri og skal ligge på samme subnet. Angiv en til tre forskellige DNS-servere. Installationsprogrammet finder kortet på MAC-adressen. Gæsten kontrollerer adressen, eventuel standardrute, de angivne DNS-servere og SSH-nøgler før kvittering. Kontrollen tester opsætningen lokalt og kræver ingen kontakt med en ekstern DNS-server. En eksisterende profil kan ikke overskrives ved at gentage samme job med andre adresser.
+
+### Cloud-init ved diskimport
+
+Vælg en frisk Linux-disk med NoCloud-understøttelse i QCOW2- eller RAW-format. Brug kun et image, du har tillid til. Vælg cloud-init ved import, og angiv værtsnavn, bruger og én offentlig SSH-nøgle. Brugeren får sudo uden adgangskode. Profilen er synlig i job og VM-definition. Indsæt aldrig en privat nøgle. Vælg eventuelt statisk IPv4 og DNS på det primære VLAN. Værten skal have `vmCloudInit` og xorriso. Gæsten startes efter import som øvrige importerede VM’er. Der genereres et skrivebeskyttet CIDATA-medie i VM’ens kørselsmappe ved hver start. VM-id’et angiver den samme instans ved genstart. Cloud-init i gæsten bestemmer, hvilke moduler der køres igen. En eksport af systemdisken indeholder ikke det separate CIDATA-medie.

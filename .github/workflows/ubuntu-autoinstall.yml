@@ -13,6 +13,7 @@ on:
       - 'go.sum'
   pull_request:
     paths:
+      - 'compute-engine/cloud_init*'
       - 'compute-engine/ubuntu*'
       - 'backend/agent/ubuntu*'
       - '.github/workflows/ubuntu-autoinstall.yml'
@@ -22,6 +23,32 @@ permissions:
   contents: read
 
 jobs:
+  cloud-init:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Importér et signeret cloud-image to gange og kontrollér nøgle, IP og DNS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ubuntu-keyring qemu-system-x86 qemu-utils bubblewrap xorriso
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/cloud.test" ./compute-engine
+          cd "$RUNNER_TEMP"
+          image=noble-server-cloudimg-amd64.img
+          for file in SHA256SUMS SHA256SUMS.gpg "$image"; do
+            curl -fsSL --max-time 300 --retry 2 -o "$file" "https://cloud-images.ubuntu.com/noble/current/$file"
+          done
+          gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
+          awk -v file="$image" '$2==file || $2=="*"file' SHA256SUMS | sha256sum --check
+          sudo env BBHYPER_TEST_CLOUD_QCOW2="$RUNNER_TEMP/$image" unshare --net -- bash -ec '
+            ip link set lo up
+            exec "$1" -test.v -test.run "^TestNativeCloudInitImport$" -test.timeout 6m
+          ' probe "$RUNNER_TEMP/cloud.test"
   ubuntu-server:
     runs-on: ubuntu-24.04
     timeout-minutes: 37

@@ -167,14 +167,15 @@ Automatisk gæstekonfiguration med brugere, SSH-nøgler og netværk.
 
 UEFI, Secure Boot, EFI-diske og virtuel TPM.
 
-- Implementering — In development
-- Test — Firmwarevalgene er afprøvet i Chrome gennem management og en simuleret node. QEMU på Debian 13 startede BIOS og UEFI og genbrugte EFI-filen og den permanente TPM-tilstand ved genstart. Gæstens egen læsning af dataene efter genstart afventer.
+- Implementering — Implemented
+- Test — BIOS samt UEFI med Secure Boot og vedvarende TPM NV og EFI-data er testet i separate KVM-gæster.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, OVMF, swtpm
 - Kompatibilitet — OVMF, kompatibel virtuel disk og vTPM-backend
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/8)
 - Verifikationsbevis — Chrome sendte UEFI, Secure Boot og virtuel TPM 2.0 fra VM-guiden. Management gemte indstillingerne i opgaven, afviste samme indstillinger på en ældre værtsprofil og afleverede den gyldige opgave til en simuleret agent.
 - Verifikationsbevis — På Debian 13 med QEMU og TCG startede en separat BIOS-VM, og OVMF nåede Debian-bootloaderen med Secure Boot aktiv. En separat genstartsprøve så tpm-tis ved begge opstarter og bekræftede genbrug af EFI-filen og swtpm-processens permanente tilstand.
+- Verifikationsbevis — GitHub Actions 49633492969, job 152860705842. TestNativeSecureBootGuest bekræftede Secure Boot to gange fra gæsten og genlæste både EFI-variabel og TPM NV efter genstart. En separat BIOS-gæst bekræftede opstart. TestNativeGuestFirmwareRestart bestod også.
 
 **Acceptkriterier**
 
@@ -1887,8 +1888,8 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 
 Alarmer via e-mail, webhooks og webinterface.
 
-- Implementering — In development
-- Test — SMTP, webhooks, webpanel og jobalarmer er afprøvet. Nye alarmer for hardware, quorum, certifikater, replikering og signerede versioner afventer samlet test.
+- Implementering — Implemented
+- Test — SMTP, webhooks og webpanel med deduplikering, kvittering, cooldown og vedligeholdelse er afprøvet. Der er tilføjet nye hændelseskilder.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Konfigureret SMTP, testwebhook og autoriseret bruger
 - Rolle — Infrastructure Operator
@@ -1900,6 +1901,7 @@ Alarmer via e-mail, webhooks og webinterface.
 - Verifikationsbevis — TestInventoryResourceAlerts kontrollerede VM-fejl, utilgængeligt lager, lagerkapacitet, CPU-tærskler og PSI. Testen beviste, at manglende signaler og en ændret opstartsidentitet ikke lukker en aktiv alarm.
 - Verifikationsbevis — Chrome-prøven viste VM-, lager- og hukommelsesalarmer fra testagenten og åbnede den berørte VM fra alarmen.
 - Verifikationsbevis — PostgreSQL 17 på BB kontrollerede organisationsisolering, kritisk prioritet, antallet over én side og tællerens ændring efter kvittering. Chromium afprøvede klokke, kvittering og læserolle på dansk desktop og engelsk mobil med simuleret API.
+- Verifikationsbevis — GitHub Actions 49631269634 og 49631269357 gennemførte PostgreSQL- og Compose-prøver. TestNotificationLifecycle, TestInventoryResourceAlerts og TestReplicationDelayAlerts dækker kanalernes livscyklus, versionsalarmer, værtsmålinger og forsinkelse. Job 152858416801 gennemførte også Go-testtrinnet med BMC-hændelser.
 
 **Acceptkriterier**
 

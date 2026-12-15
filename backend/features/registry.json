@@ -271,11 +271,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Firmwarevalgene er afprøvet i Chrome gennem management og en simuleret node. QEMU på Debian 13 startede BIOS og UEFI og genbrugte EFI-filen og den permanente TPM-tilstand ved genstart. Gæstens egen læsning af dataene efter genstart afventer.",
+      "status": "Implemented",
+      "testStatus": "BIOS samt UEFI med Secure Boot og vedvarende TPM NV og EFI-data er testet i separate KVM-gæster.",
       "validationEvidence": [
         "Chrome sendte UEFI, Secure Boot og virtuel TPM 2.0 fra VM-guiden. Management gemte indstillingerne i opgaven, afviste samme indstillinger på en ældre værtsprofil og afleverede den gyldige opgave til en simuleret agent.",
-        "På Debian 13 med QEMU og TCG startede en separat BIOS-VM, og OVMF nåede Debian-bootloaderen med Secure Boot aktiv. En separat genstartsprøve så tpm-tis ved begge opstarter og bekræftede genbrug af EFI-filen og swtpm-processens permanente tilstand."
+        "På Debian 13 med QEMU og TCG startede en separat BIOS-VM, og OVMF nåede Debian-bootloaderen med Secure Boot aktiv. En separat genstartsprøve så tpm-tis ved begge opstarter og bekræftede genbrug af EFI-filen og swtpm-processens permanente tilstand.",
+        "GitHub Actions 49633492969, job 152860705842. TestNativeSecureBootGuest bekræftede Secure Boot to gange fra gæsten og genlæste både EFI-variabel og TPM NV efter genstart. En separat BIOS-gæst bekræftede opstart. TestNativeGuestFirmwareRestart bestod også."
       ],
       "deliveryTrack": "Product",
       "compatibility": "OVMF, kompatibel virtuel disk og vTPM-backend",
@@ -3145,8 +3146,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "SMTP, webhooks, webpanel og jobalarmer er afprøvet. Nye alarmer for hardware, quorum, certifikater, replikering og signerede versioner afventer samlet test.",
+      "status": "Implemented",
+      "testStatus": "SMTP, webhooks og webpanel med deduplikering, kvittering, cooldown og vedligeholdelse er afprøvet. Der er tilføjet nye hændelseskilder.",
       "validationEvidence": [
         "TestNotificationLifecycle leverede samme alarm til SMTP og signeret HTTPS-webhook i PGlite og verificerede cooldown, kvittering, vedligeholdelsesvinduer, retry og genoptagelse af køen.",
         "TestSMTPRequiresTLS accepterede implicit TLS og STARTTLS og afviste SMTP uden TLS. TestWebhookProfilesAndBoundary kontrollerede profiler for Slack, Discord og Teams mod en lokal HTTPS-modtager.",
@@ -3154,7 +3155,8 @@
         "Compose bestod værts- og jobalarmforløbet på e51bf69 i GitHub Actions 46575039044. Leveringsprøven på PostgreSQL 17 bestod i kørsel 46575038885.",
         "TestInventoryResourceAlerts kontrollerede VM-fejl, utilgængeligt lager, lagerkapacitet, CPU-tærskler og PSI. Testen beviste, at manglende signaler og en ændret opstartsidentitet ikke lukker en aktiv alarm.",
         "Chrome-prøven viste VM-, lager- og hukommelsesalarmer fra testagenten og åbnede den berørte VM fra alarmen.",
-        "PostgreSQL 17 på BB kontrollerede organisationsisolering, kritisk prioritet, antallet over én side og tællerens ændring efter kvittering. Chromium afprøvede klokke, kvittering og læserolle på dansk desktop og engelsk mobil med simuleret API."
+        "PostgreSQL 17 på BB kontrollerede organisationsisolering, kritisk prioritet, antallet over én side og tællerens ændring efter kvittering. Chromium afprøvede klokke, kvittering og læserolle på dansk desktop og engelsk mobil med simuleret API.",
+        "GitHub Actions 49631269634 og 49631269357 gennemførte PostgreSQL- og Compose-prøver. TestNotificationLifecycle, TestInventoryResourceAlerts og TestReplicationDelayAlerts dækker kanalernes livscyklus, versionsalarmer, værtsmålinger og forsinkelse. Job 152858416801 gennemførte også Go-testtrinnet med BMC-hændelser."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Konfigureret SMTP, testwebhook og autoriseret bruger",

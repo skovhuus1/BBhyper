@@ -154,7 +154,7 @@ jobs:
           sudo modprobe tun
           sudo systemctl start openvswitch-switch.service
           go test -c -o "$RUNNER_TEMP/storage-inventory.test" ./storage-engine
-          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror|VolumeCopy)$' -test.timeout 2m
+          sudo env BBHYPER_TEST_ZFS=1 "$RUNNER_TEMP/storage-inventory.test" -test.v -test.run '^TestNativeZFS(PoolInventory|ScrubRepairsAFileBackedMirror|VolumeCopy)$' -test.timeout 3m
       - name: Start en VM på en zvol og afprøv backup, OVA og kold og live diskflytning
         run: |
           go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
@@ -212,13 +212,17 @@ jobs:
           go test -c -o "$RUNNER_TEMP/jobs-native.test" ./backend/jobs
           sudo --preserve-env=BBHYPER_TEST_VM_POWER_DB env BBHYPER_TEST_ZFS_BALANCE=1 "$RUNNER_TEMP/jobs-native.test" -test.v -test.run '^TestNativeAutomaticStorageBalancing$' -test.timeout 3m
       - name: Afprøv lokal replikering og overførsel mellem to virtuelle agenter
+        shell: bash
         env:
           BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
         run: |
           as --32 -o "$RUNNER_TEMP/peer-guest.o" compute-engine/testdata/live-disk-guest.s
           ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$RUNNER_TEMP/peer-guest.bin" "$RUNNER_TEMP/peer-guest.o"
           test "$(stat -c %s "$RUNNER_TEMP/peer-guest.bin")" = 512
-          sudo install -d -m 0700 /etc/bbhyper/vms/.local-replication-jobs /etc/bbhyper/vms/.local-replica-locks
+          sudo install -d -m 0700 /etc/bbhyper/vms/.local-replication-jobs /etc/bbhyper/vms/.local-replica-locks /var/lib/bbhyper/backup-node
+          sudo env BBHYPER_TEST_REPLICA_PEER=1 "$RUNNER_TEMP/agent-zfs-policy.test" \
+            -test.v -test.run '^TestNativeReplicaPeerTransfer$' -test.timeout 2m | tee "$RUNNER_TEMP/peer.log"
+          grep -q '^--- PASS: TestNativeReplicaPeerTransfer ' "$RUNNER_TEMP/peer.log"
           sudo --preserve-env=BBHYPER_TEST_VM_POWER_DB env BBHYPER_TEST_REPLICATION_HOST=1 \
             BBHYPER_TEST_PEER_BOOT_SECTOR="$RUNNER_TEMP/peer-guest.bin" "$RUNNER_TEMP/jobs-native.test" \
             -test.v -test.run '^TestNative(Local|Peer)ReplicationQueue$' -test.timeout 5m | tee "$RUNNER_TEMP/replication.log"

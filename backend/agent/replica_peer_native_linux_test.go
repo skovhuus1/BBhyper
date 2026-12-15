@@ -22,6 +22,19 @@ import (
 	"virtualization-platform/host-os"
 )
 
+func TestReplicaLeaseFailure(t *testing.T) {
+	missing := &os.PathError{Op: "open", Path: backup.NativeBackupStateDir, Err: os.ErrNotExist}
+	if status, reason := replicaLeaseFailure(missing); status != http.StatusInternalServerError || reason.Code != "replica_transfer_unavailable" {
+		t.Fatalf("missing transfer guard: %d %v", status, reason)
+	}
+	if status, reason := replicaLeaseFailure(backup.ErrBusy); status != http.StatusServiceUnavailable || reason.Code != "host_busy" {
+		t.Fatalf("reboot reservation: %d %v", status, reason)
+	}
+	if reason := replicaRepositoryError(missing); reason.Code != "replica_transfer_missing" {
+		t.Fatalf("missing repository: %v", reason)
+	}
+}
+
 func TestNativeReplicaPeerTransfer(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_REPLICA_PEER") != "1" || os.Geteuid() != 0 {
 		t.Skip("requires root on a disposable installed BBHyper host")

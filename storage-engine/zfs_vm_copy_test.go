@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNativeZFSVolumeCopy(t *testing.T) {
@@ -18,11 +20,15 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		t.Skip("requires OpenZFS on a disposable Linux host")
 	}
 	ctx := t.Context()
-	run := func(tool string, args ...string) string {
+	run := func(t *testing.T, tool string, args ...string) string {
 		t.Helper()
-		out, err := exec.CommandContext(ctx, tool, args...).CombinedOutput()
+		cmdCtx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(cmdCtx, tool, args...)
+		cmd.WaitDelay = 2 * time.Second
+		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("%s %s: %v: %s", tool, args[0], err, out)
+			t.Fatalf("%s %s: %v: %s", tool, args[0], errors.Join(err, cmdCtx.Err()), out)
 		}
 		return strings.TrimSpace(string(out))
 	}
@@ -40,17 +46,22 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		run("zpool", "create", "-o", "cachefile=none", "-m", "none", name, "mirror", disks[0], disks[1])
+		run(t, "zpool", "create", "-o", "cachefile=none", "-m", "none", name, "mirror", disks[0], disks[1])
 		t.Cleanup(func() {
-			if out, err := exec.Command("zpool", "destroy", name).CombinedOutput(); err != nil {
+			// Cleanup runs after the test context is canceled.
+			cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(cleanup, "zpool", "destroy", name)
+			cmd.WaitDelay = 2 * time.Second
+			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("remove private test pool %s: %v: %s", name, err, out)
 			}
 		})
-		return run("zpool", "get", "-Hp", "-o", "value", "guid", name)
+		return run(t, "zpool", "get", "-Hp", "-o", "value", "guid", name)
 	}
 	sourceGUID, targetGUID := newPool(sourceName, "src"), newPool(targetName, "dst")
 	if placement := observeZFSVMPlacement(ctx, []string{targetName})[targetName]; placement == nil || placement.VdevFailures != 1 {
-		t.Fatalf("destination mirror was not recognized: %+v\n%s", placement, run("zpool", "status", "-LPp", targetName))
+		t.Fatalf("destination mirror was not recognized: %+v\n%s", placement, run(t, "zpool", "status", "-LPp", targetName))
 	}
 	const vm = "dd72d548-a130-4016-a951-3ccd8e3f6ad3"
 	const operation = "7e50c38f-3ef0-400e-8e37-75b4f58841f3"
@@ -60,7 +71,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeVolume := func(vm string, ref VMVolumeRef, contents string) {
+	writeVolume := func(t *testing.T, vm string, ref VMVolumeRef, contents string) {
 		t.Helper()
 		disk, err := OpenVMVolumeDevice(ctx, vm, ref, size)
 		if err != nil {
@@ -71,9 +82,9 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeSource := func(contents string) { writeVolume(vm, source.Ref, contents) }
+	writeSource := func(contents string) { writeVolume(t, vm, source.Ref, contents) }
 	writeSource("before checkpoint")
-	run("zfs", "snapshot", source.Dataset+"@checkpoint")
+	run(t, "zfs", "snapshot", source.Dataset+"@checkpoint")
 	writeSource("after checkpoint ")
 	rules := VMStorageRequirements{VMStorageConstraints: VMStorageConstraints{Media: VMStorageAny, VdevFailures: 1}}
 	blocked := rules
@@ -86,7 +97,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	if _, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, blocked); !errors.Is(err, ErrVMVolumeCapacity) {
 		t.Fatalf("destination without the required capacity was accepted: %v", err)
 	}
-	if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", source.Dataset); got != source.Dataset+"@checkpoint" {
+	if got := run(t, "zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", source.Dataset); got != source.Dataset+"@checkpoint" {
 		t.Fatalf("a rejected destination mutated the original snapshots: %s", got)
 	}
 	target, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, rules)
@@ -96,8 +107,8 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	if target.Ref.PoolGUID != targetGUID || target.SizeBytes != size || target.Dataset != targetName+"/bbhyper-vm-"+vm {
 		t.Fatalf("copy has the wrong identity: %+v", target)
 	}
-	if got := run("zfs", "get", "-Hp", "-o", "value", "guid", target.Dataset+"@checkpoint"); got !=
-		run("zfs", "get", "-Hp", "-o", "value", "guid", source.Dataset+"@checkpoint") {
+	if got := run(t, "zfs", "get", "-Hp", "-o", "value", "guid", target.Dataset+"@checkpoint"); got !=
+		run(t, "zfs", "get", "-Hp", "-o", "value", "guid", source.Dataset+"@checkpoint") {
 		t.Fatalf("the copied user snapshot does not match the source: %s", got)
 	}
 	if again, err := CopyVMVolume(ctx, vm, operation, source.Ref, targetGUID, size, rules); err != nil || again.Ref != target.Ref {
@@ -119,7 +130,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 	}
 
 	t.Run("release-sealed-source", func(t *testing.T) {
-		writeVolume(vm, target.Ref, "changed source   ")
+		writeVolume(t, vm, target.Ref, "changed source   ")
 		if err := verifyVMVolumeCopy(ctx, vm, source.Ref, target.Ref, size); err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +141,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if again, err := SealVMVolumeForLiveMove(ctx, vm, operation, source.Ref, target.Ref, target.CheckpointGUID); err != nil || again != seal {
 			t.Fatalf("a repeated cutover changed its seal: %s, %v", again, err)
 		}
-		if got := run("zfs", "get", "-Hp", "-o", "value", "guid", source.Dataset+"@"+liveMoveSealTag(operation)); got != seal {
+		if got := run(t, "zfs", "get", "-Hp", "-o", "value", "guid", source.Dataset+"@"+liveMoveSealTag(operation)); got != seal {
 			t.Fatalf("source seal GUID = %s, want %s", got, seal)
 		}
 		if err := ReleaseLiveCopiedVMVolume(ctx, vm, operation, source.Ref, target.Ref, target.CheckpointGUID, "1"); !errors.Is(err, ErrVMVolumeCopyVerification) {
@@ -144,7 +155,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if _, err := ReadVMVolume(ctx, vm, source.Ref); !errors.Is(err, ErrVMVolumeNotFound) {
 			t.Fatalf("sealed source was not removed: %v", err)
 		}
-		if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", target.Dataset); got != target.Dataset+"@checkpoint" {
+		if got := run(t, "zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", target.Dataset); got != target.Dataset+"@checkpoint" {
 			t.Fatalf("retirement did not preserve the user's snapshot: %s", got)
 		}
 	})
@@ -163,8 +174,8 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeVolume(vm, original.Ref, "written after cutover")
-		run("zpool", "sync", sourceName)
+		writeVolume(t, vm, original.Ref, "written after cutover")
+		run(t, "zpool", "sync", sourceName)
 		if err := ReleaseLiveCopiedVMVolume(ctx, vm, other, original.Ref, copied.Ref, copied.CheckpointGUID, seal); !errors.Is(err, ErrVMVolumeCopyVerification) {
 			t.Fatalf("retirement permitted a source that changed after cutover: %v", err)
 		}
@@ -197,24 +208,24 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 		const contents = "guest-write-after-staging"
-		run("zfs", "snapshot", original.Dataset+"@user-snapshot")
-		run("zfs", "hold", "user-hold", original.Dataset+"@user-snapshot")
+		run(t, "zfs", "snapshot", original.Dataset+"@user-snapshot")
+		run(t, "zfs", "hold", "user-hold", original.Dataset+"@user-snapshot")
 		copied, err := StageVMVolumeHistory(ctx, vm, operation, original.Ref, targetGUID, size, rules)
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeVolume(vm, original.Ref, contents)
+		writeVolume(t, vm, original.Ref, contents)
 		if err := DiscardStagedVMVolume(ctx, vm, other, original.Ref, targetGUID, copied.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeChanged) {
 			t.Fatalf("a different operation was allowed to discard the replica: %v", err)
 		}
 		if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, original.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeChanged) {
 			t.Fatalf("a different volume GUID was allowed to discard the replica: %v", err)
 		}
-		run("zfs", "hold", "destination-only", copied.Dataset+"@user-snapshot")
+		run(t, "zfs", "hold", "destination-only", copied.Dataset+"@user-snapshot")
 		if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, copied.Ref.VolumeGUID); !errors.Is(err, ErrVMVolumeDependents) {
 			t.Fatalf("a hold unique to the destination did not block deletion: %v", err)
 		}
-		run("zfs", "release", "destination-only", copied.Dataset+"@user-snapshot")
+		run(t, "zfs", "release", "destination-only", copied.Dataset+"@user-snapshot")
 		for range 2 {
 			if err := DiscardStagedVMVolume(ctx, vm, operation, original.Ref, targetGUID, copied.Ref.VolumeGUID); err != nil {
 				t.Fatal(err)
@@ -223,10 +234,10 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if _, err := ReadVMVolume(ctx, vm, copied.Ref); !errors.Is(err, ErrVMVolumeNotFound) {
 			t.Fatalf("the staged replica still exists: %v", err)
 		}
-		if got := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); got != original.Dataset+"@user-snapshot" {
+		if got := run(t, "zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); got != original.Dataset+"@user-snapshot" {
 			t.Fatalf("discard changed the user's source snapshot: %s", got)
 		}
-		if holds := run("zfs", "holds", "-H", original.Dataset+"@user-snapshot"); !strings.Contains(holds, "\tuser-hold\t") {
+		if holds := run(t, "zfs", "holds", "-H", original.Dataset+"@user-snapshot"); !strings.Contains(holds, "\tuser-hold\t") {
 			t.Fatalf("discard removed the hold from the source snapshot: %s", holds)
 		}
 		disk, err := OpenVMVolumeForRead(ctx, vm, original.Ref, size)
@@ -246,8 +257,8 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		const staleOperation = "0a9c5e87-bf96-478d-bf5f-08fb684bc7e8"
 		const replicaSize = 1 << 30
 		sourceDataset := sourceName + "/bbhyper-vm-" + vm
-		run("zfs", "create", "-s", "-V", "1G", "-b", "16K", "-o", "volmode=dev", "-o", vmVolumeOwner+"="+vm, sourceDataset)
-		sourceRef := VMVolumeRef{PoolGUID: sourceGUID, VolumeGUID: run("zfs", "get", "-Hp", "-o", "value", "guid", sourceDataset)}
+		run(t, "zfs", "create", "-s", "-V", "1G", "-b", "16K", "-o", "volmode=dev", "-o", vmVolumeOwner+"="+vm, sourceDataset)
+		sourceRef := VMVolumeRef{PoolGUID: sourceGUID, VolumeGUID: run(t, "zfs", "get", "-Hp", "-o", "value", "guid", sourceDataset)}
 		original, err := ReadVMVolume(ctx, vm, sourceRef)
 		if err != nil {
 			t.Fatal(err)
@@ -335,8 +346,8 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			destination := targetName + "/bbhyper-replica-" + replicaID
 			snapshot := destination + "@" + first.snapshotTag(point.OperationID)
 			clone := targetName + "/bbhyper-vm-" + cloneVM
-			run("zfs", "clone", "-o", "volmode=dev", "-o", "readonly=on", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
-			ref := VMVolumeRef{PoolGUID: targetGUID, VolumeGUID: run("zfs", "get", "-Hp", "-o", "value", "guid", clone)}
+			run(t, "zfs", "clone", "-o", "volmode=dev", "-o", "readonly=on", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
+			ref := VMVolumeRef{PoolGUID: targetGUID, VolumeGUID: run(t, "zfs", "get", "-Hp", "-o", "value", "guid", clone)}
 			disk, err := OpenVMVolumeForRead(ctx, cloneVM, ref, replicaSize)
 			if err != nil {
 				t.Fatal(err)
@@ -379,7 +390,7 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 		if _, err := PrepareLocalVMReplication(ctx, stale); !errors.Is(err, ErrVMReplicationBase) {
 			t.Fatalf("an earlier base was accepted after the destination progressed: %v", err)
 		}
-		if snapshots := run("zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); strings.Contains(snapshots, staleOperation) {
+		if snapshots := run(t, "zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-o", "name", original.Dataset); strings.Contains(snapshots, staleOperation) {
 			t.Fatal("declining a stale base left a source snapshot")
 		}
 		expected := bytes.Clone(contents)

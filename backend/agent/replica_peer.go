@@ -174,7 +174,8 @@ func (p *ISOPeer) serveReplica(w http.ResponseWriter, r *http.Request, id string
 	request := grant.request
 	lease, err := p.replica.lease()
 	if err != nil {
-		writeVM(w, http.StatusServiceUnavailable, replicaRepositoryError(err))
+		status, reason := replicaLeaseFailure(err)
+		writeVM(w, status, reason)
 		return
 	}
 	defer lease.Close()
@@ -201,7 +202,8 @@ func (p *ISOPeer) serveReplica(w http.ResponseWriter, r *http.Request, id string
 func (p *ISOPeer) pullReplica(ctx context.Context, id string, input replicaPeerPull) (ReplicaPeerReceipt, error) {
 	lease, err := p.replica.lease()
 	if err != nil {
-		return ReplicaPeerReceipt{}, replicaRepositoryError(err)
+		_, reason := replicaLeaseFailure(err)
+		return ReplicaPeerReceipt{}, reason
 	}
 	defer lease.Close()
 	readCtx, cancel := context.WithCancel(ctx)
@@ -223,6 +225,9 @@ func (p *ISOPeer) pullReplica(ctx context.Context, id string, input replicaPeerP
 	if response.StatusCode == http.StatusServiceUnavailable {
 		return ReplicaPeerReceipt{}, VMError{Code: "host_busy"}
 	}
+	if response.StatusCode == http.StatusInternalServerError {
+		return ReplicaPeerReceipt{}, VMError{Code: "replica_transfer_unavailable"}
+	}
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != replicaPeerMedia ||
 		response.Header.Get("Content-Encoding") != "" {
 		return ReplicaPeerReceipt{}, VMError{Code: "replica_transfer_interrupted"}
@@ -241,6 +246,15 @@ func (p *ISOPeer) pullReplica(ctx context.Context, id string, input replicaPeerP
 		return ReplicaPeerReceipt{}, replicaRepositoryError(err)
 	}
 	return ReplicaPeerReceipt{TransferID: id, ReplicaID: input.ReplicaID, StoreID: input.StoreID, ReplicaTransferReceipt: receipt}, nil
+}
+
+// The reboot guard belongs to the host. A missing guard directory says
+// nothing about the existence of the requested replication point.
+func replicaLeaseFailure(err error) (int, VMError) {
+	if errors.Is(err, backup.ErrBusy) {
+		return http.StatusServiceUnavailable, VMError{Code: "host_busy"}
+	}
+	return http.StatusInternalServerError, VMError{Code: "replica_transfer_unavailable"}
 }
 
 func replicaRepositoryError(err error) VMError {

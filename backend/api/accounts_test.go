@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"github.com/jackc/pgx/v5/pgconn"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -308,6 +311,76 @@ func TestLocalAccountDirectory(t *testing.T) {
 	}
 	if result := readAudit("?before="+first.Next, foreignToken); len(result.Entries) != 0 {
 		t.Fatal("the audit cursor exposed entries to another organization")
+	}
+
+	// Access CLI over TLS against the same directory and grants.
+	{
+		dir := t.TempDir()
+		bin, ca := filepath.Join(dir, "access"), filepath.Join(dir, "test.pem")
+		if output, err := exec.CommandContext(ctx, "go", "build", "-o", bin, "../cmd/bbhyper-access").CombinedOutput(); err != nil {
+			t.Fatalf("build CLI: %v %s", err, output)
+		}
+		localName, otherName := "cli-"+admin[:8], "cli-"+foreign[:8]
+		createCLI := func(name, token string) string {
+			var account struct{ ID string }
+			must(json.Unmarshal(call(http.MethodPost, directory, token, auth.CreateAccountInput{Username: name, Password: password, RoleID: "auditor"}, true, http.StatusCreated), &account))
+			return account.ID
+		}
+		localID, otherID := createCLI(localName, adminToken), createCLI(otherName, foreignToken)
+		api := &Server{auth: authentication, db: db, log: log, secure: true}
+		ts := httptest.NewUnstartedServer(nil)
+		api.origin = "https://" + ts.Listener.Addr().String()
+		ts.Config.Handler = api.Handler()
+		ts.StartTLS()
+		defer ts.Close()
+		must(os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0600))
+		checkCLI := func(name, id, organization, role, search string, want int) {
+			t.Helper()
+			cmd := exec.CommandContext(ctx, bin, "--server", ts.URL, "--user", name, "--search", search)
+			cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
+			cmd.Stdin = bytes.NewBufferString(password + "\n")
+			out, err := cmd.CombinedOutput()
+			if bytes.Contains(out, []byte(password)) || bytes.Contains(out, []byte("csrfToken")) {
+				t.Fatal("sensitive CLI output")
+			}
+			if want < 0 {
+				if err == nil || !bytes.Contains(out, []byte("HTTP 403")) {
+					t.Fatal("expected directory denial", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("access CLI: %v %.140s", err, out)
+				}
+				var response struct {
+					User      auth.User
+					Directory auth.AccountDirectory
+				}
+				must(json.Unmarshal(out, &response))
+				var grants []string
+				must(db.QueryRow(ctx, "SELECT ARRAY(SELECT permission_id FROM role_permissions WHERE role_id=$1 ORDER BY permission_id)", role).Scan(&grants))
+				if response.User.ID != id || response.User.OrganizationID != organization || !slices.Equal(response.User.Permissions, grants) || response.Directory.Total != want || len(response.Directory.Accounts) != want || want == 1 && response.Directory.Accounts[0].ID != id {
+					t.Fatal("incorrect CLI scope", role)
+				}
+			}
+			var active int
+			must(db.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE user_id=$1 AND expires_at>now()", id).Scan(&active))
+			if active != 0 {
+				t.Fatal("CLI left an active session")
+			}
+		}
+		checkCLI(otherName, otherID, foreignOrg, "auditor", localName, 0)
+		checkCLI(localName, localID, org, "auditor", otherName, 0)
+		checkCLI(localName, localID, org, "auditor", localName, 1)
+		var roles []string
+		must(db.QueryRow(ctx, "SELECT ARRAY(SELECT id FROM roles WHERE organization_id IS NULL ORDER BY id)").Scan(&roles))
+		for _, role := range roles {
+			_, err := db.Exec(ctx, "UPDATE role_assignments SET role_id=$1 WHERE user_id=$2", role, localID)
+			must(err)
+			checkCLI(localName, localID, org, role, "", 0)
+			if role == "read-only" {
+				checkCLI(localName, localID, org, role, localName, -1)
+			}
+		}
 	}
 
 }

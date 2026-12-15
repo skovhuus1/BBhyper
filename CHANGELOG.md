@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Klienten bbhyper-access viser effektive rettigheder og kan søge i organisationens brugerkatalog via HTTPS.
+
 - Diskkonvertering kan samle en udtrykkeligt valgt ekstern QCOW2-kæde to til 32 lag dyb i en uafhængig disk.
 
 - En genstart reserverer klyngen, indtil værten har meldt resultatet for samme opgave, plan, opstart og version. En tom status eller en kvittering fra en anden genstart frigiver ikke reservationen.

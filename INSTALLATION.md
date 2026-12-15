@@ -2312,3 +2312,19 @@ For en klynge kan samme fil bruges på flere værter. Her afviser begge værter 
 ```
 
 Brug `bbhyper-compute network firewall check --node east < cluster.json` på east og tilsvarende med west på west. Alle medlemmers regler valideres, og den valgte værts porte kontrolleres lokalt. Når alle kontroller er bestået, gentages kommandoerne med apply. Aktivering og tilbagerulning er separate pr. vært. Hvis en vært fejler, genanvendes den tidligere fil på de værter, som allerede har skiftet.
+
+### Se effektive rettigheder fra kommandolinjen
+
+Byg klienten fra kildekoden på en administrationsmaskine med Go. Brug BBHypers HTTPS-adresse med et betroet certifikat. Eksemplet bruger Bash og læser adgangskoden uden at vise den. Undlad shell-sporing under login.
+
+```bash
+go build -o ./bbhyper-access ./backend/cmd/bbhyper-access
+(
+  set +x
+  read -rsp 'Adgangskode: ' password || exit 1
+  echo >&2
+  printf '%s\n' "$password" | ./bbhyper-access --server https://bbhyper.example.org --user admin
+)
+```
+
+Resultatet er JSON med bruger-id, organisations-id og aktuelle rettigheder. Tilføj `--search brugernavn` for at søge i organisationens brugerkatalog. Det kræver læseadgang til brugere. Klienten følger ingen omdirigeringer og gemmer ingen session på disk. Den logger ud efter opslaget og giver fejl, hvis udlogning ikke kan bekræftes.

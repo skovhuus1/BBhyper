@@ -187,7 +187,7 @@ UEFI, Secure Boot, EFI-diske og virtuel TPM.
 Guidet import fra VMware, XCP-ng, Proxmox og andre kompatible formater.
 
 - Implementering — In development
-- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Kørsel 49652272879 genimporterede to datadiske, bevarede slots og identiteter ved gentagelse og afviste en beskadiget sidste disk uden delvis publicering. Snapshotkæder og direkte kilde-API’er afventer.
+- Test — VM-guiden og jobkøen importerer selvstændige diskimages samt OVF-, OVA- og XVA-eksporter med én VM og én selvstændig systemdisk. OVF og OVA understøtter flere netkort, og XVA understøtter højst ét. Færdige BBHyper-eksportjobs kan importeres på samme eller en anden kompatibel vært via genoptagelig arkivoverførsel. OVF og OVA accepterer desuden op til otte selvstændige VMDK-datadiske med entydige slots og størrelser i hele GiB. Kørsel 49652272879 genimporterede to datadiske, bevarede slots og identiteter ved gentagelse og afviste en beskadiget sidste disk uden delvis publicering. CLI kan forberede en eksplicit ekstern QCOW2-kæde til import. Samlet kontrol af kildeplatformene afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, import-adapter, disk-conversion
 - Kompatibilitet — Dokumenteret kildeformat, kompatibel konvertering og destinationsdrev
 - Rolle — Infrastructure Operator
@@ -680,14 +680,15 @@ VLAN, VXLAN og EVPN.
 
 Firewall pr. VM, container, host og cluster.
 
-- Implementering — In development
-- Test — VM’ens netværksfane kan vise og ændre tilladte kilde-IP’er og ordnede trafikregler pr. netkort. Værten anvender politikken med nftables ved VM-opstart. CLI kan kontrollere og anvende fælles regler for klynge, vært og aktive VM-, container- eller værtsporte i en atomisk nftables-transaktion pr. vært. Automatisk distribution og genaktivering ved ændret port afventer.
+- Implementering — Implemented
+- Test — Afprøvet med nftables på VM, Docker-container og værtsport samt en fælles klyngefil på to isolerede Linux-værter. Aktivering sker pr. vært via CLI. Regler skal genanvendes ved genskabelse af porte.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Kontrollerede firewall- og dataplanregler til alle fire ressourceomfang
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/34)
 - Verifikationsbevis — Chromium med simuleret management-API åbnede aktiv politik i netværkstabellen, viste reglen og indsendte en ny IPv4- og IPv6-kildeliste med en TCP-regel og VM-konfigurationens revision. Redigeringen var skjult ved ren læseadgang.
 - Verifikationsbevis — TestEditVMAdditionalAdapterTrafficControls gemte en selvstændig politik for det valgte netkort og afviste et netkort, som manglede. Chromium med simuleret API sendte en politik for VIF #1 fra dansk desktop og engelsk mobil med netværkstilladelse.
+- Verifikationsbevis — GitHub Actions 49656631944, trin 5 og 6 i guest-vlan, kontrollerede trafik og tællere på Docker-veth og isolerede værtsporte samt prioritet mellem fælles regler, værtsregler og portregler. På Open vSwitch blev en manglende port afvist og det aktive trafikfilter bevaret efter en afvist nft-transaktion. Kørsel 49655906601 bestod også den samlede netværksprøve.
 
 **Acceptkriterier**
 
@@ -898,7 +899,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Kø, genforsøg og udførelse kontrollerer nu gæster og status for øvrige klyngemedlemmer under en fælles lås. Automatisk evakuering og fuld klyngeudrulning afventer.
+- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Kø, genforsøg og udførelse kontrollerer nu gæster og status for øvrige klyngemedlemmer under en fælles lås. Kørsel 49656382137 bestod Go-testene med samtidige genstarter, aktive gæster, en utilgængelig vært og afvisning af tomme og uvedkommende kvitteringer. Automatisk evakuering og fuld klyngeudrulning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -1705,7 +1706,7 @@ OpenID Connect, TOTP og WebAuthn.
 Granulære adgangsrettigheder.
 
 - Implementering — In development
-- Test — Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. Arv på lavere niveauer og samlet CLI-prøve afventer.
+- Test — Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. En HTTPS-klient kan vise aktuelle rettigheder og søge efter brugere. Prøven med alle roller og arv på lavere niveauer udestår.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Organisationer, ressourcetræ og versioneret rettighedsmodel
 - Rolle — Super Administrator

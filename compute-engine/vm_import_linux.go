@@ -93,12 +93,21 @@ func importVMFromDisk(ctx context.Context, vm Definition, source diskImportOrigi
 		return Definition{}, err
 	}
 	request := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	if source.Format == "ova" || source.Format == "ovf" {
+		return provisionVMState(ctx, vm, request, definitions, state, groups, "", func(stage string) (Definition, error) {
+			return stageVMState(stage, func() (Definition, error) {
+				if err := prepareGuestFirmware(stage, vm.GuestFirmware); err != nil {
+					return Definition{}, err
+				}
+				return stageOVF(ctx, source, vm, request, stage)
+			})
+		})
+	}
 	return provisionImportedVM(ctx, vm, request, definitions, state, groups, func(target string) (DiskConversion, error) {
 		switch source.Format {
 		case "xva":
 			return convertXVA(ctx, source, target)
-		case "ova", "ovf":
-			return convertOVFExport(ctx, source, target)
+
 		default:
 			return convertDisk(ctx, source, target)
 		}

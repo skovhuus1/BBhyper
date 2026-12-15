@@ -28,7 +28,7 @@ const (
 	bbhyperOVF       = "https://github.com/skovhuus1/BBhyper/ovf/1"
 )
 
-var errOVFLayout = errors.New("the OVF export must describe one VM with one standalone disk and supported network adapters")
+var errOVFLayout = errors.New("the OVF export must describe one VM with standalone disks and supported network adapters")
 var ovfDigestLine = regexp.MustCompile(`^(SHA1|SHA256|SHA512)\s*\((.+)\)\s*=\s*([[:xdigit:]]+)$`)
 
 type ovfReference struct {
@@ -48,6 +48,8 @@ type ovfDisk struct {
 }
 
 type ovfItem struct {
+	Address       *uint8   `xml:"AddressOnParent"`
+	ParentID      string   `xml:"Parent"`
 	Type          int      `xml:"ResourceType"`
 	Quantity      string   `xml:"VirtualQuantity"`
 	Units         string   `xml:"AllocationUnits"`
@@ -89,7 +91,13 @@ type ovfEnvelope struct {
 	Options     []struct{}     `xml:"DeploymentOptionSection"`
 }
 
+type ovfDataMember struct {
+	Name     string
+	Capacity uint64
+	Slot     uint8
+}
 type ovfPlan struct {
+	Data       []ovfDataMember
 	Files      map[string]int64
 	SystemDisk string
 	Format     string
@@ -124,9 +132,13 @@ func parseOVF(data []byte) (ovfPlan, error) {
 		return ovfPlan{}, errors.New("unexpected data after the OVF envelope")
 	}
 	if len(envelope.Systems) != 1 || len(envelope.Collections) != 0 || len(envelope.Options) != 0 ||
-		len(envelope.Disks) != 1 || len(envelope.Files) == 0 || len(envelope.Files) > maxOVFFiles ||
+		len(envelope.Disks) < 1 || len(envelope.Disks) > MaxVMDataDiskSlots+1 || len(envelope.Files) == 0 || len(envelope.Files) > maxOVFFiles ||
 		len(envelope.Systems[0].Hardware) != 1 {
 		return ovfPlan{}, errOVFLayout
+	}
+	extra, layoutErr := splitOVFDisks(&envelope)
+	if layoutErr != nil {
+		return ovfPlan{}, layoutErr
 	}
 	disk := envelope.Disks[0]
 	if disk.ID == "" || disk.File == "" || disk.Parent != "" {
@@ -162,9 +174,18 @@ func parseOVF(data []byte) (ovfPlan, error) {
 			if _, err := diskImportDriver(plan.Format); err != nil {
 				return ovfPlan{}, errOVFLayout
 			}
+		} else if member, ok := extra[file.ID]; ok {
+			if DiskImportSourceFormat(name) != "vmdk" {
+				return ovfPlan{}, errOVFLayout
+			}
+			member.Name = name
+			plan.Data = append(plan.Data, member)
 		} else if !strings.EqualFold(path.Ext(name), ".nvram") {
 			return ovfPlan{}, errOVFLayout
 		}
+	}
+	if len(plan.Data) != len(extra) {
+		return ovfPlan{}, errOVFLayout
 	}
 	if plan.SystemDisk == "" {
 		return ovfPlan{}, errors.New("the OVF system disk reference is missing")
@@ -172,6 +193,10 @@ func parseOVF(data []byte) (ovfPlan, error) {
 	plan.Suggested, err = readOVFHardware(envelope.Systems[0], disk)
 	if err != nil {
 		return ovfPlan{}, err
+	}
+	plan.Suggested.DataDiskCount = uint8(len(plan.Data))
+	for _, d := range plan.Data {
+		plan.Suggested.DataDiskGiB += d.Capacity >> 30
 	}
 	return plan, nil
 }
@@ -385,4 +410,61 @@ func parseOVFManifest(data []byte, descriptor string, references map[string]int6
 		}
 	}
 	return digests, nil
+}
+
+// Multi-disk packages must identify a single controller and an unambiguous
+// boot drive at address zero. Preserve holes instead of renumbering disks.
+func splitOVFDisks(env *ovfEnvelope) (map[string]ovfDataMember, error) {
+	if len(env.Disks) == 1 {
+		return nil, nil
+	}
+	h := &env.Systems[0].Hardware[0]
+	byID := map[string]ovfDisk{}
+	refs := map[string]bool{}
+	for _, d := range env.Disks {
+		if d.ID == "" || d.File == "" || d.Parent != "" || refs[d.File] || byID[d.ID].ID != "" {
+			return nil, errOVFLayout
+		}
+		byID[d.ID] = d
+		refs[d.File] = true
+	}
+	extra := map[string]ovfDataMember{}
+	occupied := map[uint8]bool{}
+	parent := ""
+	for _, list := range []*[]ovfItem{&h.Items, &h.Storage} {
+		filtered := (*list)[:0]
+		for _, item := range *list {
+			if item.Type != 17 {
+				filtered = append(filtered, item)
+				continue
+			}
+			if item.Address == nil || *item.Address > MaxVMDataDiskSlots || occupied[*item.Address] || len(item.HostResources) != 1 || item.ParentID == "" || parent != "" && parent != item.ParentID {
+				return nil, errOVFLayout
+			}
+			slot := *item.Address
+			occupied[slot] = true
+			parent = item.ParentID
+			id, ok := strings.CutPrefix(strings.TrimSpace(item.HostResources[0]), "ovf:/disk/")
+			d, found := byID[id]
+			if !ok || !found {
+				return nil, errOVFLayout
+			}
+			delete(byID, id)
+			if slot == 0 {
+				env.Disks[0] = d
+				filtered = append(filtered, item)
+				continue
+			}
+			capacity, err := ovfBytes(d.Capacity, d.Units)
+			if err != nil || capacity%(1<<30) != 0 || !ValidDiskGiB(capacity>>30) {
+				return nil, errOVFLayout
+			}
+			extra[d.File] = ovfDataMember{Capacity: capacity, Slot: slot}
+		}
+		*list = filtered
+	}
+	if !occupied[0] || len(byID) != 0 {
+		return nil, errOVFLayout
+	}
+	return extra, nil
 }

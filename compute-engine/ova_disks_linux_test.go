@@ -60,6 +60,27 @@ func TestNativePortableDisks(t *testing.T) {
 	if receipt.VirtualBytes != (12<<20)+(2<<30) {
 		t.Fatal(receipt)
 	}
+	preview, err := previewOVFExport(ctx, diskImportOrigin{Path: target, Format: "ova"})
+	must(err)
+	if preview.Suggested.DataDiskCount != 2 || preview.Suggested.DataDiskGiB != 2 {
+		t.Fatal(preview.Suggested)
+	}
+	candidate := Definition{Version: Version, ID: NewID(), Name: "Round trip", VCPUs: 2, MemoryMiB: 384, DiskBus: DiskBusVirtIO}
+	restored, err := importLocalVM(ctx, candidate, target, "ova", defs, storage, groups)
+	must(err)
+	for _, slot := range []uint8{1, 4} {
+		d := restored.DataDisks[slot-1]
+		if d.Slot != slot || d.ID == vm.DataDisks[slot-1].ID || d.SizeGiB != 1 {
+			t.Fatal(d)
+		}
+		path := filepath.Join(storage, "private", "bbhyper-guest-"+restored.ID, d.fileName())
+		run("qemu-img", "compare", "-f", "qcow2", "-F", "qcow2", original[fmt.Sprintf("data-%d.vmdk", slot)], path)
+	}
+	retry, err := importLocalVM(ctx, candidate, target, "ova", defs, storage, groups)
+	must(err)
+	if retry != restored {
+		t.Fatal("retry changed the imported disk identities")
+	}
 	// Import on an independent QEMU destination using only the archive.
 	run("tar", "-xf", target, "-C", dest)
 	read := func(name string) []byte { b, e := os.ReadFile(filepath.Join(dest, name)); must(e); return b }
@@ -93,6 +114,20 @@ func TestNativePortableDisks(t *testing.T) {
 	_ = cmd.Wait()
 	if err != nil || string(marker[:]) != "BBH!" {
 		t.Fatalf("guest marker %q: %v: %v", marker, err, boot.Err())
+	}
+	// Fail conversion on the second data disk, after the first has been staged.
+	bad := filepath.Join(dest, "damaged.ovf")
+	must(os.WriteFile(bad, descriptor, 0600))
+	last := filepath.Join(dest, "data-4.vmdk")
+	must(os.WriteFile(last, make([]byte, len(read("data-4.vmdk"))), 0600))
+	candidate.ID = NewID()
+	if _, err := importLocalVM(ctx, candidate, bad, "ovf", defs, storage, groups); err == nil || !strings.Contains(err.Error(), "data disk 4") {
+		t.Fatalf("expected last disk failure, got %v", err)
+	}
+	for _, path := range []string{filepath.Join(defs, candidate.ID+".json"), filepath.Join(storage, "private", ".bbhyper-import-"+candidate.ID), filepath.Join(storage, "private", "bbhyper-guest-"+candidate.ID)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("partial import at %s", path)
+		}
 	}
 	must(os.Remove(original["data-4.vmdk"]))
 	failed := filepath.Join(dest, "failed.ova")

@@ -103,6 +103,16 @@ func readVMProvisionReceipt(ctx context.Context, directory, id, request, pool st
 		if err != nil {
 			return Definition{}, err
 		}
+		for _, data := range vm.DataDisks {
+			if data.ID == "" || data.StorageID != "" {
+				continue
+			}
+			f, err := openVMDataDiskWithAccess(directory, data, os.O_RDONLY)
+			if err != nil {
+				return Definition{}, err
+			}
+			f.Close()
+		}
 		if vm.SystemDiskStorageID == "" {
 			err = requireImportedDisk(filepath.Join(directory, "disk.qcow2"))
 		} else {

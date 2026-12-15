@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- OVF/OVA-guiden viser antal og kapacitet for ekstra VMDK-diske. Importen bevarer ledige pladser, giver diskene nye identiteter og publicerer først efter fuld konvertering.
+
 - PostgreSQL afviser tildeling af en standardrolle i en anden organisation end brugerens. Testen af kombinerede roller bruger samme aktive session før og efter tilbagekaldelse.
 
 - OVA-eksport medtager tilsluttede datadiske i deres egne slots, kontrollerer indholdet og gemmer SHA-256 for både OVF og alle diske. Frakoblede diske og vTPM blokerer eksporten.

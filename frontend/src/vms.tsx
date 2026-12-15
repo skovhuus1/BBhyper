@@ -809,6 +809,10 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
           {diskSource?.suggested?.sourceNetwork && <p className="field-note full">
             {t("Netværk i eksporten", "Network in the export")}{" "}<strong>{diskSource.suggested.sourceNetwork}</strong>
           </p>}
+          {!!diskSource?.suggested?.dataDiskCount && <p className="field-note full">
+            {t("Datadiske på værtens lokale lager","Data disks on local host storage")} · {diskSource.suggested.dataDiskCount} · {diskSource.suggested.dataDiskGiB} GiB.
+            {" "}{t("Valget af destinationslager gælder systemdisken.","The selected destination applies to the system disk.")}
+          </p>}
           {diskSource?.suggested?.manifest && <p className="field-note full">
             {t("Værten kontrollerer eksportens checksums under importen.", "The host verifies the export checksums during import.")}
           </p>}

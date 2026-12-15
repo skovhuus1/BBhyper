@@ -87,6 +87,13 @@ func previewOVFExport(ctx context.Context, origin diskImportOrigin) (DiskImportS
 		return DiskImportSource{}, err
 	}
 	defer source.close()
+	for _, member := range source.plan.Data {
+		data := source.openMember(member.Name, "vmdk")
+		info, err := inspectImportDisk(ctx, []*os.File{data.file}, data.driver, data.argument, data.extent)
+		if err != nil || info.VirtualSize != member.Capacity {
+			return DiskImportSource{}, ErrImportPackage
+		}
+	}
 	disk := source.systemDisk()
 	image, err := inspectImportDisk(ctx, []*os.File{disk.file}, disk.driver, disk.argument, disk.extent)
 	if err != nil {
@@ -109,38 +116,75 @@ func previewOVFExport(ctx context.Context, origin diskImportOrigin) (DiskImportS
 	return result, nil
 }
 
-func convertOVFExport(ctx context.Context, origin diskImportOrigin, target string) (DiskConversion, error) {
+func stageOVF(ctx context.Context, origin diskImportOrigin, vm Definition, request, stage string) (Definition, error) {
 	source, err := openOVFExport(ctx, origin, origin.Revision != "")
 	if err != nil {
-		return DiskConversion{}, err
+		return Definition{}, err
 	}
 	defer source.close()
 	if origin.Revision != "" && (origin.VirtualBytes != source.plan.Capacity ||
 		(origin.Export.HostID == "" && origin.Revision != source.revision())) {
-		return DiskConversion{}, ErrImportChanged
+		return Definition{}, ErrImportChanged
 	}
 	if source.plan.Suggested.PrimaryNICModel != origin.OVFModel || source.plan.Suggested.AdditionalNetworkAdapters != origin.OVFAdapters {
-		return DiskConversion{}, ErrImportChanged
+		return Definition{}, ErrImportChanged
 	}
 	if err := verifyOVFManifest(ctx, source); err != nil {
-		return DiskConversion{}, err
+		return Definition{}, err
 	}
-	result, err := convertOpenDisk(ctx, source.systemDisk(), source.plan.Capacity, target)
+	if len(source.plan.Data) > 0 {
+		if vm.DataDisks != (VMDataDisks{}) {
+			return Definition{}, ErrVMDataDiskConflict
+		}
+		root, err := os.OpenRoot(stage)
+		if err != nil {
+			return Definition{}, err
+		}
+		defer root.Close()
+		for _, member := range source.plan.Data {
+			d := VMDataDisk{ID: NewID(), Slot: member.Slot, SizeGiB: member.Capacity >> 30}
+			if _, err := convertOpenDisk(ctx, source.openMember(member.Name, "vmdk"), member.Capacity, filepath.Join(stage, d.fileName())); err != nil {
+				return Definition{}, fmt.Errorf("convert data disk %d: %w", d.Slot, err)
+			}
+			if err := verifyRestoredVMDataDisk(root, d); err != nil {
+				return Definition{}, err
+			}
+			vm.DataDisks[d.Slot-1] = d
+		}
+		vm.DataDiskController = true
+		if err := source.unchanged(); err != nil {
+			return Definition{}, err
+		}
+	}
+	convert := func(target string) (DiskConversion, error) {
+		result, err := convertOpenDisk(ctx, source.systemDisk(), source.plan.Capacity, target)
+		if err != nil {
+			return DiskConversion{}, err
+		}
+		if err := source.unchanged(); err != nil {
+			return DiskConversion{}, err
+		}
+		result.PackageFormat = origin.Format
+		return result, nil
+	}
+	if vm.SystemDiskStorageID != "" {
+		return stageMountedImport(ctx, vm, request, stage, convert)
+	}
+	disk, err := convert(filepath.Join(stage, "disk.qcow2"))
 	if err != nil {
-		return DiskConversion{}, err
+		return Definition{}, err
 	}
-	if err := source.unchanged(); err != nil {
-		return DiskConversion{}, err
-	}
-	result.PackageFormat = origin.Format
-	return result, nil
+	return recordImportedDisk(vm, request, stage, disk)
 }
 
 func (source *ovfImport) systemDisk() openDiskImport {
-	disk := source.members[source.plan.SystemDisk]
-	driver, _ := diskImportDriver(source.plan.Format)
+	return source.openMember(source.plan.SystemDisk, source.plan.Format)
+}
+func (source *ovfImport) openMember(name, format string) openDiskImport {
+	disk := source.members[name]
+	driver, _ := diskImportDriver(format)
 	argument, extent := ovfDiskArgument(driver, disk)
-	return openDiskImport{file: disk.file, info: disk.info, format: source.plan.Format, driver: driver,
+	return openDiskImport{file: disk.file, info: disk.info, format: format, driver: driver,
 		argument: argument, extent: extent, size: disk.size}
 }
 

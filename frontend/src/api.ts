@@ -567,6 +567,8 @@ export interface DiskImportSource {
     additionalNetworkAdapters?: { slot: number; sourceNetwork?: string; model?: VMNICModel }[];
     diskBus?: "sata" | "virtio";
     modernCPU?: boolean;
+    dataDiskCount?: number;
+    dataDiskGiB?: number;
     manifest?: boolean;
   };
 }

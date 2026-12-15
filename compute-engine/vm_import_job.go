@@ -57,6 +57,8 @@ func (source VMImportExport) MatchesName(name string) bool {
 }
 
 type DiskImportSuggestion struct {
+	DataDiskCount             uint8              `json:"dataDiskCount,omitempty"`
+	DataDiskGiB               uint64             `json:"dataDiskGiB,omitempty"`
 	Name                      string             `json:"name,omitempty"`
 	VCPUs                     uint               `json:"vcpus,omitempty"`
 	MemoryMiB                 uint64             `json:"memoryMiB,omitempty"`
@@ -70,7 +72,7 @@ type DiskImportSuggestion struct {
 }
 
 func (input DiskImportSuggestion) valid() bool {
-	return isoText(input.Name, 160) && isoText(input.SourceNetwork, 255) &&
+	return input.DataDiskCount <= MaxVMDataDiskSlots && (input.DataDiskCount == 0) == (input.DataDiskGiB == 0) && isoText(input.Name, 160) && isoText(input.SourceNetwork, 255) &&
 		input.PrimaryNICModel.Valid() && input.AdditionalNetworkAdapters.Valid() &&
 		input.MemoryMiB <= math.MaxInt64>>20 && input.GuestFirmware.Valid() &&
 		(input.DiskBus == "" || input.DiskBus == DiskBusSATA || input.DiskBus == DiskBusVirtIO)

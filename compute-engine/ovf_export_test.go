@@ -41,3 +41,20 @@ func TestOVFExportModernCPU(t *testing.T) {
 		})
 	}
 }
+
+func TestOVFDataDiskLayout(t *testing.T) {
+	vm := Definition{Version: Version, ID: NewID(), Name: "Slots", VCPUs: 1, MemoryMiB: 512}
+	doc, err := encodeExportOVF(vm, 512, 1<<30, nil, ovaExtraDisk{"data-3", 512, 2 << 30, 3, 67})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := parseOVF(doc)
+	if err != nil || len(plan.Data) != 1 || plan.Data[0].Slot != 3 || plan.Data[0].Capacity != 2<<30 {
+		t.Fatal(plan, err)
+	}
+	for _, pair := range [][2]string{{"AddressOnParent>3", "AddressOnParent>0"}, {"ovf:/disk/data-3", "ovf:/disk/system"}, {"2147483648", "2147483136"}, {`ovf:fileRef="data-3-file"`, `ovf:fileRef="system-file"`}} {
+		if _, err := parseOVF(bytes.Replace(doc, []byte(pair[0]), []byte(pair[1]), 1)); err == nil {
+			t.Fatal(pair)
+		}
+	}
+}

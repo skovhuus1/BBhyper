@@ -321,7 +321,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 		defer cache.Close()
 		dir := t.TempDir()
 		bin, ca := filepath.Join(dir, "access"), filepath.Join(dir, "test.pem")
-		if output, err := exec.CommandContext(ctx, "go", "build", "-o", bin, "../cmd/bbhyper-access").CombinedOutput(); err != nil {
+		if output, err := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", bin, "../cmd/bbhyper-access").CombinedOutput(); err != nil {
 			t.Fatalf("build CLI: %v %s", err, output)
 		}
 		localName, otherName := "cli-"+admin[:8], "cli-"+foreign[:8]

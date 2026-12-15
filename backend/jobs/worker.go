@@ -66,7 +66,7 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger, kinds ...string) {
 func (s *Service) readyKinds(ctx context.Context, kinds []string) ([]string, error) {
 	rows, err := s.db.Query(ctx, `SELECT DISTINCT kind FROM jobs
 		WHERE kind=ANY($2::text[]) AND status IN ('queued','retrying','running') AND (
-			(status IN ('queued','retrying') AND (attempts<$1 OR status='retrying') AND available_at<=now()) OR
+			((status='retrying' OR (status='queued' AND attempts<$1)) AND available_at<=now()) OR
 			(status='running' AND lease_until<=now()))`, maxAttempts, kinds)
 	if err != nil {
 		return nil, err

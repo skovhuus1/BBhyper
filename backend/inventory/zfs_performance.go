@@ -24,6 +24,7 @@ func (s *Service) ZFSPoolHistory(ctx context.Context, organizationID, hostID, gu
 			h.status<>'reachable' OR NOT r.present OR NOT r.observation_valid OR pool->>'health' NOT IN ('ONLINE','DEGRADED'),
 			(SELECT observed_at-(counters->'zfsPerformance'->>'ageMillis')::int*interval '1 millisecond'
 				FROM resource_metric_samples WHERE resource_id=r.id AND bucket>=now()-interval '3 minutes'
+					AND observed_at<=statement_timestamp()
 					AND (counters->'zfsPerformance'->'pools') ? $3::text
 				ORDER BY bucket DESC LIMIT 1)
 			FROM host_connections h JOIN host_resources r ON r.host_id=h.id AND r.kind='host' AND r.external_id=h.agent_id::text
@@ -67,6 +68,7 @@ const zfsPoolSeriesSQL = `WITH windows AS (
 		counters->'zfsPerformance'->'pools'->($5::text) AS sample
 	FROM resource_metric_samples WHERE resource_id=$1
 		AND bucket BETWEEN $2::timestamptz-interval '30 seconds' AND $3::timestamptz
+		AND observed_at<=$3
 		AND (counters->'zfsPerformance'->'pools') ? $5::text
 	ORDER BY counters->'zfsPerformance'->>'id', observed_at
 )

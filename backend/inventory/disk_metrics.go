@@ -23,6 +23,7 @@ func (s *Service) PhysicalDiskHistory(ctx context.Context, organizationID, hostI
 		err := tx.QueryRow(ctx, `SELECT r.id::text,statement_timestamp(),
 			h.status<>'reachable' OR NOT h.physical_disks_current OR NOT r.present OR NOT r.observation_valid,
 			(SELECT observed_at FROM resource_metric_samples WHERE resource_id=r.id
+				AND observed_at<=statement_timestamp()
 				AND bucket>=now()-interval '2 minutes' AND (counters->'physicalDisks') ? $3::text
 				ORDER BY bucket DESC LIMIT 1)
 			FROM host_connections h JOIN host_resources r ON r.host_id=h.id AND r.kind='host' AND r.external_id=h.agent_id::text

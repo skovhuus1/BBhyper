@@ -17,6 +17,41 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+func TestLiveIOWait(t *testing.T) {
+	now := time.Now()
+	before := now.Add(-time.Minute)
+	sample := func(clock, total, wait int64) *agent.MetricCounters {
+		return &agent.MetricCounters{Generation: strings.Repeat("a", 64), ClockMicros: clock,
+			CPU: &agent.ProcessorCounters{Total: total, IOWait: &wait}}
+	}
+	previous := sample(1, 100, 10)
+	latest := sample(60_000_001, 300, 35)
+	check := func(want float64) {
+		t.Helper()
+		got := liveMetricValues(now, latest, &before, previous).IOWaitPercent
+		if want < 0 && got != nil || want >= 0 && (got == nil || *got != want) {
+			t.Fatalf("unexpected I/O wait %v, want %v (negative means absent)", got, want)
+		}
+	}
+	check(12.5)
+	for _, wait := range []int64{10, 9, 211} {
+		*latest.CPU.IOWait = wait
+		if wait == 10 {
+			check(0)
+		} else {
+			check(-1)
+		}
+	}
+	latest.CPU.IOWait = nil
+	check(-1)
+	latest = sample(60_000_001, 300, 35)
+	latest.Generation = strings.Repeat("b", 64)
+	check(-1)
+	latest.Generation = previous.Generation
+	before = now.Add(-2 * time.Minute)
+	check(-1)
+}
+
 func TestMetricHistoryDatabase(t *testing.T) {
 	dsn := os.Getenv("BBHYPER_TEST_METRICS_DB")
 	if dsn == "" {
@@ -166,6 +201,23 @@ func TestMetricHistoryDatabase(t *testing.T) {
 		t.Fatalf("retention or sample coalescing failed: old=%d recent=%d", old, recent)
 	}
 
+	t.Run("future counters cannot make stale resources look live", func(t *testing.T) {
+		future := now.Add(time.Hour)
+		_, err := db.Exec(ctx, `INSERT INTO resource_metric_samples(resource_id,bucket,observed_at,counters)
+			VALUES ($1,$2,$2,$3)`, resource, future, second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := service.MetricHistory(ctx, owner, resource, "1h")
+		if err != nil || !res.Stale || res.LastSampleAt == nil || !res.LastSampleAt.Equal(base.Add(3*time.Minute)) {
+			t.Fatalf("future host sample affected freshness: %+v %v", res, err)
+		}
+		disk, err := service.PhysicalDiskHistory(ctx, owner, host, diskID, "1h")
+		if err != nil || !disk.Stale || disk.LastSampleAt != nil {
+			t.Fatalf("future disk sample affected freshness: %+v %v", disk, err)
+		}
+	})
+
 	const filesystemID = "9c2cba21-d379-41aa-8de0-bc6972e1cfbb"
 	const vmStoreID = "ed7ae033-a6c5-4e88-9f22-6b3dee789f58"
 	capabilities := agent.Capabilities{Storage: agent.Runtime{Available: true}}
@@ -272,6 +324,9 @@ func TestMetricHistoryDatabase(t *testing.T) {
 	}
 	zfs.ZFSPerformance.ID = "fdc4b227-b720-426e-a935-b209f6bd67b6"
 	store(now, zfs)
+	_, err = db.Exec(ctx, `INSERT INTO resource_metric_samples(resource_id,bucket,observed_at,counters)
+		VALUES ($1,$2,$2,$3)`, resource, now.Add(2*time.Hour), zfs)
+	must(err)
 	freshPool, err := service.ZFSPoolHistory(ctx, owner, host, poolGUID, "10m")
 	must(err)
 	if freshPool.Stale || freshPool.LastSampleAt == nil || !freshPool.LastSampleAt.Equal(now.Add(-30*time.Second)) {

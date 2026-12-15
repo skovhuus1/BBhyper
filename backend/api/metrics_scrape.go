@@ -83,6 +83,13 @@ var bbhyperGauges = []exportGauge{
 		value := *m.Values.CPUPercent / 100
 		return &value
 	}},
+	{"bbhyper_resource_cpu_iowait_ratio", "Fraction of CPU time waiting for I/O over the most recent measured interval.", func(m inventory.ExportedResourceMetrics) *float64 {
+		if m.Values.IOWaitPercent == nil {
+			return nil
+		}
+		value := *m.Values.IOWaitPercent / 100
+		return &value
+	}},
 	{"bbhyper_resource_memory_used_bytes", "Measured memory usage in bytes. VM memory is measured in its host cgroup.", func(m inventory.ExportedResourceMetrics) *float64 {
 		return m.Values.MemoryBytes
 	}},

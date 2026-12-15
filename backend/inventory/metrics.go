@@ -53,7 +53,8 @@ func (s *Service) MetricHistory(ctx context.Context, organizationID, resourceID,
 			h.status<>'reachable' OR NOT r.present OR NOT r.observation_valid OR CASE WHEN r.kind='storage'
 				THEN coalesce(r.observed_state->>'status','unknown')<>'available'
 				ELSE coalesce(r.observed_state->>'status','unknown') NOT IN ('online','running','suspended') END,
-			(SELECT observed_at FROM resource_metric_samples WHERE resource_id=r.id ORDER BY bucket DESC LIMIT 1)
+			(SELECT observed_at FROM resource_metric_samples WHERE resource_id=r.id
+				AND observed_at<=statement_timestamp() ORDER BY bucket DESC LIMIT 1)
 			FROM host_resources r JOIN host_connections h ON h.id=r.host_id
 			WHERE h.organization_id=$1 AND r.id=$2 AND (r.kind IN ('host','vm','container')
 				OR (r.kind='storage' AND r.observed_state ? 'storageFilesystem'))`,

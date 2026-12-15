@@ -1847,7 +1847,7 @@ HTML5-konsol med tastatur og mus.
 Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent.
 
 - Implementering — In development
-- Test — Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup.
+- Test — Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup. Testen for historik omfatter også tidsstempler i fremtiden for vært, disk og ZFS.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelige node-, gæste-, disk- og netværksmålinger
 - Rolle — Infrastructure Operator
@@ -1928,7 +1928,7 @@ Samlet opgavehistorik og realtime-status.
 Prometheus, OpenMetrics og Grafana-integration.
 
 - Implementering — In development
-- Test — Prometheus 3.16.0 og Grafana 13.3.2 er afprøvet med TLS, kontrollerede testmålinger og en BBHyper-vært i Compose.
+- Test — Prometheus 3.16.0 og Grafana 13.3.2 er afprøvet med TLS, kontrollerede testmålinger og en BBHyper-vært i Compose. Dashboardet indeholder desuden I/O-ventetid. Fysisk sammenligning af den nye serie afventer.
 - Afhængigheder — inventory, authorization, monitoring, Prometheus
 - Kompatibilitet — Prometheus-scraper og understøttet OpenMetrics-format
 - Rolle — Infrastructure Operator

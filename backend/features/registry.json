@@ -3092,7 +3092,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup.",
+      "testStatus": "Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup. Testen for historik omfatter også tidsstempler i fremtiden for vært, disk og ZFS.",
       "validationEvidence": [
         "TestMetricHistoryDatabase verificerede fire måletyper, nulstillede tællere, forældelse, deduplikering, retention og organisationsafgrænsning i PGlite.",
         "En lokal Chrome-prøve gennem HTTPS viste CPU, RAM, disk og netværk. Panelet bevarede historikken og viste forældelse efter tab af testagenten.",
@@ -3221,7 +3221,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Prometheus 3.16.0 og Grafana 13.3.2 er afprøvet med TLS, kontrollerede testmålinger og en BBHyper-vært i Compose.",
+      "testStatus": "Prometheus 3.16.0 og Grafana 13.3.2 er afprøvet med TLS, kontrollerede testmålinger og en BBHyper-vært i Compose. Dashboardet indeholder desuden I/O-ventetid. Fysisk sammenligning af den nye serie afventer.",
       "validationEvidence": [
         "Prometheus 3.16.0 hentede de forventede målinger gennem HTTPS i Prometheus Text 0.0.4 og OpenMetrics 1.0.0.",
         "Chrome-prøven verificerede organisationernes afgrænsning, stabile labels og afvisning af udløbne og tilbagekaldte tokens.",

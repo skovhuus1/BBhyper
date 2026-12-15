@@ -14,7 +14,10 @@ import (
 func TestMetricsExposition(t *testing.T) {
 	cpu, memory, traffic := 25.0, 4_194_304.0, 500.0
 	at := time.Unix(1_750_000_000, 0)
+	wait := 12.5
 	data := []inventory.ExportedResourceMetrics{
+		{ResourceID: "host-resource", Kind: "host", HostID: "host-id", LastSampleAt: &at, Available: true,
+			Values: inventory.MetricPoint{IOWaitPercent: &wait}},
 		{ResourceID: "fresh-id", Kind: "vm", HostID: "host-id", LastSampleAt: &at, Available: true,
 			Values: inventory.MetricPoint{CPUPercent: &cpu, MemoryBytes: &memory, SendBytesPS: &traffic}},
 		{ResourceID: "stale-id", Kind: "vm", HostID: "host-id", LastSampleAt: &at},
@@ -27,6 +30,7 @@ func TestMetricsExposition(t *testing.T) {
 			}
 			result := body.String()
 			for _, want := range []string{
+				`bbhyper_resource_cpu_iowait_ratio{host_id="host-id",resource_id="host-resource",resource_kind="host"} 0.125`,
 				`bbhyper_resource_cpu_usage_ratio{host_id="host-id",resource_id="fresh-id",resource_kind="vm"} 0.25`,
 				`bbhyper_resource_metrics_available{host_id="host-id",resource_id="stale-id",resource_kind="vm"} 0`,
 				`bbhyper_resource_last_sample_timestamp_seconds{host_id="host-id",resource_id="stale-id",resource_kind="vm"}`,

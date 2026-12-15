@@ -84,6 +84,13 @@ func liveMetricValues(at time.Time, latest *agent.MetricCounters, previousAt *ti
 			value := 100 * float64(min(busy, total)) / float64(total)
 			result.CPUPercent = &value
 		}
+		if total > 0 && latest.CPU.IOWait != nil && previous.CPU.IOWait != nil {
+			wait := *latest.CPU.IOWait - *previous.CPU.IOWait
+			if wait >= 0 && wait <= total {
+				value := 100 * float64(wait) / float64(total)
+				result.IOWaitPercent = &value
+			}
+		}
 	}
 	seconds := float64(clock) / 1e6
 	result.DiskReadBytesPS, result.DiskWriteBytesPS = bytesPerSecond(latest.Disk, previous.Disk, seconds)

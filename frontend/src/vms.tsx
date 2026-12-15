@@ -1214,7 +1214,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const page = await api<{ jobs: Job[]; next: string }>("/jobs?" + params, "GET", undefined, undefined, { signal: controller.signal });
+        const page = await api<Job[] | { jobs: Job[]; next: string }>("/jobs?" + params, "GET", undefined, undefined, { signal: controller.signal });
         if (!controller.signal.aborted) {
           // A management node from before dev.164 returns the original job array.
           setRows(Array.isArray(page) ? page : page.jobs);

@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Målinger med fremtidige tidsstempler kan ikke længere få gamle værts- og diskmålinger til at se aktuelle ud.
+- Prometheus, OpenMetrics og Grafana viser målt I/O-ventetid fra værterne.
 - Værtsoversigten viser blæserhastigheder, sensoralarm og netstrøm, når Linux rapporterer dem.
 - Supportpakken bevarer kendte fejlkoder for lokalt lager og ZFS uden at medtage diskoplysninger fra jobanmodningen.
 - Aktive jobalarmer viser årsagen til fejlen for brugere med adgang til opgaver. Ukendte koder vises i journalen.

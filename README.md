@@ -378,6 +378,8 @@ Panelet viser bekræftede HA-overtagelser i alarmer og historik. På VM’er med
 
 Kolonnen **Sensorer** viser CPU-temperatur, blæserhastigheder og netstrøm på tilgængelige værter. Agenten læser op til 64 blæsere via Linux hwmon og 64 netindgange af typen Mains via power_supply. Ved sensorfejl udelades hastigheden. En måling på 0 RPM udløser ikke i sig selv en alarm. Netstrøm viser den rapporterede indgangsstatus og kan ikke afgøre, om en redundant strømforsyning er defekt.
 
+Prometheus og OpenMetrics viser I/O-ventetid som `bbhyper_resource_cpu_iowait_ratio`. Grafana viser forholdet i procent. Hvis tælleren mangler, er nulstillet, eller der er gået over 90 sekunder mellem målingerne, udelades værdien.
+
 ### Opgavehistorik og alarmer
 
 Under **Opgaver** kan du bladre mellem sider med 30 job. Statusfilteret gælder hele historikken. Tekstsøgning og optællinger gælder den viste side, som opdateres hvert andet sekund. Vælg **Nyeste** for at komme tilbage fra en ældre side.

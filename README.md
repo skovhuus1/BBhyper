@@ -376,6 +376,8 @@ Panelet viser bekræftede HA-overtagelser i alarmer og historik. På VM’er med
 
 Hvis en gemt tidsplan ikke kan fortolkes eller mangler et muligt næste tidspunkt, sætter BBHyper den berørte backup-, snapshot- eller oprydningsplan på pause. Ret tidsplanen og aktivér den igen. Andre planer kan fortsætte.
 
+Vælg en placering i ressourcetræet og brug genvejene øverst i arbejdsområdet for at beholde placeringen, når du skifter mellem værter, VM’er, containere, lager og netværk. Klynger med samme navn i to datacentre har hvert sit id.
+
 ### Værtssensorer
 
 Kolonnen **Sensorer** viser CPU-temperatur, blæserhastigheder og netstrøm på tilgængelige værter. Agenten læser op til 64 blæsere via Linux hwmon og 64 netindgange af typen Mains via power_supply. Ved sensorfejl udelades hastigheden. En måling på 0 RPM udløser ikke i sig selv en alarm. Netstrøm viser den rapporterede indgangsstatus og kan ikke afgøre, om en redundant strømforsyning er defekt.

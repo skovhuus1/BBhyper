@@ -22,7 +22,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Én lokal node verificeret.",
+      "testStatus": "Én lokal node verificeret. Node-testen for webpanelet kontrollerer to datacentre med identisk klyngenavn og VLAN. PostgreSQL-prøven er udvidet med tre TLS-testagenter fordelt på to organisationer.",
       "validationEvidence": [
         "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.",
         "På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.",

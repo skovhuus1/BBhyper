@@ -1,5 +1,6 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api, downloadHostSupportBundle, type Host, type Inventory, type Resource, type Session, type VMPowerAction } from "./api";
+import { scopedInventory, type Scope } from "./inventory-scope";
 import type { ConsoleKind } from "./console-dialog";
 import { errorText, type Language, type Translate } from "./i18n";
 import { MediaImports } from "./media";
@@ -48,7 +49,6 @@ const Quorum = lazy(() => import("./quorum"));
 const RecoveryCenter = lazy(() => import("./recovery-center"));
 
 type View = "overview" | "datacenters" | "hosts" | "quorum" | "network" | "storage" | "disks" | "media" | "backups" | "recovery" | "jobs" | "audit" | "metrics" | "monitor" | "alerts" | "updates" | "accounts";
-type Scope = { kind: "all" } | { kind: "datacenter" | "cluster" | "host"; id: string };
 type Cluster = { id: string; name: string; hosts: Host[] };
 type Site = { id: string; name: string; standalone: Host[]; clusters: Map<string, Cluster> };
 type Change = (path: string, data?: object) => Promise<boolean>;
@@ -96,15 +96,6 @@ function statusOf(resource: Resource) {
 
 function isActive(resource: Resource) {
   return ["online", "running", "available"].includes(statusOf(resource));
-}
-
-function includesHost(scope: Scope, host: Host) {
-  switch (scope.kind) {
-    case "all": return true;
-    case "datacenter": return scope.id === host.datacenterId;
-    case "cluster": return scope.id === host.clusterId;
-    case "host": return scope.id === host.id;
-  }
 }
 
 function sameScope(scope: Scope, other: Scope) {
@@ -477,9 +468,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     }
   }
 
-  const hosts = inventory.hosts.filter(host => includesHost(scope, host));
-  const scopedIDs = new Set(hosts.map(host => host.id));
-  const scoped = inventory.resources.filter(resource => scopedIDs.has(resource.hostId));
+  const { hosts, resources: scoped } = scopedInventory(inventory, scope);
   const queryText = query.trim().toLocaleLowerCase(language);
   const matchingScope = scoped.filter(resource => (!kind || resource.kind === kind) &&
     [resource.name, resource.node, resource.externalId, byID.get(resource.hostId)?.name].some(value =>
@@ -864,6 +853,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             onClick={event => { event.preventDefault(); chooseScope(scope); }}>{glyph("overview")}{t("Oversigt", "Overview")}</a>
           <a href="#workspace" aria-current={activeView === "overview" && kind === "vm" ? "page" : undefined}
             onClick={event => { event.preventDefault(); navigate("overview", scope); setKind("vm"); }}>{glyph("vm")}{t("Virtuelle maskiner", "Virtual machines")}</a>
+          <a href="#workspace" aria-current={activeView === "overview" && kind === "container" ? "page" : undefined}
+            onClick={event => { event.preventDefault(); navigate("overview", scope); setKind("container"); }}>{glyph("container")}{t("Containere", "Containers")}</a>
           {([{ id: "hosts", icon: "host" }, { id: "storage", icon: "storage" }, { id: "network", icon: "link" },
             { id: "quorum", icon: "cluster" }, ...(canReadMetrics ? [{ id: "monitor", icon: "pulse" } as const] : []),
             ...(canManageUpdates ? [{ id: "updates", icon: "update" } as const] : [])] as const)

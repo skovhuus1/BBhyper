@@ -8,6 +8,7 @@
 - Værtsoversigten viser blæserhastigheder, sensoralarm og netstrøm, når Linux rapporterer dem.
 - Supportpakken bevarer kendte fejlkoder for lokalt lager og ZFS uden at medtage diskoplysninger fra jobanmodningen.
 - Aktive jobalarmer viser årsagen til fejlen for brugere med adgang til opgaver. Ukendte koder vises i journalen.
+- Ressourcevisningerne åbner containere i det valgte datacenter, den valgte klynge eller på den valgte vært.
 - Opgaver viser målt ZFS-fremdrift, løbende varighed, bruger-id og tidspunkter. Ukendt fremdrift vises uden gættede procenter.
 - Opgaver viser hele historikken i sider med 30 job. Statusfilteret gælder hele historikken, og tekstsøgning gælder den viste side.
 - Jobkøen håndterer udløbne genforsøg og viser den konkrete fejl ved ugyldig VM-eksport, lagerflytning og ubekræftet ISO-sletning.

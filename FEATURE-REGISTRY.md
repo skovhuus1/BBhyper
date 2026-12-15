@@ -8,7 +8,7 @@ Kompatibilitetskrav angiver forudsætninger. Versionsstøtte og verifikationsbev
 Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clusters og datacentre.
 
 - Implementering — In development
-- Test — Én lokal node verificeret.
+- Test — Én lokal node verificeret. Node-testen for webpanelet kontrollerer to datacentre med identisk klyngenavn og VLAN. PostgreSQL-prøven er udvidet med tre TLS-testagenter fordelt på to organisationer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, BBHyper Universal Backup Engine
 - Kompatibilitet — BBHyper-værter og understøttede agentversioner
 - Rolle — Super Administrator

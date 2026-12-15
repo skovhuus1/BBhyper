@@ -62,7 +62,7 @@ const empty: Inventory = { hosts: [], resources: [] };
 const kinds = [
   ["host", "Værter", "Hosts", "Vært", "Host"],
   ["vm", "VM’er", "VMs", "Virtuel maskine", "Virtual machine"],
-  ["container", "Containere", "Containers", "Container", "Container"],
+  ["container", "LXC-containere", "LXC containers", "LXC-container", "LXC container"],
   ["storage", "Lager", "Storage", "Lager", "Storage"],
 ] as const;
 
@@ -522,7 +522,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const showDashboard = !kind && !queryText && (!selectedID || selectedID === (scopeHost && roots.get(scopeHost.id)?.id));
   const pageLabels: Record<View, string> = {
     overview: kind === "vm" ? t("Virtuelle maskiner", "Virtual machines") :
-      kind === "container" ? t("Containere", "Containers") : t("Oversigt", "Overview"),
+      kind === "container" ? t("LXC-containere", "LXC containers") : t("Oversigt", "Overview"),
     datacenters: t("Datacentre", "Datacenters"), hosts: t("Værter", "Hosts"), quorum: t("Klyngequorum", "Cluster quorum"),
     docker: "Docker", network: t("Netværk", "Networking"), storage: t("Lager", "Storage"), disks: t("Fysiske diske", "Physical disks"),
     media: t("Installationsmedier", "Installation media"), backups: t("Backup og gendannelse", "Backup and recovery"),
@@ -564,7 +564,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       onSelect={() => chooseScope(hostScope,root?.id)} onMenu={(event, anchored) => openHostMenu(event, host, anchored)} t={t}>
       {(["vm", "container"] as const).map(guestKind => {
         const members = guests.filter(guest => guest.kind === guestKind);
-        const title = guestKind === "vm" ? t("Virtuelle maskiner", "Virtual machines") : t("Containere", "Containers");
+        const title = guestKind === "vm" ? t("Virtuelle maskiner", "Virtual machines") : t("LXC-containere", "LXC containers");
         return <TreeBranch key={guestKind} title={title + " (" + members.length + ")"} icon={guestKind} initialOpen
           active={activeView === "overview" && kind === guestKind && sameScope(scope, hostScope)}
           onSelect={() => { navigate("overview", hostScope); setKind(guestKind); }} t={t}>
@@ -914,7 +914,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         {(view === "overview" || view === "datacenters") && canRead ? showDashboard ? (showVM && canCreateVM || showContainer && canManageContainers) ? createForms :
           <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
             clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
-            t={t} language={language} onFilter={setKind} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
+            t={t} language={language} onFilter={setKind} onDocker={canDocker ? ()=>navigate("docker",scope) : undefined} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
             selectedHost={scopeHost} datacenterOverview={view === "datacenters" || scope.kind === "datacenter"} recentJobs={canReadJobs && <RecentJobs hosts={hosts}
               global={scope.kind === "all"} language={language} t={t} onSelect={showJob} onAll={() => navigate("jobs")} />}
             onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}

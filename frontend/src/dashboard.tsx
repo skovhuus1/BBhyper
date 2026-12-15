@@ -10,7 +10,7 @@ type Props = {
   clusterCount: number; lastContact: string | null; canReadMetrics: boolean; actions: Action[];
   selectedHost?: Host; datacenterOverview?: boolean; recentJobs?: ReactNode; hostDetails?: boolean;
   hostTabs?: ReactNode; hostLinks?: { disks?: () => void; network?: () => void };
-  t: Translate; language: Language; children?: ReactNode; onFilter: (kind: string) => void;
+  t: Translate; language: Language; children?: ReactNode; onFilter: (kind: string) => void; onDocker?: () => void;
   onHost: (host: Host) => void; onVM: (id: string) => void;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
   onVMMenu: (event: MouseEvent, vm: Resource, anchored?: boolean) => void;
@@ -117,9 +117,10 @@ export function hostUptime(seconds: number | undefined, t: Translate) {
 }
 
 export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clusterCount, lastContact, canReadMetrics, actions,
-  t, language, children, onFilter, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf, selectedHost, datacenterOverview, recentJobs, hostDetails, hostTabs, hostLinks }: Props) {
+  t, language, children, onFilter, onDocker, onHost, onHostMenu, onVM, onVMMenu, renderStatus, statusOf, selectedHost, datacenterOverview, recentJobs, hostDetails, hostTabs, hostLinks }: Props) {
   const hostRecords = resources.filter(resource => resource.kind === "host");
   const virtualMachines = resources.filter(resource => resource.kind === "vm");
+  const engines = resources.filter(r=>r.kind==="vm" && r.dockerHost);
   const containers = resources.filter(resource => resource.kind === "container");
   const stores = resources.filter(resource => resource.kind === "storage");
   const histories = useHostHistory(canReadMetrics, hostRecords.map(host => host.id).sort().join(","));
@@ -177,7 +178,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
           <span>{icon("site")}{siteCount} {t(siteCount === 1 ? "datacenter" : "datacentre", siteCount === 1 ? "datacenter" : "datacenters")}</span>
           <span>{icon("host")}{hosts.length} {hosts.length === 1 ? t("vært", "host") : t("værter", "hosts")}</span>
           <span>{icon("vm")}{virtualMachines.length} {virtualMachines.length === 1 ? "VM" : t("VM’er", "VMs")}</span>
-          <span>{icon("container")}{containers.length} {t("containere", "containers")}</span>
+          <span>{icon("container")}{containers.length} LXC</span>
           </div>}
         </div>
       </div>
@@ -202,11 +203,12 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
           {[
             ["host", t("Værter", "Hosts"), hosts.length, online + " online"],
             ["vm", t("Virtuelle maskiner", "Virtual machines"), virtualMachines.length, active(virtualMachines) + t(" kører", " running")],
-            ["container", t("Containere", "Containers"), containers.length, active(containers) + t(" kører", " running")],
+            onDocker ? ["container", t("Docker-VM’er", "Docker VMs"), engines.length, engines.length ? active(engines) + t(" kører", " running") : t("Åbn Docker", "Open Docker")] :
+              ["container", "LXC", containers.length, active(containers) + t(" kører", " running")],
             ["storage", t("Lager", "Storage"), storage.total ? bytes(storage.total) : "—",
               storage.total ? bytes(storage.used) + t(" brugt", " used") : t("Ingen lagerdata", "No storage data")],
           ].map(([kind, label, value, note]) => <button key={kind} type="button" className="dashboard-stat" data-kind={kind}
-            onClick={() => onFilter(String(kind))}>
+            onClick={() => kind === "container" && onDocker ? onDocker() : onFilter(String(kind))}>
             {icon(kind === "host" ? "vm" : kind === "vm" ? "cluster" : String(kind))}
             <span>{label}<strong>{loaded ? value : "—"}</strong><small>{loaded ? note : t("Indlæser…", "Loading…")}</small></span>
           </button>)}
@@ -307,7 +309,7 @@ export function Dashboard({ hosts, resources, loaded, scopeName, siteCount, clus
           </div>}
           <dl className="dashboard-datacenter">
             {local && <><div><dt>{icon("vm")}{t("Virtuelle maskiner", "Virtual machines")}</dt><dd><button type="button" aria-label={t("Vis virtuelle maskiner", "View virtual machines")} className="workspace-link" onClick={() => onFilter("vm")}>{virtualMachines.length}</button></dd></div>
-              <div><dt>{icon("container")}{t("Containere", "Containers")}</dt><dd><button type="button" aria-label={t("Vis containere", "View containers")} className="workspace-link" onClick={() => onFilter("container")}>{containers.length}</button></dd></div></>}
+              <div><dt>{icon("container")}LXC</dt><dd><button type="button" aria-label={t("Vis LXC-containere", "View LXC containers")} className="workspace-link" onClick={() => onFilter("container")}>{containers.length}</button></dd></div></>}
             {!local && <div><dt>{icon("pulse")}{t("Værter online", "Hosts online")}</dt><dd>{online} / {hosts.length}</dd></div>}
             {!local && <div><dt>{icon("cluster")}{t("Klynger", "Clusters")}</dt><dd>{clusterCount}</dd></div>}
             <div><dt>{icon("storage")}{t("Tilgængeligt lager", "Available storage")}</dt><dd>{storage.total ? bytes(Math.max(0, storage.total - storage.used)) : "—"}</dd></div>

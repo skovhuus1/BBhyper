@@ -103,7 +103,12 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
     const timer=setTimeout(()=>void run("list",{},"",controller.signal),0);
     return ()=>{clearTimeout(timer);controller.abort();lock(false);};
   },[path]);
-  const visible=items?.filter(item=>[item.Names,item.Image,item.Ports,item.Status].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  const displayImage=(ref:string)=>{
+    if(!ref.startsWith("sha256:"))return ref;
+    const match=images?.find(i=>i.ID===ref && i.Repository!=="<none>");
+    return match ? imageLabel(match) : ref.slice(7,19);
+  };
+  const visible=items?.filter(item=>[item.Names,item.Image,displayImage(item.Image),item.Ports,item.Status].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const running=items?.filter(i=>i.State==="running").length;
   return <>
     {items && <PageSummary label="Docker" items={[
@@ -202,7 +207,7 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         const active=i.State==="running"||i.State==="restarting";
         const stopped=["exited","created","dead"].includes(i.State);
         const button=(action:string,label:string)=><button type="button" className="secondary" disabled={busy} onClick={()=>void run(action,{id:i.ID},i.Names)}>{label}</button>;
-        return <tr key={i.ID}><td><strong>{i.Names}</strong><small>{i.Image}</small></td>
+        return <tr key={i.ID}><td><strong>{i.Names}</strong><small title={i.Image}>{displayImage(i.Image)}</small></td>
           <td><span className="status" data-state={i.State}><i aria-hidden="true"/>{i.State==="running"?t("Kører","Running"):i.State==="exited"?t("Stoppet","Stopped"):i.State}</span><small>{i.Status}</small></td><td>{i.Ports||"—"}</td>
           <td><div className="vm-heading-actions">
             {active && button("stop","Stop")}{active && button("restart",t("Genstart","Restart"))}

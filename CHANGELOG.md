@@ -2,6 +2,7 @@
 
 ## 0.1.0-dev.164
 
+- Oversigten skelner mellem Docker-VM’er og LXC. Tryk på Docker-VM’er for at åbne appoversigten.
 - Docker viser også lokale images uden containere. Søg efter navn, tag eller ID, start direkte fra valgt ID eller bekræft fjernelse uden tvang.
 - Docker-panelet kan begrænse CPU og RAM pr. app ved oprettelse. Tomme felter bevarer standardindstillingerne.
 - Netværk viser IPv4-puljer og reservationer. VM-guiden kan hente IP, gateway og DNS til cloud-init og automatisk Ubuntu-installation. Adresser kontrolleres igen ved oprettelse af jobbet.

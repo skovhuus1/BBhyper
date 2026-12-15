@@ -1863,8 +1863,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Manuel SSH-overførsel er verificeret på to isolerede BBHyper-værter. Manuel og planlagt replikering med direkte mTLS, liveoptagelse og RPO-måling er verificeret på én isoleret BBHyper-installation med to agentidentiteter, to registrerede datacentre og separate lagre. Automatisk failover og afprøvning over en geografisk adskilt forbindelse afventer.",
+      "status": "Implemented",
+      "testStatus": "Overførsel mellem to virtuelle lokationer med separate lagre, to agentidentiteter og direkte mTLS er verificeret. En fysisk WAN-forbindelse og produktionsfailover er ikke afprøvet.",
       "validationEvidence": [
         "TestDiskReplicaTransfer verificerede system- og datadisk i begge generationer, afviste forkert eller beskadiget base og bekræftede atomisk publicering efter en afbrydelse.",
         "To isolerede dev.158-installationer på Gamer-PC’en med den nye compute-binær kørte send, receive, points og restore over SSH med verificeret værtsnøgle. Det andet punkt brugte 13.405 bytes efter 4.213.341 bytes for det første. En afbrudt overførsel gjorde intet punkt synligt. Genforsøg bevarede tidspunkt og manifest, og QEMU læste de forventede blokke fra begge diske på målværten.",
@@ -1872,7 +1872,8 @@
         "TestNativePeerReplicationQueue på Gamer-PC’en brugte PostgreSQL, den installerede systemd-enhed, en kørende QEMU-gæst og to mTLS-agentidentiteter. Efter afbrudt overførsel genstartede arbejderen og sendte det gemte kildepunkt uden ny optagelse. RPO blev først opdateret efter kvitteringen. Ved manglende base sendte jobbet hele samme kildepunkt, og en tilbagekaldt rettighed standsede et køet job før optagelse. Første overførsel brugte 2.114.141 bytes og den næste 13.917 bytes. Gendannede systemdiske indeholdt de forventede bytes, og gæstens proces-id blev bevaret.",
         "Chrome-prøven med et simuleret API dækkede dansk desktop og engelsk mobil, udelukkede kildens diske og fyldt mållager, blokerede opstart til en utilgængelig vært, viste målets seneste RPO og genbrugte job-id efter mistet svar.",
         "Den planlagte kørsel i TestNativePeerReplicationQueue brugte to samtidige planlæggere mod PostgreSQL 17. Planen ventede på stoppet VM og frisk målkontakt, oprettede én køpost, afviste forældet redigering, stoppede en køet opgave efter pause og deaktiverede planen efter tilbagekaldt adgang. Efter aktivering gennemførte køen inkrementel livekopiering og målte RPO efter målets mTLS-kvittering.",
-        "Chrome på dansk desktop og engelsk mobil afprøvede interval, RPO-mål, livevalg, pause og bevaret visning af overskredet RPO, inklusive pause da kilden ikke længere annoncerede replikering."
+        "Chrome på dansk desktop og engelsk mobil afprøvede interval, RPO-mål, livevalg, pause og bevaret visning af overskredet RPO, inklusive pause da kilden ikke længere annoncerede replikering.",
+        "Kørsel 49606239977 på 4c7cd9c bestod TestNativeReplicaPeerTransfer og TestNativePeerReplicationQueue. Begge diske blev kontrolleret. Fuld overførsel brugte 2.114.141 byte og næste overførsel 13.917 byte. Afbrydelse gav intet gyldigt nyt punkt. Efter genoptagelse bekræftede målet punktet, og QEMU beholdt sit proces-id. Testen afviste en anden agent og kontrollerede to samtidige planlæggere, pause, tilbagekaldt adgang og målt RPO."
       ],
       "deliveryTrack": "Product",
       "compatibility": "To adskilte lokationer med krypteret dataforbindelse og replikerbare medier",

@@ -12,7 +12,7 @@ jobs:
   go-quality:
     runs-on: ubuntu-24.04
     container: golang:1.27.5-bookworm
-    timeout-minutes: 12
+    timeout-minutes: 15
     services:
       redis:
         image: redis:7-alpine
@@ -29,6 +29,19 @@ jobs:
           POSTGRES_PASSWORD: local-ci-fixture
         options: >-
           --health-cmd "pg_isready -U fixture -d notifications"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+      # The recovery test revokes a permission on a built-in role.
+      # Keep its workers and roles separate from all other test suites.
+      recoverydb:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: recovery
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+        options: >-
+          --health-cmd "pg_isready -U fixture -d recovery"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 20
@@ -66,6 +79,16 @@ jobs:
         run: |
           go test ./...
           go vet ./...
+      - name: Afprøv gendannelsesplaner med to målagenter og isolerede roller
+        env:
+          BBHYPER_TEST_REPLICA_EXERCISE_DB: postgres://fixture:local-ci-fixture@recoverydb:5432/recovery?sslmode=disable
+        run: |
+          go test -count=1 -v ./backend/api -run '^TestReplicaExerciseAPI$' -timeout 3m > "$RUNNER_TEMP/exercise.log" 2>&1 || {
+            cat "$RUNNER_TEMP/exercise.log"
+            exit 1
+          }
+          cat "$RUNNER_TEMP/exercise.log"
+          grep -q '^--- PASS: TestReplicaExerciseAPI ' "$RUNNER_TEMP/exercise.log"
       - name: Afprøv VM-ejerskab med tre etcd-stemmer
         run: |
           set -eu

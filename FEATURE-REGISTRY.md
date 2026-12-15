@@ -1107,8 +1107,8 @@ Inkrementel replikering af lokale VM-diske.
 
 Replikering mellem geografiske lokationer.
 
-- Implementering — In development
-- Test — Manuel SSH-overførsel er verificeret på to isolerede BBHyper-værter. Manuel og planlagt replikering med direkte mTLS, liveoptagelse og RPO-måling er verificeret på én isoleret BBHyper-installation med to agentidentiteter, to registrerede datacentre og separate lagre. Automatisk failover og afprøvning over en geografisk adskilt forbindelse afventer.
+- Implementering — Implemented
+- Test — Overførsel mellem to virtuelle lokationer med separate lagre, to agentidentiteter og direkte mTLS er verificeret. En fysisk WAN-forbindelse og produktionsfailover er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, replication-target
 - Kompatibilitet — To adskilte lokationer med krypteret dataforbindelse og replikerbare medier
 - Rolle — Datacenter Administrator
@@ -1120,6 +1120,7 @@ Replikering mellem geografiske lokationer.
 - Verifikationsbevis — Chrome-prøven med et simuleret API dækkede dansk desktop og engelsk mobil, udelukkede kildens diske og fyldt mållager, blokerede opstart til en utilgængelig vært, viste målets seneste RPO og genbrugte job-id efter mistet svar.
 - Verifikationsbevis — Den planlagte kørsel i TestNativePeerReplicationQueue brugte to samtidige planlæggere mod PostgreSQL 17. Planen ventede på stoppet VM og frisk målkontakt, oprettede én køpost, afviste forældet redigering, stoppede en køet opgave efter pause og deaktiverede planen efter tilbagekaldt adgang. Efter aktivering gennemførte køen inkrementel livekopiering og målte RPO efter målets mTLS-kvittering.
 - Verifikationsbevis — Chrome på dansk desktop og engelsk mobil afprøvede interval, RPO-mål, livevalg, pause og bevaret visning af overskredet RPO, inklusive pause da kilden ikke længere annoncerede replikering.
+- Verifikationsbevis — Kørsel 49606239977 på 4c7cd9c bestod TestNativeReplicaPeerTransfer og TestNativePeerReplicationQueue. Begge diske blev kontrolleret. Fuld overførsel brugte 2.114.141 byte og næste overførsel 13.917 byte. Afbrydelse gav intet gyldigt nyt punkt. Efter genoptagelse bekræftede målet punktet, og QEMU beholdt sit proces-id. Testen afviste en anden agent og kontrollerede to samtidige planlæggere, pause, tilbagekaldt adgang og målt RPO.
 
 **Acceptkriterier**
 

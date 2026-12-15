@@ -1130,8 +1130,8 @@ Replikering mellem geografiske lokationer.
 
 Testbare failover-planer med opstartsafhængigheder.
 
-- Implementering — In development
-- Test — Gendannelsesguiden kan planlægge replikering med lagervalg før første punkt og gennemføre et isoleret øvelsesnet på én eller flere kompatible målværter. PostgreSQL og to mTLS-testagenter har verificeret værtsreservation, genoptagelse, afhængigheder og målinger med forskellige værtsure. To KVM-gæster på testværten i separate værtsmiljøer har bekræftet reel trafik, isolation og oprydning. Samlet validering på to fysiske værter og produktionsfailover afventer.
+- Implementering — Implemented
+- Test — Gendannelsesplaner med afhængigheder, valg af replika og isolerede øvelser er afprøvet med PostgreSQL, to virtuelle målagenter og tidligere KVM-prøver. Fysisk failover mellem separate værter er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, replication, network-isolation
 - Kompatibilitet — Isoleret testnet, recovery points og replikerede eller gendannede gæster
 - Rolle — Datacenter Administrator
@@ -1153,6 +1153,7 @@ Testbare failover-planer med opstartsafhængigheder.
 - Verifikationsbevis — TestReplicaExerciseAPI/recovery_plan/exercise_across_hosts bestod på 25,02 sekunder med PostgreSQL 17.12 og to mTLS-testagenter. Den afprøvede reservation af begge værter, fornyelse af kølås, tab af en vært, genbrug af opgave-id og frosne punkter, forskellige ure og overspring efter fejlet helbredstjek eller en stoppet afhængighed.
 - Verifikationsbevis — To gendannede KVM-gæster på testværten brugte separate mount-, proces- og netværksnavnerum og ext4-lagre. Den anden gæsts helbredstjek nåede den første via management og afviste trafik uden for øvelsesnettet. RPO var 76 sekunder og RTO 23 sekunder. Replikapunkter og oprydning blev kontrolleret.
 - Verifikationsbevis — Chrome-prøven viste workflowet med to kompatible målværter på dansk desktop og engelsk mobil, udelod en inkompatibel ekstra vært og viste begge værter i den fælles opgave.
+- Verifikationsbevis — Kørsel 49608254306 på e1b0412 bestod TestReplicaExerciseAPI med separat PostgreSQL, planlagt replikering, genoptagelse, adgang, fastholdt revision, opstartsorden, øvelsesnet og to mål. Den tidligere KVM-prøve med to gendannede gæster bekræftede intern trafik, afvisning uden for segmentet, oprydning og uændrede punkter med RPO 76 og RTO 23 sekunder.
 
 **Acceptkriterier**
 
@@ -1918,8 +1919,8 @@ Automatisk backup baseret på VM-tags.
 
 Samlet opgavehistorik og realtime-status.
 
-- Implementering — In development
-- Test — VM-oprettelse og journal er verificeret efter genstart af management. Parallel behandling og gendannelse af udløbne jobreservationer er afprøvet med PostgreSQL 17. Opgavelisten har sideinddeling og statusfilter på tværs af historikken. Tekstsøgning er afgrænset til den viste side.
+- Implementering — Implemented
+- Test — Kø, journal, historik, statusfilter og genetablering efter genstart er afprøvet på installeret KVM og med PostgreSQL. Fritekstsøgning gælder den viste side. Procenter vises, når jobbet leverer en måling.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
 - Rolle — Read Only
@@ -1928,6 +1929,7 @@ Samlet opgavehistorik og realtime-status.
 - Verifikationsbevis — CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.
 - Verifikationsbevis — PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.
 - Verifikationsbevis — TestHostRestartQueue i PGlite afviste forældet boot-id og adgang fra en fremmed organisation, og afsluttede den ventende opgave med agentens kvittering for en ny opstart. Debian 13-prøven afviste bekræftelse på samme boot og respekterede en offline-opdateringsreservation.
+- Verifikationsbevis — Kørsel 49608254322 på e1b0412 bekræftede BBHYPER_JOB_HISTORY_REATTACHED_OK og BBHYPER_HOST_RESTART_RECONCILED. Efter genstart gav samme anmodning samme job med identisk journal fra kø til kørsel og én afslutning, samme opstarts-id i kvitteringen og én post i den filtrerede historik. Genafsendelse udløste ingen ny genstart.
 
 **Acceptkriterier**
 

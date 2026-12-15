@@ -45,17 +45,20 @@ fi
 EOF
     sed 's@/bbh-ci-install-check@/bbh-pxe-install-check@' "$tests/installer-preseed.cfg" > "$work/overlay/preseed.cfg"
     printf 'BBHyper %s\n' "${tag#v}" > "$work/overlay/bbh-pxe-version"
+    install -m 0755 "$tests/installed-managed-join.sh" "$work/overlay/bbh-pxe-join"
     cat > "$work/overlay/bbh-pxe-install-check" <<'EOF'
 #!/bin/sh
 set -eu
 test "$(cat /target/etc/bbhyper/version)" = "$(cat /bbh-pxe-version)"
 test -x /target/usr/lib/bbhyper/bbhyper-compute
 cp /bbh-pxe-version /target/usr/lib/bbhyper/bbh-pxe-version
+cp /bbh-pxe-join /target/usr/lib/bbhyper/bbh-pxe-join
 cat > /target/usr/lib/bbhyper/bbh-pxe-ci-boot <<'CHECK'
 #!/bin/sh
 set -eu
 test "$(cat /etc/bbhyper/version)" = "$(cat /usr/lib/bbhyper/bbh-pxe-version)"
 systemctl is-active --quiet bbh-web.service
+/bin/bash /usr/lib/bbhyper/bbh-pxe-join --pxe
 printf 'BBHYPER_PXE_DISK_BOOT_READY\n'
 systemctl --no-block poweroff
 CHECK
@@ -64,7 +67,7 @@ cat > /target/etc/systemd/system/bbh-pxe-ci.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated PXE installation proof
 Requires=bbh-web.service
-After=bbh-web.service
+After=bbh-web.service bbh-agent.service bbh-managed-join.timer
 
 [Service]
 Type=oneshot
@@ -128,7 +131,7 @@ case "$firmware" in
         fi
         ;;
 esac
-guest_arguments=(-machine q35,accel=kvm:tcg -m 3584 -smp 2 -display none -monitor none -no-reboot
+guest_arguments=(-machine q35,accel=kvm:tcg -uuid "$(cat /proc/sys/kernel/random/uuid)" -m 3584 -smp 2 -display none -monitor none -no-reboot
     -drive "file=$work/blank.qcow2,format=qcow2,if=none,id=install"
     -device virtio-blk-pci,drive=install,serial=bbh-ci-install "${boot_firmware[@]}")
 qemu-system-x86_64 "${guest_arguments[@]}" -serial "file:$work/serial.log" -serial "file:$work/installer-syslog.log" \
@@ -153,8 +156,10 @@ if [[ $test_phase == install ]] && ! kill -0 "$guest" 2>/dev/null &&
     wait "$guest" && grep -Fq 'BBHYPER_PXE_INSTALL_WRITTEN' "$work/serial.log" &&
     grep -Fq 'BBHYPER_PXE_INSTALLER_MEDIA_READY' "$work/serial.log"; then
     guest=
-    if timeout 160 qemu-system-x86_64 "${guest_arguments[@]}" -serial "file:$work/disk.log" -nic none \
+    if timeout 230 qemu-system-x86_64 "${guest_arguments[@]}" -serial "file:$work/disk.log" -nic none \
         -boot order=c,strict=on >> "$work/qemu.log" 2>&1 &&
+        grep -Fq 'BBHYPER_INSTALLED_MANAGED_PAIRING_OK' "$work/disk.log" &&
+        grep -Fq 'BBHYPER_INSTALLED_MANAGED_JOIN_OK' "$work/disk.log" &&
         grep -Fq 'BBHYPER_PXE_DISK_BOOT_READY' "$work/disk.log"; then
         printf 'BBHYPER_PXE_INSTALLED_AND_BOOTED %s %s\n' "$firmware" "$expected"
         exit 0

@@ -17,11 +17,17 @@ function request() {
 }
 function sql() { runuser -u postgres -- psql --no-password -X -qtA --set ON_ERROR_STOP=1 --dbname bbhyper "$@"; }
 
-test "$(stat -c '%u:%a' "$profile")" = 0:600
-test "$(sha256sum "$profile" | cut -d ' ' -f 1)" = "$(< "$expected")"
+if [[ ${1:-} == --pxe ]]; then
+    test -f /usr/lib/bbhyper/bbh-pxe-version
+    test ! -e "$profile"
+    test ! -e "$expected"
+else
+    test "$(stat -c '%u:%a' "$profile")" = 0:600
+    test "$(sha256sum "$profile" | cut -d ' ' -f 1)" = "$(< "$expected")"
+    rm -- "$profile"
+fi
 systemctl is-enabled --quiet bbh-managed-join.timer
 test ! -e "$listen"
-rm -- "$profile"
 
 org=$(< /proc/sys/kernel/random/uuid)
 actor=$(< /proc/sys/kernel/random/uuid)
@@ -83,5 +89,5 @@ assert info["systemUuid"] == sys.argv[2] and info["version"] == sys.argv[3]
 PY
 test "$original" = "$(sha256sum "$listen/tls.crt" "$listen/token")"
 ip address del "$address/32" dev lo
-rm -- "$expected"
+if [[ ${1:-} != --pxe ]]; then rm -- "$expected"; fi
 echo BBHYPER_INSTALLED_MANAGED_JOIN_OK

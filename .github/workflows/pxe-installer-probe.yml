@@ -7,6 +7,7 @@ on:
       - 'installer/*pxe*.sh'
       - 'packaging/prepare-pxe.sh'
       - 'tests/pxe-installer-probe.sh'
+      - 'tests/installed-managed-join.sh'
 
 permissions:
   contents: read
@@ -54,7 +55,7 @@ jobs:
           go-version-file: go.mod
       - name: Klargør installationsprøven
         run: |
-          sudo apt-get update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
           sudo apt-get install -y --no-install-recommends binutils busybox-static cpio grub-efi-amd64-bin grub-pc-bin iproute2 kmod ovmf qemu-system-x86 qemu-utils xorriso
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-release" ./backend/cmd/bbhyper-release
       - name: Afprøv det signerede ISO fra et isoleret netværk

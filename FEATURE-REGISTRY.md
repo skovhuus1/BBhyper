@@ -404,12 +404,13 @@ IP-adresser, gæstestatus, shutdown og filesystem freeze.
 
 Automatisk opstarts- og nedlukningsrækkefølge.
 
-- Implementering — In development
-- Test — Go-prøver på Linux har afprøvet opstartsorden, timeout, afvisning af cykler og omvendt nedlukning. Afprøvning på installeret ISO afventer.
+- Implementering — Implemented
+- Test — Afhængig opstart og omvendt nedlukning er verificeret på installeret KVM. Linux-testene dækker timeout og cykler.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Definerede VM-afhængigheder og tilgængelige lokale værtsservices
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/21)
+- Verifikationsbevis — Kørsel 49590121166 på 5635d37 bekræftede BBHYPER_VM_DEPENDENCY_ORDER_OK og BBHYPER_VM_AUTOSTART_REBOOT_OK efter genstart. Prøven kontrollerede tre tidsstempler og nedlukning i modsat rækkefølge. Kørsel 49590120994 omfattede TestOrderedVMStartupAndShutdown og TestEditVMStartDependenciesRejectsCyclesAndMissingGuests.
 
 **Acceptkriterier**
 
@@ -1733,14 +1734,15 @@ REST API, CLI, Terraform og Ansible.
 
 Logning af administrative handlinger.
 
-- Implementering — In development
-- Test — Kontohandlinger, organisationsadgang og sideinddeling verificeret i PostgreSQL. Auditvisningen er afprøvet i Chromium på dansk desktop og engelsk mobil.
+- Implementering — Implemented
+- Test — Kontohandlinger, organisationsadgang og sideinddeling er verificeret i PostgreSQL. Auditvisningen er afprøvet i Chromium.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Identificerede aktører og sikkert opbevaret auditlog
 - Rolle — Auditor
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/86)
 - Verifikationsbevis — TestLocalAccountDirectory afprøvede en gennemført, en afvist og en fejlet kontohandling med aktør, tidspunkt, mål og resultat. API-prøven kontrollerede, at adgangskode, sessionstoken og CSRF-token ikke fremgik af svaret, og at en fremmed organisation ikke kunne læse poster eller bruge deres sidecursor.
 - Verifikationsbevis — Browserprøven på buildbærbaren BB åbnede Auditlog med auditrettighed, valgte en post, filtrerede og hentede næste side. En bruger med opgavelæseadgang så sit arbejdsområde uden auditadgang.
+- Verifikationsbevis — TestLocalAccountDirectory i 49590120994 på 5635d37 kontrollerede aktør, mål, tidspunkt, udfald og fravær af adgangskode, sessionstoken og CSRF-token ved vellykket, afvist og fejlet kontohandling.
 
 **Acceptkriterier**
 
@@ -1826,8 +1828,8 @@ Krypteret overførsel af VM-data.
 
 HTML5-konsol med tastatur og mus.
 
-- Implementering — In development
-- Test — Seriel og grafisk konsol er afprøvet via HTTPS på installeret KVM. En gentaget grafisk prøve afventer stabil klarmelding fra testgæsten. Bred browser- og operativsystemvalidering afventer.
+- Implementering — Implemented
+- Test — Grafisk og seriel HTTPS-konsol på installeret KVM er efterprøvet med adgangskontrol, billede, input og seriel genforbindelse. Bred browser- og operativsystemvalidering udestår.
 - Afhængigheder — inventory, authorization, monitoring, BBHyper Node Agent, noVNC, xterm.js
 - Kompatibilitet — QEMU-konsolkanal og understøttet browser
 - Rolle — Support Technician
@@ -1837,6 +1839,7 @@ HTML5-konsol med tastatur og mus.
 - Verifikationsbevis — CI 46578262464 gennemførte den grafiske konsolprøve over installeret HTTPS. Den grafiske Debian-gæst viste billeddata og modtog tastatur- og museinput.
 - Verifikationsbevis — CI 46579935902 åbnede den installerede serielle konsol, men den grafiske gæsts klarmelding nåede ikke testens tidsfrist.
 - Verifikationsbevis — Gamer-PC’ens KVM-prøve startede en Linux-gæst, læste dens private VNC-håndtryk og kontrollerede, at QEMU returnerede synligt gæsteindhold som PNG. Den installerede HTTPS-prøve er udvidet med rettighedskontrol og hentning af PNG under en aktiv konsol.
+- Verifikationsbevis — Kørsel 49590121166 på 5635d37 viste både BBHYPER_GRAPHICAL_CONSOLE_OK og BBHYPER_SERIAL_CONSOLE_OK. Testgæsten kvitterede for tastatur og mus. Læserollen blev afvist, og supportrollen kunne tilslutte. Den serielle forbindelse kunne åbnes igen efter afbrydelse.
 
 **Acceptkriterier**
 
@@ -1846,8 +1849,8 @@ HTML5-konsol med tastatur og mus.
 
 Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser værternes I/O-ventetid i procent.
 
-- Implementering — In development
-- Test — Tidsserier og retention verificeret i PGlite og Chrome. Den installerede KVM-prøve observerede kendt værtsbelastning og sammenlignede VM-målinger med QEMU-cgroup. Testen for historik omfatter også tidsstempler i fremtiden for vært, disk og ZFS.
+- Implementering — Implemented
+- Test — KVM-prøven sammenlignede målt belastning og ressourcehistorik. PostgreSQL-prøven dækkede retention, nulstilling og forældelse.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelige node-, gæste-, disk- og netværksmålinger
 - Rolle — Infrastructure Operator
@@ -1862,6 +1865,7 @@ Historiske CPU-, RAM-, disk- og netværksgrafer. Forsidens I/O-serie viser vært
 - Verifikationsbevis — Chrome-prøven viste de fem lagergrafer og kontrollerede aksernes placering, periodevalg, CSV og tastaturfokus på dansk desktop og engelsk mobil. Browseren brugte simulerede API-svar.
 - Verifikationsbevis — OpenZFS 2.3.9 målte 1.252 skrivninger i sekundet, 24.378.237 byte/s og 0,133 ms gennemsnitlig skrivesvartid på et filbaseret testspejl i KVM på Gamer-PC’en.
 - Verifikationsbevis — PostgreSQL 17 gemte særskilte IOPS-, overførsels-, svartids- og kømålinger for to ZFS-puljer. En måling, som blev modtaget i to værtsforespørgsler, indgik én gang. Chrome åbnede den valgte puljes grafer og eksporterede ventende og aktive I/O-forespørgsler i hver sin kolonne på dansk desktop og engelsk mobil.
+- Verifikationsbevis — Kørslerne 49590120994 og 49590121166 på 5635d37 gennemførte TestMetricHistoryDatabase og den installerede BBHYPER_METRIC_HISTORY_OK. Fremtidige værts-, disk- og ZFS-prøver ændrede ikke seneste gyldige måling.
 
 **Acceptkriterier**
 
@@ -1927,8 +1931,8 @@ Samlet opgavehistorik og realtime-status.
 
 Prometheus, OpenMetrics og Grafana-integration.
 
-- Implementering — In development
-- Test — Prometheus 3.16.0 og Grafana 13.3.2 er afprøvet med TLS, kontrollerede testmålinger og en BBHyper-vært i Compose. Dashboardet indeholder desuden I/O-ventetid. Fysisk sammenligning af den nye serie afventer.
+- Implementering — Implemented
+- Test — Prometheus og OpenMetrics er afprøvet med adgangskontrol. Grafana hentede målt RAM fra en BBHyper-vært i Compose. I/O-ventetid er desuden kontrolleret i begge eksportformater.
 - Afhængigheder — inventory, authorization, monitoring, Prometheus
 - Kompatibilitet — Prometheus-scraper og understøttet OpenMetrics-format
 - Rolle — Infrastructure Operator
@@ -1937,6 +1941,7 @@ Prometheus, OpenMetrics og Grafana-integration.
 - Verifikationsbevis — Chrome-prøven verificerede organisationernes afgrænsning, stabile labels og afvisning af udløbne og tilbagekaldte tokens.
 - Verifikationsbevis — Grafana 13.3.2 indlæste dashboardet, hentede RAM-serien for den valgte test-VM fra Prometheus og viste dashboardet i Chrome.
 - Verifikationsbevis — GitHub Actions 46572319755 på f2f80aa bekræftede begge scrape-formater og Grafana-forespørgslen mod den registrerede BBHyper-vært i Compose.
+- Verifikationsbevis — Kørsel 49590120862 på 5635d37 kontrollerede tokenudstedelse og tilbagekaldelse, begge scrape-formater, tilladte labels og Grafana-forespørgsel på RAM. Kørsel 49590120994 kontrollerede I/O-ventetid 12,5 % som forholdet 0,125 og fravær ved nulstillet tæller.
 
 **Acceptkriterier**
 
@@ -1961,14 +1966,15 @@ Central logopsamling og syslog.
 
 Diagnostikpakker med fjernelse af følsomme oplysninger.
 
-- Implementering — In development
-- Test — API, adgangskontrol og ZIP-indhold er afprøvet med PostgreSQL 17. Chromium har afprøvet dansk desktop og engelsk mobil med simuleret API. Den samlede installation afventer CI. Tidslinjen medtager nu kendte koder for lokalt lager, ZFS og ISO-sletning. Den udvidede prøve kontrollerer også filtrering af fritekst efter en kendt kode.
+- Implementering — Implemented
+- Test — API, adgangskontrol, filtrering og ZIP-indhold er afprøvet med PostgreSQL 17 og installeret KVM. Chromium er prøvet på dansk desktop og engelsk mobil med simuleret API.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilgængelig afgrænset diagnostik og gennemprøvet redaktion
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/99)
 - Verifikationsbevis — En disponibel database med en VM-opstartsfejl og indlagte testhemmeligheder gav et ZIP-arkiv med vært, VM-konfiguration og tidslinje. Adskillelse mellem værter og organisationer, CSRF, læserolle og revisionslog bestod.
 - Verifikationsbevis — Produktionsbuildet blev afprøvet i Chromium på BB. Download, værtsmenu, fejlvisning og skjult handling for en læserolle bestod.
+- Verifikationsbevis — TestHostSupportBundleExport i 49590120994 på 5635d37 bekræftede værtsdata, VM-konfiguration og tidslinje med korrekt lagerfejlkode, mens en udvidet kode med testhemmelighed blev udeladt. Installationsprøven 49590121166 kontrollerede ZIP-indholdet før genstart.
 
 **Acceptkriterier**
 

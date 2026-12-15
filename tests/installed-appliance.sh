@@ -205,6 +205,25 @@ PY
         --data-binary "@$restart_probe/request" "$origin/api/v1/hosts/$host/restart" > "$temp/restarted-replay"
     grep -Fq '"status":"completed"' "$temp/restarted-replay"
     grep -Fq "\"newBootId\":\"$boot\"" "$temp/restarted-replay"
+    request -b "$restart_probe/session" "$origin/api/v1/jobs/$operation" > "$temp/replayed-detail"
+    request -b "$restart_probe/session" "$origin/api/v1/jobs?view=history&status=completed" > "$temp/replayed-history"
+    python3 - "$operation" "$temp/restarted-job" "$temp/replayed-detail" "$temp/replayed-history" <<'PY'
+import json
+import sys
+
+def read(path):
+    with open(path) as source:
+        return json.load(source)
+
+before, after, page = map(read, sys.argv[2:])
+assert before["id"] == after["id"] == sys.argv[1]
+assert after["startedAt"] and after["finishedAt"] and before["events"] == after["events"]
+states = [event["status"] for event in after["events"]]
+assert states[0] == "queued" and "running" in states and states[-1] == "completed" and states.count("completed") == 1, states
+assert all(job["status"] == "completed" for job in page["jobs"])
+assert sum(job["id"] == sys.argv[1] for job in page["jobs"]) == 1
+PY
+    echo BBHYPER_JOB_HISTORY_REATTACHED_OK
     test ! -e /run/bbh-update-reboot
     if [[ -b /dev/disk/by-id/virtio-bbh-ci-local ]]; then
         test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN /dev/disk/by-id/virtio-bbh-ci-local)"

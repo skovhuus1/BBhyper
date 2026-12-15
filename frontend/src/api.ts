@@ -579,6 +579,7 @@ export interface VMImportRequest {
 }
 
 interface JobBase {
+  actorId?: string;
   id: string;
   hostId: string;
   status: string;

@@ -403,6 +403,8 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
             grep -F 'BBHYPER_LOCAL_DATASTORE_OK' "$work/installed.log"
         fi
         grep -F 'BBHYPER_HOST_RESTART_GUEST_GUARD_OK' "$work/installed.log"
+        grep -F 'BBHYPER_SUPPORT_BUNDLE_OK' "$work/installed.log"
+        grep -F 'BBHYPER_JOB_HISTORY_REATTACHED_OK' "$work/installed.log"
         grep -F 'BBHYPER_HOST_RESTART_RECONCILED' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_VM_AUTOSTART_REBOOT_OK' "$work/installed.log"

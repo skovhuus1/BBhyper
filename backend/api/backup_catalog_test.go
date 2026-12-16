@@ -699,8 +699,22 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		mutate("PUT", adminPath, setupSession, approval, true, 200)
 		postPath(path, login, input, true, 403)
 		// The isolated test has no VM worker. Avoid handing this fixture to other tests.
-		_, err := db.Exec(ctx, "UPDATE jobs SET status='failed',finished_at=now(),error_code='vm_start_failed' WHERE id=$1", accepted.ID)
+		_, err := db.Exec(ctx, "UPDATE jobs SET status='failed',finished_at=now(),error_code='vm_start_failed', attempts=1 WHERE id=$1", accepted.ID)
 		must(err)
+		for _, test := range []struct {
+			code     string
+			attempts int
+			used     jobs.VMQuota
+		}{
+			{"vm_start_failed", 1, size}, {"vm_iso_changed", 2, size}, {"vm_iso_changed", 1, jobs.VMQuota{}},
+		} {
+			_, err = db.Exec(ctx, "UPDATE jobs SET error_code=$2, attempts=$3 WHERE id=$1", accepted.ID, test.code, test.attempts)
+			must(err)
+			must(json.Unmarshal(read(path, login, 200), &profile))
+			if profile.Used != test.used || len(profile.VMs) != 1 || profile.VMs[0].Status != "failed" {
+				t.Fatalf("incorrect quota after %#v", test)
+			}
+		}
 	})
 	analysisURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-analysis"
 	postPath(analysisURL, backupSession, recoveryAnalysis, false, http.StatusForbidden)

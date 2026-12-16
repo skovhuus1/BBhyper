@@ -111,8 +111,9 @@ func (s *Service) ApproveVMTemplates(ctx context.Context, actor auth.User, user 
 	return revision, err
 }
 
-// Keep reservations across restarts and ambiguous failures. Only a confirmed
-// deletion with disk disposal releases all three resources.
+// A failed start may leave a provisioned VM. Keep its reservation until
+// disk disposal. Release only known first-attempt preflight rejections,
+// since a previous attempt could have committed before losing its reply.
 const activeVMs = ` FROM self_service_vms v JOIN jobs j ON j.id=v.job_id
  WHERE v.organization_id=$1 AND v.user_id=$2 AND NOT EXISTS(
  SELECT FROM jobs d WHERE d.organization_id=v.organization_id AND d.kind='vm.delete'
@@ -134,7 +135,9 @@ func readProfile(ctx context.Context, tx pgx.Tx, org, user string, write bool) (
 	if err != nil {
 		return p, err
 	}
-	rows, err := tx.Query(ctx, "SELECT v.job_id::text,v.vm_name,j.status,v.cpu,v.memory_mib,v.disk_gib"+activeVMs+" ORDER BY j.created_at DESC", org, user)
+	rows, err := tx.Query(ctx, "SELECT v.job_id::text,v.vm_name,j.status,v.cpu,v.memory_mib,v.disk_gib,"+
+		`(j.status='failed' AND j.attempts=1 AND j.error_code IN
+        ('vm_iso_missing','vm_iso_changed','vm_network_missing','port_group_plan_changed'))`+activeVMs+" ORDER BY j.created_at DESC", org, user)
 	if err != nil {
 		return p, err
 	}
@@ -142,13 +145,17 @@ func readProfile(ctx context.Context, tx pgx.Tx, org, user string, write bool) (
 	for rows.Next() {
 		var item SelfServiceVM
 		var size VMQuota
-		if err = rows.Scan(&item.ID, &item.Name, &item.Status, &size.CPU, &size.Memory, &size.Disk); err != nil {
+		var rejected bool
+		if err = rows.Scan(&item.ID, &item.Name, &item.Status, &size.CPU, &size.Memory, &size.Disk, &rejected); err != nil {
 			return p, err
+		}
+		p.VMs = append(p.VMs, item)
+		if rejected {
+			continue
 		}
 		p.Used.CPU += size.CPU
 		p.Used.Memory += size.Memory
 		p.Used.Disk += size.Disk
-		p.VMs = append(p.VMs, item)
 	}
 	return p, rows.Err()
 }

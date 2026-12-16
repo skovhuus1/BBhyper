@@ -35,8 +35,8 @@ export function GuestInternetChoice({ host, vlan, generation, disabled, choose, 
         <span>{selected(group) ? t("Internetdeling valgt", "Internet sharing selected") : "172.30.254.0/24"}</span>
         <small>{t("Brug værtens internetforbindelse. Sæt IPv4 i gæsten til DHCP.", "Use the host’s Internet connection. Set IPv4 in the guest to DHCP.")}</small>
       </button> : <p className="field-note">{host.capabilities.guestInternetIssue === "missing_dependency" ?
-        t("Værten mangler Debian-pakken slirp4netns. Installér den, og start internetdelingen på værten.",
-          "The host is missing the Debian package slirp4netns. Install it and start Internet sharing on the host.") :
+        t("Kun internetdeling (NAT) kræver pakken slirp4netns. LAN kan bruges uden pakken.",
+          "Only Internet sharing (NAT) requires slirp4netns. LAN works without this package.") :
         t("Internetdeling (NAT) er ikke klar.", "Internet sharing (NAT) is not ready.")}</p>}
     </div>
   </div>;

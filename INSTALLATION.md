@@ -535,7 +535,7 @@ Oprettelsen bruger den eksisterende gæsteswitch og det eksisterende VLAN på hv
 
 Vælg værten i **Gæstenetværk → Fysiske uplinks**. Tryk **Tilføj uplink**, og vælg en ledig, dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Listen over tilsluttede uplinks viser portgrupper og kabelforbindelse. BBHyper viser beskyttede porte, herunder porte i brug af værtens eget netværk.
 
-- **Utagget LAN (routerens DHCP)** forbinder en enkelt portgruppe med routerens LAN. Ved en BBHyper-vært, der selv kører som VM, skal uplinket være et ekstra virtuelt netkort på routerens LAN, og hypervisoren skal tillade gæsternes MAC-adresser på porten.
+- **Utagget LAN (routerens DHCP)** forbinder en enkelt portgruppe med routerens LAN. Kører BBHyper selv som VM, kan du bruge et ekstra virtuelt netkort på routerens LAN eller dele administrationsporten som beskrevet nedenfor. Den ydre hypervisor skal tillade gæsternes MAC-adresser på porten.
 - **Tagget VLAN-trunk** kræver, at den eksterne switchport fører de samme taggede VLAN.
 
 Markér **Brug som LAN-standard for nye VM’er** på den uplink, der fører routerens LAN. VM-guiden vælger portgruppen på den pågældende vært og viser, hvis uplinket er nede. Gæstens operativsystem skal benytte DHCP for at få en adresse fra routeren. Du kan vælge **Internetdeling (NAT)** eller et andet netværk manuelt i guiden.
@@ -544,11 +544,11 @@ Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper f�
 
 BBHyper aktiverer porten efter godkendelse. Ved agentens opstart aktiveres den igen, hvis port og portgrupper stadig matcher den gemte konfiguration, og porten stadig er dedikeret til gæstenetværket. **Kabelforbindelse** viser den aktuelle fysiske linkstatus.
 
-Fra dev.165 klargør BBHyper portgruppen **LAN** på en tom gæsteswitch, hvis nummer 2 er ledigt. Portgruppen alene giver ingen adgang til routeren. Når du har tilsluttet en port og bekræftet standarden, viser **Internet til VM’en** LAN som valgt for nye VM’er. Eksisterende VM’er bevarer deres netværk.
+Fra dev.165 klargør BBHyper portgruppen **LAN** på en tom gæsteswitch, hvis nummer 2 er ledigt. Portgruppen alene giver ingen adgang til routeren. Når du har tilsluttet en port og bekræftet standarden, viser **Internet til VM’en** LAN som valgt for nye VM’er. Eksisterende VM’er bevarer deres netværk. På en eksisterende VM med en adresse i `172.30.254.0/24` kan du vælge **Netværk → Skift netværk → Utagget LAN (routerens DHCP)** og gemme ændringen. Forny derefter gæstens DHCP-leje og kontrollér adressen i routerens klientliste. Skiftet kan afbryde aktive forbindelser. LAN fungerer også uden NAT-pakken `slirp4netns`.
 
 ### Del managementporten med gæsternes LAN
 
-På en vært med én Ethernet-port kan Open vSwitch dele routerens utaggede LAN mellem management og gæster. Opret først en lokal portgruppe med et ledigt VLAN fra 2 til 4094. VLAN-nummeret adskiller trafikken inde i BBHyper. Den fysiske port sender utagget til routeren. Værten skal have en aktiv ifupdown-profil med DHCP eller fast IPv4, én standardrute og en portgruppe uden et eksisterende LAN-uplink.
+På en vært med én Ethernet-port kan Open vSwitch dele routerens utaggede LAN mellem management og gæster. Brug den klargjorte **LAN**-portgruppe, hvis den er ledig. Ellers skal du oprette en lokal portgruppe med et ledigt VLAN fra 2 til 4094. VLAN-nummeret adskiller trafikken inde i BBHyper. Den fysiske port sender utagget til routeren. Værten skal have en aktiv ifupdown-profil med DHCP eller fast IPv4, én standardrute og en portgruppe uden et eksisterende LAN-uplink.
 
 Åbn **Gæstenetværk → Fysiske uplinks → Del værtens LAN med VM’er**. Vælg portgruppen, og tryk **Forhåndsvis**. Kontrollér managementport, MAC, IP og gateway, før du vælger **Prøv fælles LAN**. Panelet kan kortvarigt miste forbindelsen. Når forbindelsen er tilbage over det pågældende LAN, vælg **Gem fælles LAN**. Værten gendanner sin tidligere profil, hvis ændringen udløber eller værten genstartes før bekræftelse.
 
@@ -2441,4 +2441,4 @@ Direkte adgang gælder én kombination af organisation, vært og backupmål. En 
 
 På oversigten kan brugere uden `vms.create` bestille fra deres godkendte skabeloner. Brugeren vælger kun navn og skabelon. Værten kontrollerer ISO-revision og portgruppe ved bestilling. Godkendelsen giver ingen ekstra konsolrettigheder. Andre roller gælder fortsat, så undlad at tildele almindelige oprettelsesrettigheder til konti, der skal være kvotebegrænsede.
 
-Bestillingen reserverer ressourcer med det samme. En genprøvning med samme bestillings-id tæller kun én gang. En fjernet godkendelse blokerer nye bestillinger. Tidligere bestillinger beholder deres reservation indtil bekræftet sletning af VM og disk, også ved en uafklaret startfejl. Kvoten måler bestilte ressourcer og omfatter ikke senere administratorændringer.
+Bestillingen reserverer ressourcer med det samme. En genprøvning med samme bestillings-id tæller kun én gang. En fjernet godkendelse blokerer nye bestillinger. Hvis første forsøg afvises før oprettelse på grund af manglende eller ændret ISO eller portgruppe, frigives kvoten automatisk. Andre bestillinger beholder deres reservation indtil bekræftet sletning af VM og disk, også ved en uafklaret startfejl. Kvoten måler bestilte ressourcer og omfatter ikke senere administratorændringer.

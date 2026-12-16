@@ -1,3 +1,4 @@
+import { stateText } from "./vms";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type ExternalISO, type Host } from "./api";
 import { errorText, type Translate } from "./i18n";
@@ -34,7 +35,7 @@ export function SelfService({t,csrf}:Props) {
     const timer=setInterval(read,15000);
     return ()=>{active=false; clearInterval(timer);};
   },[revision]);
-  if(!profile || (!profile.templates.length && !profile.vms.length)) return null;
+  if(!profile || (!profile.templates.length && !profile.vms.length && !pending.current)) return null;
   const item=profile.templates.find(row=>row.id===selected) ?? profile.templates[0];
   const full=item && dimensions.some(([key])=>item[key]+profile.used[key]>profile.quota[key]);
   async function submit(e:FormEvent) {
@@ -64,7 +65,7 @@ export function SelfService({t,csrf}:Props) {
     </form>}
     {full && <p role="status">{t("Der er ikke plads til denne skabelon i din kvote.","This template exceeds your remaining quota.")}</p>}
     {problem!=null && <p role="alert">{errorText(problem,t)}</p>}
-    <ul>{profile.vms.map(vm=><li key={vm.id}>{vm.name} · {vm.status}</li>)}</ul>
+    <ul>{profile.vms.map(vm=><li key={vm.id}>{vm.name} · {stateText(vm.status,t)}</li>)}</ul>
   </section>;
 }
 
@@ -85,14 +86,19 @@ export function TemplateAdmin({account,hosts,t,csrf}:Props & {account:string;hos
     return ()=>{active=false;};
   },[open,url,revision]);
   const host=hosts.find(h=>h.id===target && h.status==="reachable" && h.capabilities.vmCreate);
+  const lan = host?.capabilities.portGroups?.find(g=>g.vlan===host.capabilities.defaultLANVlan && !g.internetSharing);
   async function save(form:HTMLFormElement,remove?:string) {
     if(!profile||busy)return;
+    for(const [key] of dimensions) {
+      const field = form.elements.namedItem("limit"+key);
+      if(!(field instanceof HTMLInputElement) || !field.reportValidity()) return;
+    }
     const values=new FormData(form);
     const size=(prefix:string)=>({vcpus:Number(values.get(prefix+"vcpus")),memoryMiB:Number(values.get(prefix+"memoryMiB")),diskGiB:Number(values.get(prefix+"diskGiB"))});
     const templates=profile.templates.filter(x=>x.id!==remove);
     if(!remove) {
       if(!host||!image)return;
-      const group=host.capabilities.portGroups?.find(g=>g.generation===values.get("network"));
+      const group=host.capabilities.portGroups?.find(g=>g.generation && g.vlan+":"+g.generation===values.get("network"));
       if(values.get("network") && !group)return;
       templates.push({id:crypto.randomUUID(),hostId:host.id,title:String(values.get("title")).trim(),image,
         networkVlan:group?.vlan??0,networkGeneration:group?.generation??"",start:values.has("start"),...size("")});
@@ -121,9 +127,9 @@ export function TemplateAdmin({account,hosts,t,csrf}:Props & {account:string;hos
       </select></label>
       {dimensions.map(([key,label],i)=><label key={key}>{label}<input type="number" name={key} min={1} required defaultValue={[2,2048,20][i]}/></label>)}
       {host && <label>{t("Netværk","Network")}<select key={host.id} name="network"
-        defaultValue={host.capabilities.portGroups?.find(g=>g.vlan===host.capabilities.defaultLANVlan)?.generation??""}>
+        defaultValue={lan?.generation ? lan.vlan+":"+lan.generation : ""}>
         <option value="">{t("Frakoblet","Disconnected")}</option>
-        {host.capabilities.portGroups?.filter(g=>g.generation).map(g=><option key={g.vlan} value={g.generation}>{g.name}</option>)}
+        {host.capabilities.portGroups?.filter(g=>g.generation).map(g=><option key={g.vlan} value={g.vlan+":"+g.generation}>{g===lan && host.capabilities.defaultLANUntagged ? t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)") : g.name}</option>)}
       </select></label>}
       <label><input type="checkbox" name="start"/>{t("Start efter oprettelse","Start after creation")}</label>
       <button type="button" className="secondary" disabled={!host||busy} onClick={()=>show(true)}>{image?.path??t("Vælg ISO","Choose ISO")}</button>

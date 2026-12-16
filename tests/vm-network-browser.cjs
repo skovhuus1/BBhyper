@@ -788,12 +788,10 @@ async function check(browser, language, width, internetSharing = false) {
       await page.reload();
       await page.getByRole("button", { name: vm.name, exact: true }).first().click();
       await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
-      await panel.getByText(t("Værten mangler Debian-pakken slirp4netns. Installér den, og start internetdelingen på værten.",
-        "The host is missing the Debian package slirp4netns. Install it and start Internet sharing on the host."), { exact: true }).waitFor();
+      await panel.getByText(t("Kun internetdeling (NAT) kræver pakken slirp4netns. LAN kan bruges uden pakken.",
+        "Only Internet sharing (NAT) requires slirp4netns. LAN works without this package."), { exact: true }).waitFor();
       assert.equal(await internetShortcut.count(), 0);
 
-      host.capabilities.portGroups.push(nat);
-      delete host.capabilities.guestInternetIssue;
       canCreateRecovery = true;
       await page.goto(origin);
       const wizard = page.getByRole("region", { name: t("Opret virtuel maskine", "Create virtual machine") });
@@ -810,6 +808,13 @@ async function check(browser, language, width, internetSharing = false) {
       assert.equal(await lanChoice.getAttribute("aria-pressed"), "true");
       assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
       assert.equal(await vmNetwork.locator("option:checked").textContent(), t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)") + " · " + primary.name);
+      await wizard.getByText(/slirp4netns/).waitFor();
+      host.capabilities.portGroups.push(nat);
+      delete host.capabilities.guestInternetIssue;
+      await page.reload();
+      await openWizard();
+      assert.equal(await lanChoice.getAttribute("aria-pressed"), "true");
+      assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
       if (language === "en") await wizard.getByText("The LAN uplink is down.", { exact: false }).waitFor();
       await wizard.getByRole("button", { name: t("Brug internetdeling (NAT)", "Use Internet sharing (NAT)"), exact: true }).click();
       await next.press("Enter");
@@ -842,6 +847,7 @@ async function check(browser, language, width, internetSharing = false) {
       await service.getByRole("textbox").fill("Lab01");
       await service.getByRole("button").click();
       await service.getByRole("status").waitFor();
+      await service.getByText(t("Lab01 · I kø","Lab01 · Queued")).waitFor();
       if (!order.id || order.name !== "Lab01" || order.templateId !== "linux" || order.revision !== "approved" ||
           Object.keys(order).length !== 4 || !(await service.getByRole("button").isDisabled())) throw Error("self-service order or quota");
       const scopedNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });

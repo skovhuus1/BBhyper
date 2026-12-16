@@ -18,6 +18,9 @@ snap install microceph
 /snap/bin/microceph cluster bootstrap
 /snap/bin/microceph disk add loop,2G,3
 cephci(){ /snap/bin/microceph.ceph "$@"; }
+# The three test OSDs reside on one runner. Count independent OSD
+# reports instead of requiring two distinct physical hosts.
+cephci config set mon mon_osd_reporter_subtree_level osd
 cephci osd crush rule create-replicated ci default osd
 cephci osd pool create bbhtest 8 8 replicated ci
 cephci osd pool set bbhtest size 3
@@ -67,12 +70,16 @@ for i in {1..60}; do
   if cephci status -f json | jq -e '.osdmap.num_up_osds==2' >/dev/null; then break; fi
   sleep 2
 done
+cephci status
 cephci status -f json | jq -e '.osdmap.num_up_osds==2'
+cephci health detail -f json | jq -e '.checks.OSD_DOWN != null'
 "$bin" storage-link check ci-rbd | tee "$tmp/report" | jq -e '.state=="online" and (.health=="warning" or .health=="error")'
 write_guest Y
 kill -CONT "$paused"
 paused=
 clean
+cephci status
+[[ $(dd if="$disk" iflag=direct bs=4096 skip=1 count=1 status=none | od -An -N1 -tu1 | tr -d ' ') == 89 ]]
 write_guest Z
 kill "$guest"
 wait "$guest" || true

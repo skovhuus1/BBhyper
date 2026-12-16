@@ -374,6 +374,11 @@ func RecordInstallationFinished(dir string, d Definition) error {
 }
 
 func writeDefinition(dir string, d Definition, replace bool) error {
+	if dir == DefinitionsDir && !replace {
+		if err := checkHostAffinity(d.ID); err != nil {
+			return err
+		}
+	}
 	if err := d.Validate(); err != nil {
 		return err
 	}

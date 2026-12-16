@@ -448,6 +448,11 @@ func bindVMPortGroup(ctx context.Context, tx pgx.Tx, host, id, kind string, requ
 func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind string, payload any) (Job, bool, error) {
 	var job Job
 	if hostID != "" && (strings.HasPrefix(kind, "vm.") || strings.HasPrefix(kind, "backup.") || kind == ChangeContainer) {
+		if kind == CreateVM || kind == CreateVMWithMedia || kind == PowerVM || kind == "backup.restore" {
+			if _, err := tx.Exec(ctx, `UPDATE cluster_policy SET standby=NULL,next_move=now()+make_interval(secs=>cooldown_seconds),decision='{"reason":"wake_demand"}' WHERE standby=$1 AND cluster_id IN (SELECT id FROM host_clusters WHERE organization_id=$2)`, hostID, actor.OrganizationID); err != nil {
+				return Job{}, false, err
+			}
+		}
 		if err := checkRolloutAdmission(ctx, tx, actor.OrganizationID, hostID, id); err != nil {
 			return Job{}, false, err
 		}

@@ -311,12 +311,13 @@ Dynamisk hukommelsesstyring.
 
 CPU-affinitet og NUMA-konfiguration.
 
-- Implementering — In development
-- Test — NUMA-binding og vCPU-affinitet verificeres ved opstart. Afventer QEMU-prøve.
+- Implementering — Implemented
+- Test — QEMU-trådens CPU-sæt blev genlæst. Alle 32.768 sider lå på NUMA-node 0. Ugyldige CPU-numre blev afvist.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — NUMA-vært med passende CPU-topologi og QEMU-understøttelse
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/15)
+- Verifikationsbevis — GitHub Actions 49854878645. QEMU-trådens CPU-sæt blev genlæst. Alle 32.768 sider lå på NUMA-node 0. Ugyldige CPU-numre blev afvist.
 
 **Acceptkriterier**
 
@@ -326,13 +327,14 @@ CPU-affinitet og NUMA-konfiguration.
 
 CPU-profiler til migration mellem kompatible processorer.
 
-- Implementering — In development
-- Test — Fælles qemu64-v1 profil. Afventer flytning med forskellige CPU-flag.
+- Implementering — Implemented
+- Test — To virtuelle kerner med forskellige CPU-flag flyttede live på qemu64-v1 og koldt efter profilændring. Manglende popcnt blev identificeret på CPU 1.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Værter med kompatibel CPU-model, microcode og gæstemaskintype
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/16)
 - Verifikationsbevis — TestMigrationCPUProfile afviste CPU 1 uden popcnt i lokal Go-prøve.
+- Verifikationsbevis — GitHub Actions 49854878645. To virtuelle kerner med forskellige CPU-flag flyttede live på qemu64-v1 og koldt efter profilændring. Manglende popcnt blev identificeret på CPU 1.
 
 **Acceptkriterier**
 
@@ -833,13 +835,14 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 
 Flyt aktive VM'er mellem kompatible hosts.
 
-- Implementering — In development
-- Test — Selvstændigt valg af kilde, VM og mål er tilføjet. Validering af køen afventer.
+- Implementering — Implemented
+- Test — Separat QEMU-vært overtog aktiv gæst med liveflytning. 106 og 104 skrivninger verificeret under genstarterne. Ejerskab og mistet svar indgik i prøven.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/42)
 - Verifikationsbevis — Chrome afprøvede dansk mobil og desktop med simuleret API. Klyngeprøven i 49844008517 afprøvede liveflytning på to separate Linux-kerner.
+- Verifikationsbevis — GitHub Actions 49854878645. Separat QEMU-vært overtog aktiv gæst med liveflytning. 106 og 104 skrivninger verificeret under genstarterne. Ejerskab og mistet svar indgik i prøven.
 
 **Acceptkriterier**
 
@@ -876,8 +879,8 @@ Flyt virtuelle diske mellem storage under drift.
 
 Automatisk ressourceoptimering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Valid metrics, placeringsregler, migration og valgt schedulertilstand
 - Rolle — Cluster Administrator
@@ -891,8 +894,8 @@ Automatisk ressourceoptimering.
 
 Affinity og anti-affinity.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Scheduler med konsistent placering og aktuelle værtskapaciteter
 - Rolle — Cluster Administrator
@@ -1037,8 +1040,8 @@ Automatisk evakuering af egnede VM'er.
 
 Konsolidering, standby og automatisk opvågning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, BMC-or-Wake-on-LAN, quorum
 - Kompatibilitet — Understøttet Wake-on-LAN eller BMC samt bevaret quorum
 - Rolle — Cluster Administrator
@@ -1217,8 +1220,8 @@ Forebyg split-brain og samtidige writes.
 
 Evakuering ved kritiske hardwarealarmer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, hardware-health-provider
 - Kompatibilitet — Understøttet helbredstelemetri og egnede migrationsmål
 - Rolle — Datacenter Administrator
@@ -1938,12 +1941,13 @@ Alarmer via e-mail, webhooks og webinterface.
 
 Automatisk backup baseret på VM-tags.
 
-- Implementering — In development
-- Test — Tagvalg og historik pr. planlagt kørsel. Afventer prøve af medlemsændring.
+- Implementering — Implemented
+- Test — PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — VM-tags og fungerende backupplan
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/95)
+- Verifikationsbevis — GitHub Actions 49854048762. PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.
 
 **Acceptkriterier**
 
@@ -1993,12 +1997,13 @@ Prometheus, OpenMetrics og Grafana-integration.
 
 Central logopsamling og syslog.
 
-- Implementering — In development
-- Test — Central job- og forbindelseshistorik med kø til TCP-syslog. Afventer udfaldstest.
+- Implementering — Implemented
+- Test — To agent-id’er i PostgreSQL og TCP-syslog. Uopnåelig port bevarede hændelsen til nyt forsøg med oprindeligt UTC-tidspunkt.
 - Afhængigheder — inventory, authorization, monitoring, syslog
 - Kompatibilitet — Understøttet syslog-destination og tilladelser pr. afsender
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/98)
+- Verifikationsbevis — GitHub Actions 49854048762. To agent-id’er i PostgreSQL og TCP-syslog. Uopnåelig port bevarede hændelsen til nyt forsøg med oprindeligt UTC-tidspunkt.
 
 **Acceptkriterier**
 
@@ -2044,12 +2049,13 @@ RAID, diske, temperatur, strømforsyninger og sensorer.
 
 Prognoser og kapacitetssimulering.
 
-- Implementering — In development
-- Test — RAM-prognose med holdout og simulering af VM’er, udfald og reserve. Afventer databaseprøve.
+- Implementering — Implemented
+- Test — Tre virtuelle værtsserier i PostgreSQL med holdout og to scenarier efter tab af en vært gav 4096 MiB råderum og derefter risiko.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilstrækkelig målehistorik og eksplicitte modelleringsantagelser
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/101)
+- Verifikationsbevis — GitHub Actions 49854048762. Tre virtuelle værtsserier i PostgreSQL med holdout og to scenarier efter tab af en vært gav 4096 MiB råderum og derefter risiko.
 
 **Acceptkriterier**
 

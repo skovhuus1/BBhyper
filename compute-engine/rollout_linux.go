@@ -135,6 +135,9 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		return ErrFailoverStorage
 	}
 	if r.Phase == "prepare" {
+		if err := checkHostAffinity(r.VM.ID); err != nil {
+			return err
+		}
 		if local.NodeID != r.Target || owner.Pending != nil || owner.Claim.Owner.NodeID != r.Source || state != "stopped" {
 			return ErrFailoverDefinition
 		}

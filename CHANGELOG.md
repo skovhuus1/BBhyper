@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.165
 
+- Klyngeadministratorer kan oprette en række i cluster_policy med cluster_id, actor_id og reserve_mib. Se decision før skift fra advisory til automatic. high og low er RAM-procenter med hysterese. cooldown_seconds adskiller flytninger. evacuate_hardware prioriterer kritiske hardwarealarmer. consolidate konsoliderer VM’er og reserverer én tom vært til logisk standby, mens kernen og quorum forbliver aktive. Ny efterspørgsel frigør værten.
+- VM-værtsregler læses ved oprettelse, start, migrering og HA. Distribuer samme /etc/bbhyper/affinity.json på alle værter, fx [{"vm":"VM-UUID","require":["AGENT-UUID"],"exclude":["ANDEN-AGENT-UUID"]}]. Udelad require for kun at udelukke værter.
+
 - Kør bbhyper-compute fabric /etc/bbhyper/fabric.json som root i forgrunden. Brug kun ledige porte uden adresser. Se tests/native-fabric.sh for profiler med active-backup, LACP, fire separate VLAN og to WireGuard-forbindelser med eksplicitte BGP-præfikser. Vælg den relevante tjenestes IP-adresse på det tilsvarende VLAN ved opsætning af endepunkter. SIGTERM fjerner de oprettede forbindelser. Til routing kræves wireguard-tools og bird2 uden anden aktiv BGP-lytter på tunneladresserne. Brug en separat managementforbindelse ved opsætning.
 
 - På en stoppet lokal VM læser bbhyper-compute reservation VM-UUID JSON fra standardinput, fx {"cpus":"2,3","nodes":"0","memoryMinMiB":512,"memoryLowMiB":768,"memoryMaxMiB":1536} ved 1024 MiB gæste-RAM. Brug {} til nulstilling. Vælg én CPU pr. vCPU. NUMA-noder deler CPU og RAM ligeligt. CPU-numre er unikke mellem reservationer, øvrige processer kan stadig bruge kernerne. RAM-minima må højst udgøre 90 procent af værts-RAM. CPU-vægt og loft vælges i VM-indstillingerne.

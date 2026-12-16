@@ -691,4 +691,37 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		must(service.ChangeRollout(ctx, actor, cluster, RolloutApproval{ID: in.ID, Action: "cancel", Approved: true}))
 		must(admission())
 	}
+	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+ SELECT id,'host',agent_id::text,jsonb_build_object('totalMemory',8589934592,'memoryBytes',CASE WHEN id=$1 THEN 7516192768 ELSE 1073741824 END),now() FROM host_connections WHERE cluster_id=$2
+ ON CONFLICT(host_id,kind,external_id) DO UPDATE SET observed_state=excluded.observed_state,observed_at=now(),present=true`, host, cluster)
+	mustExec(`UPDATE host_resources SET observed_state=observed_state||'{"totalMemory":1073741824}' WHERE external_id=$1`, vm)
+	mustExec(`INSERT INTO cluster_policy(cluster_id,actor_id,reserve_mib,evacuate_hardware) VALUES($1,$2,512,true)`, cluster, actor.ID)
+	var choice decision
+	evaluate := func(reason string) {
+		mustExec(`UPDATE cluster_policy SET checked_at='-infinity' WHERE cluster_id=$1`, cluster)
+		must(service.evaluatePolicy(ctx))
+		must(db.QueryRow(ctx, `SELECT decision FROM cluster_policy WHERE cluster_id=$1`, cluster).Scan(&choice))
+		if choice.Reason != reason {
+			t.Fatalf("expected %s got %+v", reason, choice)
+		}
+	}
+	evaluate("balance")
+	if choice.Operation != "" || choice.Target != peer {
+		t.Fatal(choice)
+	}
+	mustExec(`UPDATE cluster_policy SET mode='automatic',reserve_mib=8192 WHERE cluster_id=$1`, cluster)
+	mustExec(`SELECT apply_alert_observation($1,$2,$3,'raid.degraded','critical','lab RAID',true)`, actor.OrganizationID, host, compute.NewID())
+	evaluate("capacity_or_compatibility")
+	mustExec(`UPDATE cluster_policy SET reserve_mib=512 WHERE cluster_id=$1`, cluster)
+	evaluate("hardware")
+	if choice.Operation == "" {
+		t.Fatal("no proactive evacuation")
+	}
+	advance("running", "migrating", 0)
+	advance("running", "activating", 0)
+	advance("running", "verifying", 0)
+	mustExec(`UPDATE host_resources SET observed_state=CASE WHEN host_id=$1 THEN '{"status":"stopped"}'::jsonb ELSE '{"status":"running"}'::jsonb END,observed_at=clock_timestamp() WHERE external_id=$2`, host, vm)
+	advance("running", "moved", 0)
+	advance("completed", "moved", 0)
+
 }

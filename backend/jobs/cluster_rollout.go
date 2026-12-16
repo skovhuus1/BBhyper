@@ -172,6 +172,9 @@ func (s *Service) runRollouts(ctx context.Context, log *slog.Logger) {
 			return
 		case <-timer.C:
 			work, stop := context.WithTimeout(ctx, 10*time.Minute)
+			if err := s.evaluatePolicy(work); err != nil && ctx.Err() == nil {
+				log.Error("cluster placement", "error", err)
+			}
 			if err := s.advanceRollout(work); err != nil && ctx.Err() == nil {
 				log.Error("cluster rollout", "error", err)
 			}

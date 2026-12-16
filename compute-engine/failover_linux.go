@@ -196,6 +196,9 @@ func ReportLocalHAReadiness(ctx context.Context, vm cluster.VM) (cluster.HAReadi
 
 func checkHAStaging(ctx context.Context, policy cluster.HAProtection, move cluster.Handoff) (Definition, error) {
 	plan, vm := policy.Plan, policy.VM
+	if err := checkHostAffinity(vm.ID); err != nil {
+		return Definition{}, err
+	}
 	staged, err := Load(DefinitionsDir, vm.ID)
 	if err != nil {
 		return Definition{}, err

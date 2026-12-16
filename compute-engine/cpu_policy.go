@@ -36,6 +36,9 @@ func CPUControllerAvailable() bool {
 }
 
 func ApplyVMCPUPolicy(ctx context.Context, vm Definition) error {
+	if err := checkHostAffinity(vm.ID); err != nil {
+		return err
+	}
 	if err := applyReservation(ctx, vm); err != nil {
 		return err
 	}

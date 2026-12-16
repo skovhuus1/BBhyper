@@ -513,9 +513,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "NUMA-binding og vCPU-affinitet verificeres ved opstart. Afventer QEMU-prøve.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "QEMU-trådens CPU-sæt blev genlæst. Alle 32.768 sider lå på NUMA-node 0. Ugyldige CPU-numre blev afvist.",
+      "validationEvidence": [
+        "GitHub Actions 49854878645. QEMU-trådens CPU-sæt blev genlæst. Alle 32.768 sider lå på NUMA-node 0. Ugyldige CPU-numre blev afvist."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "NUMA-vært med passende CPU-topologi og QEMU-understøttelse",
       "acceptanceCriteria": [
@@ -540,10 +542,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Fælles qemu64-v1 profil. Afventer flytning med forskellige CPU-flag.",
+      "status": "Implemented",
+      "testStatus": "To virtuelle kerner med forskellige CPU-flag flyttede live på qemu64-v1 og koldt efter profilændring. Manglende popcnt blev identificeret på CPU 1.",
       "validationEvidence": [
-        "TestMigrationCPUProfile afviste CPU 1 uden popcnt i lokal Go-prøve."
+        "TestMigrationCPUProfile afviste CPU 1 uden popcnt i lokal Go-prøve.",
+        "GitHub Actions 49854878645. To virtuelle kerner med forskellige CPU-flag flyttede live på qemu64-v1 og koldt efter profilændring. Manglende popcnt blev identificeret på CPU 1."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Værter med kompatibel CPU-model, microcode og gæstemaskintype",
@@ -1394,10 +1397,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Selvstændigt valg af kilde, VM og mål er tilføjet. Validering af køen afventer.",
+      "status": "Implemented",
+      "testStatus": "Separat QEMU-vært overtog aktiv gæst med liveflytning. 106 og 104 skrivninger verificeret under genstarterne. Ejerskab og mistet svar indgik i prøven.",
       "validationEvidence": [
-        "Chrome afprøvede dansk mobil og desktop med simuleret API. Klyngeprøven i 49844008517 afprøvede liveflytning på to separate Linux-kerner."
+        "Chrome afprøvede dansk mobil og desktop med simuleret API. Klyngeprøven i 49844008517 afprøvede liveflytning på to separate Linux-kerner.",
+        "GitHub Actions 49854878645. Separat QEMU-vært overtog aktiv gæst med liveflytning. 106 og 104 skrivninger verificeret under genstarterne. Ejerskab og mistet svar indgik i prøven."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",
@@ -1466,8 +1470,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Valid metrics, placeringsregler, migration og valgt schedulertilstand",
@@ -1494,8 +1498,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Scheduler med konsistent placering og aktuelle værtskapaciteter",
@@ -1728,8 +1732,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet Wake-on-LAN eller BMC samt bevaret quorum",
@@ -2018,8 +2022,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet helbredstelemetri og egnede migrationsmål",
@@ -3212,9 +3216,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Tagvalg og historik pr. planlagt kørsel. Afventer prøve af medlemsændring.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.",
+      "validationEvidence": [
+        "GitHub Actions 49854048762. PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "VM-tags og fungerende backupplan",
       "acceptanceCriteria": [
@@ -3304,9 +3310,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Central job- og forbindelseshistorik med kø til TCP-syslog. Afventer udfaldstest.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "To agent-id’er i PostgreSQL og TCP-syslog. Uopnåelig port bevarede hændelsen til nyt forsøg med oprindeligt UTC-tidspunkt.",
+      "validationEvidence": [
+        "GitHub Actions 49854048762. To agent-id’er i PostgreSQL og TCP-syslog. Uopnåelig port bevarede hændelsen til nyt forsøg med oprindeligt UTC-tidspunkt."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet syslog-destination og tilladelser pr. afsender",
       "acceptanceCriteria": [
@@ -3391,9 +3399,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "RAM-prognose med holdout og simulering af VM’er, udfald og reserve. Afventer databaseprøve.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Tre virtuelle værtsserier i PostgreSQL med holdout og to scenarier efter tab af en vært gav 4096 MiB råderum og derefter risiko.",
+      "validationEvidence": [
+        "GitHub Actions 49854048762. Tre virtuelle værtsserier i PostgreSQL med holdout og to scenarier efter tab af en vært gav 4096 MiB råderum og derefter risiko."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilstrækkelig målehistorik og eksplicitte modelleringsantagelser",
       "acceptanceCriteria": [

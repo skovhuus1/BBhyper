@@ -1242,12 +1242,13 @@ Evakuering ved kritiske hardwarealarmer.
 
 Guest heartbeat og applikations-health checks.
 
-- Implementering — In development
-- Test — Separat QGA-heartbeat og applikationskontrol. Afventer gæsteprøve.
+- Implementering — Implemented
+- Test — QEMU-gæster med og uden netkort gav adskilte reaktioner på applikationsfejl og mistet QGA-socket. Genopretning og dubletfiltrering blev verificeret.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Tilgængelig guest-agent eller forud godkendt health check
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/60)
+- Verifikationsbevis — GitHub Actions 49857471436. QEMU-gæster med og uden netkort gav adskilte reaktioner på applikationsfejl og mistet QGA-socket. Genopretning og dubletfiltrering blev verificeret.
 
 **Acceptkriterier**
 

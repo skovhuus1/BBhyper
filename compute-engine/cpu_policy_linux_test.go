@@ -28,6 +28,9 @@ func TestNativeSystemdVMCPUPolicy(t *testing.T) {
 		if quota == 0 {
 			weight = 100
 		}
+		if err := applyMemoryPolicy(t.Context(), unit, Reservation{MemoryMinMiB: 16, MemoryLowMiB: 32, MemoryMaxMiB: 128}); err != nil {
+			t.Fatal(err)
+		}
 		if err := applyCPUPolicy(t.Context(), unit, CPUPolicy{Weight: weight, QuotaPercent: uint32(quota)}); err != nil {
 			t.Fatal(err)
 		}

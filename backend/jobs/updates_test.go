@@ -714,6 +714,20 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if choice.Operation != "" || choice.Target != peer {
 		t.Fatal(choice)
 	}
+	mustExec(`UPDATE cluster_policy SET mode='automatic',next_move=now()+interval '1 hour' WHERE cluster_id=$1`, cluster)
+	evaluate("cooldown")
+	mustExec(`UPDATE cluster_policy SET next_move='-infinity' WHERE cluster_id=$1`, cluster)
+	evaluate("balance")
+	if choice.Operation == "" {
+		t.Fatal("automatic mode did not move")
+	}
+	advance("running", "migrating", 0)
+	advance("running", "activating", 0)
+	advance("running", "verifying", 0)
+	mustExec(`UPDATE host_resources SET observed_state=observed_state||CASE WHEN host_id=$1 THEN '{"status":"stopped"}'::jsonb ELSE '{"status":"running"}'::jsonb END,observed_at=clock_timestamp() WHERE external_id=$2`, host, vm)
+	advance("running", "moved", 0)
+	advance("completed", "moved", 0)
+	mustExec(`UPDATE host_resources SET observed_state=observed_state||CASE WHEN host_id=$1 THEN '{"status":"running"}'::jsonb ELSE '{"status":"stopped"}'::jsonb END,observed_at=clock_timestamp() WHERE external_id=$2`, host, vm)
 	mustExec(`UPDATE cluster_policy SET mode='automatic',reserve_mib=8192 WHERE cluster_id=$1`, cluster)
 	mustExec(`SELECT apply_alert_observation($1,$2,$3,'raid.degraded','critical','lab RAID',true)`, actor.OrganizationID, host, compute.NewID())
 	evaluate("capacity_or_compatibility")

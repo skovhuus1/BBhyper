@@ -51,6 +51,11 @@ jobs:
           go test -c ./compute-engine -o "$RUNNER_TEMP/limits.test"
           sudo apt-get install -y --no-install-recommends qemu-utils
           sudo env BBHYPER_TEST_CPU_POLICY=1 "$RUNNER_TEMP/limits.test" -test.v -test.run '^Test(NativeTemplates|NativeReservation|ReservationBudget|NativeSystemdVMCPUPolicy|MigrationCPUProfile)$'
+          sudo unshare --mount --propagation private bash -ec '
+            mount -t tmpfs tmpfs /etc
+            mkdir -p /etc/bbhyper /etc/bbhyper-agent
+            BBHYPER_TEST_AFFINITY=1 "$1" -test.v -test.run "^TestNativeAffinity$"
+          ' _ "$RUNNER_TEMP/limits.test"
           sudo bash tests/native-host-profile.sh
   rollout:
     runs-on: ubuntu-24.04

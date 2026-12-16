@@ -50,7 +50,7 @@ func (c *Client) ConsolePreview(ctx context.Context, agentID, vmID string) ([]by
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("X-BBHyper-Agent-ID", agentID)
-	response, err := c.client.Do(req)
+	response, err := serviceRequest(c.client, req)
 	if err != nil {
 		return nil, err
 	}

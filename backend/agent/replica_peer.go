@@ -217,7 +217,7 @@ func (p *ISOPeer) pullReplica(ctx context.Context, id string, input replicaPeerP
 	if err != nil {
 		return ReplicaPeerReceipt{}, err
 	}
-	response, err := client.Do(request)
+	response, err := serviceRequest(client, request)
 	if err != nil {
 		return ReplicaPeerReceipt{}, VMError{Code: "replica_transfer_interrupted"}
 	}

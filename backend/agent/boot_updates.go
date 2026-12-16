@@ -123,7 +123,7 @@ func (c *Client) ControlBootUpdate(ctx context.Context, agentID string, input up
 	}
 	stream := c.updateHTTPClient()
 	defer stream.CloseIdleConnections()
-	response, err := stream.Do(request)
+	response, err := serviceRequest(stream, request)
 	if err != nil {
 		return update.BootNodeUpdate{}, err
 	}

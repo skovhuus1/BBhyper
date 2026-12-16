@@ -46,7 +46,7 @@ func (c *Client) ControlRolloutMove(ctx context.Context, id string, input comput
 	}
 	client := c.updateHTTPClient()
 	defer client.CloseIdleConnections()
-	response, err := client.Do(req)
+	response, err := serviceRequest(client, req)
 	if err != nil {
 		return result, err
 	}

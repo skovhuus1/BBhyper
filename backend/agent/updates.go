@@ -161,7 +161,7 @@ func (c *Client) deliveryOperation(ctx context.Context, stream *http.Client, age
 		request.Header.Set("Content-Type", update.DeliveryMediaType)
 		request.Header.Set("Expect", "100-continue")
 	}
-	response, err := stream.Do(request)
+	response, err := serviceRequest(stream, request)
 	if err != nil {
 		return update.StagedUpdate{}, err
 	}

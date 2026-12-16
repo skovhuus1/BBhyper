@@ -93,6 +93,11 @@ func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error)
 
 func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start bool) error {
 	id := r.VM.ID
+	if r.Phase == "prepare" || r.Phase == "standby" || r.Phase == "activate" {
+		if err := checkHostAffinity(id); err != nil {
+			return err
+		}
+	}
 	d, err := Load(DefinitionsDir, id)
 	if err != nil {
 		return err
@@ -135,9 +140,6 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		return ErrFailoverStorage
 	}
 	if r.Phase == "prepare" {
-		if err := checkHostAffinity(r.VM.ID); err != nil {
-			return err
-		}
 		if local.NodeID != r.Target || owner.Pending != nil || owner.Claim.Owner.NodeID != r.Source || state != "stopped" {
 			return ErrFailoverDefinition
 		}

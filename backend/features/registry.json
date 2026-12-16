@@ -2063,9 +2063,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Separat QGA-heartbeat og applikationskontrol. Afventer gæsteprøve.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "QEMU-gæster med og uden netkort gav adskilte reaktioner på applikationsfejl og mistet QGA-socket. Genopretning og dubletfiltrering blev verificeret.",
+      "validationEvidence": [
+        "GitHub Actions 49857471436. QEMU-gæster med og uden netkort gav adskilte reaktioner på applikationsfejl og mistet QGA-socket. Genopretning og dubletfiltrering blev verificeret."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig guest-agent eller forud godkendt health check",
       "acceptanceCriteria": [

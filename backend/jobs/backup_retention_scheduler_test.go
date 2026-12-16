@@ -310,6 +310,11 @@ func TestScheduledBackupRetention(t *testing.T) {
 	var plan string
 	must(db.QueryRow(ctx, `INSERT INTO backup_plans(organization_id,host_id,repository_id,vm_id,actor_id,enabled,cron,next_run_at,selection_tag)
  VALUES($1,$2,$3,$4,$5,true,'0 2 * * *',now(),'night') RETURNING id::text`, owner.OrganizationID, host, repository, one, owner.ID).Scan(&plan))
+	var unprotected int
+	must(db.QueryRow(ctx, `SELECT count(*) FROM vm_protection WHERE host_id=$1 AND backup_rpo='unprotected' AND replication_rpo='unprotected'`, host).Scan(&unprotected))
+	if unprotected != 2 {
+		t.Fatal("missing unprotected VMs", unprotected)
+	}
 	var firstRev string
 	for i, guest := range []string{one, two} {
 		if i == 1 {
@@ -348,6 +353,14 @@ func TestScheduledBackupRetention(t *testing.T) {
 		must(err)
 		var state string
 		must(db.QueryRow(ctx, `SELECT backup_rpo FROM vm_protection WHERE vm_id=$1`, guest).Scan(&state))
+		_, err = db.Exec(ctx, `INSERT INTO jobs(id,organization_id,actor_id,host_id,kind,request,status,finished_at)
+ SELECT gen_random_uuid(),organization_id,actor_id,host_id,'vm.storage.replicate-peer',request,'completed',now() FROM jobs WHERE id=$1`, job)
+		must(err)
+		var replica string
+		must(db.QueryRow(ctx, `SELECT replication_rpo FROM vm_protection WHERE vm_id=$1 AND peer_at IS NOT NULL AND local_at IS NULL`, guest).Scan(&replica))
+		if replica != "current" {
+			t.Fatal(replica)
+		}
 		if state != "expired" {
 			t.Fatal(state)
 		}

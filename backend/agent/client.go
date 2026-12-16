@@ -96,7 +96,7 @@ func (c *Client) InventorySince(ctx context.Context, cursor cluster.HAEventCurso
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.token)
-	response, err := c.client.Do(request)
+	response, err := serviceRequest(c.client, request)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -168,7 +168,7 @@ func (c *Client) jsonOperationLimit(ctx context.Context, agentID, path string, i
 }
 
 func requestJSON(client *http.Client, request *http.Request, result any, limit int64) error {
-	response, err := client.Do(request)
+	response, err := serviceRequest(client, request)
 	if err != nil {
 		return err
 	}

@@ -91,7 +91,7 @@ func (c *Client) requestISOStream(request *http.Request, input media.Request, re
 	request.Header.Set("Accept", "application/x-ndjson")
 	stream := *c.client
 	stream.Timeout = 0
-	response, err := stream.Do(request)
+	response, err := serviceRequest(&stream, request)
 	if err != nil {
 		return media.Result{}, err
 	}

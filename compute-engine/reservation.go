@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -159,13 +160,32 @@ func applyReservation(ctx context.Context, d Definition) error {
 	if err := verifyReservation(d); err != nil {
 		return err
 	}
+	return applyMemoryPolicy(ctx, "bbhyper-vm@"+d.ID+".service", r)
+}
+func applyMemoryPolicy(ctx context.Context, unit string, r Reservation) error {
 	limit := "infinity"
 	if r.MemoryMaxMiB > 0 {
 		limit = fmt.Sprintf("%dM", r.MemoryMaxMiB)
 	}
-	args := []string{"set-property", "--runtime", "bbhyper-vm@" + d.ID + ".service", fmt.Sprintf("MemoryMin=%d", r.MemoryMinMiB<<20), fmt.Sprintf("MemoryLow=%d", r.MemoryLowMiB<<20), "MemoryMax=" + limit}
+	args := []string{"set-property", "--runtime", unit, fmt.Sprintf("MemoryMin=%d", r.MemoryMinMiB<<20), fmt.Sprintf("MemoryLow=%d", r.MemoryLowMiB<<20), "MemoryMax=" + limit}
 	if out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("memory policy: %w %s", err, out)
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=ControlGroup", "--value", unit).Output()
+	group := strings.TrimSpace(string(out))
+	if err != nil || !strings.HasPrefix(group, "/") || filepath.Clean(group) != group || filepath.Base(group) != unit {
+		return errors.New("unverified memory cgroup")
+	}
+	if limit != "infinity" {
+		limit = strconv.FormatUint(r.MemoryMaxMiB<<20, 10)
+	} else {
+		limit = "max"
+	}
+	for name, want := range map[string]string{"memory.max": limit, "memory.min": strconv.FormatUint(r.MemoryMinMiB<<20, 10), "memory.low": strconv.FormatUint(r.MemoryLowMiB<<20, 10)} {
+		data, e := os.ReadFile(filepath.Join("/sys/fs/cgroup", group, name))
+		if e != nil || strings.TrimSpace(string(data)) != want {
+			return fmt.Errorf("unconfirmed %s, expected %s, read %s", name, want, data)
+		}
 	}
 	return nil
 }

@@ -40,6 +40,14 @@ EOF
   ip netns exec "$a" ping -i 0.1 -c 4 -w 6 "10.$i.0.2"
   ip -n "$a" -j -s link show "bbh-$role" | python3 -c 'import json,sys; assert json.load(sys.stdin)[0]["stats64"]["tx"]["packets"]>=4'
  done
+ if [ "$mode" = active-backup ];then
+  ip netns exec "$b" env BBH_TEST_NETWORK_ROLE=listen BBH_TEST_CA="$tmp/ca" "$1" -test.run '^TestServiceNetworks$' &
+  listener=$!
+  for retry in {1..50};do [ ! -s "$tmp/ca" ] || break; sleep .1; done
+  ip netns exec "$a" env BBH_TEST_NETWORK_ROLE=probe BBH_TEST_CA="$tmp/ca" "$1" -test.run '^TestServiceNetworks$' -test.v
+  kill "$listener"
+  wait "$listener" || true
+ fi
  ip netns exec "$a" ping -i 0.1 -c 100 10.1.0.2 > "$tmp/ping" &
  traffic=$!
  sleep 1

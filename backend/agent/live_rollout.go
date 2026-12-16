@@ -77,7 +77,7 @@ func (c *Client) RelayRollout(ctx context.Context, target *Client, input compute
 		request.Header.Set("Accept-Encoding", "identity")
 		stream := client.updateHTTPClient()
 		defer stream.CloseIdleConnections()
-		return stream.Do(request)
+		return serviceRequest(stream, request)
 	}
 	source, err := open(c, input.Source, nil)
 	if err != nil {

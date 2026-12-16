@@ -86,7 +86,7 @@ func (c *Client) PlanUpdate(ctx context.Context, agentID, manifestID string, inp
 	}
 	stream := c.updateHTTPClient()
 	defer stream.CloseIdleConnections()
-	response, err := stream.Do(request)
+	response, err := serviceRequest(stream, request)
 	if err != nil {
 		return update.NodePreview{}, err
 	}

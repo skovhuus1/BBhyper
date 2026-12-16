@@ -97,7 +97,7 @@ func (c *Client) downloadArtifact(r *http.Request, agentID, path string, size in
 	}
 	client := *c.client
 	client.Timeout = timeout
-	response, err := client.Do(request)
+	response, err := serviceRequest(&client, request)
 	if err != nil {
 		return nil, err
 	}

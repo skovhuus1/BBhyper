@@ -319,6 +319,7 @@ PY
         rm -f -- "$restart_probe/ordered-vms"
         if [[ -f $restart_probe/datastore.sha256 ]]; then
             sha256sum --status -c "$restart_probe/datastore.sha256"
+            rm -- "$restart_probe/datastore.sha256"
             echo BBHYPER_ISO_DATASTORE_REBOOT_OK
         fi
         echo BBHYPER_VM_DEPENDENCY_ORDER_OK

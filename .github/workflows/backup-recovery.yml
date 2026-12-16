@@ -211,6 +211,7 @@ jobs:
       - name: Kopiér via S3 over TLS og gendan på et isoleret system
         run: |
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/backup-offsite.test" ./backup-engine
+          sudo env BBHYPER_TEST_EXPORT_MOUNT=1 unshare --mount --propagation private "$RUNNER_TEMP/backup-offsite.test" -test.v -test.run '^TestMountedArchiveRoundTrip$' -test.timeout 2m
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
           minio="$RUNNER_TEMP/minio-offsite-fixture"
           curl --fail --location --silent --show-error --retry 3 --output "$minio" \

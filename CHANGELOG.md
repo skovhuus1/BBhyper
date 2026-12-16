@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Krypteret eksport til et særskilt monteret filsystem kontrollerer monterings-id og genlæser kopien før publicering.
+
 - PXE-prøven bruger udviklingsnøglen fra dev.162 til nyere medier. Det virtuelle ISO-lager har nu plads til både testmediet og den krævede reserve på 256 MiB.
 
 - Klienten bbhyper-access viser effektive rettigheder og kan søge i organisationens brugerkatalog via HTTPS.

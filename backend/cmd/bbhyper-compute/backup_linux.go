@@ -18,7 +18,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-export|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -77,6 +77,30 @@ func runBackup(ctx context.Context, args []string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(status)
+	case "offsite-export":
+		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
+		path := flags.String("repository", "", "Initialized source repository")
+		mount := flags.String("mount", "", "Absolute root of a distinct mounted export medium")
+		mountID := flags.String("mount-id", "", "Approved Linux mount ID")
+		identity := flags.String("identity", "", "Offsite age identity or keyring")
+		id := flags.String("id", "", "Recovery point UUID")
+		digest := flags.String("expect-manifest", "", "Recorded recovery point manifest SHA-256")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || *path == "" || *mount == "" || *mountID == "" || *identity == "" || !backup.ValidID(*id) || !compute.ValidMediaDigest(*digest) {
+			return errors.New("provide repository, mount, mount-id, identity, id and expect-manifest")
+		}
+		repository, err := backup.OpenRepository(*path)
+		if err != nil {
+			return err
+		}
+		defer repository.Close()
+		receipt, err := backup.ExportMountedArchive(ctx, repository, *mount, *mountID, *identity, *id, *digest)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
 	case "offsite-import":
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 		path := flags.String("repository", "", "Absolute path to the initialized local backup repository")

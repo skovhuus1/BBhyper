@@ -2328,3 +2328,16 @@ go build -o ./bbhyper-access ./backend/cmd/bbhyper-access
 ```
 
 Resultatet er JSON med bruger-id, organisations-id og aktuelle rettigheder. Tilføj `--search brugernavn` for at søge i organisationens brugerkatalog. Det kræver læseadgang til brugere. Klienten følger ingen omdirigeringer og gemmer ingen session på disk. Den logger ud efter opslaget og giver fejl, hvis udlogning ikke kan bekræftes.
+
+### Eksportér et krypteret gendannelsespunkt til et monteret medie
+
+Brug et separat, betroet filsystem med sekventiel skrivning, genlæsning, synkronisering af mapper og atomisk omdøbning uden overskrivning. Kontrollér enheden med `findmnt -M /mnt/export -o ID,SOURCE,FSTYPE,TARGET`. Angiv det kontrollerede monterings-id i stedet for eksemplets 123. Et nyt medie eller en genmontering kræver ny kontrol. Opbevar nøgle og kilde adskilt fra eksportmediet.
+
+```bash
+bbhyper-compute backup offsite-export --repository /srv/backup --mount /mnt/export --mount-id 123 \
+  --identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest"
+bbhyper-compute backup offsite-import --repository /srv/recovery --archive "/mnt/export/$point.bbh.age" \
+  --identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest"
+```
+
+Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. Fysisk LTFS-kompatibilitet er ikke verificeret.

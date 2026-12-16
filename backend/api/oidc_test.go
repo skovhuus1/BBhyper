@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ func TestFederatedAccess(t *testing.T) {
 	must(e)
 	signer, e := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "fixture"))
 	must(e)
+	var confirmed sync.Map
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/keys" {
@@ -52,6 +54,11 @@ func TestFederatedAccess(t *testing.T) {
 		code, e := url.ParseQuery(r.FormValue("code"))
 		if e != nil || r.URL.Path != "/token" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != code.Get("code_challenge") || code.Get("code_challenge_method") != "S256" {
 			w.WriteHeader(400)
+			return
+		}
+		actual, ok := confirmed.LoadAndDelete(code.Get("nonce"))
+		if !ok || actual != code.Get("acr_values") {
+			w.WriteHeader(403)
 			return
 		}
 		now := time.Now()
@@ -94,11 +101,17 @@ func TestFederatedAccess(t *testing.T) {
 		if params.Get("acr_values") != "require-"+factor {
 			t.Fatal("factor")
 		}
+		if mode == "totp" || mode == "webauthn" {
+			testFactor(t, factor, params.Get("nonce"))
+		}
 		if mode == "downgrade" {
 			params.Set("acr_values", "password")
 		}
 		if mode == "nonce" {
 			params.Set("nonce", "different")
+		}
+		if mode != "lost" {
+			confirmed.Store(params.Get("nonce"), params.Get("acr_values"))
 		}
 		query := url.Values{"state": {params.Get("state")}, "code": {params.Encode()}}
 		if mode == "lost" {

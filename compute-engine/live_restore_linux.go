@@ -141,7 +141,7 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 			// Enter the protected working directory before dropping credentials.
 			// Only the open overlay descriptor is handed to the guest process.
 			args := []string{"--reuid=65534", "--regid=65534", "--clear-groups", "--no-new-privs", "--pdeathsig", "KILL", cmd.Path}
-			if device, err := os.Stat("/dev/kvm"); err == nil {
+			if device, err := os.Stat("/dev/kvm"); err == nil && device.Sys().(*syscall.Stat_t).Gid != 0 {
 				args[2] = fmt.Sprintf("--groups=%d", device.Sys().(*syscall.Stat_t).Gid)
 			}
 			cmd = exec.CommandContext(ctx, "setpriv", append(args, cmd.Args[1:]...)...)

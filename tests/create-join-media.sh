@@ -7,7 +7,7 @@ version=$2
 hardware=$3
 mkdir -- "$directory"
 openssl req -x509 -newkey ed25519 -nodes -days 1 -subj '/CN=BBHyper isolated profile fixture' \
-    -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=clientAuth,serverAuth \
+    -addext subjectAltName=IP:192.0.2.46 -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=clientAuth,serverAuth \
     -keyout "$directory/controller.key" -out "$directory/controller.pem" 2>/dev/null
 python3 - "$directory" "$version" "$hardware" <<'PY'
 from datetime import datetime, timedelta, timezone

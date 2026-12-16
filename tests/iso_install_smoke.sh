@@ -42,7 +42,12 @@ source "$tests/boot-media.sh"
 work=$(mktemp -d)
 pid=
 browser_pid=
+join_pid=
 cleanup() {
+    if [[ -n $join_pid ]]; then
+        kill "$join_pid" 2>/dev/null || true
+        wait "$join_pid" 2>/dev/null || true
+    fi
     if [[ -n $browser_pid ]]; then
         kill "$browser_pid" 2>/dev/null || true
         wait "$browser_pid" 2>/dev/null || true
@@ -241,6 +246,19 @@ if [[ $acceleration == kvm && -z $filesystem_guest ]]; then
         -drive "file=$work/backup-usb.raw,if=none,format=raw,id=backupusbdrive"
         -device usb-storage,bus=backupusb.0,drive=backupusbdrive)
 fi
+if [[ $node_role == compute && ${BBHYPER_TEST_MANAGED_JOIN_MEDIA:-0} == 1 ]]; then
+    # The disposable compute test must run in its own empty net namespace.
+    test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
+    test "$(ip -o link show | wc -l)" -eq 1
+    ip link set lo up
+    ip tuntap add dev bbhjoin0 mode tap
+    ip address add 192.0.2.46/24 dev bbhjoin0
+    ip link set bbhjoin0 up
+    installed_network+=(-netdev tap,id=join,ifname=bbhjoin0,script=no,downscript=no
+        -device virtio-net-pci,netdev=join,mac=52:54:00:bb:06:63)
+    python3 "$tests/installed-join-controller.py" "$work/join-media" &
+    join_pid=$!
+fi
 result_serial=()
 role_result="$work/role-results.log"
 if [[ -n $node_role ]]; then
@@ -307,6 +325,12 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
         if [[ $node_role == compute ]]; then
             grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_CREATED' "$role_result"
             grep -F 'BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED' "$role_result"
+            if [[ -n $join_pid ]]; then
+                grep -F 'BBHYPER_COMPUTE_MEDIA_ENROLLMENT_OK' "$role_result"
+                wait "$join_pid"
+                join_pid=
+                test -f "$work/join-media/confirmed"
+            fi
         fi
         grep -F "BBHYPER_${node_role^^}_ROLE_FIRST_BOOT_OK" "$role_result"
         grep -F "BBHYPER_${node_role^^}_ROLE_REBOOT_OK" "$role_result"

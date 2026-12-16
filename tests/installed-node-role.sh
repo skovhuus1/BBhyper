@@ -65,6 +65,21 @@ if [[ $role == compute ]]; then
         test "$(zfs get -H -o value compression "$pool/write-check")" = lz4
         zpool destroy "$pool"
         echo BBHYPER_INSTALLED_OPENZFS_MIRROR_REIMPORTED
+        if [[ -f /usr/lib/bbhyper/bbh-ci-managed-join-sha ]]; then
+            # Deliberately leave management unreachable until the second
+            # boot. Use the original profile from the read-only medium.
+            nic=$(grep -lFx '52:54:00:bb:06:63' /sys/class/net/*/address)
+            nic=${nic%/address}
+            nic=${nic##*/}
+            ip link set "$nic" up
+            ip address add 192.0.2.45/24 dev "$nic"
+            systemctl reset-failed bbh-managed-join.service || true
+            systemctl start bbh-managed-join.service
+            test ! -e "$profile"
+            test -s /etc/bbhyper-agent/managed/enrolled.json
+            /usr/lib/bbhyper/bbhyper-console | grep -Fx 'Join  registered'
+            echo BBHYPER_COMPUTE_MEDIA_ENROLLMENT_OK
+        fi
     fi
 elif [[ $role == backup ]]; then
     /usr/lib/bbhyper/bbh-ci-backup-receiver "$receipt"

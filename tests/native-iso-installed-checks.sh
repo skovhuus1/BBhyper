@@ -57,10 +57,12 @@ run_lane() {
         printf 'Starting installed check: %s\n' "$role"
         status=0
         start=$SECONDS
+        shell=(bash)
+        if [[ $role == compute ]]; then shell=(unshare --net bash); fi
         BBHYPER_TEST_COMPUTE_ROLE=$compute BBHYPER_TEST_BACKUP_ROLE=$backup BBHYPER_TEST_QUORUM_ROLE=$quorum \
             BBHYPER_TEST_MANAGED_JOIN_MEDIA=1 BBHYPER_TEST_INSTALLED_S3_MINIO=$minio BBHYPER_TEST_INSTALLED_HOTPLUG_GUEST=$hotplug \
             BBHYPER_TEST_INSTALLED_OFFSITE_DISK_RESTORE=$offsite BBHYPER_TEST_INSTALLED_LXC=$lxc \
-            bash "$tests/iso_install_smoke.sh" "${args[@]}" > "$logs/$role.log" 2>&1 || status=$?
+            "${shell[@]}" "$tests/iso_install_smoke.sh" "${args[@]}" > "$logs/$role.log" 2>&1 || status=$?
         printf '%d %d\n' "$status" "$((SECONDS - start))" > "$logs/$role.result"
     done
 }

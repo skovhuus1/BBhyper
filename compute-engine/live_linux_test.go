@@ -155,6 +155,12 @@ func TestNativeLiveRollout(t *testing.T) {
 	}
 }
 func TestNativeRuntimeCheckpoint(t *testing.T) {
+	for index, name := range []string{"cpu", "ram", "nic", "disk", "uart", "combined"} {
+		t.Run(name, func(t *testing.T) { exerciseRuntimeFault(t, index) })
+	}
+}
+
+func exerciseRuntimeFault(t *testing.T, index int) {
 	if os.Getenv("BBHYPER_TEST_QEMU") != "1" {
 		t.Skip("requires disposable Linux QEMU")
 	}
@@ -224,7 +230,11 @@ func TestNativeRuntimeCheckpoint(t *testing.T) {
 		if _, e := c.Write([]byte{0x7f}); e != nil {
 			t.Fatal(e)
 		}
-		for _, item := range []string{"cpu", "ram", "nic", "disk"} {
+		for pos, item := range []string{"cpu", "ram", "nic", "disk", "uart"} {
+			want := want
+			if want == 9 && index < 5 && pos != index {
+				want = 7
+			}
 			var got [1]byte
 			if _, e := io.ReadFull(c, got[:]); e != nil || got[0] != want {
 				t.Fatalf("%s=%d want %d err=%v", item, got[0], want, e)
@@ -239,7 +249,11 @@ func TestNativeRuntimeCheckpoint(t *testing.T) {
 	if err = runtimeCheckpoint(ctx, source, tag, "restore"); err == nil {
 		t.Fatal("rolled back running VM")
 	}
-	if _, err = a.Write([]byte{9}); err != nil {
+	command := byte(9)
+	if index < 5 {
+		command = byte(0x70 + index)
+	}
+	if _, err = a.Write([]byte{command}); err != nil {
 		t.Fatal(err)
 	}
 	expect(a, 9)
@@ -283,7 +297,7 @@ func TestNativeRuntimeCheckpoint(t *testing.T) {
 		t.Fatal(e)
 	}
 	sample(b, 7)
-	t.Logf("CPU, RAM, NIC config, serial and disk restored after process loss in %s, lost 1 acknowledged write after checkpoint", time.Since(fault))
+	t.Logf("CPU, RAM, NIC, disk and UART restored after process loss in %s; 1 acknowledged operation rolled back; disk write lost=%t", time.Since(fault), index == 3 || index == 5)
 	if _, e = b.Write([]byte{11}); e != nil {
 		t.Fatal(e)
 	}

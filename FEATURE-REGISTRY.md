@@ -1123,13 +1123,14 @@ N+1- og N+2-kapacitetsreservation.
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
 - Implementering — In development
-- Test — QEMU-processtop med to Linux-gæster gendannede netkort og adresse. To nye svar efter 296 ms. Én bekræftet skrivning og ét svar lå efter seneste punkt. Valgfri systemd-timer og overdragelse af kontrolpunkt afprøves.
+- Test — Efter tre rotationer og SIGKILL overtog en anden nodeidentitet det seneste punkt via etcd, med blokeret tidligere skriver. Gæsten blev først genoptaget efter bekræftet pausetilstand. Opdelte fejlprøver og service afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/54)
 - Verifikationsbevis — GitHub Actions 49930358333. QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.
 - Verifikationsbevis — GitHub Actions 49933411849. QEMU-processtop med to Linux-gæster gendannede netkort og adresse. To nye svar efter 296 ms. Én bekræftet skrivning og ét svar lå efter seneste punkt. Valgfri systemd-timer og overdragelse af kontrolpunkt afprøves.
+- Verifikationsbevis — GitHub Actions 49935166745. Efter tre rotationer og SIGKILL overtog en anden nodeidentitet det seneste punkt via etcd, med blokeret tidligere skriver. Gæsten blev først genoptaget efter bekræftet pausetilstand. Opdelte fejlprøver og service afventer.
 
 **Acceptkriterier**
 

@@ -388,10 +388,32 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id='busy'`, host)
 	blocker(host, "")
 	restartID := compute.NewID()
-	mustExec(`INSERT INTO jobs(id,organization_id,actor_id,host_id,kind,request) VALUES($1,$2,$3,$4,'host.restart','{}')`, restartID, actor.OrganizationID, actor.ID, peer)
+	mustExec(`INSERT INTO jobs(id,organization_id,actor_id,host_id,kind,request) VALUES($1,$2,$3,$4,'host.restart',$5)`, restartID, actor.OrganizationID, actor.ID, peer, update.HostRestartCommand{OperationID: restartID, BootID: compute.NewID()})
 	blocker(host, "reservation")
 	reject(host)
-	mustExec(`UPDATE jobs SET status='completed',finished_at=now() WHERE id=$1`, restartID)
+	// Lose a peer after the manual restart has already been queued.
+	manual, token, err := service.claim(ctx, RestartHost)
+	must(err)
+	if manual.ID != restartID {
+		t.Fatal("wrong manual restart claimed")
+	}
+	service.controlHostRestart = func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error) {
+		t.Fatal("blocked manual restart reached agent")
+		return update.HostRestartReceipt{}, nil
+	}
+	expectWait := func(lease string) {
+		t.Helper()
+		_, err := service.runHostRestart(ctx, manual, lease)
+		var waiting hostJobPending
+		if !errors.As(err, &waiting) || waiting.phase != hostRestartWaiting {
+			t.Fatalf("expected deferred restart, got %v", err)
+		}
+	}
+	mustExec(`UPDATE host_connections SET status='unreachable' WHERE id=$1`, host)
+	expectWait(token)
+	mustExec(`UPDATE host_connections SET status='reachable' WHERE id=$1`, host)
+	expectWait(compute.NewID())
+	mustExec(`UPDATE jobs SET status='completed',lease_token=NULL,lease_until=NULL,finished_at=now() WHERE id=$1`, restartID)
 	blocker(host, "")
 	type attempt struct {
 		job Job

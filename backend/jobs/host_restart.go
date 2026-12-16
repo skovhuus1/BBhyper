@@ -88,6 +88,30 @@ func (s *Service) runHostRestart(ctx context.Context, job Job, lease string) (an
 	if time.Since(job.CreatedAt) >= 5*time.Minute {
 		return nil, agent.VMError{Code: "host_restart_unconfirmed"}
 	}
+	// A peer may have failed or a guest started after admission. Keep the
+	// reservation while blocked: a prior attempt may already have reached the
+	// agent, so inventory can still reconcile its receipt.
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := checkClusterReboot(ctx, tx, job.OrganizationID, job.HostID, job.ID); err != nil {
+			return err
+		}
+		var owned bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE id=$1 AND host_id=$2 AND organization_id=$3
+ AND kind='host.restart' AND status='running' AND lease_token=$4 AND lease_until>clock_timestamp())`,
+			job.ID, job.HostID, job.OrganizationID, lease).Scan(&owned); err != nil {
+			return err
+		}
+		if !owned {
+			return ErrConflict
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			return nil, hostJobPending{phase: hostRestartWaiting}
+		}
+		return nil, agent.VMError{Code: "host_restart_unconfirmed"}
+	}
 	work, stop := context.WithTimeout(ctx, agent.HostRestartTimeout+10*time.Second)
 	defer stop()
 	heartbeat := s.maintainLease(work, stop, job.ID, lease)

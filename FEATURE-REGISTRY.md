@@ -474,12 +474,13 @@ Distribueret storage med redundans.
 NFS, SMB, iSCSI og Fibre Channel.
 
 - Implementering — In development
-- Test — På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
+- Test — NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/24)
 - Verifikationsbevis — GitHub Actions 49922139383. På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
+- Verifikationsbevis — GitHub Actions 49922686891. NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.
 
 **Acceptkriterier**
 

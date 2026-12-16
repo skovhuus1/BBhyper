@@ -231,6 +231,26 @@ jobs:
           bash tests/native-directory.sh
           BBHYPER_TEST_DIRECTORY_DB="$BBHYPER_TEST_BACKUP_DB" go test -count=1 -v ./backend/api -run '^TestFederatedAccess$'
 
+  san-iscsi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér iSCSI-disk før og efter genopkobling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tgt open-iscsi
+          if ! modinfo iscsi_tcp >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_ISCSI=1 bash scripts/test-native-iscsi.sh "$RUNNER_TEMP/compute"
+
   san-multipath:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

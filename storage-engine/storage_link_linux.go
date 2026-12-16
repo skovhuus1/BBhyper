@@ -75,7 +75,28 @@ func inspectTransport(path string, depth int) (string, string, error) {
 	if err != nil || len(bytes.TrimSpace(wwid)) == 0 {
 		return "", "", errors.New("missing LUN identity")
 	}
-	return scsiProtocol(path), string(wwid), nil
+	kind := scsiProtocol(path)
+	if kind == "" {
+		return "", "", errors.New("unknown SCSI transport")
+	}
+	for _, component := range strings.Split(path, "/") {
+		var status, expected string
+		if kind == "iscsi" && strings.HasPrefix(component, "session") {
+			status = "/sys/class/iscsi_session/" + component + "/state"
+			expected = "LOGGED_IN"
+		} else if kind == "fc" && strings.HasPrefix(component, "rport-") {
+			status = "/sys/class/fc_remote_ports/" + component + "/port_state"
+			expected = "Online"
+		} else {
+			continue
+		}
+		data, e := os.ReadFile(status)
+		if e != nil || strings.TrimSpace(string(data)) != expected {
+			return "", "", errors.New("storage transport offline")
+		}
+		return kind, string(wwid), nil
+	}
+	return "", "", errors.New("no storage transport")
 }
 
 func scsiProtocol(path string) string {
@@ -310,7 +331,7 @@ func ObserveStorageLinks() []StorageLink {
 			observations[c.Name] = item
 		}
 		if !item.running && (item.config != c || time.Since(item.started) > 10*time.Second) {
-			if item.config != c {
+			if item.config != c || time.Since(item.started) > 30*time.Second {
 				item.report = missing
 			}
 			item.started = time.Now()

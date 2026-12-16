@@ -47,12 +47,15 @@ func NewUpdateReceiver(cache, installed, channel string, keys []ed25519.PublicKe
 }
 
 func authorizeNodeUpdate(w http.ResponseWriter, r *http.Request, agentID string) bool {
+	return authorizeControlRequest(w, r, agentID, update.ValidID)
+}
+func authorizeControlRequest(w http.ResponseWriter, r *http.Request, agentID string, valid func(string) bool) bool {
 	switch {
 	case !verifiedControllerTLS(r):
 		writeVM(w, http.StatusForbidden, VMError{"update_mtls_required"})
 	case r.Header.Get("X-BBHyper-Agent-ID") != agentID || len(r.Header.Values("X-BBHyper-Agent-ID")) != 1:
 		writeVM(w, http.StatusConflict, VMError{"host_identity"})
-	case !update.ValidID(r.PathValue("id")):
+	case !valid(r.PathValue("id")):
 		writeVM(w, http.StatusBadRequest, VMError{"invalid_update_request"})
 	default:
 		return true

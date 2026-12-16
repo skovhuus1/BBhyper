@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"golang.org/x/sys/unix"
 	"io"
 	"net"
 	"os"
@@ -95,6 +96,15 @@ func TestNativeLiveRollout(t *testing.T) {
 	}
 	if err = one.Wait(); err != nil {
 		t.Fatal(err)
+	}
+	handle, err := os.OpenFile(disk, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = unix.FcntlFlock(handle.Fd(), unix.F_OFD_SETLK, &unix.Flock_t{Type: unix.F_WRLCK})
+	_ = handle.Close()
+	if err != nil {
+		t.Fatalf("exclusive ownership before destination resume: %v", err)
 	}
 	if err = Apply(ctx, target, "resume"); err != nil {
 		t.Fatal(err)

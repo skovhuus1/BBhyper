@@ -21,14 +21,22 @@ type RolloutStep struct {
 	Boot      string `json:"boot"`
 	Version   string `json:"version"`
 }
+type RolloutMoveProgress struct {
+	VM    string `json:"vm"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Phase string `json:"phase"`
+	Live  bool   `json:"live"`
+}
 type Rollout struct {
-	Evacuate bool          `json:"evacuate"`
-	ID       string        `json:"id"`
-	Cluster  string        `json:"clusterId"`
-	State    string        `json:"state"`
-	Reason   string        `json:"reason"`
-	Index    int           `json:"index"`
-	Steps    []RolloutStep `json:"steps"`
+	Moves    []RolloutMoveProgress `json:"moves,omitempty"`
+	Evacuate bool                  `json:"evacuate"`
+	ID       string                `json:"id"`
+	Cluster  string                `json:"clusterId"`
+	State    string                `json:"state"`
+	Reason   string                `json:"reason"`
+	Index    int                   `json:"index"`
+	Steps    []RolloutStep         `json:"steps"`
 }
 
 const rolloutColumns = "id::text,cluster_id::text,state,reason,position_index,steps,evacuate"
@@ -37,13 +45,14 @@ func (r *Rollout) fields() []any {
 	return []any{&r.ID, &r.Cluster, &r.State, &r.Reason, &r.Index, &r.Steps, &r.Evacuate}
 }
 func (s *Service) Rollouts(ctx context.Context, org string) ([]Rollout, error) {
-	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (cluster_id) `+rolloutColumns+` FROM cluster_rollouts WHERE organization_id=$1 ORDER BY cluster_id,created_at DESC`, org)
+	rows, err := s.db.Query(ctx, `SELECT `+rolloutColumns+`,(SELECT jsonb_agg(jsonb_build_object('vm',m.vm,'from',m.source_host,'to',m.target_host,'phase',m.phase,'live',COALESCE(m.command->>'live','false')='true') ORDER BY m.changed_at DESC) FROM cluster_rollout_moves m WHERE m.rollout=r.id)
+ FROM (SELECT DISTINCT ON (cluster_id) * FROM cluster_rollouts WHERE organization_id=$1 ORDER BY cluster_id,created_at DESC) r`, org)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Rollout, error) {
 		var r Rollout
-		err := row.Scan(r.fields()...)
+		err := row.Scan(append(r.fields(), &r.Moves)...)
 		return r, err
 	})
 }

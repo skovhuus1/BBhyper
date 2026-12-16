@@ -434,10 +434,13 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
         if(!clusterId) return null;
         const nodes=(snapshot.bootHosts??[]).filter(h=>h.clusterId===clusterId);
         const plan=snapshot.rollouts?.find(r=>r.clusterId===clusterId);
+        const nodeName=(id:string)=>nodes.find(n=>n.hostId===id)?.host??id;
+        const transferring=plan?.moves?.some(m=>m.phase!=="confirmed");
         const active=plan && ["running","paused"].includes(plan.state);
         const ready=nodes.length>=2 && nodes.every(h=>h.ready && h.canReboot && h.boot.update?.state==="scheduled" && h.boot.update.version===nodes[0].boot.update?.version);
         if(!plan && !ready) return null;
         const labels:Record<string,string>={running:t("I gang","Running"),paused:t("På pause","Paused"),completed:t("Fuldført","Completed"),failed:t("Fejlet","Failed"),canceled:t("Annulleret","Canceled"),
+          release:t("Frigiver kilde","Releasing source"),activate:t("Aktiverer mål","Activating target"),verify:t("Kontrollerer begge værter","Checking both hosts"),confirmed:t("Bekræftet","Confirmed"),
           migrating:t("Liveflytning af VM","Live migration"),releasing:t("Normal flytning med nedetid","Cold migration with downtime"),activating:t("Starter VM på målserveren","Starting VM on destination"),verifying:t("Kontrollerer VM på begge værter","Checking VM on both hosts"),moved:t("Flytning bekræftet","Move confirmed"),
           no_target:t("Ingen klargjort vært med ledig kapacitet og en tilsvarende VM","No prepared host with free capacity and a matching VM"),move_failed:t("Flytning ubekræftet. Kontrollér begge værter, og genoptag samme flytning.","Unconfirmed move. Check both hosts and resume the same move."),
           guests:t("Flyt eller stop aktive gæster","Move or stop active guests"),health:t("Værtsfejl","Host failure"),timeout:t("Tidsgrænsen er nået","Timed out"),
@@ -447,13 +450,20 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
         return <section className="surface" key={clusterId}>
           <header className="section-heading"><h2>{t("Klyngeopdatering","Cluster update")} · {nodes[0]?.cluster??clusterId}</h2></header>
           {plan && <p role="status">{labels[plan.state]} · {plan.index}/{plan.steps.length} · {plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
+          {!!plan?.moves?.length && <details open={transferring}>
+            <summary>{t("VM-flytninger","VM migrations")} · {plan.moves.length}</summary>
+            {plan.moves.map(m=><p key={m.from+m.vm}>
+              <strong>{m.live?t("Liveflytning","Live migration"):t("Normal flytning med nedetid","Cold migration with downtime")}</strong> · {labels[m.phase]}<br/>
+              {nodeName(m.from)} → {nodeName(m.to)} · <code>{m.vm}</code>
+            </p>)}
+          </details>}
           <ol>{(active ? plan.steps.map(s=>({id:s.hostId,name:nodes.find(n=>n.hostId===s.hostId)?.host??s.hostId})) : nodes.map(n=>({id:n.hostId,name:n.host}))).map((n,i)=>
             <li key={n.id}>{active && i<plan.index?"✓ ":""}{n.name}{active && i===plan.index?" · "+t("Aktuel","Current"):""}</li>)}</ol>
           {csrf && <div className="account-actions">
             {ready && !active && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID())}>{t("Opdatér én vært ad gangen","Update one host at a time")} · {nodes[0].boot.update?.version}</button>}
             {ready && !active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID(),true)}>{t("Flyt VM’er automatisk og opdatér","Move VMs automatically and update")}</button>}
             {plan?.state==="paused" && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
-            {active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{t("Stop udrulning","Stop rollout")}</button>}
+            {active && !transferring && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{t("Stop udrulning","Stop rollout")}</button>}
           </div>}
         </section>;
       })}

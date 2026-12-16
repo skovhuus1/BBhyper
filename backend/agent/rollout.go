@@ -11,7 +11,7 @@ import (
 
 func nodeRolloutHandler(agentID string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !authorizeNodeUpdate(w, r, agentID) {
+		if !authorizeControlRequest(w, r, agentID, compute.ValidID) {
 			return
 		}
 		var input compute.RolloutMove

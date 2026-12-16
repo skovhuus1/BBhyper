@@ -261,7 +261,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/updates/{id}", deliver)
 		mux.HandleFunc("PUT /v1/updates/{id}/plan", nodeUpdatePlanHandler(agentID, operations.UpdateReceiver))
 		if operations.UpdateReceiver.BootUpdatesAvailable() {
-			mux.HandleFunc("PUT /v1/updates/{id}/stream", liveRolloutHandler(agentID))
+			mux.HandleFunc("PUT /v1/updates/{id}/stream", liveRolloutHandler(agentID, compute.StreamRollout))
 			mux.HandleFunc("PUT /v1/updates/{id}/move", nodeRolloutHandler(agentID))
 			mux.HandleFunc("PUT /v1/updates/{id}/boot", nodeBootUpdateHandler(agentID, operations.UpdateReceiver))
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -13,9 +14,9 @@ import (
 
 const moveHeader = "X-BBHyper-Rollout"
 
-func liveRolloutHandler(agentID string) http.HandlerFunc {
+func liveRolloutHandler(agentID string, transfer func(context.Context, compute.RolloutMove, io.Reader, io.Writer) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !authorizeNodeUpdate(w, r, agentID) {
+		if !authorizeControlRequest(w, r, agentID, compute.ValidID) {
 			return
 		}
 		var input compute.RolloutMove
@@ -44,12 +45,12 @@ func liveRolloutHandler(agentID string) http.HandlerFunc {
 			if ctl.Flush() != nil {
 				return
 			}
-			if compute.StreamRollout(ctx, input, nil, w) == nil {
+			if transfer(ctx, input, nil, w) == nil {
 				w.Header().Set("X-BBHyper-Complete", "yes")
 			}
 			return
 		}
-		if r.Header.Get("Content-Type") != "application/octet-stream" || compute.StreamRollout(ctx, input, r.Body, nil) != nil {
+		if r.Header.Get("Content-Type") != "application/octet-stream" || transfer(ctx, input, r.Body, nil) != nil {
 			writeVM(w, 409, VMError{"update_boot_interrupted"})
 			return
 		}
@@ -61,7 +62,7 @@ func liveRolloutHandler(agentID string) http.HandlerFunc {
 // in the database, on disk or in a job result.
 func (c *Client) RelayRollout(ctx context.Context, target *Client, input compute.RolloutMove) error {
 	if !input.Valid() || input.Phase != "stream" {
-		return ErrProtocol
+		return fmt.Errorf("invalid migration command: %w", ErrProtocol)
 	}
 	data, _ := json.Marshal(input)
 	open := func(client *Client, id string, body io.Reader) (*http.Response, error) {
@@ -84,7 +85,7 @@ func (c *Client) RelayRollout(ctx context.Context, target *Client, input compute
 	}
 	defer source.Body.Close()
 	if source.StatusCode != 200 || source.Header.Get("Content-Type") != "application/octet-stream" {
-		return ErrProtocol
+		return fmt.Errorf("migration source HTTP %d: %w", source.StatusCode, ErrProtocol)
 	}
 	destination, err := open(target, input.Target, source.Body)
 	if err != nil {
@@ -96,7 +97,7 @@ func (c *Client) RelayRollout(ctx context.Context, target *Client, input compute
 		return err
 	}
 	if receipt != input || source.Trailer.Get("X-BBHyper-Complete") != "yes" {
-		return ErrProtocol
+		return fmt.Errorf("invalid migration receipt (matched=%t,confirmed=%t): %w", receipt == input, source.Trailer.Get("X-BBHyper-Complete") == "yes", ErrProtocol)
 	}
 	return nil
 }

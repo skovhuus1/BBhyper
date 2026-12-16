@@ -46,7 +46,7 @@ type rolloutFence struct {
 
 func (f rolloutFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.FenceProof, error) {
 	// Transfer has already revoked new startup permits in quorum. Check systemd
-	// again and hold a conflicting whole-file lock until the CAS has returned.
+	// again and hold the writer reservation across the quorum commit.
 	if m != f.r.Move {
 		return cluster.FenceProof{}, ErrFailoverDefinition
 	}
@@ -54,7 +54,7 @@ func (f rolloutFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fen
 	if err != nil || state != "stopped" {
 		return cluster.FenceProof{}, ErrPowerState
 	}
-	if err = unix.FcntlFlock(f.disk.Fd(), unix.F_OFD_SETLK, &unix.Flock_t{Type: unix.F_WRLCK, Whence: 0}); err != nil {
+	if err = lockRolloutWriter(f.disk, f.r.Live); err != nil {
 		return cluster.FenceProof{}, err
 	}
 	if err = f.disk.Sync(); err != nil {
@@ -66,7 +66,9 @@ func (f rolloutFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fen
 	}
 	return cluster.FenceProof{Handoff: m, Evidence: f.r.evidence()}, nil
 }
-func (r RolloutMove) evidence() string { return "rollout:" + r.Revision + ":" + r.Challenge }
+func (r RolloutMove) evidence() string {
+	return fmt.Sprintf("rollout:%t:%s:%s", r.Live, r.Revision, r.Challenge)
+}
 
 func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error) {
 	if os.Geteuid() != 0 || !r.Valid() {
@@ -268,4 +270,61 @@ func checkRolloutDisk(d Definition) error {
 		return ErrFailoverStorage
 	}
 	return nil
+}
+
+// Cold handoffs require the entire file. During pre-copy, both QEMUs
+// legitimately keep their own block-layer locks on the shared image. Use
+// a separate byte beyond the maximum supported disk size for BBHyper's
+// writer reservation. OFD locks travel with the descriptor, including
+// across SCM_RIGHTS, and disappear only when its last holder exits.
+func lockRolloutWriter(file *os.File, live bool) error {
+	l := unix.Flock_t{Type: unix.F_WRLCK}
+	if live {
+		l.Start = 1 << 62
+		l.Len = 1
+	}
+	return unix.FcntlFlock(file.Fd(), unix.F_OFD_SETLK, &l)
+}
+
+func claimLiveWriter(ctx context.Context, socket, path, vm string) error {
+	const set = 12
+	label := "bbhyper-writer-" + vm
+	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	disk := os.NewFile(uintptr(fd), "migration-writer")
+	defer disk.Close()
+	return withMonitor(ctx, socket, func(m *qmp) error {
+		fds, exists, err := m.fdSet(set)
+		if err != nil {
+			return err
+		}
+		if exists {
+			if len(fds) != 1 || fds[0].Opaque != label {
+				return ErrFailoverStorage
+			}
+		} else {
+			if err = lockRolloutWriter(disk, true); err != nil {
+				return err
+			}
+			if err = m.addFileToFDSet(disk, set, label); err != nil {
+				return err
+			}
+		}
+		// Verify from a different open description after relinquishing our copy.
+		if err = disk.Close(); err != nil {
+			return err
+		}
+		probe, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		if err != nil {
+			return err
+		}
+		defer unix.Close(probe)
+		l := unix.Flock_t{Type: unix.F_WRLCK, Start: 1 << 62, Len: 1}
+		if err = unix.FcntlFlock(uintptr(probe), unix.F_OFD_GETLK, &l); err != nil || l.Type != unix.F_WRLCK || l.Pid != -1 {
+			return ErrFailoverStorage
+		}
+		return nil
+	})
 }

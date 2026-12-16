@@ -2,7 +2,7 @@ package compute
 
 import (
 	"context"
-	"golang.org/x/sys/unix"
+
 	"io"
 	"net"
 	"os"
@@ -79,6 +79,12 @@ func TestNativeLiveRollout(t *testing.T) {
 			_ = two.Wait()
 		}
 	}()
+	if err = claimLiveWriter(ctx, source, disk, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err = claimLiveWriter(ctx, target, disk, "fixture"); err == nil {
+		t.Fatal("two concurrent writers authorized")
+	}
 	reader, writer := io.Pipe()
 	defer reader.Close()
 	result := make(chan error, 1)
@@ -101,10 +107,16 @@ func TestNativeLiveRollout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = unix.FcntlFlock(handle.Fd(), unix.F_OFD_SETLK, &unix.Flock_t{Type: unix.F_WRLCK})
+	err = lockRolloutWriter(handle, true)
 	_ = handle.Close()
 	if err != nil {
 		t.Fatalf("exclusive ownership before destination resume: %v", err)
+	}
+	if err = claimLiveWriter(ctx, target, disk, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err = claimLiveWriter(ctx, target, disk, "fixture"); err != nil {
+		t.Fatal("retry", err)
 	}
 	if err = Apply(ctx, target, "resume"); err != nil {
 		t.Fatal(err)

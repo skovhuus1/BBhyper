@@ -201,6 +201,15 @@ func startPlannedVM(ctx context.Context, definitions, directory, id string, wait
 			if err != nil || !vm.StartPolicy.Autostart {
 				return err
 			}
+			if vm.Clustered() {
+				// A staged definition on a previous owner must never autostart.
+				if vm.Incoming.Live {
+					return nil
+				}
+				if err := compute.CheckVMOwnership(deadline, vm); err != nil {
+					return err
+				}
+			}
 			for _, dependency := range vm.StartPolicy.Dependencies.IDs() {
 				if !running(deadline, dependency) {
 					waiting = dependency

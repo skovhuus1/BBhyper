@@ -190,6 +190,9 @@ func (r RolloutMove) activateIncoming(ctx context.Context, d Definition, claim, 
 	if err := CheckVMOwnership(ctx, d); err != nil {
 		return err
 	}
+	if err := claimLiveWriter(ctx, SocketPath(d.ID), SystemDiskPath(d.ID), d.ID); err != nil {
+		return err
+	}
 	return Apply(ctx, SocketPath(d.ID), "resume")
 }
 
@@ -213,6 +216,9 @@ func StreamRollout(ctx context.Context, r RolloutMove, input io.Reader, output i
 			}
 		} else {
 			if err = CheckVMOwnership(ctx, d); err != nil {
+				return err
+			}
+			if err := claimLiveWriter(ctx, SocketPath(d.ID), SystemDiskPath(d.ID), d.ID); err != nil {
 				return err
 			}
 			if liveProfile(d) != r.Profile || !liveRuntime(ctx, d) {

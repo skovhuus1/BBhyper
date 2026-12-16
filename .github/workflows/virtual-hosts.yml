@@ -11,6 +11,7 @@ on:
       - 'compute-engine/runtime_checkpoint*.go'
       - 'compute-engine/replica_release*.go'
       - 'cluster-engine/failover_linux_test.go'
+      - 'backend/cmd/bbhyper-compute/encrypted_store.py'
       - 'backend/cmd/bbhyper-compute/pci.py'
       - 'backend/cmd/bbhyper-compute/data_services.py'
       - '**/virtual_hosts_linux_test.go'
@@ -32,6 +33,35 @@ jobs:
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi
           bash tests/virtual-hosts/pci.sh "$RUNNER_TEMP/pci"
+  encrypted-reboot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Læs krypteret QCOW2 med den roterede nøgle efter ny Linux-opstart
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends busybox-static cryptsetup-bin cpio zstd qemu-utils qemu-system-x86
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          lab="$RUNNER_TEMP/sealed"
+          bash tests/virtual-hosts/build.sh "$lab" sealed "$RUNNER_TEMP/compute"
+          umask 077
+          head -c 64 /dev/urandom > "$lab/keys"
+          truncate -s 4G "$lab/state"
+          mkfs.ext4 -q "$lab/state"
+          for phase in create restore; do
+            sudo timeout 200 qemu-system-x86_64 -machine pc,accel=kvm -cpu host -smp 2 -m 3072 \
+              -nodefaults -display none -serial stdio -no-reboot -smbios type=1,serial=BBHLAB-SEALED \
+              -fw_cfg "name=opt/bbh-ci/keys,file=$lab/keys" -drive "file=$lab/state,if=virtio,format=raw" \
+              -kernel "$lab/kernel" -initrd "$lab/initrd" -append "console=ttyS0 quiet panic=1 $phase" | tee "$lab/$phase.log"
+          done
+          grep -q BBH_SEALED_ROTATED "$lab/create.log"
+          grep -q BBHYPER_SEALED_REBOOT_OK "$lab/restore.log"
   checkpoint-handoff:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

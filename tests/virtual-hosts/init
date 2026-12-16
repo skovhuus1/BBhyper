@@ -10,6 +10,26 @@ mkdir -p /dev/md /run/mdadm /dev/pts
 mount -t devpts devpts /dev/pts
 . /modules
 case "$(cat /sys/class/dmi/id/product_serial)" in
+ BBHLAB-SEALED)
+    umask 077
+    export PATH=/usr/sbin:/usr/bin:/bin
+    ip link set lo up
+    mount -t ext4 /dev/vda /var/lib/bbhyper
+    work=/var/lib/bbhyper
+    boot=$(cat /proc/sys/kernel/random/boot_id)
+    if grep -qw restore /proc/cmdline; then
+        [ "$boot" != "$(cat "$work/first-boot")" ]
+        python3 /sealed.py recover "$work" /tmp
+    else
+        [ ! -e "$work/first-boot" ]
+        python3 /sealed.py create "$work" /tmp
+        echo "$boot" > "$work/first-boot"
+        echo BBH_SEALED_ROTATED
+    fi
+    sync
+    umount /var/lib/bbhyper
+    poweroff -f
+    ;;
  BBHLAB-N1|BBHLAB-N2)
     ip link set eth0 up
     if [ "$(cat /sys/class/dmi/id/product_serial)" = BBHLAB-N2 ]; then

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"golang.org/x/sys/unix"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 	"virtualization-platform/cluster-engine"
 )
@@ -127,6 +129,9 @@ func RuntimeCheckpoint(ctx context.Context, vm, operation, action string) error 
 			return e
 		}
 		if armed {
+			if e = recordLoadedCheckpoint(ctx, vm); e != nil {
+				return e
+			}
 			return checkpointIntent(path, tag, "cancel")
 		}
 		return nil
@@ -301,4 +306,47 @@ func ReceiveCheckpoint(ctx context.Context, r RolloutMove, op string) error {
 		}
 		return checkpointTakeover(ctx, r.VM.ID, op)
 	})
+}
+
+// QEMU may report prelaunch after a successful loadvm on a fresh -S
+// process. Never permit resume for other prelaunch instances, including a
+// new process that reused the same VM UUID or monitor path.
+const loadedCheckpoints = "/run/bbhyper-checkpoint-ready"
+
+func checkpointInvocation(ctx context.Context, id string) (string, error) {
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	raw, e := exec.CommandContext(probe, "/usr/bin/systemctl", "show", "-p", "InvocationID", "--value", "bbhyper-vm@"+id+".service").Output()
+	inv := strings.TrimSpace(string(raw))
+	if e != nil || !systemdInvocationID.MatchString(inv) {
+		return "", ErrFailoverState
+	}
+	return inv, nil
+}
+
+func recordLoadedCheckpoint(ctx context.Context, id string) error {
+	inv, e := checkpointInvocation(ctx, id)
+	if e != nil {
+		return e
+	}
+	if e = os.MkdirAll(loadedCheckpoints, 0700); e != nil {
+		return e
+	}
+	return os.WriteFile(filepath.Join(loadedCheckpoints, id), []byte(inv), 0600)
+}
+
+func loadedCheckpoint(ctx context.Context, socket string) bool {
+	id := strings.TrimPrefix(filepath.Base(filepath.Dir(socket)), "bbhyper-guest-")
+	if !ValidID(id) || SocketPath(id) != socket {
+		return false
+	}
+	raw, e := os.ReadFile(filepath.Join(loadedCheckpoints, id))
+	if e != nil {
+		return false
+	}
+	if pending, e := checkpointPending(id); e != nil || pending {
+		return false
+	}
+	inv, e := checkpointInvocation(ctx, id)
+	return e == nil && inv == string(raw)
 }

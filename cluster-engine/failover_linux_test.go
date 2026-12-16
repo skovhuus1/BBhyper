@@ -1198,6 +1198,12 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		if out, e := accept.CombinedOutput(); e != nil {
 			t.Fatal("receive checkpoint", e, string(out))
 		}
+		var status struct {
+			State string `json:"status"`
+		}
+		if out := run(compute, "status", vm.ID); json.Unmarshal(out, &status) != nil || status.State != "paused" {
+			t.Fatalf("expected paused checkpoint, got %s", out)
+		}
 		run(compute, "resume", vm.ID)
 		invoke("verify", false)
 		run(compute, "runtime-checkpoint", "forget", vm.ID, checkpoint)

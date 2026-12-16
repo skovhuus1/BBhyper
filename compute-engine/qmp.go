@@ -111,6 +111,9 @@ func readState(ctx context.Context, socket string, observe runtimeObservation) (
 		if err := monitor.call("query-status", &state); err != nil {
 			return err
 		}
+		if !state.Running && (state.State == "prelaunch" || state.State == "restore-vm") && loadedCheckpoint(ctx, socket) {
+			state.State = "paused"
+		}
 		if state.State == "io-error" {
 			state.StorageFault = "io-error"
 			var devices []struct {

@@ -12,6 +12,23 @@ case "$mode" in
  hardware) files=(/usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm); modules+=(raid1); package=backend/agent;;
  ha) package=cluster-engine;;
  checkpoint) modules=(virtio_pci virtio_net);;
+ sealed)
+    modules=(virtio_pci virtio_blk qemu_fw_cfg dm_crypt loop ext4)
+    for mod in xts aesni_intel sha256_ssse3; do
+      if modinfo "$mod" >/dev/null 2>&1; then modules+=("$mod"); fi
+    done
+    files=(/usr/sbin/cryptsetup /usr/sbin/mkfs.ext4 /usr/sbin/blkid /usr/bin/openssl
+           /usr/bin/qemu-img /usr/bin/qemu-io /usr/bin/python3 /usr/bin/mount /usr/bin/umount)
+    mkdir -p "$root/usr/lib/bbhyper" "$root/etc/ssl" "$root/etc/bbhyper" "$root/var/lib/bbhyper"
+    cp -a /usr/lib/python3.12 "$root/usr/lib/"
+    while IFS= read -r lib; do files+=("$lib"); done < <(find /usr/lib/python3.12/lib-dynload -name '*.so')
+    cp /etc/mke2fs.conf "$root/etc/"
+    cp /etc/ssl/openssl.cnf "$root/etc/ssl/"
+    cp "$3" "$root/usr/lib/bbhyper/bbhyper-compute"
+    # Run the identical two-stage fixture as the appliance image test.
+    sed -n '/^encrypted_reboot() {$/,/^PY$/p' tests/installed-appliance.sh | sed '1,4d;$d' > "$root/sealed.py"
+    grep -q '^import base64' "$root/sealed.py"
+    ;;
  rollout)
     files=(/usr/bin/qemu-system-x86_64)
     modules=(virtio_pci virtio_net virtio_blk)
@@ -53,7 +70,7 @@ awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r sour
 done
 cp tests/virtual-hosts/init "$root/init"
 chmod 755 "$root/init"
-if [[ $mode != checkpoint ]]; then
+if [[ $mode != checkpoint && $mode != sealed ]]; then
     CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
 fi
 pack() {

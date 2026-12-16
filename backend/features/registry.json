@@ -804,12 +804,13 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.",
+      "status": "Implemented",
+      "testStatus": "NFS og SMB bestod i 49922686891, iSCSI i 49925162685. Virtuel Fibre Channel over FCoE mellem to isolerede Linux-porte bekræftede plads, skrivning, utilgængelighed og genlæsning efter genopkobling.",
       "validationEvidence": [
         "GitHub Actions 49922139383. På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.",
         "GitHub Actions 49922686891. NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.",
-        "GitHub Actions 49925162685. NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric."
+        "GitHub Actions 49925162685. NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.",
+        "GitHub Actions 49933411849. NFS og SMB bestod i 49922686891, iSCSI i 49925162685. Virtuel Fibre Channel over FCoE mellem to isolerede Linux-porte bekræftede plads, skrivning, utilgængelighed og genlæsning efter genopkobling."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr",
@@ -1637,10 +1638,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.",
+      "status": "Implemented",
+      "testStatus": "En aktiv QEMU-gæst blev flyttet mellem to etcd-kvorummer med Open vSwitch fra VLAN 1 til 28. Forkert klynge, forældet portgruppe og for tidlig genoptagelse blev afvist. Testen brugte to nodeidentiteter på én runner.",
       "validationEvidence": [
-        "GitHub Actions 49927826406. Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven."
+        "GitHub Actions 49927826406. Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.",
+        "GitHub Actions 49932051061. En aktiv QEMU-gæst blev flyttet mellem to etcd-kvorummer med Open vSwitch fra VLAN 1 til 28. Forkert klynge, forældet portgruppe og for tidlig genoptagelse blev afvist. Testen brugte to nodeidentiteter på én runner."
       ],
       "deliveryTrack": "Product",
       "compatibility": "To klynger med kompatible CPU’er, lager og tilladte netværk",
@@ -2119,9 +2121,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Tilbageflytning kontrollerer primærkopiens ejer og filrettigheder før overdragelse. Genprøve af opstart fra den verificerede kopi afventer.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "To nodeidentiteter med etcd og QEMU gennemførte overtagelse og tilbageflytning. Nye data fra sekundær blev verificeret på primær. Forkert ejer og ugyldig kontrolværdi blev afvist, og kun én ejer havde skriveret.",
+      "validationEvidence": [
+        "GitHub Actions 49934440980. To nodeidentiteter med etcd og QEMU gennemførte overtagelse og tilbageflytning. Nye data fra sekundær blev verificeret på primær. Forkert ejer og ugyldig kontrolværdi blev afvist, og kun én ejer havde skriveret."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Reverserbar replikering og sikker, verificeret primærisolering",
       "acceptanceCriteria": [
@@ -2607,12 +2611,13 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.",
+      "status": "Implemented",
+      "testStatus": "LTFS-referencedriveren skiftede mellem to virtuelle kassetter. Efter afmontering og tab af lokalt katalog blev næste medie, katalog og disk gendannet med identisk SHA-256. Fysiske LTO-drev er ikke afprøvet.",
       "validationEvidence": [
         "GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.",
         "GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.",
-        "GitHub Actions 49929669478. Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet."
+        "GitHub Actions 49929669478. Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.",
+        "GitHub Actions 49934001857. LTFS-referencedriveren skiftede mellem to virtuelle kassetter. Efter afmontering og tab af lokalt katalog blev næste medie, katalog og disk gendannet med identisk SHA-256. Fysiske LTO-drev er ikke afprøvet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt LTO-drev eller tape library",
@@ -3130,7 +3135,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.",
+      "testStatus": "LUKS2 med HTTPS-nøgleudbyder er afprøvet med rotation og afvist forkert nøgle. Genoptagelse før og efter publicering af disken og genstart af den installerede vært er tilføjet til CI.",
       "validationEvidence": [
         "GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler."
       ],

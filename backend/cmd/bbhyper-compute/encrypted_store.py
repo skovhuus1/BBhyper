@@ -97,6 +97,56 @@ def rotate(image, state, meta, version):
     del meta["pending"]
     persist(state,meta)
 
+def verify_mapping(device,identifier,image,formatted=True):
+    dm=Path("/sys/class/block")/device.resolve().name
+    check((dm/"dm/uuid").read_text().startswith("CRYPT-LUKS2-"+identifier.replace("-","")+"-"),"unexpected mapping")
+    slaves=list((dm/"slaves").iterdir())
+    check(len(slaves)==1 and (slaves[0]/"loop/backing_file").read_text().strip()==str(image),"different backing file")
+    if formatted:
+        check(run("blkid","-s","UUID","-o","value",device)==identifier,"wrong filesystem")
+
+def prepare_image(directory,identifier,gib,key,device,label):
+    candidates=list(directory.glob("unpublished-*.luks"))
+    if candidates:
+        # Never allocate a second image or run mkfs during recovery. Only
+        # promote an unambiguous, fully formatted volume with both UUIDs.
+        check(len(candidates)==1,"staging needs inspection")
+        staging=candidates[0]
+        st=staging.lstat()
+        check(re.fullmatch(r"unpublished-[a-f0-9]{32}\.luks",staging.name) and
+              stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and
+              not st.st_mode&0o077 and st.st_size==gib<<30,"untrusted staging")
+        check(run("cryptsetup","luksUUID",staging)==identifier and accepts(staging,key,0),
+              "staged key mismatch")
+        opened=not device.exists()
+        if opened:
+            run("cryptsetup","open","--key-file","-",staging,label,data=key)
+        try:
+            verify_mapping(device,identifier,staging)
+        except Exception:
+            if opened:
+                run("cryptsetup","close",label)
+            raise
+        run("cryptsetup","close",label)
+        return staging
+    check(not device.exists(),"mapping already in use")
+    space=os.statvfs(ROOT)
+    check(space.f_bavail*space.f_frsize>(gib+1)<<30,"insufficient capacity")
+    staging=directory/("unpublished-"+secrets.token_hex(16)+".luks")
+    with staging.open("xb") as f:
+        os.posix_fallocate(f.fileno(),0,gib<<30)
+        os.fsync(f.fileno())
+    run("cryptsetup","luksFormat","--type","luks2","--batch-mode","--uuid",identifier,
+        "--key-file","-",staging,data=key)
+    run("cryptsetup","open","--key-file","-",staging,label,data=key)
+    try:
+        verify_mapping(device,identifier,staging,formatted=False)
+        run("mkfs.ext4","-q","-U",identifier,device)
+        verify_mapping(device,identifier,staging)
+    finally:
+        run("cryptsetup","close",label)
+    return staging
+
 def operate(action, identifier, version, gib):
     check(str(uuid.UUID(identifier))==identifier, "canonical datastore UUID required")
     ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -121,29 +171,14 @@ def operate(action, identifier, version, gib):
             if state.exists():
                 check(json.loads(state.read_text())==request,"different creation request")
             else:
-                check(not device.exists() and not mount.exists(),"name already in use")
+                check(not mount.exists() and (not device.exists() or intent.exists() and not image.exists()),"name already in use")
                 if intent.exists():
                     check(json.loads(intent.read_text())==request,"different creation request")
                 else:
-                    check(not image.exists(),"volume already exists")
+                    check(not image.exists() and not any(directory.glob("unpublished-*.luks")),"volume already exists")
                     persist(intent,request)
                 if not image.exists():
-                    space=os.statvfs(ROOT)
-                    check(space.f_bavail*space.f_frsize>(gib+1)<<30,"insufficient capacity")
-                    # An interrupted format must never overwrite a published volume.
-                    # Only publish the new image after a verified filesystem and close.
-                    staging=directory/("unpublished-"+secrets.token_hex(16)+".luks")
-                    with staging.open("xb") as f:
-                        os.posix_fallocate(f.fileno(),0,gib<<30)
-                        os.fsync(f.fileno())
-                    run("cryptsetup","luksFormat","--type","luks2","--batch-mode","--uuid",identifier,
-                        "--key-file","-",staging,data=key)
-                    run("cryptsetup","open","--key-file","-",staging,label,data=key)
-                    try:
-                        run("mkfs.ext4","-q","-U",identifier,device)
-                        check(run("blkid","-s","UUID","-o","value",device)==identifier,"filesystem verification failed")
-                    finally:
-                        run("cryptsetup","close",label)
+                    staging=prepare_image(directory,identifier,gib,key,device,label)
                     os.rename(staging,image)
                     fd=os.open(directory,os.O_DIRECTORY)
                     try: os.fsync(fd)
@@ -168,11 +203,7 @@ def operate(action, identifier, version, gib):
         if not device.exists():
             check(not os.path.ismount(mount),"unexpected occupied mountpoint")
         if device.exists():
-            dm=Path("/sys/class/block")/device.resolve().name
-            check((dm/"dm/uuid").read_text().startswith("CRYPT-LUKS2-"+identifier.replace("-","")+"-"),"unexpected mapping")
-            slaves=list((dm/"slaves").iterdir())
-            check(len(slaves)==1 and (slaves[0]/"loop/backing_file").read_text().strip()==str(image),"different backing file")
-            check(run("blkid","-s","UUID","-o","value",device)==identifier,"wrong filesystem")
+            verify_mapping(device,identifier,image)
             if os.path.ismount(mount):
                 check(mount.stat().st_dev==device.stat().st_rdev,"unexpected mount")
             elif action in ("create","open"):

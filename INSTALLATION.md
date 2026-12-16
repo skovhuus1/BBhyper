@@ -2353,7 +2353,7 @@ bbhyper-compute backup offsite-import --repository /srv/recovery --archive "/mnt
   --identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest"
 ```
 
-Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. Fysisk LTFS-kompatibilitet er ikke verificeret.
+Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. To virtuelle kassetter er afprøvet med LTFS-referencedriverens filmodul. Fysisk LTO-udstyr er ikke verificeret.
 
 ### Krypteret datastrøm til et eksternt båndprogram
 
@@ -2477,7 +2477,7 @@ bbhyper-compute encrypted-store close "$STORE_UUID"
 bbhyper-compute encrypted-store open "$STORE_UUID"
 ```
 
-Vælg det monterede `sealed-<lager-UUID>` i VM-guiden. Pladsen reserveres ved oprettelse. Opret først den nye version hos udbyderen. Rotation udskifter adgangsnøglen til LUKS uden at genskrive gæstens disk. Ved afbrydelse gentages rotation med samme version. Slet aldrig tidligere nøgler, som stadig kræves af arkiverede kopier. Stop brugerne af lageret før lukning. Efter genstart åbnes lageret før de tilknyttede VM’er. Krypteringen dækker kun diske på det valgte lager. Kopier, RAM, eksporter og snapshots uden for lageret kræver separat beskyttelse.
+Vælg det monterede `sealed-<lager-UUID>` i VM-guiden. Pladsen reserveres ved oprettelse. Gentag `create` med samme UUID, nøgleversion og størrelse efter afbrydelse. Et færdigformateret, endnu ikke registreret lager kan genbruges efter kontrol af nøgle, filstørrelse, tilknytning og begge UUID’er. Ved uafklaret status skal den afbrudte fil undersøges, før der fortsættes. Opret først den nye version hos udbyderen. Rotation udskifter adgangsnøglen til LUKS uden at genskrive gæstens disk. Ved afbrydelse gentages rotation med samme version. Slet aldrig tidligere nøgler, som stadig kræves af arkiverede kopier. Stop brugerne af lageret før lukning. Efter genstart åbnes lageret før de tilknyttede VM’er. Krypteringen dækker kun diske på det valgte lager. Kopier, RAM, eksporter og snapshots uden for lageret kræver separat beskyttelse.
 
 ### Eksterne lagre
 

@@ -477,8 +477,8 @@ Distribueret storage med redundans.
 
 NFS, SMB, iSCSI og Fibre Channel.
 
-- Implementering — In development
-- Test — NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.
+- Implementering — Implemented
+- Test — NFS og SMB bestod i 49922686891, iSCSI i 49925162685. Virtuel Fibre Channel over FCoE mellem to isolerede Linux-porte bekræftede plads, skrivning, utilgængelighed og genlæsning efter genopkobling.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
 - Rolle — Storage Administrator
@@ -486,6 +486,7 @@ NFS, SMB, iSCSI og Fibre Channel.
 - Verifikationsbevis — GitHub Actions 49922139383. På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
 - Verifikationsbevis — GitHub Actions 49922686891. NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.
 - Verifikationsbevis — GitHub Actions 49925162685. NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.
+- Verifikationsbevis — GitHub Actions 49933411849. NFS og SMB bestod i 49922686891, iSCSI i 49925162685. Virtuel Fibre Channel over FCoE mellem to isolerede Linux-porte bekræftede plads, skrivning, utilgængelighed og genlæsning efter genopkobling.
 
 **Acceptkriterier**
 
@@ -977,13 +978,14 @@ Versions-, driver- og softwareprofiler.
 
 Live migration mellem kompatible clusters.
 
-- Implementering — In development
-- Test — Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.
+- Implementering — Implemented
+- Test — En aktiv QEMU-gæst blev flyttet mellem to etcd-kvorummer med Open vSwitch fra VLAN 1 til 28. Forkert klynge, forældet portgruppe og for tidlig genoptagelse blev afvist. Testen brugte to nodeidentiteter på én runner.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, compatible-clusters
 - Kompatibilitet — To klynger med kompatible CPU’er, lager og tilladte netværk
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/48)
 - Verifikationsbevis — GitHub Actions 49927826406. Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.
+- Verifikationsbevis — GitHub Actions 49932051061. En aktiv QEMU-gæst blev flyttet mellem to etcd-kvorummer med Open vSwitch fra VLAN 1 til 28. Forkert klynge, forældet portgruppe og for tidlig genoptagelse blev afvist. Testen brugte to nodeidentiteter på én runner.
 
 **Acceptkriterier**
 
@@ -1274,12 +1276,13 @@ Guest heartbeat og applikations-health checks.
 
 Reverse replication og kontrolleret tilbageflytning.
 
-- Implementering — In development
-- Test — Tilbageflytning kontrollerer primærkopiens ejer og filrettigheder før overdragelse. Genprøve af opstart fra den verificerede kopi afventer.
+- Implementering — Implemented
+- Test — To nodeidentiteter med etcd og QEMU gennemførte overtagelse og tilbageflytning. Nye data fra sekundær blev verificeret på primær. Forkert ejer og ugyldig kontrolværdi blev afvist, og kun én ejer havde skriveret.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, reverse-replication, fencing
 - Kompatibilitet — Reverserbar replikering og sikker, verificeret primærisolering
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/61)
+- Verifikationsbevis — GitHub Actions 49934440980. To nodeidentiteter med etcd og QEMU gennemførte overtagelse og tilbageflytning. Nye data fra sekundær blev verificeret på primær. Forkert ejer og ugyldig kontrolværdi blev afvist, og kun én ejer havde skriveret.
 
 **Acceptkriterier**
 
@@ -1592,8 +1595,8 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 Mediesæt, rotation og langtidsarkivering.
 
-- Implementering — In development
-- Test — Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.
+- Implementering — Implemented
+- Test — LTFS-referencedriveren skiftede mellem to virtuelle kassetter. Efter afmontering og tab af lokalt katalog blev næste medie, katalog og disk gendannet med identisk SHA-256. Fysiske LTO-drev er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
@@ -1601,6 +1604,7 @@ Mediesæt, rotation og langtidsarkivering.
 - Verifikationsbevis — GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
 - Verifikationsbevis — GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.
 - Verifikationsbevis — GitHub Actions 49929669478. Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49934001857. LTFS-referencedriveren skiftede mellem to virtuelle kassetter. Efter afmontering og tab af lokalt katalog blev næste medie, katalog og disk gendannet med identisk SHA-256. Fysiske LTO-drev er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -1888,7 +1892,7 @@ Automatisk TLS-certifikatfornyelse.
 Diskkryptering og central nøglestyring.
 
 - Implementering — In development
-- Test — Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.
+- Test — LUKS2 med HTTPS-nøgleudbyder er afprøvet med rotation og afvist forkert nøgle. Genoptagelse før og efter publicering af disken og genstart af den installerede vært er tilføjet til CI.
 - Afhængigheder — database, authorization, audit, secure-credentials, key-provider
 - Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
 - Rolle — Super Administrator

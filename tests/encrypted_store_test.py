@@ -45,6 +45,21 @@ with tempfile.TemporaryDirectory() as work:
     mount=store.VOLUMES/("sealed-"+ident)
     image=store.ROOT/ident/"volume.luks"
     try:
+        rename=os.rename
+        def fail_before_publish(src,dst):
+            if dst==image: raise InterruptedError()
+            return rename(src,dst)
+        os.rename=fail_before_publish
+        try:
+            action("create",1,1)
+            raise AssertionError("missing pre-publication interruption")
+        except InterruptedError:
+            pass
+        finally:
+            os.rename=rename
+        staged,=image.parent.glob("unpublished-*.luks")
+        assert not image.exists()
+        staged_inode=staged.stat().st_ino
         original=store.persist
         def fail_after_publish(path,meta):
             if path.name=="state.json": raise InterruptedError()
@@ -57,6 +72,7 @@ with tempfile.TemporaryDirectory() as work:
             pass
         store.persist=original
         inode=image.stat().st_ino
+        assert inode==staged_inode and not staged.exists()
         assert action("create",1,1)["mounted"] and image.stat().st_ino==inode
         initial=inventory()
         disk=mount/"guest.qcow2"

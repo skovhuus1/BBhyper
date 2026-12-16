@@ -25,3 +25,4 @@ func RuntimeCheckpoint(context.Context, string, string, string) error { return E
 func BackupScratch(context.Context, []string) (string, error) { return "", ErrFailoverState }
 
 func ReceiveCheckpoint(context.Context, RolloutMove, string) error { return ErrFailoverState }
+func loadedCheckpoint(context.Context, string) bool                { return false }

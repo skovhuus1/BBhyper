@@ -35,6 +35,26 @@ permissions:
   contents: read
 
 jobs:
+  live-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Start gæst fra backup og skriv efter frigivelse af kilden
+        run: |
+          as --32 -o "$RUNNER_TEMP/boot.o" compute-engine/testdata/live-disk-guest.s
+          ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$RUNNER_TEMP/boot.bin" "$RUNNER_TEMP/boot.o"
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/restore.test" ./compute-engine
+          docker run --rm --device /dev/kvm -v "$RUNNER_TEMP/boot.bin:/boot.bin:ro" -v "$RUNNER_TEMP/restore.test:/restore.test:ro" debian:13-slim bash -euc '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends qemu-utils qemu-system-x86
+            BBHYPER_LIVE_RESTORE_BOOT=/boot.bin /restore.test -test.v -test.run "^TestNativeLiveRestore$" -test.timeout 2m
+          '
   guest-firmware:
     runs-on: ubuntu-24.04
     timeout-minutes: 14

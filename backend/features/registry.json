@@ -2517,8 +2517,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Der er tilføjet et skrivebeskyttet diskindeks og en isoleret QEMU-gæst med baggrundskopiering. Linux-kompilering og go vet er gennemført. Skrivning under kopiering og efter frakobling afventer KVM-prøven.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Dokumenteret block gateway med læsning og nye writes under restore",

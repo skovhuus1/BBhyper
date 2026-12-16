@@ -2442,3 +2442,13 @@ Direkte adgang gælder én kombination af organisation, vært og backupmål. En 
 På oversigten kan brugere uden `vms.create` bestille fra deres godkendte skabeloner. Brugeren vælger kun navn og skabelon. Værten kontrollerer ISO-revision og portgruppe ved bestilling. Godkendelsen giver ingen ekstra konsolrettigheder. Andre roller gælder fortsat, så undlad at tildele almindelige oprettelsesrettigheder til konti, der skal være kvotebegrænsede.
 
 Bestillingen reserverer ressourcer med det samme. En genprøvning med samme bestillings-id tæller kun én gang. En fjernet godkendelse blokerer nye bestillinger. Hvis første forsøg afvises før oprettelse på grund af manglende eller ændret ISO eller portgruppe, frigives kvoten automatisk. Andre bestillinger beholder deres reservation indtil bekræftet sletning af VM og disk, også ved en uafklaret startfejl. Kvoten måler bestilte ressourcer og omfatter ikke senere administratorændringer.
+
+### Live Restore på en isoleret vært
+
+Under udvikling. Prøven understøtter et lokalt, blokindekseret punkt med én BIOS-systemdisk, VirtIO og portabel CPU. Start i en tom, privat mappe på et lager med plads til hele disken.
+
+```sh
+bbhyper-compute backup live-restore --repository-id "$REPO" --id "$POINT" --expect-manifest "$SHA256" --target /var/lib/bbh-recovery-01
+```
+
+Processen kører i forgrunden med frakoblet gæstenet. Brug serielforbindelsen `serial` i destinationsmappen. Kilden er skrivebeskyttet. Hvert læst stykke kontrolleres mod det godkendte indeks. Nye writes lander kun i den nye QCOW2-disk. Bevar kilden og brug samme mappe og manifest ved afbrudt materialisering. Frigiv først backup efter bekræftet tilstand `independent` og gæstens nedlukning. Efter nedlukning kan du importere `disk.qcow2`. En fil med navnet `pending-…` må ikke importeres.

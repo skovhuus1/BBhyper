@@ -1538,8 +1538,8 @@ Daglige, ugentlige, månedlige og årlige recovery points.
 
 Start VM, mens gendannelse fortsætter.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Der er tilføjet et skrivebeskyttet diskindeks og en isoleret QEMU-gæst med baggrundskopiering. Linux-kompilering og go vet er gennemført. Skrivning under kopiering og efter frakobling afventer KVM-prøven.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, BBHyper Live Restore Gateway
 - Kompatibilitet — Dokumenteret block gateway med læsning og nye writes under restore
 - Rolle — Backup Administrator

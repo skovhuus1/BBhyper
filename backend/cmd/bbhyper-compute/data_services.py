@@ -1,5 +1,5 @@
 """Root-only native BBHyper data services. No user-supplied shell commands."""
-import argparse, contextlib, datetime, fcntl, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
+import argparse, contextlib, fcntl, hashlib, json, os, re, sqlite3, subprocess, tempfile, time, uuid
 from pathlib import Path
 
 BASE = Path("/var/lib/bbhyper/data-services")
@@ -90,17 +90,25 @@ class Budget:
 
 def media_paths(config):
     paths = {}
+    devices = set()
     for label, item in config["volumes"].items():
         root = Path(item)
         require(root.is_mount() and root.resolve() == root, "volume not mounted")
         require((root / ".bbhyper-label").read_text().strip() == name(label), "wrong volume")
+        device = root.stat().st_dev
+        require(device not in devices and device != Path("/").stat().st_dev, "media must be distinct mounts")
+        devices.add(device)
         paths[label] = root
     require(paths, "no volumes")
     return paths
 
-def checksum(path):
+def checksum(path, budget):
+    digest = hashlib.sha256()
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        while data := f.read(CHUNK):
+            budget.pace(len(data))
+            digest.update(data)
+    return digest.hexdigest()
 
 def archive(config, point, digest, source, budget):
     paths = media_paths(config)
@@ -137,7 +145,7 @@ def archive(config, point, digest, source, budget):
                 f.flush()
                 os.fsync(f.fileno())
             syncdir(path.parent)
-            require(checksum(path) == sha.hexdigest(), "archive readback failed")
+            require(checksum(path, budget) == sha.hexdigest(), "archive readback failed")
             parts.append(dict(label=label, size=size, sha256=sha.hexdigest()))
         require(parts, "empty stream")
         return dict(point=point, digest=digest, volumes=parts, set=stamp,
@@ -145,9 +153,11 @@ def archive(config, point, digest, source, budget):
 
 def replay(config, entry, output, budget):
     paths = media_paths(config)
+    stamp = str(uuid.UUID(entry["set"]))
+    require(stamp == entry["set"] and entry["volumes"], "invalid catalog")
     for part in entry["volumes"]:
-        path = paths[part["label"]] / (str(uuid.UUID(entry["set"])) + ".bbh")
-        require(not path.is_symlink() and path.stat().st_size == part["size"] and checksum(path) == part["sha256"], "damaged volume")
+        path = paths[part["label"]] / (stamp + ".bbh")
+        require(not path.is_symlink() and path.stat().st_size == part["size"] and checksum(path, budget) == part["sha256"], "damaged volume")
     for part in entry["volumes"]:
         with (paths[part["label"]] / (entry["set"] + ".bbh")).open("rb") as f:
             while data := f.read(CHUNK):
@@ -161,9 +171,11 @@ def tape(config, action, point, digest):
     catalog = BASE / "catalog" / repo
     record = catalog / (point+".json")
     opts = ["--id",point,"--identity",config["identity"],"--expect-manifest",digest]
-    with Budget(repo,point,config["limits"]).acquire() as budget, lock(catalog / ".operation"):
+    # Only writers update rotation. Readers consume atomically published records.
+    writer = lock(catalog / ".operation") if action == "archive" else contextlib.nullcontext()
+    with Budget(repo,point,config["limits"]).acquire() as budget, writer:
         pending=catalog / "pending"
-        if pending.exists():
+        if action == "archive" and pending.exists():
             old=read(pending)
             saved=catalog / (str(uuid.UUID(old["point"]))+".json")
             if not saved.exists():
@@ -173,6 +185,7 @@ def tape(config, action, point, digest):
                 save(catalog / "next",read(saved)["next"])
             pending.unlink()
         if action == "archive":
+            require(not record.exists(), "point already archived")
             with subprocess.Popen([CLI,"backup","stream-export","--repository",config["repository"],*opts], stdout=subprocess.PIPE) as proc:
                 entry = archive(config,point,digest,proc.stdout,budget)
                 require(proc.wait()==0, "export failed")

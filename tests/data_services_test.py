@@ -1,4 +1,4 @@
-import concurrent.futures, io, os, sys, tempfile, time, unittest, uuid
+import concurrent.futures, multiprocessing, io, os, sys, tempfile, time, unittest, uuid
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"backend/cmd/bbhyper-compute"))
@@ -27,6 +27,30 @@ class TestServices(unittest.TestCase):
             (self.volumes["b"]/(entry["set"]+".bbh")).write_bytes(b"x"*319)
             with self.assertRaises(ValueError):
                 ds.replay(self.cfg,entry,io.BytesIO(),budget)
+    def test_process_limits(self):
+        # Linux processes use separate SQLite connections and file descriptors.
+        ctx = multiprocessing.get_context("fork")
+        barrier = ctx.Barrier(2)
+        def run(job):
+            limits = dict(self.limits, ops=8, job_ops=6)
+            with ds.Budget("proxy",job,limits).acquire() as budget:
+                barrier.wait(timeout=5)
+                started = time.monotonic()
+                for _ in range(5):
+                    budget.pace(1)
+                self.assertGreaterEqual(time.monotonic()-started, 0.65)
+        jobs = [ctx.Process(target=run,args=(job,)) for job in ("a","b")]
+        start = time.monotonic()
+        for job in jobs:
+            job.start()
+        for job in jobs:
+            job.join(10)
+            if job.is_alive():
+                job.kill()
+                job.join()
+            self.assertEqual(job.exitcode,0)
+        self.assertGreaterEqual(time.monotonic()-start,1.10)
+
     def test_slots(self):
         with ds.Budget("daily","a",self.limits).acquire(),ds.Budget("daily","b",self.limits).acquire():
             with self.assertRaises(ValueError):

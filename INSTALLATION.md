@@ -2389,7 +2389,7 @@ Opret som root `/etc/bbhyper/data/daily.json` med rettigheder 0600. Brug en sepa
 
 Kør `bbhyper-compute data archive daily "$point" "$digest"` med samme punkt-id og manifest som ovenfor. Brug `verify` for at kontrollere arkivet kan læses og `restore` for at importere det i gendannelseslageret. Gem en separat sikkerhedskopi af `/var/lib/bbhyper/data-services/catalog/daily` og beskyt nøglen. Hvert punkt kan bruge højst `volume_bytes` pr. medie. Tidligere punkter bevares, så kontrollér den ledige plads.
 
-Grænserne gælder for dataoverførsel gennem denne kommando på én vært. `bytes` og `ops` angiver byte og blokoverførsler pr. sekund for profilen. `job_bytes` og `job_ops` gælder pr. job. Arkivkataloget tillader én aktiv operation pr. profil, også hvis `jobs` sættes højere. Kontrolsummer læses separat. Fysiske drev og automatiske medieskift er ikke afprøvet.
+Grænserne gælder for dataoverførsel gennem denne kommando på én vært. `bytes` og `ops` angiver byte og blokoverførsler pr. sekund for profilen. `job_bytes` og `job_ops` gælder pr. job. Sæt `jobs` højere for parallel kontrol og gendannelse af forskellige punkter. Én arkivskriver ad gangen styrer rotationen. Grænserne omfatter også læsning af kontrolsummer. Monter hvert medie på sit eget filsystem. Fysiske drev og automatiske medieskift er ikke afprøvet.
 
 ### Direkte og arvet læseadgang
 

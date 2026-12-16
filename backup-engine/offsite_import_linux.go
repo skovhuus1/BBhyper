@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -41,6 +42,53 @@ func ImportOffsiteArchive(ctx context.Context, repository *Repository, archivePa
 	if !info.Mode().IsRegular() {
 		return OffsiteImportReceipt{}, ErrIntegrity
 	}
+	return importStream(ctx, repository, file, keys, pointID, digest)
+}
+
+// ReadArchiveStream authenticates exactly one recovery point from a sequential
+// transport. A nil destination verifies the stream without publishing it.
+func ReadArchiveStream(ctx context.Context, repository *Repository, input io.Reader, identityPath, pointID, digest string) (OffsiteImportReceipt, error) {
+	if input == nil || !ValidID(pointID) || !digestPattern.MatchString(digest) {
+		return OffsiteImportReceipt{}, ErrIntegrity
+	}
+	keys, err := readOffsiteKeys(identityPath)
+	if err != nil {
+		return OffsiteImportReceipt{}, err
+	}
+	if repository == nil {
+		if _, err := readOffsiteArchive(ctx, input, pointID, digest, nil, keys.identities...); err != nil {
+			return OffsiteImportReceipt{}, err
+		}
+		return OffsiteImportReceipt{PointID: pointID, ManifestSHA256: digest}, nil
+	}
+	return importStream(ctx, repository, input, keys, pointID, digest)
+}
+
+// WriteArchiveStream emits only ciphertext. The media manager must confirm
+// durable storage and send back the recorded stream for separate verification.
+func WriteArchiveStream(ctx context.Context, repository *Repository, output io.Writer, identityPath, pointID, digest string) error {
+	if repository == nil || output == nil || !ValidID(pointID) || !digestPattern.MatchString(digest) {
+		return ErrIntegrity
+	}
+	keys, err := readOffsiteKeys(identityPath)
+	if err != nil {
+		return err
+	}
+	point, err := repository.OpenPoint(pointID)
+	if err != nil {
+		return err
+	}
+	defer point.Close()
+	if point.SHA256 != digest {
+		return ErrIntegrity
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return writeOffsiteArchive(ctx, output, point, keys.recipients()...)
+}
+
+func importStream(ctx context.Context, repository *Repository, file io.Reader, keys offsiteKeys, pointID, digest string) (OffsiteImportReceipt, error) {
 	stage, err := repository.BeginWithContext(ctx, pointID)
 	reused := errors.Is(err, os.ErrExist)
 	if err != nil && !reused {

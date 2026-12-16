@@ -2342,6 +2342,22 @@ bbhyper-compute backup offsite-import --repository /srv/recovery --archive "/mnt
 
 Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. Fysisk LTFS-kompatibilitet er ikke verificeret.
 
+### Krypteret datastrøm til et eksternt båndprogram
+
+Båndprogrammet skal gemme præcis én datastrøm pr. punkt og returnere alle byte uden ekstra udfyldning. Det håndterer drev, position, medieskift, skrivebeskyttelse og afslutning af skrivningen. Først når programmet har bekræftet skrivningen, og en separat tilbagelæsning har bestået, er kopien verificeret. Gem punkt-ID, manifestets SHA-256 og mediets identifikation separat. Hold den private nøgle adskilt fra mediet.
+
+Eksemplet bruger Bash. Erstat funktionerne `skriv_punkt` og `læs_punkt` med båndprogrammets kommandoer. De skal henholdsvis læse standardinput og skrive til standardoutput. Kontrollér returstatus på hele røret ved hvert trin. Brug et initialiseret gendannelseslager.
+
+```bash
+set -eo pipefail
+opts=(--identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest")
+bbhyper-compute backup stream-export --repository /srv/backup "${opts[@]}" | skriv_punkt "$point"
+læs_punkt "$point" | bbhyper-compute backup stream-verify "${opts[@]}"
+læs_punkt "$point" | bbhyper-compute backup stream-import --repository /srv/recovery "${opts[@]}"
+```
+
+Eksport kræver et rør. Verifikation kræver intet lokalt lager. Import kontrollerer et eksisterende punkt ved gentagelse. Den virtuelle prøve omfatter datastrømmen og udelader fysisk drevstyring.
+
 ### Direkte og arvet læseadgang
 
 Vælg Administration → Brugere og rettigheder, vælg en aktiv konto og tryk Vis adgang. Søg efter navn, type eller id. En direkte læserolle på en klynge omfatter også dens værter og deres aktuelle ressourcer. Fjernelse af direkte adgang ændrer ikke arvede roller. En konto med organisationsdækkende læseadgang bevarer den adgang. Vælg en organisationsrolle uden inventory.read, hvis kun udvalgte grene skal være synlige.

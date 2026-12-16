@@ -18,7 +18,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-mount|offsite-export|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-mount|offsite-export|offsite-import|stream-export|stream-verify|stream-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -87,6 +87,42 @@ func runBackup(ctx context.Context, args []string) error {
 		}
 		_, err = fmt.Println(id)
 		return err
+	case "stream-export", "stream-verify", "stream-import":
+		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
+		path := flags.String("repository", "", "Local repository for export or import")
+		identity := flags.String("identity", "", "Offsite age identity or keyring")
+		id := flags.String("id", "", "Recovery point UUID")
+		digest := flags.String("expect-manifest", "", "Recorded recovery point manifest SHA-256")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || (*path == "") != (command == "stream-verify") || *identity == "" || !backup.ValidID(*id) || !compute.ValidMediaDigest(*digest) {
+			return errors.New("provide identity, id, expect-manifest and a repository only for export or import")
+		}
+		var repository *backup.Repository
+		if *path != "" {
+			var err error
+			repository, err = backup.OpenRepository(*path)
+			if err != nil {
+				return err
+			}
+			defer repository.Close()
+		}
+		if command == "stream-export" {
+			info, err := os.Stdout.Stat()
+			if err != nil {
+				return err
+			}
+			if info.Mode()&os.ModeNamedPipe == 0 {
+				return errors.New("pipe encrypted output to a media manager")
+			}
+			return backup.WriteArchiveStream(ctx, repository, os.Stdout, *identity, *id, *digest)
+		}
+		receipt, err := backup.ReadArchiveStream(ctx, repository, os.Stdin, *identity, *id, *digest)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
 	case "offsite-export":
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 		path := flags.String("repository", "", "Initialized source repository")

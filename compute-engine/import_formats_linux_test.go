@@ -75,7 +75,8 @@ func TestNativeImportFormats(t *testing.T) {
 			must(os.Rename(source, source+".offline"))
 			for attempt := 0; attempt < 2; attempt++ {
 				boot, stop := context.WithTimeout(ctx, 12*time.Second)
-				cmd := exec.CommandContext(boot, "qemu-system-x86_64", "-machine", "accel=tcg", "-display", "none", "-monitor", "none", "-serial", "stdio", "-smp", fmt.Sprint(vm.VCPUs), "-m", fmt.Sprint(vm.MemoryMiB), "-netdev", "user,id=lan,restrict=on", "-device", "virtio-net-pci,netdev=lan", "-drive", "file="+target+",if=virtio,format=qcow2,snapshot=on")
+				socket := filepath.Join(base, fmt.Sprintf("q%d", attempt))
+				cmd := exec.CommandContext(boot, "qemu-system-x86_64", "-qmp", "unix:"+socket+",server=on,wait=off", "-machine", "accel=tcg", "-display", "none", "-monitor", "none", "-serial", "stdio", "-smp", fmt.Sprint(vm.VCPUs), "-m", fmt.Sprint(vm.MemoryMiB), "-netdev", "user,id=lan,restrict=on", "-device", "virtio-net-pci,netdev=lan,id=importnic", "-drive", "file="+target+",if=virtio,format=qcow2,snapshot=on")
 				serial, err := cmd.StdoutPipe()
 				must(err)
 				cmd.Stderr = os.Stderr
@@ -85,6 +86,42 @@ func TestNativeImportFormats(t *testing.T) {
 				}
 				marker := make([]byte, 4)
 				_, err = io.ReadFull(serial, marker)
+				if err == nil {
+					err = withMonitor(boot, socket, func(q *qmp) error {
+						var cpus []struct {
+							Index int `json:"cpu-index"`
+						}
+						var memory struct {
+							Base uint64 `json:"base-memory"`
+						}
+						var buses []struct {
+							Devices []struct {
+								Name string                          `json:"qdev_id"`
+								ID   struct{ Vendor, Device uint16 } `json:"id"`
+							} `json:"devices"`
+						}
+						if e := q.call("query-cpus-fast", &cpus); e != nil {
+							return e
+						}
+						if e := q.call("query-memory-size-summary", &memory); e != nil {
+							return e
+						}
+						if e := q.call("query-pci", &buses); e != nil {
+							return e
+						}
+						if len(cpus) != int(vm.VCPUs) || memory.Base != uint64(vm.MemoryMiB)<<20 {
+							return fmt.Errorf("unexpected running guest resources: %d CPUs and %d bytes", len(cpus), memory.Base)
+						}
+						for _, bus := range buses {
+							for _, d := range bus.Devices {
+								if d.Name == "importnic" && d.ID.Vendor == 0x1af4 && (d.ID.Device == 0x1000 || d.ID.Device == 0x1041) {
+									return nil
+								}
+							}
+						}
+						return fmt.Errorf("missing running guest network adapter: %+v", buses)
+					})
+				}
 				stop()
 				_ = cmd.Wait()
 				if err != nil || !bytes.Equal(marker, []byte("BBH!")) {

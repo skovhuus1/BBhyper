@@ -1520,7 +1520,7 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Kørsel 49759721644 afprøvede krypteret eksport og gendannelse på et særskilt monteret filsystem. Gentagelse, beskadiget fil, afmontering og udskiftning indgik. Bånddestination afventer.
+- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Kørsel 49759721644 afprøvede krypteret eksport og gendannelse på et særskilt monteret filsystem. Gentagelse, beskadiget fil, afmontering og udskiftning indgik. En krypteret datastrøm til et eksternt båndprogram er tilføjet. Prøve med båndprogram og medie afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator

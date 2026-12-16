@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Backup kan sende ét krypteret gendannelsespunkt til et eksternt båndprogram gennem et rør. Tilbagelæsning kan verificeres uden lokalt lager eller importeres med kontrol af ID og manifest.
+
 - Hardwarevisningen adskiller temperaturkanaler for CPU, NVMe og drev, markerer følerfejl og udelader målinger fra deaktiverede kanaler. En direkte kabinetforbindelse kan rapportere slotfejl uden serienummer.
 
 - Opdateringscentret viser klyngen og årsagen til en blokeret genstart. En almindelig genstart og en opdateringsgenstart kan ikke længere reservere forskellige værter i samme klynge samtidigt.

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -54,5 +55,21 @@ func TestDatastoreLinkReconciliation(t *testing.T) {
 				t.Fatalf("calls=%d err=%v", calls, err)
 			}
 		})
+	}
+}
+
+func TestReformatConfirmation(t *testing.T) {
+	const uuid = "c5aaa222-bc23-4a64-96fa-f1f9fb44c916"
+	c := LocalDatastoreChange{Name: "Test", Disk: ZFSPoolDiskRef{ID: strings.Repeat("a", 64), Revision: strings.Repeat("b", 64)}, Format: "xfs", ReplaceID: uuid, ReplaceType: "ext4"}
+	if !c.Valid() || c.Confirmation() != "SLET "+uuid+" Test xfs" {
+		t.Fatal(c)
+	}
+	for _, change := range []func(*LocalDatastoreChange){
+		func(v *LocalDatastoreChange) { v.ImportID = uuid }, func(v *LocalDatastoreChange) { v.DetachID = uuid }, func(v *LocalDatastoreChange) { v.Format = "" }, func(v *LocalDatastoreChange) { v.Format = "unknown" }, func(v *LocalDatastoreChange) { v.ReplaceType = "" }, func(v *LocalDatastoreChange) { v.ReplaceID = "" }} {
+		bad := c
+		change(&bad)
+		if bad.Valid() {
+			t.Fatal("unsafe combination", bad)
+		}
 	}
 }

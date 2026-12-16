@@ -4,6 +4,7 @@ cifs-utils
 curl
 dialog
 e2fsprogs
+xfsprogs
 fonts-dejavu-core
 gpgv
 ifupdown

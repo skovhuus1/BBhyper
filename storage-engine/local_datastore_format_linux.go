@@ -30,11 +30,21 @@ func ReadLocalDatastoreCandidates(ctx context.Context) (ZFSPoolCandidates, error
 	return readStorageCandidateDisks(ctx, nil, true)
 }
 
-// PrepareLocalDatastoreFilesystem formats only a verified blank disk.
+func xfsFormatReady() bool {
+	_, mk := exec.LookPath("mkfs.xfs")
+	_, check := exec.LookPath("xfs_repair")
+	return mk == nil && check == nil
+}
+
+// PrepareLocalDatastoreFilesystem requires either verified blank media or
+// a separately confirmed, unmounted whole filesystem with the expected UUID.
 // Keep the device pinned and flocked through verification and formatting.
 // A matching ext4 UUID can be recognized by a resumed job.
 func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan LocalDatastorePlan) (LocalDatastoreFilesystem, error) {
 	if !plan.Valid() || !localDatastoreUUID.MatchString(jobID) || !localDatastoreFormatTools() {
+		return LocalDatastoreFilesystem{}, ErrLocalDatastoreUnsupported
+	}
+	if jobID == plan.ReplaceID || plan.Format == "xfs" && !xfsFormatReady() {
 		return LocalDatastoreFilesystem{}, ErrLocalDatastoreUnsupported
 	}
 	inventory, err := readStorageCandidateDisks(ctx, map[string]bool{plan.Disk.ID: true}, true)
@@ -67,12 +77,15 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 	if err != nil {
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
-	source := LocalDatastoreFilesystem{UUID: jobID, ByID: disk.ByID}
+	source := LocalDatastoreFilesystem{UUID: jobID, ByID: disk.ByID, Type: plan.Format}
 	if len(signatures) != 0 {
-		if len(signatures) == 1 && signatures[0] == "ext4" && probeLocalFilesystem(ctx, device, source) {
+		if len(signatures) == 1 && signatures[0] == source.filesystemType() && probeLocalFilesystem(ctx, device, source) {
 			// A UUID can appear before mkfs has finished writing group metadata.
 			// Never mount or repair an incomplete filesystem on a retry.
 			verify := exec.CommandContext(ctx, "e2fsck", "-fn", "/proc/self/fd/3")
+			if source.Type == "xfs" {
+				verify = exec.CommandContext(ctx, "xfs_repair", "-n", "/proc/self/fd/3")
+			}
 			verify.ExtraFiles = []*os.File{device}
 			verify.WaitDelay = time.Second
 			if err := verify.Run(); err != nil {
@@ -80,9 +93,37 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 			}
 			return source, notifyLocalDatastoreDevice(ctx, disk, device, source)
 		}
+		old := LocalDatastoreFilesystem{UUID: plan.ReplaceID, Type: plan.ReplaceType, ByID: disk.ByID}
+		if disk.Blocked != "signature" || disk.ZFSPoolDiskRef != plan.Disk || plan.ReplaceID == "" || len(signatures) != 1 || signatures[0] != plan.ReplaceType || !probeLocalFilesystem(ctx, device, old) {
+			return LocalDatastoreFilesystem{}, ErrLocalDatastoreDiskChanged
+		}
+		registered, err := localDatastoreDefinitions()
+		if err != nil {
+			return LocalDatastoreFilesystem{}, err
+		}
+		for _, store := range registered {
+			if store.Source.UUID == old.UUID || old.ByID != "" && store.Source.ByID == old.ByID {
+				return LocalDatastoreFilesystem{}, ErrLocalDatastoreInUse
+			}
+		}
+		imports, err := readLocalImportDisks(ctx)
+		if err != nil {
+			return LocalDatastoreFilesystem{}, err
+		}
+		found := false
+		for _, item := range imports {
+			c := item.candidate
+			if c.Device == disk.Device && c.Parent == "" && c.LocalDatastoreFilesystem == old && item.numbers == disk.majorMinor {
+				found = true
+			}
+		}
+		if !found {
+			return LocalDatastoreFilesystem{}, ErrLocalDatastoreDiskChanged
+		}
+	} else if disk.Blocked != "" || plan.ReplaceID != "" {
 		return LocalDatastoreFilesystem{}, ErrLocalDatastoreDiskChanged
 	}
-	if disk.Blocked != "" || !sameLocalDatastoreDevice(disk, device) || ctx.Err() != nil {
+	if !sameLocalDatastoreDevice(disk, device) || ctx.Err() != nil {
 		return LocalDatastoreFilesystem{}, ErrLocalDatastoreDiskChanged
 	}
 
@@ -94,13 +135,16 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
 	format := exec.CommandContext(formatCtx, "mkfs.ext4", "-F", "-q", "-U", jobID, "-E", "nodiscard", "/proc/self/fd/3")
+	if plan.Format == "xfs" {
+		format = exec.CommandContext(formatCtx, "mkfs.xfs", "-f", "-K", "-q", "-m", "uuid="+jobID, "/proc/self/fd/3")
+	}
 	format.ExtraFiles = []*os.File{device}
 	format.WaitDelay = time.Second
 	if err := claimLocalFormat(localDatastoreConfig, jobID); err != nil {
 		return LocalDatastoreFilesystem{}, err
 	}
 	if output, err := format.CombinedOutput(); err != nil {
-		slog.Error("local datastore mkfs.ext4 failed", "job", jobID, "device", disk.Device,
+		slog.Error("local datastore format failed", "filesystem", source.filesystemType(), "job", jobID, "device", disk.Device,
 			"error", err, "diagnostic", strings.TrimSpace(string(output)))
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
@@ -139,7 +183,7 @@ func notifyLocalDatastoreDevice(ctx context.Context, disk ZFSPoolDisk, device *o
 	if !sameLocalDatastoreDevice(disk, device) {
 		return ErrLocalDatastoreDiskChanged
 	}
-	if disk.ByID != "" {
+	if disk.ByID != "" && source.Type == "" {
 		return nil
 	}
 	if err := device.Close(); err != nil {
@@ -153,7 +197,7 @@ func notifyLocalDatastoreDevice(ctx context.Context, disk ZFSPoolDisk, device *o
 			return false, ErrLocalDatastoreDiskChanged
 		}
 		var stat unix.Stat_t
-		if err := unix.Stat(source.mountDevice(), &stat); err != nil {
+		if err := unix.Stat("/dev/disk/by-uuid/"+source.UUID, &stat); err != nil {
 			if errors.Is(err, unix.ENOENT) {
 				return false, nil
 			}

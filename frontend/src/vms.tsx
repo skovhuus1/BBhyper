@@ -1124,7 +1124,7 @@ function jobLabel(job: Job, t: Translate) {
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
   if (job.kind === "storage.zfs.scrub") return "ZFS-scrub";
   if (job.kind === "storage.zfs.pool.create") return t("Opret ZFS-pulje", "Create ZFS pool");
-  if (job.kind === "storage.local.change") return job.request.detachId ?
+  if (job.kind === "storage.local.change") return job.request.replaceId ? t("Omformatér lokalt lager", "Reformat local datastore") : job.request.detachId ?
     t("Afmontér lokalt lager", "Detach local datastore") : job.request.importId ?
       t("Tilslut eksisterende lager", "Attach existing datastore") : t("Opret lokalt lager", "Create local datastore");
   if (job.kind === "storage.multipath.path") return job.request.action === "fail" ?

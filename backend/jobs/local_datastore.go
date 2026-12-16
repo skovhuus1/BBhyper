@@ -23,7 +23,7 @@ var (
 )
 
 func (s *Service) SubmitLocalDatastoreChange(ctx context.Context, actor auth.User, hostID, id, confirmation string, change storage.LocalDatastoreChange) (Job, error) {
-	if !agent.ValidID(hostID) || !agent.ValidID(id) || !change.Valid() || confirmation != change.Name {
+	if !agent.ValidID(hostID) || !agent.ValidID(id) || !change.Valid() || confirmation != change.Confirmation() || change.ReplaceID == id {
 		return Job{}, ErrInvalid
 	}
 	return s.submitHostStorageJob(ctx, actor, hostID, id, ChangeLocalDatastore, `{"localDatastoreManagement":true}`,

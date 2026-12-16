@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.165
 
+- Opdateringspakken medbringer slirp4netns og libslirp0 til offline aktivering af gæste-NAT på eksisterende computeværter.
+- Lokale diske kan oprettes med ext4 eller XFS. Omformatering af en frakoblet hel disk kræver bekræftelse med gammelt UUID, nyt navn og filsystem.
+
 - Lokal lageroprettelse har sin egen tidsgrænse. Samme job kan kun starte formatering én gang. Ved genoptagelse kontrolleres filsystemet skrivebeskyttet. Eksisterende UUID-links til den valgte disk accepteres uden et ekstra udev-kald.
 
 - Værtskonsollen kan fordele en krypteret backupstrøm over mærkede arkivmedier og begrænse samtidighed, overførsel og I/O på den lokale proxy.

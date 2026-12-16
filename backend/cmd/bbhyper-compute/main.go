@@ -724,6 +724,8 @@ func writeBackupTrackingResetResult(report compute.BackupTrackingReport, err err
 func manageNetworks(ctx context.Context, args []string) error {
 	if len(args) == 2 && args[0] == "internet" {
 		switch args[1] {
+		case "dependencies":
+			return compute.PrepareInternetSharingDependencies(ctx)
 		case "install":
 			return compute.PrepareInternetSharingRuntime(ctx)
 		case "prepare":

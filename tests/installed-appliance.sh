@@ -836,6 +836,36 @@ PY
     test "$(blkid -p -s TYPE -o value "$ci_disk")" = ext4
     test "$(blkid -p -s UUID -o value "$ci_disk")" = "$storage_id"
     test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN "$ci_disk")"
+    # Only the disposable virtio fixture is eligible for this destructive test.
+    test "$(lsblk -dno SERIAL "$ci_disk")" = bbh-ci-local
+    for target_fs in xfs ext4; do
+        original=$storage_id
+        detach_id=$(< /proc/sys/kernel/random/uuid)
+        request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+          --data-binary "{\"id\":\"$detach_id\",\"name\":\"CiStore\",\"confirmation\":\"CiStore\",\"detachId\":\"$original\"}" "$storage_url" > "$temp/storage-detached"
+        wait_job "$detach_id" "$temp/storage-job"
+        storage_id=$(< /proc/sys/kernel/random/uuid)
+        request -b "$cookiejar" "$storage_url" > "$temp/storage-inventory"
+        python3 - "$temp/storage-inventory" "$ci_disk" "$original" "$storage_id" "$target_fs" > "$temp/storage-format" <<'PY'
+import json, os, sys
+with open(sys.argv[1]) as file:
+    inventory = json.load(file)
+dev = os.path.realpath(sys.argv[2])
+disk, = (d for d in inventory["disks"] if d["device"] == dev)
+old, = (d for d in inventory["importable"] if d["device"] == dev and d["uuid"] == sys.argv[3])
+assert disk["serial"] == "bbh-ci-local" and disk["sizeBytes"] == 1 << 30 and inventory["xfsFormat"]
+assert not old.get("parent") and old["reformatDisk"]["id"] == disk["id"]
+print(json.dumps(dict(id=sys.argv[4], name="CiStore", disk=old["reformatDisk"], replaceId=old["uuid"],
+                      replaceType=old["type"], format=sys.argv[5], confirmation="SLET "+old["uuid"]+" CiStore "+sys.argv[5])))
+PY
+        request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+          --data-binary "@$temp/storage-format" "$storage_url" > "$temp/storage-accepted"
+        wait_job "$storage_id" "$temp/storage-job"
+        test "$(blkid -p -s TYPE -o value "$ci_disk")" = "$target_fs"
+        test "$(blkid -p -s UUID -o value "$ci_disk")" = "$storage_id"
+        test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN "$ci_disk")"
+        echo "BBHYPER_REFORMAT_OK $target_fs"
+    done
     echo BBHYPER_LOCAL_DATASTORE_OK
 fi
 

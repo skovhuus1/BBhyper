@@ -35,7 +35,7 @@ func (result LocalDatastoreResult) Matches(id string, change storage.LocalDatast
 	if change.ImportID != "" {
 		id = change.ImportID
 	}
-	return !result.Detached && result.Filesystem != nil && result.Filesystem.Valid() && result.Filesystem.UUID == id
+	return !result.Detached && result.Filesystem != nil && result.Filesystem.Valid() && result.Filesystem.UUID == id && (change.Format == "" || change.Format == result.Filesystem.Type)
 }
 
 type localDatastoreRecord struct {
@@ -82,7 +82,7 @@ func (l Linux) ChangeLocalDatastore(ctx context.Context, id string, change stora
 		result.Detached = err == nil
 	} else {
 		var filesystem storage.LocalDatastoreFilesystem
-		plan := storage.LocalDatastorePlan{Name: change.Name, Disk: change.Disk}
+		plan := change.Plan()
 		if change.ImportID == "" {
 			filesystem, err = storage.CreateLocalDatastore(ctx, id, plan)
 		} else {

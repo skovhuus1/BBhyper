@@ -1532,7 +1532,7 @@ export interface MultipathPathJob extends JobBase {
 
 export interface LocalDatastoreJob extends JobBase {
   kind: "storage.local.change";
-  request: { name: string; disk?: ZFSPoolDiskRef; importId?: string; detachId?: string };
+  request: { name: string; disk?: ZFSPoolDiskRef; importId?: string; detachId?: string; format?: "ext4" | "xfs"; replaceId?: string; replaceType?: string };
   result?: { name: string; filesystem?: { uuid: string; byId?: string; type?: "ext4" | "xfs" }; detached?: boolean };
 }
 

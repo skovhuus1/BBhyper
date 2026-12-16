@@ -13,6 +13,7 @@ export function GuestInternetChoice({ host, vlan, generation, disabled, choose, 
 }) {
   if (host.status !== "reachable") return null;
   const group = host.capabilities.portGroups?.find(item => item.internetSharing);
+  const lan = host.capabilities.portGroups?.find(item => !item.internetSharing && item.vlan === host.capabilities.defaultLANVlan);
   const selected = group && group.vlan === vlan && (!generation || group.generation === generation);
   const issue = host.capabilities.guestInternetIssue;
   const help = group ? t("Brug værtens internetforbindelse. Sæt IPv4 i gæsten til DHCP.",
@@ -25,7 +26,15 @@ export function GuestInternetChoice({ host, vlan, generation, disabled, choose, 
     <div>
       <strong>{t("Internet til VM’en", "VM Internet access")}</strong>
       <p className="field-note">{help}</p>
+      {group && <p className="field-note">{t("NAT giver en privat adresse på 172.30.254.0/24. Andre enheder på dit LAN kan ikke kontakte VM’en direkte.",
+        "NAT assigns a private address on 172.30.254.0/24. Other LAN devices cannot reach the VM directly.")}</p>}
+      {lan ? <p className="field-note">{lan.name} · VLAN {lan.vlan} · {host.capabilities.defaultLANLinkUp ?
+        t("Routerens DHCP", "Router DHCP") : t("LAN-forbindelsen er nede", "LAN link down")}</p> :
+        host.capabilities.guestLANUplink && <p className="field-note">{t("For at få en adresse fra routeren skal du først vælge en LAN-uplink under Gæstenetværk.",
+        "To get an address from your router, first configure a LAN uplink under Guest networks.")}</p>}
     </div>
+    {lan && vlan !== lan.vlan && host.capabilities.defaultLANLinkUp && <button className="secondary" type="button" disabled={disabled}
+      onClick={() => choose(lan)}>{t("Brug LAN (routerens DHCP)", "Use LAN (router DHCP)")}</button>}
     {selected ? <span className="status">{t("Internetdeling valgt", "Internet sharing selected")}</span> :
       group && <button className="secondary" type="button" disabled={disabled} onClick={() => choose(group)}>
         {t("Brug internetdeling (NAT)", "Use Internet sharing (NAT)")}

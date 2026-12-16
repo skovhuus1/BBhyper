@@ -2826,13 +2826,14 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. En HTTPS-klient kan vise aktuelle rettigheder og søge efter brugere. Ressourceoversigten har direkte og arvet læseadgang. Isoleret Chrome med simuleret API afprøvede tildeling og fjernelse på desktop samt visning uden organisationsadgang på mobil. Kørsel 49759721578 bestod læseadgang via API og HTTPS-klient, direkte roller, nedarvning og afvisning på tværs af organisationer. Skrivehandlinger på underniveauer er fortsat afgrænset.",
+      "status": "Implemented",
+      "testStatus": "Standardroller, arv, tilbagekaldelse og isolation er afprøvet i Chrome, HTTPS-API og CLI. Delegeret VM-styring kræver særskilt tildeling.",
       "validationEvidence": [
         "CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.",
         "TestLocalAccountDirectory afprøvede brugeroprettelse, rolleændring, organisationsadskillelse, CSRF, revisionslog og tilbagekaldelse af sessioner i PostgreSQL på buildmaskinen.",
         "En brugerdefineret rolle gav adgang til netværks-API’et. Efter at administratoren fjernede rettigheden, afviste API’et den samme aktive session med HTTP 403. Prøven afviste ændring på tværs af organisationer, tildeling af en privilegeret rolle uden tilsvarende rettigheder, forældet revision og sletning af en tildelt rolle.",
-        "Chromium oprettede, ændrede og slettede en brugerdefineret rolle på dansk desktop og engelsk mobil mod simuleret management. En læser kunne åbne rolleafsnittet uden skrivehandlinger."
+        "Chromium oprettede, ændrede og slettede en brugerdefineret rolle på dansk desktop og engelsk mobil mod simuleret management. En læser kunne åbne rolleafsnittet uden skrivehandlinger.",
+        "GitHub Actions 49805759926, job 153449310487, og 49806596438, job 153452229139, bestod TestLocalAccountDirectory med PostgreSQL, Redis og Chrome. Testen omfatter roller på syv ressourceniveauer, to organisationer, nedarvning, afvisning af adgang uden for tildelingen og tilbagekaldelse med åben session."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Organisationer, ressourcetræ og versioneret rettighedsmodel",

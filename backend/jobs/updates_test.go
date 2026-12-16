@@ -491,7 +491,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	}
 	advance := func(state, reason string, index int) Rollout {
 		t.Helper()
-		resumed := &Service{db: db}
+		resumed := &Service{db: db, controlRolloutMove: service.controlRolloutMove}
 		must(resumed.advanceRollout(ctx))
 		list, err := resumed.Rollouts(ctx, actor.OrganizationID)
 		must(err)
@@ -525,9 +525,54 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	advance("failed", "job", 1)
 	// A fresh approval for an entirely rescheduled cluster must also finish.
 	plan.Action, plan.ID = "start", compute.NewID()
+	plan.Evacuate = true
+	vm := compute.NewID()
+	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm',$3,'{"status":"running"}',now()),($2,'vm',$3,'{"status":"stopped"}',now())`, host, peer, vm)
+	var lastMove compute.RolloutMove
+	lost := true
+	service.controlRolloutMove = func(_ context.Context, org, node string, c compute.RolloutMove) (compute.RolloutMove, error) {
+		if org != actor.OrganizationID || !c.Valid() || c.VM.ID != vm || c.VM.ClusterID != cluster {
+			t.Fatal("unexpected move", c)
+		}
+		if c.Phase == "prepare" {
+			c.Phase = "release"
+			c.Move.ID = c.Operation
+			c.Move.Previous.VM = c.VM
+			c.Move.Previous.Owner.NodeID = c.Source
+			c.Move.Previous.Owner.BootID = compute.NewID()
+			c.Move.Previous.Generation = 1
+			c.Move.Destination.NodeID = c.Target
+			c.Move.Destination.BootID = compute.NewID()
+			c.Revision = strings.Repeat("a", 64)
+			c.Challenge = strings.Repeat("b", 64)
+			lastMove = c
+		} else if c.Move != lastMove.Move {
+			t.Fatal("changed operation after retry")
+		}
+		if c.Phase == "release" && lost {
+			lost = false
+			return compute.RolloutMove{}, context.DeadlineExceeded
+		}
+		return c, nil
+	}
 	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now(),version='0.1.0' WHERE cluster_id=$1`, cluster, current)
 	must(service.ChangeRollout(ctx, actor, cluster, plan))
 	for i := range plan.Hosts {
+		advance("running", "releasing", i)
+		if i == 0 {
+			advance("paused", "move_failed", i)
+			plan.Action = "cancel"
+			if !errors.Is(service.ChangeRollout(ctx, actor, cluster, plan), ErrConflict) {
+				t.Fatal("abandoned an unconfirmed release")
+			}
+			plan.Action = "resume"
+			must(service.ChangeRollout(ctx, actor, cluster, plan))
+		}
+		advance("running", "activating", i)
+		advance("running", "verifying", i)
+		advance("running", "verifying", i)
+		mustExec(`UPDATE host_resources SET observed_state=CASE WHEN host_id=$1 THEN '{"status":"stopped"}'::jsonb ELSE '{"status":"running"}'::jsonb END,observed_at=clock_timestamp() WHERE external_id=$2`, plan.Hosts[i].Host, vm)
+		advance("running", "moved", i)
 		r := advance("running", "rebooting", i)
 		step := r.Steps[i]
 		receipt := *current.Update

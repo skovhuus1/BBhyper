@@ -1,0 +1,130 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"virtualization-platform/backend/auth"
+	"virtualization-platform/compute-engine"
+)
+
+// The release intent is durable before dispatch. If the reply is lost we
+// replay the same handoff, even when inventory already shows a stopped VM.
+func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, actor auth.User, reason string, set func(string, string) error) (bool, error) {
+	source := r.Steps[r.Index].Host
+	var cmd compute.RolloutMove
+	var target, phase string
+	err := tx.QueryRow(ctx, `SELECT target_host::text,command,phase FROM cluster_rollout_moves WHERE rollout=$1 AND phase<>'confirmed' FOR UPDATE`, r.ID).Scan(&target, &cmd, &phase)
+	pending := err == nil
+	if !pending && !errors.Is(err, pgx.ErrNoRows) {
+		return true, err
+	}
+	if !pending && reason == "" {
+		return false, nil
+	}
+	var allowed, busy bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM role_assignments a JOIN role_permissions p ON p.role_id=a.role_id WHERE a.user_id=$1 AND a.scope_kind='organization' AND a.scope_id=$2 AND p.permission_id='vms.power'),
+ EXISTS(SELECT 1 FROM jobs j JOIN host_connections h ON j.host_id=h.id WHERE h.cluster_id=$3 AND h.organization_id=$2 AND j.status IN ('queued','running','retrying','recovery_required') AND (j.kind LIKE 'vm.%' OR j.kind LIKE 'backup.%'))`, actor.ID, actor.OrganizationID, r.Cluster).Scan(&allowed, &busy)
+	if err != nil {
+		return true, err
+	}
+	if !allowed {
+		return true, set("paused", "permission")
+	}
+	if busy {
+		return true, set("paused", "conflict")
+	}
+	if s.controlRolloutMove == nil {
+		return true, set("paused", "move_failed")
+	}
+	if !pending {
+		var vm, agent string
+		err = tx.QueryRow(ctx, `SELECT v.external_id,h.agent_id::text FROM host_resources v JOIN host_connections h ON h.id=v.host_id
+ WHERE v.host_id=$1 AND v.present AND v.kind='vm' AND v.observation_valid AND v.observed_state->>'status'='running'
+ AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'
+ AND NOT EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=$2 AND m.position_index=$3 AND m.vm::text=v.external_id)
+ ORDER BY v.external_id LIMIT 1`, source, r.ID, r.Index).Scan(&vm, &agent)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, set("paused", "guests")
+		}
+		if err != nil {
+			return true, err
+		}
+		if !compute.ValidID(vm) {
+			return true, set("paused", "guests")
+		}
+		cmd.Operation = compute.NewID()
+		cmd.Source = agent
+		cmd.Phase = "prepare"
+		cmd.VM.ClusterID = r.Cluster
+		cmd.VM.ID = vm
+		// Prefer nodes that already finished their update.
+		for _, step := range r.Steps {
+			if step.Host == source {
+				continue
+			}
+			err = tx.QueryRow(ctx, `SELECT h.agent_id::text FROM host_connections h JOIN host_resources v ON v.host_id=h.id WHERE h.id=$1 AND v.kind='vm' AND v.present AND v.observation_valid AND v.external_id=$2 AND v.observed_state->>'status'='stopped' AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'`, step.Host, vm).Scan(&cmd.Target)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return true, err
+			}
+			out, err := s.controlRolloutMove(ctx, actor.OrganizationID, step.Host, cmd)
+			if err != nil || !cmd.Matches(out) {
+				continue
+			}
+			probe := out
+			probe.Phase = "inspect"
+			reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
+			if err != nil || !probe.Matches(reply) {
+				continue
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO cluster_rollout_moves(operation,rollout,position_index,source_host,target_host,vm,command,phase) VALUES($1,$2,$3,$4,$5,$6,$7,'release')`, cmd.Operation, r.ID, r.Index, source, step.Host, vm, out)
+			if err != nil {
+				return true, err
+			}
+			return true, set("running", "releasing")
+		}
+		return true, set("paused", "no_target")
+	}
+	cmd.Phase = phase
+	var bound bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM host_connections a,host_connections b WHERE a.id=$1 AND a.agent_id=$2 AND b.id=$3 AND b.agent_id=$4 AND a.cluster_id=$5 AND b.cluster_id=$5 AND a.organization_id=$6 AND b.organization_id=$6)`, source, cmd.Source, target, cmd.Target, r.Cluster, actor.OrganizationID).Scan(&bound)
+	if err != nil {
+		return true, err
+	}
+	if !bound || !cmd.Valid() || cmd.VM.ClusterID != r.Cluster {
+		return true, set("paused", "move_failed")
+	}
+	host, next, status := target, "verify", "verifying"
+	if phase == "release" {
+		host, next, status = source, "activate", "activating"
+	}
+	if phase == "verify" {
+		var observed bool
+		err = tx.QueryRow(ctx, `SELECT count(*)=2 FROM host_resources v JOIN cluster_rollout_moves m ON m.operation=$1
+ WHERE v.kind='vm' AND v.external_id=m.vm::text AND v.present AND v.observation_valid AND v.observed_at>m.changed_at
+ AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'
+ AND ((v.host_id=m.source_host AND v.observed_state->>'status'='stopped') OR (v.host_id=m.target_host AND v.observed_state->>'status'='running'))`, cmd.Operation).Scan(&observed)
+		if err != nil {
+			return true, err
+		}
+		if !observed {
+			return true, set("running", "verifying")
+		}
+		next, status = "confirmed", "moved"
+	}
+	out, err := s.controlRolloutMove(ctx, actor.OrganizationID, host, cmd)
+	if err != nil || !cmd.Matches(out) {
+		return true, set("paused", "move_failed")
+	}
+	tag, err := tx.Exec(ctx, `UPDATE cluster_rollout_moves SET phase=$2,changed_at=clock_timestamp() WHERE operation=$1 AND rollout=$3 AND position_index=$4 AND source_host=$5`, cmd.Operation, next, r.ID, r.Index, source)
+	if err != nil {
+		return true, err
+	}
+	if tag.RowsAffected() != 1 {
+		return true, ErrConflict
+	}
+	return true, set("running", status)
+}

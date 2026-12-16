@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -85,6 +86,18 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
+	case "rollout-move":
+		var input compute.RolloutMove
+		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4097))
+		decoder.DisallowUnknownFields()
+		if len(args) != 1 || decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
+			return compute.ErrFailoverDefinition
+		}
+		result, err := compute.ControlRolloutMove(ctx, input)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	case "replicate-local-system-disk":
 		return replicateLocalSystemDisk(ctx, args[1:])
 	case "local-qcow2-replica":

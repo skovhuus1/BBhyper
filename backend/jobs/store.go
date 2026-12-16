@@ -108,6 +108,7 @@ type Service struct {
 	downloadUpdate       func(context.Context, string, string) (*update.StagedUpdate, error)
 	deliverUpdate        func(context.Context, string, string, string, string) (update.StagedUpdate, error)
 	planUpdate           func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	controlRolloutMove   func(context.Context, string, string, compute.RolloutMove) (compute.RolloutMove, error)
 	controlBootUpdate    func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
 	controlHostRestart   func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
 	quorumMembership     func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
@@ -152,6 +153,7 @@ type NativeWorkerOperations struct {
 	DownloadUpdate         func(context.Context, string, string) (*update.StagedUpdate, error)
 	DeliverUpdate          func(context.Context, string, string, string, string) (update.StagedUpdate, error)
 	PlanUpdate             func(context.Context, string, string, string, agent.UpdatePlanRequest) (update.NodePreview, error)
+	ControlRolloutMove     func(context.Context, string, string, compute.RolloutMove) (compute.RolloutMove, error)
 	ControlBootUpdate      func(context.Context, string, string, update.BootNodeCommand) (update.BootNodeUpdate, error)
 	ControlHostRestart     func(context.Context, string, string, update.HostRestartCommand) (update.HostRestartReceipt, error)
 	QuorumMembership       func(context.Context, string, string, agent.QuorumMembershipCommand) (agent.QuorumMembershipResult, error)
@@ -205,6 +207,7 @@ func New(db *pgxpool.Pool, vault *secrets.Vault,
 		s.downloadUpdate = native[0].DownloadUpdate
 		s.deliverUpdate = native[0].DeliverUpdate
 		s.planUpdate = native[0].PlanUpdate
+		s.controlRolloutMove = native[0].ControlRolloutMove
 		s.controlBootUpdate = native[0].ControlBootUpdate
 		s.controlHostRestart = native[0].ControlHostRestart
 		s.quorumMembership = native[0].QuorumMembership

@@ -191,3 +191,22 @@ func readOwnershipFile(directory int, name string, maximum int64) ([]byte, error
 	}
 	return data, nil
 }
+
+// TransferForUpdate admits only the current boot as the releasing writer.
+// The caller holds the VM lock and exclusive disk lock through the quorum commit.
+func TransferForUpdate(ctx context.Context, directory string, local NodeBoot, move Handoff, fencer Fencer) error {
+	if !move.valid() || move.Previous.Owner != local || move.Destination.NodeID == local.NodeID || move.HAApproval != "" {
+		return ErrOwnershipConflict
+	}
+	config, err := readHostOwnership(directory, move.Previous.VM.ClusterID)
+	if err != nil {
+		return err
+	}
+	store, closeStore, err := OpenOwnershipStore(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	_, err = store.Transfer(ctx, move, fencer)
+	return err
+}

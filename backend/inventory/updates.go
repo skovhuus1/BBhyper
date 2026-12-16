@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"time"
+	"virtualization-platform/compute-engine"
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
@@ -71,4 +72,13 @@ func (s *Service) HostBootUpdates(ctx context.Context, organizationID string) ([
 		err := row.Scan(&result.HostID, &result.Host, &result.Ready, &result.CanReboot, &result.ObservedAt, &result.Boot, &result.Cluster, &result.RestartBlocker, &result.ClusterID)
 		return result, err
 	})
+}
+
+func (s *Service) ControlRolloutMove(ctx context.Context, org, host string, input compute.RolloutMove) (compute.RolloutMove, error) {
+	client, id, err := s.connectAgent(ctx, s.db, org, host)
+	if err != nil {
+		return compute.RolloutMove{}, err
+	}
+	defer client.Close()
+	return client.ControlRolloutMove(ctx, id, input)
 }

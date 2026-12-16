@@ -126,7 +126,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			CreateZFSPool:        inventoryService.CreateZFSPool,
 			ChangeLocalDatastore: inventoryService.ChangeLocalDatastore,
 			ContainerJob:         inventoryService.ContainerJob, DownloadUpdate: updateService.Download,
-			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, CopyPeerISO: inventoryService.CopyPeerISO,
+			PlanUpdate: inventoryService.PlanUpdate, ControlBootUpdate: inventoryService.ControlBootUpdate, ControlRolloutMove: inventoryService.ControlRolloutMove, CopyPeerISO: inventoryService.CopyPeerISO,
 			ControlHostRestart: inventoryService.ControlHostRestart,
 			QuorumMembership:   inventoryService.ChangeQuorumMembership,
 			QuorumProvision:    inventoryService.ProvisionQuorum,

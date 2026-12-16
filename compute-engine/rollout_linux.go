@@ -1,0 +1,217 @@
+//go:build linux
+
+package compute
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"golang.org/x/sys/unix"
+	"os"
+	"virtualization-platform/cluster-engine"
+	"virtualization-platform/network-engine"
+)
+
+const rolloutAttribute = "trusted.bbhyper.rollout"
+
+func rolloutChallenge(f *os.File, op string, issue bool) (string, error) {
+	var nonce [32]byte
+	if issue {
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return "", err
+		}
+		if err := unix.Fsetxattr(int(f.Fd()), rolloutAttribute, nonce[:], 0); err != nil {
+			return "", err
+		}
+		if err := f.Sync(); err != nil {
+			return "", err
+		}
+	}
+	var observed [32]byte
+	n, err := unix.Fgetxattr(int(f.Fd()), rolloutAttribute, observed[:])
+	if err != nil || n != len(observed) || issue && nonce != observed {
+		return "", ErrFailoverStorage
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(append(observed[:], op...))), nil
+}
+
+type rolloutFence struct {
+	r    RolloutMove
+	disk *os.File
+}
+
+func (f rolloutFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.FenceProof, error) {
+	// Transfer has already revoked new startup permits in quorum. Check systemd
+	// again and hold a conflicting whole-file lock until the CAS has returned.
+	if m != f.r.Move {
+		return cluster.FenceProof{}, ErrFailoverDefinition
+	}
+	state, err := PowerState(ctx, m.Previous.VM.ID)
+	if err != nil || state != "stopped" {
+		return cluster.FenceProof{}, ErrPowerState
+	}
+	if err = unix.FcntlFlock(f.disk.Fd(), unix.F_OFD_SETLK, &unix.Flock_t{Type: unix.F_WRLCK, Whence: 0}); err != nil {
+		return cluster.FenceProof{}, err
+	}
+	if err = f.disk.Sync(); err != nil {
+		return cluster.FenceProof{}, err
+	}
+	challenge, err := rolloutChallenge(f.disk, m.ID, false)
+	if err != nil || challenge != f.r.Challenge {
+		return cluster.FenceProof{}, ErrFailoverStorage
+	}
+	return cluster.FenceProof{Handoff: m, Evidence: f.r.evidence()}, nil
+}
+func (r RolloutMove) evidence() string { return "rollout:" + r.Revision + ":" + r.Challenge }
+
+func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error) {
+	if os.Geteuid() != 0 || !r.Valid() {
+		return RolloutMove{}, ErrFailoverDefinition
+	}
+	local, err := localOwnershipNode()
+	if err != nil {
+		return RolloutMove{}, err
+	}
+	err = WithDefinitionLock(ctx, ownershipDirectory, true, func() error {
+		err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+			return r.execute(ctx, local, false)
+		})
+		if err != nil || r.Phase != "activate" {
+			return err
+		}
+		// The systemd network-up and run helpers take shared locks during startup.
+		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true) })
+	})
+	return r, err
+}
+
+func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start bool) error {
+	id := r.VM.ID
+	d, err := Load(DefinitionsDir, id)
+	if err != nil {
+		return err
+	}
+	if !d.Clustered() || d.Ownership.VM != r.VM || d.ZFSVolume.Valid() || d.SystemDiskStorageID != "" || d.Protection.Shutdown ||
+		d.AttachedISO() != (ISOAttachment{}) || d.GuestFirmware.NeedsHostSupport() || d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
+		return ErrFailoverDefinition
+	}
+	if err = EnsureVMStorageMoveIdle(DefinitionsDir, id); err != nil {
+		return err
+	}
+	for _, a := range d.NetworkAdapters() {
+		if a.Connected() && a.Generation == "" {
+			return network.ErrGroupChanged
+		}
+	}
+	if err = d.CheckNetworkGroups(network.GroupsDir); err != nil {
+		return err
+	}
+	owner, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, r.VM)
+	if err != nil {
+		return err
+	}
+	state, err := PowerState(ctx, id)
+	if err != nil {
+		return err
+	}
+	layout, err := InspectVMState("/var/lib", id)
+	if err != nil || !layout.Disk {
+		return ErrFailoverStorage
+	}
+	fd, err := unix.Open(SystemDiskPath(id), unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	disk := os.NewFile(uintptr(fd), "rollout")
+	defer disk.Close()
+	info, err := disk.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return ErrFailoverStorage
+	}
+	if r.Phase == "prepare" {
+		if local.NodeID != r.Target || owner.Pending != nil || owner.Claim.Owner.NodeID != r.Source || state != "stopped" {
+			return ErrFailoverDefinition
+		}
+		if err = d.checkNestedVirtualization(); err != nil {
+			return err
+		}
+		if err = checkHADestinationCapacity(d); err != nil {
+			return err
+		}
+		d.Ownership = owner.Claim
+		r.Revision = d.Revision()
+		r.Move = cluster.Handoff{ID: r.Operation, Previous: owner.Claim, Destination: local}
+		r.Phase = "release"
+		r.Challenge, err = rolloutChallenge(disk, r.Operation, true)
+		return err
+	}
+	m := r.Move
+	current := d.Ownership
+	d.Ownership = m.Previous
+	if d.Revision() != r.Revision {
+		return ErrFailoverDefinition
+	}
+	challenge, err := rolloutChallenge(disk, r.Operation, false)
+	if err != nil || challenge != r.Challenge {
+		return ErrFailoverStorage
+	}
+	completed := owner.Pending == nil && owner.Fenced != nil && owner.Fenced.Handoff == m && owner.Fenced.Evidence == r.evidence() && owner.Claim.Owner == m.Destination
+	if r.Phase == "inspect" {
+		if local != m.Previous.Owner || current != m.Previous || state != "running" {
+			return ErrFailoverDefinition
+		}
+		return CheckVMOwnership(ctx, d)
+	}
+	if r.Phase == "release" {
+		if local != m.Previous.Owner || current != m.Previous {
+			return ErrFailoverDefinition
+		}
+		if completed && state == "stopped" {
+			return nil
+		}
+		if owner.Claim != current || owner.Pending != nil && *owner.Pending != m {
+			return cluster.ErrOwnershipConflict
+		}
+		if state == "running" {
+			if err = CheckVMOwnership(ctx, d); err != nil {
+				return err
+			}
+			if _, err = changePower(ctx, id, PowerShutdown); err != nil {
+				return err
+			}
+		} else if state != "stopped" {
+			return ErrPowerState
+		}
+		return cluster.TransferForUpdate(ctx, ownershipDirectory, local, m, rolloutFence{*r, disk})
+	}
+	if !completed || local != m.Destination {
+		return cluster.ErrOwnershipConflict
+	}
+	if err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, local, owner.Claim); err != nil {
+		return err
+	}
+	if current == owner.Claim && state == "running" {
+		return nil
+	}
+	if state != "stopped" || r.Phase == "verify" {
+		return ErrPowerState
+	}
+	if err = checkHADestinationCapacity(d); err != nil {
+		return err
+	}
+	d.Ownership = owner.Claim
+	if current != owner.Claim {
+		if start {
+			return ErrFailoverDefinition
+		}
+		if err = CommitEdit(DefinitionsDir, d); err != nil {
+			return err
+		}
+	}
+	if !start {
+		return nil
+	}
+	_, err = changePower(ctx, id, PowerStart)
+	return err
+}

@@ -21,18 +21,19 @@ type RolloutStep struct {
 	Version   string `json:"version"`
 }
 type Rollout struct {
-	ID      string        `json:"id"`
-	Cluster string        `json:"clusterId"`
-	State   string        `json:"state"`
-	Reason  string        `json:"reason"`
-	Index   int           `json:"index"`
-	Steps   []RolloutStep `json:"steps"`
+	Evacuate bool          `json:"evacuate"`
+	ID       string        `json:"id"`
+	Cluster  string        `json:"clusterId"`
+	State    string        `json:"state"`
+	Reason   string        `json:"reason"`
+	Index    int           `json:"index"`
+	Steps    []RolloutStep `json:"steps"`
 }
 
-const rolloutColumns = "id::text,cluster_id::text,state,reason,position_index,steps"
+const rolloutColumns = "id::text,cluster_id::text,state,reason,position_index,steps,evacuate"
 
 func (r *Rollout) fields() []any {
-	return []any{&r.ID, &r.Cluster, &r.State, &r.Reason, &r.Index, &r.Steps}
+	return []any{&r.ID, &r.Cluster, &r.State, &r.Reason, &r.Index, &r.Steps, &r.Evacuate}
 }
 func (s *Service) Rollouts(ctx context.Context, org string) ([]Rollout, error) {
 	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (cluster_id) `+rolloutColumns+` FROM cluster_rollouts WHERE organization_id=$1 ORDER BY cluster_id,created_at DESC`, org)
@@ -51,6 +52,7 @@ type RolloutTarget struct {
 	Revision string `json:"revision"`
 }
 type RolloutApproval struct {
+	Evacuate bool            `json:"evacuate"`
 	ID       string          `json:"id"`
 	Action   string          `json:"action"`
 	Approved bool            `json:"approved"`
@@ -68,7 +70,7 @@ func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster st
 				to = "canceled"
 			}
 			tag, err := tx.Exec(ctx, `UPDATE cluster_rollouts SET state=$4,reason='',changed_at=now(),actor_id=$6
- WHERE id=$1 AND cluster_id=$2 AND organization_id=$3 AND (state=$5 OR ($4='canceled' AND state='running'))`, input.ID, cluster, actor.OrganizationID, to, from, actor.ID)
+ WHERE id=$1 AND cluster_id=$2 AND organization_id=$3 AND ($4<>'canceled' OR NOT EXISTS(SELECT 1 FROM cluster_rollout_moves WHERE rollout=$1 AND phase<>'confirmed')) AND (state=$5 OR ($4='canceled' AND state='running'))`, input.ID, cluster, actor.OrganizationID, to, from, actor.ID)
 			if err != nil {
 				return err
 			}
@@ -108,7 +110,7 @@ func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster st
 			}
 			steps = append(steps, RolloutStep{Host: h.Host, Revision: h.Revision, Plan: u.PlanID, Version: u.Version, Boot: u.ScheduledBoot, Operation: compute.NewID()})
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO cluster_rollouts(id,organization_id,cluster_id,actor_id,steps) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, input.ID, actor.OrganizationID, cluster, actor.ID, steps)
+		tag, err := tx.Exec(ctx, `INSERT INTO cluster_rollouts(id,organization_id,cluster_id,actor_id,steps,evacuate) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, input.ID, actor.OrganizationID, cluster, actor.ID, steps, input.Evacuate)
 		if err != nil {
 			return err
 		}
@@ -127,7 +129,7 @@ func (s *Service) runRollouts(ctx context.Context, log *slog.Logger) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			work, stop := context.WithTimeout(ctx, 4*time.Second)
+			work, stop := context.WithTimeout(ctx, 75*time.Second)
 			if err := s.advanceRollout(work); err != nil && ctx.Err() == nil {
 				log.Error("cluster rollout", "error", err)
 			}
@@ -154,7 +156,7 @@ func (s *Service) advanceRollout(ctx context.Context) error {
 		}
 		set := func(state, reason string) error {
 			_, err := tx.Exec(ctx, `UPDATE cluster_rollouts SET state=$2,reason=$3,position_index=$4,checked_at=clock_timestamp(),
- changed_at=CASE WHEN state<>$2 OR position_index<>$4 OR (reason<>$3 AND $3='rebooting') THEN now() ELSE changed_at END WHERE id=$1`, r.ID, state, reason, r.Index)
+ changed_at=CASE WHEN state<>$2 OR position_index<>$4 OR (reason<>$3 AND $3 IN ('rebooting','activating','verifying','moved','releasing')) THEN now() ELSE changed_at END WHERE id=$1`, r.ID, state, reason, r.Index)
 			return err
 		}
 		if expired {
@@ -246,6 +248,12 @@ func (s *Service) advanceRollout(ctx context.Context) error {
 		var reason string
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(cluster_reboot_blocker($1,$2,$3,$4),'')", r.Cluster, actor.OrganizationID, current.Host, current.Operation).Scan(&reason); err != nil {
 			return err
+		}
+		if r.Evacuate && (reason == "guests" || reason == "") {
+			handled, err := s.advanceRolloutMove(ctx, tx, r, actor, reason, set)
+			if err != nil || handled {
+				return err
+			}
 		}
 		if reason != "" {
 			return set("paused", reason)

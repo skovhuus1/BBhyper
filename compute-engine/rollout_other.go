@@ -19,3 +19,5 @@ func serveRolloutWriter(string, string, string, bool, uint32) (func(), error) {
 func ControlReplicaRelease(context.Context, RolloutMove) (RolloutMove, error) {
 	return RolloutMove{}, ErrFailoverState
 }
+
+func RuntimeCheckpoint(context.Context, string, string, string) error { return ErrFailoverState }

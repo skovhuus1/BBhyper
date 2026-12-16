@@ -34,6 +34,40 @@ loop:
     jz loop
     movw $0x3f8, %dx
     inb %dx, %al
+    .ifdef BBH_CHECKPOINT
+    # Return independent CPU, RAM, NIC config and on-disk samples.
+    cmpb $0x7f, %al
+    jne checkpoint_write
+    movw %di, %bx
+    call emit
+    movb 0x8800, %bl
+    call emit
+    movl $0x8000283c, %eax
+    movw $0xcf8, %dx
+    outl %eax, %dx
+    movw $0xcfc, %dx
+    inb %dx, %al
+    movb %al, %bl
+    call emit
+    movb $0, 0x8000
+    movw $packet, %si
+    movb disk, %dl
+    movb $0x42, %ah
+    int $0x13
+    jc failed
+    movb 0x8000, %bl
+    call emit
+    jmp loop
+checkpoint_write:
+    movb %al, 0x8800
+    pushw %ax
+    movl $0x8000283c, %eax
+    movw $0xcf8, %dx
+    outl %eax, %dx
+    movw $0xcfc, %dx
+    popw %ax
+    outb %al, %dx
+    .endif
     xorb %ah, %ah
     movb disk, %dl
     # Bit 7 selects the other drive in the two-disk test guest.
@@ -43,6 +77,9 @@ loop:
     andb $0x7f, %al
 write_sector:
     # The BIOS writes the supplied value to LBA 8 using this sector buffer.
+    .ifdef BBH_CHECKPOINT
+    movw %ax, %di
+    .endif
     movw %ax, 0x8000
     movw $packet, %si
     movb $0x43, %ah

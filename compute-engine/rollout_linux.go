@@ -211,7 +211,7 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	var fence cluster.Fencer = rolloutFence{*r, disk}
 	proofDisk := disk
 	if replica {
-		if len(d.DataDisks) != 0 || d.LinkedTemplate != "" || state != "stopped" || local != m.Previous.Owner || current != m.Previous {
+		if d.DataDisks != (VMDataDisks{}) || d.LinkedTemplate != "" || state != "stopped" || local != m.Previous.Owner || current != m.Previous {
 			return ErrFailoverState
 		}
 		if err = checkRolloutDisk(d); err != nil {

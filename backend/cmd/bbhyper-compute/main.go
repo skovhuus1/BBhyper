@@ -154,6 +154,11 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
+	case "runtime-checkpoint":
+		if len(args) != 4 || args[1] != "save" && args[1] != "restore" && args[1] != "forget" {
+			return errors.New("usage: runtime-checkpoint save|restore|forget VM_UUID CHECKPOINT_UUID")
+		}
+		return compute.RuntimeCheckpoint(ctx, args[2], args[3], args[1])
 	case "rollout-move", "replica-release":
 		var input compute.RolloutMove
 		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4097))

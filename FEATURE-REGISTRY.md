@@ -1114,8 +1114,8 @@ N+1- og N+2-kapacitetsreservation.
 
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Manuelle QEMU-kontrolpunkter af CPU, RAM, enheder og QCOW2 med eksklusiv skriveret. Fejlprøve måler tab efter seneste kontrolpunkt. Kontinuerlig synkronisering og automatisk overtagelse udestår.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator
@@ -1843,13 +1843,14 @@ Afgrænsede rettigheder, udløb og tilbagekaldelse.
 
 Synkronisering af brugere og grupper.
 
-- Implementering — In development
-- Test — LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.
+- Implementering — Implemented
+- Test — OpenLDAP og Samba AD over LDAPS bestod import, gruppeskift, tilbagekaldelse af sessioner, domænespærring, udfald, lokal nødkonto og genopkobling med PostgreSQL. Direkte grupper er understøttet.
 - Afhængigheder — database, authorization, audit, secure-credentials, AD-or-LDAP
 - Kompatibilitet — Tilgængelig AD- og LDAP-testserver over verificeret TLS
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/88)
 - Verifikationsbevis — GitHub Actions 49924790836. LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.
+- Verifikationsbevis — GitHub Actions 49927031872. OpenLDAP og Samba AD over LDAPS bestod import, gruppeskift, tilbagekaldelse af sessioner, domænespærring, udfald, lokal nødkonto og genopkobling med PostgreSQL. Direkte grupper er understøttet.
 
 **Acceptkriterier**
 

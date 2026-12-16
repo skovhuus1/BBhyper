@@ -1857,8 +1857,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Manuelle QEMU-kontrolpunkter af CPU, RAM, enheder og QCOW2 med eksklusiv skriveret. Fejlprøve måler tab efter seneste kontrolpunkt. Kontinuerlig synkronisering og automatisk overtagelse udestår.",
       "validationEvidence": [],
       "deliveryTrack": "R&D",
       "compatibility": "Teknisk valideret understøttelse af aktiv tilstand og entydig primær",
@@ -3053,10 +3053,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.",
+      "status": "Implemented",
+      "testStatus": "OpenLDAP og Samba AD over LDAPS bestod import, gruppeskift, tilbagekaldelse af sessioner, domænespærring, udfald, lokal nødkonto og genopkobling med PostgreSQL. Direkte grupper er understøttet.",
       "validationEvidence": [
-        "GitHub Actions 49924790836. LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår."
+        "GitHub Actions 49924790836. LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.",
+        "GitHub Actions 49927031872. OpenLDAP og Samba AD over LDAPS bestod import, gruppeskift, tilbagekaldelse af sessioner, domænespærring, udfald, lokal nødkonto og genopkobling med PostgreSQL. Direkte grupper er understøttet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig AD- og LDAP-testserver over verificeret TLS",

@@ -226,6 +226,9 @@ jobs:
           grep -q 'verified live desktop and mobile isolation' "$RUNNER_TEMP/access.log"
           grep -q 'verified Terraform, Ansible' "$RUNNER_TEMP/access.log"
           grep -q 'verified HTTPS CLI' "$RUNNER_TEMP/access.log"
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y slapd ldap-utils
+          bash tests/native-directory.sh
 
   san-multipath:
     runs-on: ubuntu-24.04

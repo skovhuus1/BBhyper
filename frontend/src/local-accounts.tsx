@@ -6,7 +6,7 @@ import { api } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { PageSummary } from "./page-summary";
 
-type Account = { id: string; username?: string; email?: string; roles: string[]; active: boolean; lastLogin?: string };
+type Account = { directory?: boolean; id: string; username?: string; email?: string; roles: string[]; active: boolean; lastLogin?: string };
 type Role = { id: string; name: string; permissions: string[]; custom?: boolean; revision?: number };
 type Directory = { accounts: Account[]; roles: Role[]; total: number; assignablePermissions?: string[] };
 
@@ -40,7 +40,7 @@ export default function Accounts({ hosts, self, permissions: actorPermissions, c
   const roles = reading?.directory.roles ?? [];
   const selected = data?.accounts.find(account => account.id === selectedID);
   const selectedRole = roles.find(role => role.id === selectedRoleID) ?? roles[0];
-  const canEdit = canManage && !!csrf && selected && self !== selected.id;
+  const canEdit = canManage && !!csrf && selected && self !== selected.id && !selected.directory;
   const assignableRoles = roles.filter(role => role.permissions.every(permission => actorPermissions.includes(permission)));
   const date = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
@@ -219,6 +219,7 @@ export default function Accounts({ hosts, self, permissions: actorPermissions, c
             <dl className="properties">
               <dt>{t("Identitetskilde", "Identity source")}</dt><dd>{t("Lokal BBHyper-konto", "Local BBHyper account")}</dd>
               <dt>Status</dt><dd>{status(selected.active)}</dd>
+              {selected.directory && <><dt>{t("Adgang","Access")}</dt><dd>{t("Styres af AD eller LDAP","Managed by AD or LDAP")}</dd></>}
               <dt>{t("Organisationsroller", "Organization roles")}</dt><dd>{selected.roles.map(role => labels.get(role) ?? role).join(", ") || "—"}</dd>
               <dt>{t("Seneste login", "Last sign-in")}</dt><dd>{selected.lastLogin ? date.format(new Date(selected.lastLogin)) : "—"}</dd>
             </dl>

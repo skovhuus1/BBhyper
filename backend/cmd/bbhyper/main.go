@@ -81,6 +81,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := authentication.ConfigureDirectory(os.Getenv("BBHYPER_DIRECTORY_FILE")); err != nil {
+		logger.Error("directory configuration unavailable, only local accounts can sign in")
+	}
 	needsSetup, err := authentication.SetupRequired(startup)
 	if err != nil {
 		return errors.New("could not read first-run setup state")
@@ -147,6 +150,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	pollContext, stopPolling := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	workers.Go(func() { authentication.RunDirectory(pollContext, logger) })
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
 	workers.Go(func() { inventoryService.PollBootstrapEnrollments(pollContext, logger) })
 	workers.Go(func() { bmcInstaller.Run(pollContext, logger) })

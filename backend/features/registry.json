@@ -3049,8 +3049,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "LDAPS med direkte grupper, stabile LDAP- og AD-id’er, rolleændringer, spærring og adskilt lokal nødkonto. Katalogprøver og AD-domænetest udestår.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig AD- og LDAP-testserver over verificeret TLS",

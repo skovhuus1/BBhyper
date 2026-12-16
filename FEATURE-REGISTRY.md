@@ -1840,8 +1840,8 @@ Afgrænsede rettigheder, udløb og tilbagekaldelse.
 
 Synkronisering af brugere og grupper.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — LDAPS med direkte grupper, stabile LDAP- og AD-id’er, rolleændringer, spærring og adskilt lokal nødkonto. Katalogprøver og AD-domænetest udestår.
 - Afhængigheder — database, authorization, audit, secure-credentials, AD-or-LDAP
 - Kompatibilitet — Tilgængelig AD- og LDAP-testserver over verificeret TLS
 - Rolle — Super Administrator

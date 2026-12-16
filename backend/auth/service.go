@@ -44,6 +44,7 @@ func (u User) Can(permission string) bool {
 }
 
 type Service struct {
+	directory         *directoryConfig
 	db                *pgxpool.Pool
 	bootstrapDigest   [32]byte
 	bootstrapEnabled  bool
@@ -157,10 +158,10 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (strin
 	if err != nil || len(password) > 512 {
 		return "", ErrCredentials
 	}
-	var userID, orgID, hash string
-	err = s.db.QueryRow(ctx, `SELECT id::text, organization_id::text, password_hash
+	var userID, orgID, hash, dn, subject string
+	err = s.db.QueryRow(ctx, `SELECT id::text, organization_id::text, password_hash,COALESCE(directory_dn,''),COALESCE(directory_subject,'')
 		FROM users WHERE (email = NULLIF($1, '') OR username = NULLIF($2, ''))
-		AND disabled_at IS NULL`, email, username).Scan(&userID, &orgID, &hash)
+		AND disabled_at IS NULL AND (directory_id IS NULL OR (directory_id=$3 AND directory_until>now()))`, email, username, s.directoryID()).Scan(&userID, &orgID, &hash, &dn, &subject)
 	if errors.Is(err, pgx.ErrNoRows) {
 		verifyPassword(password, s.missingUserDigest)
 		return "", ErrCredentials
@@ -168,15 +169,15 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (strin
 	if err != nil {
 		return "", err
 	}
-	if !verifyPassword(password, hash) {
+	if (dn == "" && !verifyPassword(password, hash)) || (dn != "" && !s.directoryLogin(ctx, dn, subject, password)) {
 		return "", ErrCredentials
 	}
 	var token string
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var activeUser string
 		if err := tx.QueryRow(ctx, `SELECT id::text FROM users
-			WHERE id = $1 AND disabled_at IS NULL AND password_hash = $2 FOR SHARE`,
-			userID, hash).Scan(&activeUser); err != nil {
+			WHERE id = $1 AND disabled_at IS NULL AND password_hash = $2 AND (directory_id IS NULL OR (directory_id=$3 AND directory_dn=$4 AND directory_subject=$5 AND directory_until>now())) FOR SHARE`,
+			userID, hash, s.directoryID(), dn, subject).Scan(&activeUser); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrCredentials
 			}
@@ -204,8 +205,8 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 			WHERE ra.user_id = u.id AND ra.scope_kind = 'organization' AND ra.scope_id = u.organization_id
 			ORDER BY rp.permission_id)
 		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_digest = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`,
-		digest[:]).Scan(&user.ID, &user.OrganizationID, &user.Email, &user.Username, &user.Permissions)
+		WHERE s.token_digest = $1 AND s.expires_at > now() AND u.disabled_at IS NULL AND (u.directory_id IS NULL OR (u.directory_id=$2 AND u.directory_until>now()))`,
+		digest[:], s.directoryID()).Scan(&user.ID, &user.OrganizationID, &user.Email, &user.Username, &user.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrSession
 	}

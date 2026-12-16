@@ -2341,3 +2341,9 @@ bbhyper-compute backup offsite-import --repository /srv/recovery --archive "/mnt
 ```
 
 Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. Fysisk LTFS-kompatibilitet er ikke verificeret.
+
+### Direkte og arvet læseadgang
+
+Vælg Administration → Brugere og rettigheder, vælg en aktiv konto og tryk Vis adgang. Søg efter navn, type eller id. En direkte læserolle på en klynge omfatter også dens værter og deres aktuelle ressourcer. Fjernelse af direkte adgang ændrer ikke arvede roller. En konto med organisationsdækkende læseadgang bevarer den adgang. Vælg en organisationsrolle uden inventory.read, hvis kun udvalgte grene skal være synlige.
+
+Ved login uden global inventaradgang viser panelet kun de tildelte ressourcers type, navn, id og læseroller. Samme visning findes på GET /api/v1/identity/access og med `bbhyper-access --inventory`. Den lokale rolle giver ingen adgang til den fulde værtsoversigt eller til handlinger som start, stop og sletning.

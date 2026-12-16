@@ -70,6 +70,7 @@ chmod +x /target/usr/lib/bbhyper/bbh-pxe-ci-boot
 cat > /target/etc/systemd/system/bbh-pxe-ci.service <<'UNIT'
 [Unit]
 Description=BBHyper isolated PXE installation proof
+FailureAction=poweroff
 Requires=bbh-web.service
 After=bbh-web.service bbh-agent.service bbh-managed-join.timer
 

@@ -2500,7 +2500,7 @@
         "0.1.0-dev.120"
       ],
       "status": "In development",
-      "testStatus": "Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.",
+      "testStatus": "Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Kørsel 49759721644 afprøvede krypteret eksport og gendannelse på et særskilt monteret filsystem. Gentagelse, beskadiget fil, afmontering og udskiftning indgik. Bånddestination afventer.",
       "validationEvidence": [
         "TestNativeVMBackup afprøvede backup, verifikation og gendannelse på Debian 13. Det lokale repository skjulte skrivekladden og afviste en samtidig skriver.",
         "GitHub Actions 46893727429 afprøvede kataloget på Debian 13. En anden mappe med repositoryformat v1 på den samme sti blev afvist, og et ulæseligt punkt blokerede ikke de øvrige. En separat managementprøve med PGlite og mTLS afviste læserollen og en fremmed organisation og gav backupadministratoren adgang til eget katalog.",
@@ -2825,7 +2825,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. En HTTPS-klient kan vise aktuelle rettigheder og søge efter brugere. Prøven med alle roller og arv på lavere niveauer udestår.",
+      "testStatus": "Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. En HTTPS-klient kan vise aktuelle rettigheder og søge efter brugere. Ressourceoversigten har direkte og arvet læseadgang. Isoleret Chrome med simuleret API afprøvede tildeling og fjernelse på desktop samt visning uden organisationsadgang på mobil. Skrivehandlinger på underniveauer er fortsat afgrænset.",
       "validationEvidence": [
         "CI 46517905927 afprøvede autentifikation, CSRF og sessioner gennem HTTPS.",
         "TestLocalAccountDirectory afprøvede brugeroprettelse, rolleændring, organisationsadskillelse, CSRF, revisionslog og tilbagekaldelse af sessioner i PostgreSQL på buildmaskinen.",

@@ -1520,7 +1520,7 @@ Start VM, mens gendannelse fortsætter.
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 - Implementering — In development
-- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Bånddestination afventer.
+- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Kørsel 49759721644 afprøvede krypteret eksport og gendannelse på et særskilt monteret filsystem. Gentagelse, beskadiget fil, afmontering og udskiftning indgik. Bånddestination afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
@@ -1706,7 +1706,7 @@ OpenID Connect, TOTP og WebAuthn.
 Granulære adgangsrettigheder.
 
 - Implementering — In development
-- Test — Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. En HTTPS-klient kan vise aktuelle rettigheder og søge efter brugere. Prøven med alle roller og arv på lavere niveauer udestår.
+- Test — Organisationsroller, kombinerede rolletilladelser, tilbagekaldelse i aktive sessioner og afvisning af tildeling uden for organisationen er afprøvet. En HTTPS-klient kan vise aktuelle rettigheder og søge efter brugere. Ressourceoversigten har direkte og arvet læseadgang. Isoleret Chrome med simuleret API afprøvede tildeling og fjernelse på desktop samt visning uden organisationsadgang på mobil. Skrivehandlinger på underniveauer er fortsat afgrænset.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Organisationer, ressourcetræ og versioneret rettighedsmodel
 - Rolle — Super Administrator

@@ -21,6 +21,16 @@ if [[ ${1:-} == --pxe ]]; then
     test -f /usr/lib/bbhyper/bbh-pxe-version
     test ! -e "$profile"
     test ! -e "$expected"
+    # The proxy starts before database migrations and API initialization.
+    deadline=$((SECONDS + 75))
+    until curl --silent --fail --max-time 3 --cacert /var/lib/bbhyper/credentials/tls.crt \
+        "$origin/health/ready" | grep -q '"status":"ready"'; do
+        if (( SECONDS >= deadline )); then
+            echo 'Management did not become ready after PXE installation.' >&2
+            exit 1
+        fi
+        sleep 1
+    done
 else
     test "$(stat -c '%u:%a' "$profile")" = 0:600
     test "$(sha256sum "$profile" | cut -d ' ' -f 1)" = "$(< "$expected")"

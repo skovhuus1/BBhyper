@@ -83,7 +83,7 @@ def plan(profile, runtime):
         cfg.write_text(f"""router id {ip.IPv4Address(profile['routerId'])};
           protocol device {{ scan time 1; }}
           protocol direct {{ ipv4; }}
-          protocol kernel {{ scan time 1; ipv4 {{ import none; export filter {{ if source = RTS_BGP then accept; reject; }}; }} }}
+          protocol kernel {{ scan time 1; ipv4 {{ import none; export filter {{ if source = RTS_BGP then accept; reject; }}; }}; }}
           """+"\n".join(peers))
         sp.run(["bird","-p","-c",str(cfg)],check=True)
     require(commands,"empty network profile")

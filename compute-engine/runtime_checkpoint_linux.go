@@ -95,17 +95,10 @@ func RuntimeCheckpoint(ctx context.Context, vm, operation, action string) error 
 			return e
 		}
 		socket := SocketPath(vm)
-		profile := liveProfile(d)
-		if profile == "" {
-			return ErrFailoverDefinition
-		}
-		_, home, e := vmAuthority(d)
+		tag, e := runtimeTag(d, operation)
 		if e != nil {
 			return e
 		}
-		home.Ownership = cluster.Claim{}
-		home.RolloutDisk, home.RolloutOperation = "", ""
-		tag := fmt.Sprintf("bbh-ft-%x", sha256.Sum256([]byte(home.Revision()+profile+operation)))
 		path := checkpointGate(vm)
 		if action == "arm" || action == "cancel" {
 			state, err := PowerState(ctx, vm)
@@ -273,4 +266,39 @@ func runtimeCheckpoint(ctx context.Context, socket, tag, action string) error {
 		return ErrFailoverState
 	}
 	return nil
+}
+
+func runtimeTag(d Definition, operation string) (string, error) {
+	profile := liveProfile(d)
+	if profile == "" {
+		return "", ErrFailoverDefinition
+	}
+	_, home, e := vmAuthority(d)
+	if e != nil {
+		return "", e
+	}
+	home.Ownership = cluster.Claim{}
+	home.RolloutDisk, home.RolloutOperation = "", ""
+	return fmt.Sprintf("bbh-ft-%x", sha256.Sum256([]byte(home.Revision()+profile+operation))), nil
+}
+
+// Accept an already fenced, non-live handoff. The normal activation path
+// would boot the guest and could touch disk before restoring its memory.
+func ReceiveCheckpoint(ctx context.Context, r RolloutMove, op string) error {
+	if os.Geteuid() != 0 || !r.Valid() || !ValidID(op) || r.Phase != "activate" || r.Live || r.Automatic || r.DestinationCluster != "" {
+		return ErrFailoverDefinition
+	}
+	local, e := localOwnershipNode()
+	if e != nil {
+		return e
+	}
+	return WithDefinitionLock(ctx, ownershipDirectory, true, func() error {
+		e := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+			return r.execute(ctx, local, false, false, op)
+		})
+		if e != nil {
+			return e
+		}
+		return checkpointTakeover(ctx, r.VM.ID, op)
+	})
 }

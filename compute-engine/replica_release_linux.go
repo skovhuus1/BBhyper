@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"virtualization-platform/cluster-engine"
 )
 
@@ -139,6 +140,9 @@ func (f *replicaFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fe
 	if e = unix.Fchown(fd, int(target.Uid), int(target.Gid)); e != nil {
 		return empty, e
 	}
+	if e = copyCheckpointSlots(f.source, f.stage); e != nil {
+		return empty, e
+	}
 	if e = unix.Fsetxattr(fd, attribute, nonce[:], 0); e != nil {
 		return empty, e
 	}
@@ -167,4 +171,31 @@ func (f *replicaFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fe
 		return empty, ErrFailoverStorage
 	}
 	return proof, nil
+}
+
+// Checkpoint data lives inside QCOW2, but the committed slot is a trusted
+// attribute. Never propagate unrelated attributes or source ownership proofs.
+func copyCheckpointSlots(src, dst *os.File) error {
+	const prefix = "trusted.bbhyper.ft."
+	var buf [65536]byte
+	n, e := unix.Flistxattr(int(src.Fd()), buf[:])
+	if e != nil {
+		return e
+	}
+	for _, key := range strings.Split(string(buf[:n]), "\x00") {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if !ValidMediaDigest(strings.TrimPrefix(key, prefix)) {
+			return ErrFailoverStorage
+		}
+		var slot [1]byte
+		if n, e := unix.Fgetxattr(int(src.Fd()), key, slot[:]); e != nil || n != 1 || slot[0] > 1 {
+			return ErrFailoverStorage
+		}
+		if e = unix.Fsetxattr(int(dst.Fd()), key, slot[:], unix.XATTR_CREATE); e != nil {
+			return e
+		}
+	}
+	return nil
 }

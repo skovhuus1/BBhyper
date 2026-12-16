@@ -20,3 +20,7 @@ bbhyper-compute status "$vm"
 Overtagelsen starter tjenesten med standsede CPU'er, kontrollerer skrivelåsen, indlæser det seneste publicerede punkt og kontrollerer ejerskab igen. Efter kontrol af netværk og gæstens eksterne afhængigheder kan administrator køre `bbhyper-compute resume "$vm"`. Ved afbrudt overtagelse stoppes tjenesten og samme kommando gentages. `cancel` med samme id og stoppet tjeneste frigiver startspærren uden at gendanne tidligere diskindhold. `restore` kræver allerede pauseret gæst. `forget` fjerner seriens kontrolpunkter.
 
 Skrivninger efter sidste kontrolpunkt kan gå tabt. Eksterne tjenester og netværksforbindelser rulles ikke tilbage. Der er ingen garanti for ubrudte TCP-sessioner eller automatisk overtagelse.
+
+## Overdragelse til en anden node
+
+Ved en stoppet kilde med fungerende kontrolplan kan `rollout-move` bruges til `prepare` på målet og `release` på kilden. Brug samme manuelle, ikke-live overdragelse som i [tilbageflytning](replica-release.md). Er disken fælles, bruges `rollout-move` i stedet for `replica-release` på kilden. Giv overdragelsen med `phase` sat til `activate` som standardinput til `bbhyper-compute checkpoint-activate "$serie"` på målet. Det kontrollerer kvorummets godkendelse, opretter startspærren og indlæser kontrolpunktet på den nye ejer. Kontrollér status og genoptag eksplicit. Ved et forkert eller manglende punkt forbliver gæsten standset. Brug kun kontrolpunkter med kendt datatab og efter kontrol af den gamle skriver.

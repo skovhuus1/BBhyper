@@ -1868,7 +1868,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.",
+      "testStatus": "Efter QEMU-processtop blev CPU, RAM, netkortkonfiguration, serielport og disk gendannet på 76 ms med én tabt bekræftet skrivning. Kvorumstyret overdragelse af kontrolpunkter til ny ejer og måling af trafik er tilføjet til CI.",
       "validationEvidence": [
         "GitHub Actions 49930358333. QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer."
       ],

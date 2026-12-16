@@ -181,11 +181,20 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("usage: runtime-checkpoint save|rotate|restore|forget|takeover|cancel|watch VM_UUID CHECKPOINT_UUID [INTERVAL]")
 		}
 		return compute.RuntimeCheckpoint(ctx, args[2], args[3], args[1])
-	case "rollout-move", "replica-release":
+	case "rollout-move", "replica-release", "checkpoint-activate":
 		var input compute.RolloutMove
 		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4097))
 		decoder.DisallowUnknownFields()
-		if len(args) != 1 || decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
+			return compute.ErrFailoverDefinition
+		}
+		if args[0] == "checkpoint-activate" {
+			if len(args) != 2 {
+				return compute.ErrFailoverDefinition
+			}
+			return compute.ReceiveCheckpoint(ctx, input, args[1])
+		}
+		if len(args) != 1 {
 			return compute.ErrFailoverDefinition
 		}
 		control := compute.ControlRolloutMove

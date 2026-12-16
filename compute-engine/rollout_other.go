@@ -23,3 +23,5 @@ func ControlReplicaRelease(context.Context, RolloutMove) (RolloutMove, error) {
 func RuntimeCheckpoint(context.Context, string, string, string) error { return ErrFailoverState }
 
 func BackupScratch(context.Context, []string) (string, error) { return "", ErrFailoverState }
+
+func ReceiveCheckpoint(context.Context, RolloutMove, string) error { return ErrFailoverState }

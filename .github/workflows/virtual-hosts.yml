@@ -8,6 +8,11 @@ on:
       - 'backend/jobs/evacuation.go'
       - 'backend/jobs/rollout*.go'
       - 'compute-engine/live_rollout*.go'
+      - 'compute-engine/runtime_checkpoint*.go'
+      - 'compute-engine/replica_release*.go'
+      - 'cluster-engine/failover_linux_test.go'
+      - 'backend/cmd/bbhyper-compute/pci.py'
+      - 'backend/cmd/bbhyper-compute/data_services.py'
       - '**/virtual_hosts_linux_test.go'
 permissions:
   contents: read
@@ -27,6 +32,48 @@ jobs:
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi
           bash tests/virtual-hosts/pci.sh "$RUNNER_TEMP/pci"
+  checkpoint-handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér overdragelse af kontrolpunkt og klyngenet med QEMU og etcd
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 openvswitch-switch
+          sudo systemctl start openvswitch-switch.service
+          go build -o "$RUNNER_TEMP/bbhyper-compute" ./backend/cmd/bbhyper-compute
+          go test -c -o "$RUNNER_TEMP/compute-native.test" ./compute-engine
+          sudo groupadd --force kvm
+          sudo install -d /etc/bbhyper/vms /usr/lib/bbhyper
+          sudo install -m 0755 "$RUNNER_TEMP/bbhyper-compute" /usr/lib/bbhyper/bbhyper-compute
+          units=(
+            host-os/rootfs/etc/systemd/system/bbhyper-vm@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk.socket
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
+          )
+          sudo install -m 0644 "${units[@]}" /etc/systemd/system/
+          sudo systemctl daemon-reload
+          version=v3.6.16
+          archive="etcd-$version-linux-amd64.tar.gz"
+          url="https://github.com/etcd-io/etcd/releases/download/$version/$archive"
+          curl --fail --silent --show-error --location --retry 2 --output "$RUNNER_TEMP/$archive" "$url"
+          printf '%s  %s\n' c8c0d96d8292ef085deabbf735e9561d3d396768e4d606df005aa25964f21911 "$RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" --directory "$RUNNER_TEMP" --strip-components=1 "etcd-$version-linux-amd64/etcd"
+          go test -c -o "$RUNNER_TEMP/handoff.test" ./cluster-engine
+          cd cluster-engine
+          sudo env BBHYPER_TEST_ZFS_FAILOVER=1 BBHYPER_TEST_ETCD_BINARY="$RUNNER_TEMP/etcd" \
+            BBHYPER_TEST_INCOMING_BINARY="$RUNNER_TEMP/compute-native.test" BBHYPER_TEST_CLUSTER_COMPUTE=/usr/lib/bbhyper/bbhyper-compute \
+            "$RUNNER_TEMP/handoff.test" -test.v -test.run '^TestNativeClusterVMFailover$/(rolling_update|federated_live_migration)$' -test.timeout 4m | tee "$RUNNER_TEMP/receipts"
+          grep -q BBHYPER_CROSS_CLUSTER_LIVE_OK "$RUNNER_TEMP/receipts"
+          grep -q BBHYPER_CHECKPOINT_TAKEOVER_OK "$RUNNER_TEMP/receipts"
   ltfs:
     runs-on: ubuntu-24.04
     timeout-minutes: 14

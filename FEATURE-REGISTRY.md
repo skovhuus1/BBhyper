@@ -1121,7 +1121,7 @@ N+1- og N+2-kapacitetsreservation.
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
 - Implementering — In development
-- Test — QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.
+- Test — Efter QEMU-processtop blev CPU, RAM, netkortkonfiguration, serielport og disk gendannet på 76 ms med én tabt bekræftet skrivning. Kvorumstyret overdragelse af kontrolpunkter til ny ejer og måling af trafik er tilføjet til CI.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator

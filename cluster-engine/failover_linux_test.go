@@ -1174,12 +1174,36 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		for range 3 {
 			run(compute, "runtime-checkpoint", "rotate", vm.ID, checkpoint)
 		}
-		run("systemctl", "stop", unit)
-		run(compute, "runtime-checkpoint", "takeover", vm.ID, checkpoint)
+		run("systemctl", "kill", "--signal=SIGKILL", unit)
+		for {
+			state := strings.TrimSpace(string(run("systemctl", "show", unit, "-p", "ActiveState", "--value")))
+			if state == "failed" || state == "inactive" {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		run("systemctl", "reset-failed", unit)
+		identity(target)
+		input = map[string]any{"operation": fixtureID(79), "source": previous.Owner.NodeID, "target": target.NodeID, "vm": vm}
+		invoke("prepare", false)
+		identity(previous.Owner)
+		invoke("release", false)
+		if e := store.Authorize(ctx, final.Claim); !errors.Is(e, ErrOwnershipConflict) {
+			t.Fatal("old checkpoint writer", e)
+		}
+		identity(target)
+		input["phase"] = "activate"
+		accept := exec.CommandContext(ctx, compute, "checkpoint-activate", checkpoint)
+		accept.Stdin = strings.NewReader(string(quorumFixtureJSON(t, input)))
+		if out, e := accept.CombinedOutput(); e != nil {
+			t.Fatal("receive checkpoint", e, string(out))
+		}
 		run(compute, "resume", vm.ID)
+		invoke("verify", false)
 		run(compute, "runtime-checkpoint", "forget", vm.ID, checkpoint)
-		if e := store.Authorize(ctx, final.Claim); e != nil {
-			t.Fatal(e)
+		active, e := store.Observe(ctx, vm)
+		if e != nil || active.Claim.Owner != target || active.Pending != nil || store.Authorize(ctx, active.Claim) != nil {
+			t.Fatal("invalid checkpoint owner", e)
 		}
 		t.Log("BBHYPER_CHECKPOINT_TAKEOVER_OK")
 	}

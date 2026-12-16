@@ -83,18 +83,18 @@ func controlMove(ctx context.Context, r RolloutMove, replica bool) (RolloutMove,
 	}
 	err = WithDefinitionLock(ctx, ownershipDirectory, true, func() error {
 		err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
-			return r.execute(ctx, local, false, replica)
+			return r.execute(ctx, local, false, replica, "")
 		})
 		if err != nil || r.Phase != "activate" && r.Phase != "standby" {
 			return err
 		}
 		// The systemd network-up and run helpers take shared locks during startup.
-		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true, false) })
+		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true, false, "") })
 	})
 	return r, err
 }
 
-func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start, replica bool) error {
+func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start, replica bool, checkpoint string) error {
 	id := r.VM.ID
 	if r.Phase == "prepare" || r.Phase == "standby" || r.Phase == "activate" {
 		if err := checkHostAffinity(id); err != nil {
@@ -281,7 +281,7 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	if current == owner.Claim && (d.RolloutDisk != r.Challenge || d.RolloutOperation != r.Operation) {
 		return ErrFailoverStorage
 	}
-	if current == owner.Claim && state == "running" {
+	if current == owner.Claim && state == "running" && checkpoint == "" {
 		return nil
 	}
 	if r.Live && r.Phase == "activate" {
@@ -296,6 +296,18 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	d.Ownership = owner.Claim
 	d.RolloutDisk = r.Challenge
 	d.RolloutOperation = r.Operation
+	if checkpoint != "" {
+		if d.DataDisks != (VMDataDisks{}) || d.LinkedTemplate != "" || d.Reservation.CPUs != "" || HasPCIReservation(id) {
+			return ErrFailoverDefinition
+		}
+		tag, e := runtimeTag(d, checkpoint)
+		if e != nil {
+			return e
+		}
+		if e = checkpointIntent(checkpointGate(id), tag, "arm"); e != nil {
+			return e
+		}
+	}
 	if current != owner.Claim {
 		if start {
 			return ErrFailoverDefinition

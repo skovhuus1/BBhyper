@@ -257,12 +257,13 @@ Netværksinstallation og konfigurerbar bootrækkefølge.
 
 CPU- og RAM-reservationer, prioritering og grænser.
 
-- Implementering — In development
-- Test — Reservér CPU og RAM fra værtskonsollen. Afventer måling af grænser.
+- Implementering — Implemented
+- Test — Systemd håndhævede CPU-vægt og loft under CPU-belastning. Cgroup v2 bekræftede RAM-minimum, prioritet og maksimum. Overbookede reservationer blev afvist.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — QEMU, cgroups v2 og scheduler med admission control
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/12)
+- Verifikationsbevis — GitHub Actions 49859722540. Systemd håndhævede CPU-vægt og loft under CPU-belastning. Cgroup v2 bekræftede RAM-minimum, prioritet og maksimum. Overbookede reservationer blev afvist.
 
 **Acceptkriterier**
 
@@ -724,13 +725,14 @@ Active-backup og LACP.
 
 Separate management-, storage-, migrations- og backupnetværk.
 
-- Implementering — In development
-- Test — Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.
+- Implementering — Implemented
+- Test — HTTPS-kald til inventar, replika, flytning og backup ramte 10.1.0.2, 10.2.0.2, 10.3.0.2 og 10.4.0.2 på hver sit VLAN i to Linux-netværksnavnerum. TLS-navnet blev bevaret.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/36)
 - Verifikationsbevis — GitHub Actions 49856214212. Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.
+- Verifikationsbevis — GitHub Actions 49859722212. HTTPS-kald til inventar, replika, flytning og backup ramte 10.1.0.2, 10.2.0.2, 10.3.0.2 og 10.4.0.2 på hver sit VLAN i to Linux-netværksnavnerum. TLS-navnet blev bevaret.
 
 **Acceptkriterier**
 
@@ -883,13 +885,14 @@ Flyt virtuelle diske mellem storage under drift.
 
 Automatisk ressourceoptimering.
 
-- Implementering — In development
-- Test — Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.
+- Implementering — Implemented
+- Test — PostgreSQL og virtuel agent viste anbefaling, stop under cooldown, gennemført automatisk flytning og blokering ved utilstrækkelig HA-reserve. Hysterese målt i Go-test.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Valid metrics, placeringsregler, migration og valgt schedulertilstand
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/44)
 - Verifikationsbevis — GitHub Actions 49856516126. Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.
+- Verifikationsbevis — GitHub Actions 49859722203. PostgreSQL og virtuel agent viste anbefaling, stop under cooldown, gennemført automatisk flytning og blokering ved utilstrækkelig HA-reserve. Hysterese målt i Go-test.
 
 **Acceptkriterier**
 
@@ -899,12 +902,13 @@ Automatisk ressourceoptimering.
 
 Affinity og anti-affinity.
 
-- Implementering — In development
-- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
+- Implementering — Implemented
+- Test — Isoleret Linux-vært afviste udelukket vært ved oprettelse, start, migrering og HA-forberedelse med VM-id i fejlbeskeden. Tilladt placering lykkedes.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Scheduler med konsistent placering og aktuelle værtskapaciteter
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/45)
+- Verifikationsbevis — GitHub Actions 49859722540. Isoleret Linux-vært afviste udelukket vært ved oprettelse, start, migrering og HA-forberedelse med VM-id i fejlbeskeden. Tilladt placering lykkedes.
 
 **Acceptkriterier**
 
@@ -1030,13 +1034,14 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 Automatisk evakuering af egnede VM'er.
 
-- Implementering — In development
-- Test — Evakuering uden opdatering, reservation og eksplicit frigivelse af værten. Køprøve afventer.
+- Implementering — Implemented
+- Test — PostgreSQL-prøven flyttede en egnet VM forbi en bundet gæst, standsede med no_target og spærrede placering frem til afsluttet vedligeholdelse.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Klynge med ledig HA-kapacitet og migrerbare gæster
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/50)
 - Verifikationsbevis — Chrome kontrollerede valg af vedligeholdelse og afslutning i dansk mobil- og desktopvisning med simuleret API.
+- Verifikationsbevis — GitHub Actions 49858833226. PostgreSQL-prøven flyttede en egnet VM forbi en bundet gæst, standsede med no_target og spærrede placering frem til afsluttet vedligeholdelse.
 
 **Acceptkriterier**
 
@@ -1046,12 +1051,13 @@ Automatisk evakuering af egnede VM'er.
 
 Konsolidering, standby og automatisk opvågning.
 
-- Implementering — In development
-- Test — Redfish med varig strømreservation og krav til quorum. Afventer samlet prøve af tre værter.
+- Implementering — Implemented
+- Test — Tre logiske noder i PostgreSQL og simuleret Redfish over TLS. En tom compute-vært gik i standby med to quorum-bekræftede naboer og vågnede ved RAM-behov. Reservationen blev først frigivet efter ny agentkontakt.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, BMC-or-Wake-on-LAN, quorum
 - Kompatibilitet — Understøttet Wake-on-LAN eller BMC samt bevaret quorum
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/51)
+- Verifikationsbevis — GitHub Actions 49858833226. Tre logiske noder i PostgreSQL og simuleret Redfish over TLS. En tom compute-vært gik i standby med to quorum-bekræftede naboer og vågnede ved RAM-behov. Reservationen blev først frigivet efter ny agentkontakt.
 
 **Acceptkriterier**
 
@@ -1688,12 +1694,13 @@ Adskilte områder, brugere og retention policies.
 
 RPO, backupstatus, replikering og restore-test pr. VM.
 
-- Implementering — In development
-- Test — Værtsopdelt beskyttelsesoversigt med RPO, replikering og separate kontrolresultater. Afventer PostgreSQL-prøve.
+- Implementering — Implemented
+- Test — PostgreSQL skilte ubeskyttede VM’er, overskredet backup-RPO og aktuel ekstern replika fra hinanden. Checksum og gendannelsestest blev vist separat. Lokal Chrome-prøve i 390 og 1440 px.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Tilgængelige backup-, replika- og restore-testhændelser
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/80)
+- Verifikationsbevis — GitHub Actions 49859722203. PostgreSQL skilte ubeskyttede VM’er, overskredet backup-RPO og aktuel ekstern replika fra hinanden. Checksum og gendannelsestest blev vist separat. Lokal Chrome-prøve i 390 og 1440 px.
 
 **Acceptkriterier**
 
@@ -1950,8 +1957,8 @@ Alarmer via e-mail, webhooks og webinterface.
 
 Automatisk backup baseret på VM-tags.
 
-- Implementering — Implemented
-- Test — PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.
+- Implementering — In development
+- Test — Planlæggeren valgte ændrede taggrupper i PostgreSQL. Aktiv QCOW2-backup afventer udvidet diskprøve.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — VM-tags og fungerende backupplan
 - Rolle — Infrastructure Operator

@@ -111,6 +111,33 @@ func checkLiveLocalQCOW2Replica(t *testing.T, ctx context.Context, vm Definition
 	}
 	verify(fallback, "", 13)
 	verify(fallback, dataDiskID, 19)
+	// Exercise the scheduled backup entry point on the same live disk graph.
+	store, _, err = backup.OpenLocalDiskReplica(ctx, destination, vm.ID, replicaID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := Load(DefinitionsDir, vm.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := backup.CreationRequest{VMID: vm.ID, RepositoryID: replicaID, Revision: current.Revision(), Live: true}
+	write(24)
+	write(0x80 | 72)
+	point, err := createScheduledPoint(ctx, store, NewID(), input)
+	if err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	replay, err := createScheduledPoint(ctx, store, point.Manifest.ID, input)
+	store.Close()
+	if err != nil || !point.Manifest.LiveReplica || point.SHA256 != replay.SHA256 {
+		t.Fatal("live plan replay", err)
+	}
+	write(13)
+	write(0x80 | 19)
+	verify(LocalQCOW2ReplicaResult{RecoveryPoint: point}, "", 24)
+	verify(LocalQCOW2ReplicaResult{RecoveryPoint: point}, dataDiskID, 72)
+	t.Log("verified tagged live backup of system and data disk while guest continued writing")
 	if after := string(run("systemctl", "show", "--property=MainPID", "--value", "bbhyper-vm@"+vm.ID+".service")); pid == "0\n" || after != pid {
 		t.Fatalf("live replication changed PID %q to %q", pid, after)
 	}

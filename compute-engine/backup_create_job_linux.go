@@ -22,6 +22,11 @@ func DispatchBackupCreation(ctx context.Context, id string, input backup.Creatio
 	if !input.Valid() {
 		return backup.CreationStatus{}, ErrBackupJobConflict
 	}
+	if input.Live {
+		if _, err := localReplicaLock(input.VMID); err != nil {
+			return backup.CreationStatus{}, err
+		}
+	}
 	return dispatchBackupJob(ctx, backupCreateJobs, backupCreateUnit, id, input, backup.CreationStatus{State: "pending"},
 		func(status backup.CreationStatus) bool { return status.State != "pending" && status.Valid(id, input) })
 }
@@ -37,7 +42,7 @@ func RunBackupCreation(ctx context.Context, id string) error {
 				return backup.CreationStatus{State: "failed", ErrorCode: backupCreationError(err)}, nil
 			}
 			defer repository.Close()
-			point, err := backupLocalVMRevision(ctx, repository, input.VMID, id, DefinitionsDir, "/var/lib", input.Revision)
+			point, err := createScheduledPoint(ctx, repository, id, input)
 			if errors.Is(err, backup.ErrBusy) {
 				// A console backup can already be writing this repository. Leave
 				// the job without a terminal receipt so the agent can retry.
@@ -80,4 +85,21 @@ func backupCreationError(err error) string {
 		fmt.Fprintln(os.Stderr, err)
 		return "backup_create_failed"
 	}
+}
+
+// Live captures use the same atomic QMP transaction and immutable manifest
+// as local replication. Never convert an open guest disk or stop the VM.
+func createScheduledPoint(ctx context.Context, repository *backup.Repository, id string, input backup.CreationRequest) (backup.RecoveryPoint, error) {
+	if !input.Live {
+		return backupLocalVMRevision(ctx, repository, input.VMID, id, DefinitionsDir, "/var/lib", input.Revision)
+	}
+	device, err := repository.FilesystemDevice()
+	if err != nil {
+		return backup.RecoveryPoint{}, err
+	}
+	result, err := replicateLocalQCOW2(ctx, repository, device, input.VMID, id, input.Revision, true)
+	if errors.Is(err, errLiveReplicaLayout) || errors.Is(err, errLiveReplicaNeedsRunning) {
+		return backup.RecoveryPoint{}, ErrPowerState
+	}
+	return result.RecoveryPoint, err
 }

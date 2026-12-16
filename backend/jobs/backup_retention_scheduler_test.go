@@ -318,6 +318,10 @@ func TestScheduledBackupRetention(t *testing.T) {
 	var firstRev string
 	for i, guest := range []string{one, two} {
 		if i == 1 {
+			_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities||'{"vmLiveBackup":true}' WHERE id=$1`, host)
+			must(err)
+			_, err = db.Exec(ctx, `UPDATE host_resources SET observed_state=observed_state||'{"status":"running"}' WHERE external_id=$1`, two)
+			must(err)
 			must(service.SetProtection(ctx, owner, host, one, ProtectionSettings{Minutes: 10, Revision: firstRev}))
 			_, err = db.Exec(ctx, `UPDATE backup_plans SET next_run_at=now() WHERE id=$1`, plan)
 			must(err)
@@ -329,6 +333,11 @@ func TestScheduledBackupRetention(t *testing.T) {
 		}
 		var job string
 		must(db.QueryRow(ctx, `SELECT job_id::text FROM backup_selections WHERE plan_id=$1 AND vm_id=$2 AND outcome='queued'`, plan, guest).Scan(&job))
+		var online bool
+		must(db.QueryRow(ctx, `SELECT coalesce((request->>'live')::boolean,false) FROM jobs WHERE id=$1`, job).Scan(&online))
+		if online != (i == 1) {
+			t.Fatal("incorrect live selection")
+		}
 		var total int
 		must(db.QueryRow(ctx, "SELECT count(*) FROM backup_selections WHERE plan_id=$1", plan).Scan(&total))
 		if total != i+1 {

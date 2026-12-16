@@ -420,9 +420,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Reservér CPU og RAM fra værtskonsollen. Afventer måling af grænser.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Systemd håndhævede CPU-vægt og loft under CPU-belastning. Cgroup v2 bekræftede RAM-minimum, prioritet og maksimum. Overbookede reservationer blev afvist.",
+      "validationEvidence": [
+        "GitHub Actions 49859722540. Systemd håndhævede CPU-vægt og loft under CPU-belastning. Cgroup v2 bekræftede RAM-minimum, prioritet og maksimum. Overbookede reservationer blev afvist."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU, cgroups v2 og scheduler med admission control",
       "acceptanceCriteria": [
@@ -1208,10 +1210,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.",
+      "status": "Implemented",
+      "testStatus": "HTTPS-kald til inventar, replika, flytning og backup ramte 10.1.0.2, 10.2.0.2, 10.3.0.2 og 10.4.0.2 på hver sit VLAN i to Linux-netværksnavnerum. TLS-navnet blev bevaret.",
       "validationEvidence": [
-        "GitHub Actions 49856214212. Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse."
+        "GitHub Actions 49856214212. Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.",
+        "GitHub Actions 49859722212. HTTPS-kald til inventar, replika, flytning og backup ramte 10.1.0.2, 10.2.0.2, 10.3.0.2 og 10.4.0.2 på hver sit VLAN i to Linux-netværksnavnerum. TLS-navnet blev bevaret."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Adskilte interfaces, VLAN eller VRF med dokumenteret routing",
@@ -1478,10 +1481,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.",
+      "status": "Implemented",
+      "testStatus": "PostgreSQL og virtuel agent viste anbefaling, stop under cooldown, gennemført automatisk flytning og blokering ved utilstrækkelig HA-reserve. Hysterese målt i Go-test.",
       "validationEvidence": [
-        "GitHub Actions 49856516126. Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go."
+        "GitHub Actions 49856516126. Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.",
+        "GitHub Actions 49859722203. PostgreSQL og virtuel agent viste anbefaling, stop under cooldown, gennemført automatisk flytning og blokering ved utilstrækkelig HA-reserve. Hysterese målt i Go-test."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Valid metrics, placeringsregler, migration og valgt schedulertilstand",
@@ -1508,9 +1512,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Isoleret Linux-vært afviste udelukket vært ved oprettelse, start, migrering og HA-forberedelse med VM-id i fejlbeskeden. Tilladt placering lykkedes.",
+      "validationEvidence": [
+        "GitHub Actions 49859722540. Isoleret Linux-vært afviste udelukket vært ved oprettelse, start, migrering og HA-forberedelse med VM-id i fejlbeskeden. Tilladt placering lykkedes."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Scheduler med konsistent placering og aktuelle værtskapaciteter",
       "acceptanceCriteria": [
@@ -1712,10 +1718,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Evakuering uden opdatering, reservation og eksplicit frigivelse af værten. Køprøve afventer.",
+      "status": "Implemented",
+      "testStatus": "PostgreSQL-prøven flyttede en egnet VM forbi en bundet gæst, standsede med no_target og spærrede placering frem til afsluttet vedligeholdelse.",
       "validationEvidence": [
-        "Chrome kontrollerede valg af vedligeholdelse og afslutning i dansk mobil- og desktopvisning med simuleret API."
+        "Chrome kontrollerede valg af vedligeholdelse og afslutning i dansk mobil- og desktopvisning med simuleret API.",
+        "GitHub Actions 49858833226. PostgreSQL-prøven flyttede en egnet VM forbi en bundet gæst, standsede med no_target og spærrede placering frem til afsluttet vedligeholdelse."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Klynge med ledig HA-kapacitet og migrerbare gæster",
@@ -1744,9 +1751,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Redfish med varig strømreservation og krav til quorum. Afventer samlet prøve af tre værter.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Tre logiske noder i PostgreSQL og simuleret Redfish over TLS. En tom compute-vært gik i standby med to quorum-bekræftede naboer og vågnede ved RAM-behov. Reservationen blev først frigivet efter ny agentkontakt.",
+      "validationEvidence": [
+        "GitHub Actions 49858833226. Tre logiske noder i PostgreSQL og simuleret Redfish over TLS. En tom compute-vært gik i standby med to quorum-bekræftede naboer og vågnede ved RAM-behov. Reservationen blev først frigivet efter ny agentkontakt."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet Wake-on-LAN eller BMC samt bevaret quorum",
       "acceptanceCriteria": [
@@ -2781,9 +2790,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Værtsopdelt beskyttelsesoversigt med RPO, replikering og separate kontrolresultater. Afventer PostgreSQL-prøve.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "PostgreSQL skilte ubeskyttede VM’er, overskredet backup-RPO og aktuel ekstern replika fra hinanden. Checksum og gendannelsestest blev vist separat. Lokal Chrome-prøve i 390 og 1440 px.",
+      "validationEvidence": [
+        "GitHub Actions 49859722203. PostgreSQL skilte ubeskyttede VM’er, overskredet backup-RPO og aktuel ekstern replika fra hinanden. Checksum og gendannelsestest blev vist separat. Lokal Chrome-prøve i 390 og 1440 px."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige backup-, replika- og restore-testhændelser",
       "acceptanceCriteria": [
@@ -3233,8 +3244,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Implemented",
-      "testStatus": "PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.",
+      "status": "In development",
+      "testStatus": "Planlæggeren valgte ændrede taggrupper i PostgreSQL. Aktiv QCOW2-backup afventer udvidet diskprøve.",
       "validationEvidence": [
         "GitHub Actions 49854048762. PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer."
       ],

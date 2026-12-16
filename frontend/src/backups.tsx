@@ -1753,7 +1753,7 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
         <th scope="row">{plan.selectionTag ? "#" + plan.selectionTag : vmName(plan.vmId)}</th><td>{repositoryName(plan.repositoryId)}</td>
         <td>{planCopies(plan).map(repositoryName).join(", ") || "—"}</td>
         <td>{plan.enabled ? t("Aktiv", "Active") : t("Pauseret", "Paused")}
-          {plan.lastOutcome && plan.lastOutcome !== "queued" && <><br />{errorText(new RequestError(409, plan.lastOutcome), t)}</>}</td>
+          {plan.lastOutcome && plan.lastOutcome !== "queued" && <><br />{plan.lastOutcome === "empty_selection" ? t("Ingen VM’er med dette tag", "No VMs match this tag") : errorText(new RequestError(409, plan.lastOutcome), t)}</>}</td>
         <td>{plan.enabled ? time(plan.nextRunAt) : "—"}</td><td>{plan.lastBackupAt ? time(plan.lastBackupAt) : "—"}</td>
         <td>{plan.lastRunStatus ? <>{stage(plan.lastRunStep)} · {stateText(plan.lastRunStatus, t)}</> : "—"}
           {plan.lastRunError && !plan.lastCopies?.some(copy => copy.errorCode === plan.lastRunError) &&
@@ -1853,6 +1853,7 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, copyAvailable, 
     <label>{t("VM-tag på værten (tomt felt vælger kun denne VM)", "Host VM tag (leave blank for this VM only)")}
       <input value={selectionTag} maxLength={63} pattern="[a-z0-9][a-z0-9_.\x2d]{0,62}" disabled={busy} onChange={event => setSelectionTag(event.target.value)} />
     </label>
+    {selectionTag && <p>{t("Tagplanen omfatter matchende VM’er på værten. Livebackup kræver kompatible QCOW2-diske og et separat destinationsfilsystem. Gæsten stoppes aldrig automatisk.", "The tag selects matching VMs on this host. Live backup requires compatible QCOW2 disks and a separate destination filesystem. Guests are never stopped automatically.")}</p>}
     <label>{t("Aktiv backupplan", "Enable backup plan")}
       <input type="checkbox" checked={enabled} disabled={busy} onChange={event => setEnabled(event.target.checked)} />
     </label>

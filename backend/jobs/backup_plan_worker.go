@@ -92,7 +92,7 @@ func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
 			summary = "empty_selection"
 		}
 		for _, vm := range members {
-			jobID, outcome, err := queuePlanBackup(ctx, tx, actor, host, repository, vm)
+			jobID, outcome, err := queuePlanBackup(ctx, tx, actor, host, repository, vm, selector != "")
 			if err != nil {
 				return err
 			}
@@ -131,14 +131,14 @@ func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
 	return processed, err
 }
 
-func queuePlanBackup(ctx context.Context, tx pgx.Tx, actor auth.User, host, repository, vm string) (string, string, error) {
-	var available, observed bool
+func queuePlanBackup(ctx context.Context, tx pgx.Tx, actor auth.User, host, repository, vm string, dynamic bool) (string, string, error) {
+	var available, observed, live bool
 	var state, revision string
 	err := tx.QueryRow(ctx, `SELECT h.status='reachable' AND h.capabilities @> '{"vmBackup":true}',
-		r.observation_valid,COALESCE(r.observed_state->>'status',''),COALESCE(r.observed_state->>'configurationRevision','')
+		h.capabilities @> '{"vmLiveBackup":true}',r.observation_valid,COALESCE(r.observed_state->>'status',''),COALESCE(r.observed_state->>'configurationRevision','')
 		FROM host_connections h JOIN host_resources r ON r.host_id=h.id
 		WHERE h.id=$1 AND h.organization_id=$2 AND r.kind='vm' AND r.external_id=$3 AND r.present FOR UPDATE OF r`,
-		host, actor.OrganizationID, vm).Scan(&available, &observed, &state, &revision)
+		host, actor.OrganizationID, vm).Scan(&available, &live, &observed, &state, &revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "vm_not_found", nil
 	}
@@ -149,7 +149,8 @@ func queuePlanBackup(ctx context.Context, tx pgx.Tx, actor auth.User, host, repo
 	if !available || !observed || !input.Valid() {
 		return "", "host_unavailable", nil
 	}
-	if state != "stopped" {
+	input.Live = state == "running" && dynamic && live
+	if state != "stopped" && !input.Live {
 		return "", "backup_plan_vm_active", nil
 	}
 	id := compute.NewID()

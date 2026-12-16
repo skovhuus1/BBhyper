@@ -227,6 +227,14 @@ type Stage struct {
 	newChunks         []string
 }
 
+func (r *Repository) FilesystemDevice() (uint64, error) {
+	var info unix.Stat_t
+	if err := unix.Fstat(int(r.dir.Fd()), &info); err != nil {
+		return 0, err
+	}
+	return uint64(info.Dev), nil
+}
+
 // CheckpointNamespace scopes QEMU bitmap names to this repository. A moved
 // repository can always start again with a full safety copy.
 func (r *Repository) CheckpointNamespace() (string, error) {

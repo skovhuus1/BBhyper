@@ -3,6 +3,7 @@ package backup
 import "time"
 
 type CreationRequest struct {
+	Live         bool   `json:"live,omitempty"`
 	RepositoryID string `json:"repositoryId"`
 	VMID         string `json:"vmId"`
 	Revision     string `json:"revision"`

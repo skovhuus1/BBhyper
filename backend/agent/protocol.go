@@ -284,6 +284,7 @@ type Capabilities struct {
 	VMLiveQCOW2Replication    bool                               `json:"vmLiveQcow2Replication,omitempty"`
 	VMQCOW2ReplicaPeer        bool                               `json:"vmQcow2ReplicaPeer,omitempty"`
 	VMStorageLiveMove         bool                               `json:"vmStorageLiveMove,omitempty"`
+	VMLiveBackup              bool                               `json:"vmLiveBackup,omitempty"`
 	VMBackup                  bool                               `json:"vmBackup,omitempty"`
 	VMFilesystemSnapshots     bool                               `json:"vmFilesystemSnapshots,omitempty"`
 	VMSnapshotRestore         bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
@@ -520,7 +521,7 @@ func (s Snapshot) Validate() error {
 	if s.Capabilities.VMFilesystemSnapshots && (!s.Capabilities.VMCreate || !s.Capabilities.VMGuestAgent) {
 		return ErrProtocol
 	}
-	if s.Capabilities.VMBackupTracking && !s.Capabilities.VMBackup {
+	if (s.Capabilities.VMBackupTracking || s.Capabilities.VMLiveBackup) && !s.Capabilities.VMBackup {
 		return ErrProtocol
 	}
 	if s.Capabilities.VMStorageMove && (!s.Capabilities.VMCreate || s.Capabilities.ZFS == nil || !s.Capabilities.ZFS.Datasets) {

@@ -165,6 +165,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })
+	if address := os.Getenv("BBHYPER_SYSLOG_TCP"); address != "" {
+		workers.Go(func() { jobService.RunSyslog(pollContext, logger, address) })
+	}
 	workers.Go(func() { jobService.RunBackupPlans(pollContext, logger) })
 	workers.Go(func() {
 		jobService.RunBackupRetentionPolicies(pollContext, logger, inventoryService.PreviewBackupRetention)

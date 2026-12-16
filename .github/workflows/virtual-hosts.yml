@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/virtual-hosts.yml'
       - 'tests/virtual-hosts/**'
+      - 'backend/jobs/evacuation.go'
+      - 'backend/jobs/rollout*.go'
+      - 'compute-engine/live_rollout*.go'
       - '**/virtual_hosts_linux_test.go'
 permissions:
   contents: read

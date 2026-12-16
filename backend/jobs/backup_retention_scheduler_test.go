@@ -1,11 +1,14 @@
 package jobs
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -68,6 +71,61 @@ func TestScheduledBackupRetention(t *testing.T) {
 		SELECT $1,id,gen_random_uuid(),'Test','https://fixture.invalid','fixture','0.1.0','6.12','{"vmBackupRetention":true}','reachable',now(),now()
 		FROM location RETURNING id::text`, owner.OrganizationID).Scan(&host))
 	service := &Service{db: db}
+	var fleet string
+	must(db.QueryRow(ctx, `INSERT INTO host_clusters(organization_id,datacenter_id,name)
+ SELECT organization_id,datacenter_id,'lab' FROM host_connections WHERE id=$1 RETURNING id::text`, host).Scan(&fleet))
+	for i := range 3 {
+		var node, agent string
+		must(db.QueryRow(ctx, `INSERT INTO host_connections(organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact,cluster_id)
+ SELECT organization_id,datacenter_id,gen_random_uuid(),$2,$3,$2,version,kernel,capabilities,'reachable',now(),now(),$4 FROM host_connections WHERE id=$1 RETURNING id::text,agent_id::text`, host, fmt.Sprint("node", i), fmt.Sprintf("https://node%d.invalid", i), fleet).Scan(&node, &agent))
+		_, err = db.Exec(ctx, `WITH resource AS (INSERT INTO host_resources(host_id,kind,external_id,observed_at,observed_state)
+ VALUES($1,'host',$2,now(),'{"totalMemory":8589934592}') RETURNING id)
+ INSERT INTO resource_metric_samples SELECT id,t,t,jsonb_build_object('memoryBytes',1073741824::bigint) FROM resource CROSS JOIN generate_series(now()-interval '95 minutes',now(),interval '5 minutes') t`, node, agent)
+		must(err)
+		if i == 2 {
+			continue
+		}
+		_, err = db.Exec(ctx, `UPDATE host_connections SET status='unreachable' WHERE id=$1`, node)
+		must(err)
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		must(err)
+		if sent, err := service.forwardEvent(ctx, "127.0.0.1:0"); sent || err == nil {
+			t.Fatal("unavailable syslog acknowledged")
+		}
+		sent, err := service.forwardEvent(ctx, listener.Addr().String())
+		must(err)
+		if !sent {
+			t.Fatal("lost event")
+		}
+		conn, err := listener.Accept()
+		must(err)
+		must(conn.SetReadDeadline(time.Now().Add(time.Second)))
+		frame := bufio.NewReader(conn)
+		var length int
+		_, err = fmt.Fscanf(frame, "%d ", &length)
+		must(err)
+		data := make([]byte, length)
+		_, err = io.ReadFull(frame, data)
+		must(err)
+		conn.Close()
+		listener.Close()
+		var stamp time.Time
+		must(db.QueryRow(ctx, "SELECT occurred_at FROM node_history WHERE host_id=$1 AND forwarded_at IS NOT NULL", node).Scan(&stamp))
+		if !strings.Contains(string(data), agent) || !strings.Contains(string(data), stamp.UTC().Format("2006-01-02T15:04:05.000000Z")) {
+			t.Fatal(string(data))
+		}
+	}
+	var rating string
+	must(db.QueryRow(ctx, `SELECT assessment FROM capacity_projection($1,$2,60,ARRAY[1024]::bigint[],1,1)
+ WHERE holdout_mae_mib=0 AND ha_reserve_mib=8192 AND safe_headroom_mib=4096`, owner.OrganizationID, fleet).Scan(&rating))
+	if rating != "within_reserve" {
+		t.Fatal(rating)
+	}
+	must(db.QueryRow(ctx, `SELECT assessment FROM capacity_projection($1,$2,60,ARRAY[6144]::bigint[],1,1)`, owner.OrganizationID, fleet).Scan(&rating))
+	if rating != "risk" {
+		t.Fatal(rating)
+	}
+
 	repository, vm := compute.NewID(), compute.NewID()
 	input := BackupRetentionPolicyInput{Enabled: true, Cron: "0 3 * * *", Policy: backup.RetentionPolicy{VMID: vm, KeepLast: 1}, ReclaimBlocks: true}
 	policy, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input)

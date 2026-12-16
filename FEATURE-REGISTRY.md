@@ -1992,8 +1992,8 @@ Prometheus, OpenMetrics og Grafana-integration.
 
 Central logopsamling og syslog.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Central job- og forbindelseshistorik med kø til TCP-syslog. Afventer udfaldstest.
 - Afhængigheder — inventory, authorization, monitoring, syslog
 - Kompatibilitet — Understøttet syslog-destination og tilladelser pr. afsender
 - Rolle — Infrastructure Operator
@@ -2043,8 +2043,8 @@ RAID, diske, temperatur, strømforsyninger og sensorer.
 
 Prognoser og kapacitetssimulering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — RAM-prognose med holdout og simulering af VM’er, udfald og reserve. Afventer databaseprøve.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — Tilstrækkelig målehistorik og eksplicitte modelleringsantagelser
 - Rolle — Infrastructure Operator

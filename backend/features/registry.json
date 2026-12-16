@@ -3302,8 +3302,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Central job- og forbindelseshistorik med kø til TCP-syslog. Afventer udfaldstest.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet syslog-destination og tilladelser pr. afsender",
@@ -3389,8 +3389,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "RAM-prognose med holdout og simulering af VM’er, udfald og reserve. Afventer databaseprøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Tilstrækkelig målehistorik og eksplicitte modelleringsantagelser",

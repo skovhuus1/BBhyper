@@ -45,11 +45,29 @@ with tempfile.TemporaryDirectory() as work:
     mount=store.VOLUMES/("sealed-"+ident)
     image=store.ROOT/ident/"volume.luks"
     try:
-        assert action("create",1,1)["mounted"]
+        original=store.persist
+        def fail_after_publish(path,meta):
+            if path.name=="state.json": raise InterruptedError()
+            original(path,meta)
+        store.persist=fail_after_publish
+        try:
+            action("create",1,1)
+            raise AssertionError("missing creation interruption")
+        except InterruptedError:
+            pass
+        store.persist=original
+        inode=image.stat().st_ino
+        assert action("create",1,1)["mounted"] and image.stat().st_ino==inode
         initial=inventory()
         disk=mount/"guest.qcow2"
         store.run("qemu-img","create","-f","qcow2",disk,"48M")
         store.run("qemu-io","-f","qcow2","-c","write -P 126 2M 1M",disk)
+        assert action("create",1,1)["mounted"] and image.stat().st_ino==inode
+        try:
+            action("create",1,2)
+            raise AssertionError("accepted different volume size")
+        except ValueError:
+            pass
         assert not action("close")["mounted"]
         configure("denied")
         try:

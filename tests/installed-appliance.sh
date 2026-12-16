@@ -165,10 +165,76 @@ if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-q
 fi
 test ! -e /etc/bbhyper/quorum/member.json
 echo BBHYPER_QUORUM_RUNTIME_AVAILABLE
+encrypted_reboot() {
+    modprobe qemu_fw_cfg
+    modprobe dm_crypt
+    python3 - "$1" "$restart_probe" "$temp" <<'PY'
+import base64, http.server, json, os, secrets, ssl, subprocess, sys, threading, uuid
+from pathlib import Path
+action, work, scratch=sys.argv[1],Path(sys.argv[2]),Path(sys.argv[3])
+provider=Path("/etc/bbhyper/key-provider.json")
+assert not provider.exists() and not provider.is_symlink()
+keys=Path("/sys/firmware/qemu_fw_cfg/by_name/opt/bbh-ci/keys/raw").read_bytes()
+assert len(keys)==64
+marker=work/"sealed-test"
+identifier=str(uuid.uuid4()) if action=="create" else marker.read_text()
+disk=Path("/mnt/bbhyper-backup-volumes/sealed-"+identifier)/"guest.qcow2"
+token=secrets.token_hex(24)
+class TestKeys(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*_): pass
+    def do_GET(self):
+        for v in (1,2):
+            if self.headers.get("X-Vault-Token")==token and self.path==f"/v1/ci/data/bbhyper/{identifier}?version={v}":
+                key=base64.b64encode(keys[(v-1)*32:v*32]).decode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"data":{"data":{"key":key},"metadata":{"version":v}}}).encode())
+                return
+        self.send_error(403)
+ca=scratch/"test-ca.pem"
+private=scratch/"test-ca.key"
+subprocess.check_call(["openssl","req","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1","-x509","-nodes","-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1","-out",ca,"-keyout",private])
+tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(ca,private)
+server=http.server.HTTPServer(("127.0.0.1",0),TestKeys)
+server.socket=tls.wrap_socket(server.socket,server_side=True)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+def op(name,*args):
+    return json.loads(subprocess.check_output(["/usr/lib/bbhyper/bbhyper-compute","encrypted-store",name,identifier,*args]))
+if action!="create":
+    assert not disk.exists() and not op("status")["mounted"]
+    try: op("open")
+    except subprocess.CalledProcessError: pass
+    else: raise RuntimeError("unapproved unlock")
+with provider.open("x") as f:
+    json.dump(dict(token=token,ca=str(ca),endpoint=f"https://127.0.0.1:{server.server_port}/v1/ci/data/bbhyper"),f)
+try:
+    if action=="create":
+        assert op("create","--version","1","--gib","1")["mounted"]
+        subprocess.check_call(["qemu-img","create","-f","qcow2",disk,"48M"])
+        subprocess.check_call(["qemu-io","-f","qcow2","-c","write -P 126 2M 1M",disk])
+        assert not op("close")["mounted"]
+        assert op("rotate","--version","2")["version"]==2
+        marker.write_text(identifier)
+    else:
+        status=op("open")
+        assert status["mounted"] and status["version"]==2
+        subprocess.check_call(["qemu-io","-f","qcow2","-c","read -P 126 2M 1M",disk])
+        assert not op("close")["mounted"]
+        marker.unlink()
+        print("BBHYPER_SEALED_REBOOT_OK")
+finally:
+    provider.unlink()
+    server.shutdown()
+    server.server_close()
+PY
+}
+
 restart_probe=/var/lib/bbhyper/bbh-ci-host-restart
 if [[ -f $restart_probe/operation ]]; then
     boot=$(< /proc/sys/kernel/random/boot_id)
     test "$boot" != "$(< "$restart_probe/previous-boot")"
+    if [[ -f $restart_probe/sealed-test ]]; then encrypted_reboot recover; fi
     operation=$(< "$restart_probe/operation")
     host=$(< "$restart_probe/host")
     for ((waited=0; waited<80; waited++)); do
@@ -2454,6 +2520,7 @@ echo BBHYPER_HOST_RESTART_GUEST_GUARD_OK
 install -d -m 0700 "$restart_probe"
 install -m 0600 "$cookiejar" "$restart_probe/session"
 if [[ -c /dev/kvm && -f $store/bbh-ci-graphical.iso ]]; then
+    encrypted_reboot create
     # Put one dependency on the separate CI disk and keep the other two on
     # the default library. No real device is accepted by the CiStore setup.
     boot_media='"iso":"bbh-ci-graphical.iso"'

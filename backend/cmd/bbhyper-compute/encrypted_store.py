@@ -106,25 +106,52 @@ def operate(action, identifier, version, gib):
     directory=ROOT/identifier
     if action=="create":
         check(1<=gib<=16384 and version>0, "positive GiB and key version required")
-        check(os.statvfs(ROOT).f_bavail*os.statvfs(ROOT).f_frsize > (gib+1)<<30, "insufficient capacity")
         key=fetch(identifier,version)
-        directory.mkdir(mode=0o700)
+        directory.mkdir(mode=0o700,exist_ok=True)
+    for path in (ROOT,directory):
+        info=path.lstat()
+        check(stat.S_ISDIR(info.st_mode) and info.st_uid==0 and not info.st_mode&0o077,"untrusted storage directory")
     image=directory/"volume.luks"
     state=directory/"state.json"
     with (directory/"lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if action=="create":
-            check(not device.exists() and not mount.exists(),"name already in use")
-            with image.open("xb") as f:
-                os.posix_fallocate(f.fileno(),0,gib<<30)
-            run("cryptsetup","luksFormat","--type","luks2","--batch-mode","--uuid",identifier,
-                "--key-file","-",image,data=key)
-            run("cryptsetup","open","--key-file","-",image,label,data=key)
-            try:
-                run("mkfs.ext4","-q","-U",identifier,device)
-            finally:
-                run("cryptsetup","close",label)
-            persist(state,dict(id=identifier,slot=0,version=version))
+            intent=directory/"creating.json"
+            request=dict(id=identifier,slot=0,version=version,gib=gib)
+            if state.exists():
+                check(json.loads(state.read_text())==request,"different creation request")
+            else:
+                check(not device.exists() and not mount.exists(),"name already in use")
+                if intent.exists():
+                    check(json.loads(intent.read_text())==request,"different creation request")
+                else:
+                    check(not image.exists(),"volume already exists")
+                    persist(intent,request)
+                if not image.exists():
+                    space=os.statvfs(ROOT)
+                    check(space.f_bavail*space.f_frsize>(gib+1)<<30,"insufficient capacity")
+                    # An interrupted format must never overwrite a published volume.
+                    # Only publish the new image after a verified filesystem and close.
+                    staging=directory/("unpublished-"+secrets.token_hex(16)+".luks")
+                    with staging.open("xb") as f:
+                        os.posix_fallocate(f.fileno(),0,gib<<30)
+                        os.fsync(f.fileno())
+                    run("cryptsetup","luksFormat","--type","luks2","--batch-mode","--uuid",identifier,
+                        "--key-file","-",staging,data=key)
+                    run("cryptsetup","open","--key-file","-",staging,label,data=key)
+                    try:
+                        run("mkfs.ext4","-q","-U",identifier,device)
+                        check(run("blkid","-s","UUID","-o","value",device)==identifier,"filesystem verification failed")
+                    finally:
+                        run("cryptsetup","close",label)
+                    os.rename(staging,image)
+                    fd=os.open(directory,os.O_DIRECTORY)
+                    try: os.fsync(fd)
+                    finally: os.close(fd)
+                check(image.lstat().st_size==gib<<30 and not image.is_symlink() and
+                      run("cryptsetup","luksUUID",image)==identifier and accepts(image,key,0),"creation needs inspection")
+                persist(state,request)
+            intent.unlink(missing_ok=True)
         meta=json.loads(state.read_text())
         st=image.lstat()
         check(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==0 and not st.st_mode&0o077,

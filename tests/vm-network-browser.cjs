@@ -1660,9 +1660,14 @@ async function check(browser, language, width, internetSharing = false) {
       status: "running", createdAt: "2026-12-01T10:02:00Z", startedAt: "2026-12-01T10:02:00Z" };
     visibleJobs.push(shutdown);
     const shutdownRow = page.getByRole("row").filter({ hasText: t("Luk gæsten ned", "Shut down guest") });
-    for (const [phase, percent] of [["vm_shutdown_dispatching", 5], ["vm_shutdown_accepted", 10], ["vm_shutdown_requested", 15]]) {
+    for (const [phase, label] of [
+      ["vm_shutdown_dispatching", t("Kontakter værten", "Contacting host")],
+      ["vm_shutdown_accepted", t("Værten behandler anmodningen", "Host is processing the request")],
+      ["vm_shutdown_requested", t("Afventer at gæsten lukker ned", "Waiting for the guest to shut down")],
+    ]) {
       shutdown.phase = phase;
-      await shutdownRow.getByText(percent + " %", { exact: true }).waitFor();
+      await shutdownRow.getByText(label, { exact: true }).waitFor();
+      assert.equal(await shutdownRow.getByRole("progressbar").getAttribute("value"), null);
     }
     shutdown.status = "completed";
     await shutdownRow.getByText("100 %", { exact: true }).waitFor();

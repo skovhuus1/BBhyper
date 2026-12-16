@@ -2462,3 +2462,17 @@ På den udførende vært kan administratoren oprette `/etc/bbhyper/backup-limits
 ```
 
 `jobs` begrænser antallet af samtidige job. `bytes` og `ops` angiver byte og logiske overførsler pr. sekund for lageret. `job_bytes` og `job_ops` gælder det enkelte job. Blokke på op til 4 MiB kan ankomme samlet. En overførsel kan medføre flere fysiske diskoperationer. Ved kopiering gælder begge lagres grænser. Kontrolsummer og verificering tæller også. Indstillingerne læses ved start af et administreret job til oprettelse, kopiering, kontrol eller gendannelse af VM. En fil med ufuldstændige grænser afvises. Uden fil kører lageret uden begrænsning. Hver vært koordinerer sine egne processer gennem låse i `/run`.
+
+### Krypteret VM-lager
+
+En administrator kan oprette et nyt LUKS2-lager under `/var/lib/bbhyper/encrypted-stores`. Hvert lager bruger en separat UUID og en versioneret nøgle fra en ekstern KV v2-tjeneste. Angiv `endpoint` som `https://<udbyder>/v1/secret/data/bbhyper` og `token` med læseadgang til den relevante nøglesti i `/etc/bbhyper/key-provider.json`. Filen skal tilhøre root med rettigheder 0600. Angiv eventuelt `ca` med stien til udbyderens CA-certifikat. Gem hos udbyderen feltet `key` med 32 tilfældige byte kodet som base64 på stien `bbhyper/<lager-UUID>`. Hold nøglebackup adskilt fra værten.
+
+```sh
+bbhyper-compute encrypted-store create "$STORE_UUID" --version 1 --gib 32
+bbhyper-compute encrypted-store status "$STORE_UUID"
+bbhyper-compute encrypted-store rotate "$STORE_UUID" --version 2
+bbhyper-compute encrypted-store close "$STORE_UUID"
+bbhyper-compute encrypted-store open "$STORE_UUID"
+```
+
+Vælg det monterede `sealed-<lager-UUID>` i VM-guiden. Pladsen reserveres ved oprettelse. Opret først den nye version hos udbyderen. Rotation udskifter adgangsnøglen til LUKS uden at genskrive gæstens disk. Ved afbrydelse gentages rotation med samme version. Slet aldrig tidligere nøgler, som stadig kræves af arkiverede kopier. Stop brugerne af lageret før lukning. Efter genstart åbnes lageret før de tilknyttede VM’er. Krypteringen dækker kun diske på det valgte lager. Kopier, RAM, eksporter og snapshots uden for lageret kræver separat beskyttelse.

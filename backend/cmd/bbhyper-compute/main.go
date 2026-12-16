@@ -27,6 +27,9 @@ import (
 //go:embed web_acme.py
 var webACME string
 
+//go:embed encrypted_store.py
+var encryptedStore string
+
 //go:embed data_services.py
 var dataServices string
 
@@ -61,12 +64,14 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|data|web-acme|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|data|encrypted-store|web-acme|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
-	if args[0] == "data" || args[0] == "web-acme" || args[0] == "host-profile" && len(args) <= 3 {
+	if args[0] == "encrypted-store" || args[0] == "data" || args[0] == "web-acme" || args[0] == "host-profile" && len(args) <= 3 {
 		program := hostProfile
 		if args[0] == "data" {
 			program = dataServices
+		} else if args[0] == "encrypted-store" {
+			program = encryptedStore
 		} else if args[0] == "web-acme" {
 			program = webACME
 		}

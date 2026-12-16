@@ -9,6 +9,23 @@ permissions:
   contents: read
 
 jobs:
+  encrypted-store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér LUKS2, ekstern nøgleudbyder og afbrudt rotation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cryptsetup-bin qemu-utils
+          sudo modprobe dm_crypt
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_ENCRYPTED=1 python3 -B tests/encrypted_store_test.py "$RUNNER_TEMP/compute"
   acme:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

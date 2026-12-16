@@ -1853,13 +1853,14 @@ Synkronisering af brugere og grupper.
 
 Automatisk TLS-certifikatfornyelse.
 
-- Implementering — In development
-- Test — Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve.
+- Implementering — Implemented
+- Test — Debian 13, Pebble og Certbot udstedte og fornyede DNS-certifikatet. Systemd validerede service, timer og de næste to kørsler. Samme PostgreSQL-bruger og CSRF-værdi blev bekræftet via nye TLS-forbindelser efter fornyelse og tilbagerulning. Testen kaldte timerens kommando direkte.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tilgængelig ACME-autoritet og understøttet challenge-metode
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/89)
 - Verifikationsbevis — GitHub Actions 49874103152. Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve.
+- Verifikationsbevis — GitHub Actions 49919518108. Debian 13, Pebble og Certbot udstedte og fornyede DNS-certifikatet. Systemd validerede service, timer og de næste to kørsler. Samme PostgreSQL-bruger og CSRF-værdi blev bekræftet via nye TLS-forbindelser efter fornyelse og tilbagerulning. Testen kaldte timerens kommando direkte.
 
 **Acceptkriterier**
 
@@ -1869,8 +1870,8 @@ Automatisk TLS-certifikatfornyelse.
 
 Diskkryptering og central nøglestyring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Ny LUKS2-container på en dedikeret fil med eksterne versionerede KV-nøgler og mulighed for at genoptage afbrudt rotation. Virtuel prøve med en QCOW2-disk er tilføjet. Afventer Linux-verifikation.
 - Afhængigheder — database, authorization, audit, secure-credentials, key-provider
 - Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
 - Rolle — Super Administrator

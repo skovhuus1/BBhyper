@@ -1,0 +1,182 @@
+"""Private encrypted VM datastores. Only allocate new regular files."""
+import argparse, base64, fcntl, http.client, json, os, re, secrets, ssl, stat
+import subprocess, sys, tempfile, uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path("/var/lib/bbhyper/encrypted-stores")
+VOLUMES = Path("/mnt/bbhyper-backup-volumes")
+PROVIDER = Path("/etc/bbhyper/key-provider.json")
+
+def check(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+def run(*args, data=None, descriptors=()):
+    r = subprocess.run(args, input=data, stdout=subprocess.PIPE, check=True,
+                       pass_fds=descriptors, timeout=180)
+    return r.stdout.decode().strip()
+
+def fetch(identifier, version):
+    info = PROVIDER.lstat()
+    check(info.st_uid == 0 and stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077,
+          "key provider settings must be private")
+    cfg = json.loads(PROVIDER.read_text())
+    url = urlsplit(cfg["endpoint"])
+    check(url.scheme == "https" and url.hostname and not url.username and not url.query and
+          not url.fragment and re.fullmatch(r"/v1/[a-zA-Z0-9_-]+/data/bbhyper",url.path),
+          "invalid KV v2 endpoint")
+    conn = http.client.HTTPSConnection(url.hostname, url.port or 443,
+        context=ssl.create_default_context(cafile=cfg.get("ca")), timeout=10)
+    try:
+        conn.request("GET", f"{url.path}/{identifier}?version={version}",
+                     headers={"X-Vault-Token":cfg["token"]})
+        response = conn.getresponse()
+        check(response.status == 200,"key unavailable")
+        record = json.loads(response.read(16384))["data"]
+        check(record["metadata"]["version"] == version, "key version mismatch")
+        key = base64.b64decode(record["data"]["key"],validate=True)
+        check(len(key)==32, "expected 32-byte key")
+        return key
+    finally:
+        conn.close()
+
+def persist(path, value):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
+        json.dump(value,out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name,path)
+    d = os.open(path.parent,os.O_DIRECTORY)
+    try:
+        os.fsync(d)
+    finally:
+        os.close(d)
+
+def accepts(image, key, slot):
+    try:
+        run("cryptsetup","open","--type","luks2","--test-passphrase","--key-slot",str(slot),
+            "--key-file","-",image,data=key)
+        return True
+    except subprocess.CalledProcessError:
+        return False
+
+def rotate(image, state, meta, version):
+    current = meta["version"]
+    if current == version and not meta.get("pending"):
+        check(accepts(image,fetch(meta["id"],version),meta["slot"]), "current key rejected")
+        return
+    check(version > current and meta.get("pending",version)==version, "invalid rotation version")
+    old, new = meta["slot"], 1-meta["slot"]
+    key = fetch(meta["id"],version)
+    slots = json.loads(run("cryptsetup","luksDump","--dump-json-metadata",image))["keyslots"]
+    check(set(slots).issubset({"0","1"}),"unmanaged key slots")
+    if not meta.get("pending"):
+        check(set(slots)=={str(old)},"unexpected key slot")
+        previous=fetch(meta["id"],current)
+        check(not secrets.compare_digest(previous,key) and accepts(image,previous,old), "invalid rotation keys")
+        meta["pending"]=version
+        persist(state,meta)
+    if str(new) not in slots:
+        previous=fetch(meta["id"],current)
+        check(not secrets.compare_digest(previous,key),"unchanged key")
+        fd=os.memfd_create("bbh-volume-key")
+        try:
+            check(os.write(fd,key)==32,"short key")
+            os.lseek(fd,0,os.SEEK_SET)
+            run("cryptsetup","luksAddKey","--batch-mode","--key-file","-","--new-key-slot",str(new),
+                image,f"/proc/self/fd/{fd}",data=previous,descriptors=(fd,))
+        finally:
+            os.close(fd)
+    check(accepts(image,key,new), "candidate key rejected")
+    if str(old) in slots:
+        run("cryptsetup","luksKillSlot","--batch-mode","--key-file","-",image,str(old),data=key)
+    slots=json.loads(run("cryptsetup","luksDump","--dump-json-metadata",image))["keyslots"]
+    check(set(slots)=={str(new)} and accepts(image,key,new),"rotation needs recovery")
+    meta.update(version=version,slot=new)
+    del meta["pending"]
+    persist(state,meta)
+
+def operate(action, identifier, version, gib):
+    check(str(uuid.UUID(identifier))==identifier, "canonical datastore UUID required")
+    ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
+    label="sealed-"+identifier
+    mount=VOLUMES/label
+    device=Path("/dev/mapper")/label
+    directory=ROOT/identifier
+    if action=="create":
+        check(1<=gib<=16384 and version>0, "positive GiB and key version required")
+        check(os.statvfs(ROOT).f_bavail*os.statvfs(ROOT).f_frsize > (gib+1)<<30, "insufficient capacity")
+        key=fetch(identifier,version)
+        directory.mkdir(mode=0o700)
+    image=directory/"volume.luks"
+    state=directory/"state.json"
+    with (directory/"lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if action=="create":
+            check(not device.exists() and not mount.exists(),"name already in use")
+            with image.open("xb") as f:
+                os.posix_fallocate(f.fileno(),0,gib<<30)
+            run("cryptsetup","luksFormat","--type","luks2","--batch-mode","--uuid",identifier,
+                "--key-file","-",image,data=key)
+            run("cryptsetup","open","--key-file","-",image,label,data=key)
+            try:
+                run("mkfs.ext4","-q","-U",identifier,device)
+            finally:
+                run("cryptsetup","close",label)
+            persist(state,dict(id=identifier,slot=0,version=version))
+        meta=json.loads(state.read_text())
+        st=image.lstat()
+        check(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==0 and not st.st_mode&0o077,
+              "untrusted volume")
+        check(meta["id"]==identifier and run("cryptsetup","luksUUID",image)==identifier,"volume identity changed")
+        if action=="rotate":
+            rotate(image,state,meta,version)
+        if action in ("create","open"):
+            check(not meta.get("pending"),"resume pending rotation first")
+            key=fetch(identifier,meta["version"])
+            check(accepts(image,key,meta["slot"]),"unlock rejected")
+            if not device.exists():
+                run("cryptsetup","open","--key-file","-",image,label,data=key)
+        if not device.exists():
+            check(not os.path.ismount(mount),"unexpected occupied mountpoint")
+        if device.exists():
+            dm=Path("/sys/class/block")/device.resolve().name
+            check((dm/"dm/uuid").read_text().startswith("CRYPT-LUKS2-"+identifier.replace("-","")+"-"),"unexpected mapping")
+            slaves=list((dm/"slaves").iterdir())
+            check(len(slaves)==1 and (slaves[0]/"loop/backing_file").read_text().strip()==str(image),"different backing file")
+            check(run("blkid","-s","UUID","-o","value",device)==identifier,"wrong filesystem")
+            if os.path.ismount(mount):
+                check(mount.stat().st_dev==device.stat().st_rdev,"unexpected mount")
+            elif action in ("create","open"):
+                mount.mkdir(mode=0o700,parents=True,exist_ok=True)
+                check(not mount.is_symlink() and not any(mount.iterdir()),"mountpoint in use")
+                run("mount","-t","ext4","-o","nosuid,nodev,noexec",device,mount)
+                mount.chmod(0o700)
+            if action=="close":
+                if os.path.ismount(mount):
+                    run("umount",mount)
+                run("cryptsetup","close",label)
+        import syslog
+        syslog.syslog(syslog.LOG_NOTICE, f"BBHyper encrypted-store {action} {identifier} version {meta['version']}")
+        return dict(meta,mounted=os.path.ismount(mount),path=str(mount))
+
+def main():
+    check(os.geteuid()==0,"root required")
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(prog="bbhyper-compute encrypted-store")
+    parser.add_argument("action",choices=["create","open","close","status","rotate"])
+    parser.add_argument("id")
+    parser.add_argument("--version",type=int,default=0)
+    parser.add_argument("--gib",type=int,default=0)
+    args=parser.parse_args()
+    check((args.action=="create")==bool(args.gib) and (args.action in ("create","rotate"))==(args.version>0),"check options")
+    print(json.dumps(operate(args.action,args.id,args.version,args.gib)))
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception as exc:
+        # Never echo HTTP bodies, headers or key material.
+        print("encrypted datastore operation failed:",type(exc).__name__,file=sys.stderr)
+        sys.exit(1)

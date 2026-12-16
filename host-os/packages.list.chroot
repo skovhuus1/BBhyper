@@ -2,6 +2,7 @@ apparmor
 ca-certificates
 certbot
 cifs-utils
+cryptsetup-bin
 curl
 dialog
 e2fsprogs

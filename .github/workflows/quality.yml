@@ -267,6 +267,26 @@ jobs:
           go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
           sudo env BBHYPER_TEST_CEPH=1 bash scripts/test-native-rbd.sh "$RUNNER_TEMP/compute"
 
+  san-fcoe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér Fibre Channel-disk før og efter genopkobling
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends iproute2 jq
+          if ! modinfo tcm_fc || ! modinfo fcoe >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_FCOE=1 bash scripts/test-native-fcoe.sh "$RUNNER_TEMP/compute"
+
   san-iscsi:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

@@ -1946,8 +1946,28 @@ PY
     external_reference=$(printf '{"store":"fixture","path":"Test images/Fixture installer.iso","revision":"%s"}' "$external_revision")
     browse_iso "$(printf '{"reference":%s}' "$external_reference")" > "$temp/external-confirmed"
     external_vm=$(< /proc/sys/kernel/random/uuid)
-    printf '{"id":"%s","name":"CI external ISO","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"externalISO":%s}' "$external_vm" "$external_reference" > "$temp/external-vm"
-    create "$temp/external-vm" > "$temp/external-accepted"
+    admin_args=(-b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json')
+    python3 - "$temp" <<'PY'
+import json,secrets,sys
+from pathlib import Path
+p=Path(sys.argv[1])
+login=dict(username="ci-self-service",password=secrets.token_urlsafe(32))
+(p/"member-login").write_text(json.dumps(login))
+(p/"member-create").write_text(json.dumps(dict(login,roleId="read-only")))
+PY
+    member_id=$(request "${admin_args[@]}" --data-binary "@$temp/member-create" "$origin/api/v1/identity/users" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    request -c "$temp/member-cookie" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary "@$temp/member-login" "$origin/api/v1/login" > /dev/null
+    member_csrf=$(request -b "$temp/member-cookie" "$origin/api/v1/session" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert "vms.create" not in x["user"]["permissions"]; print(x["csrfToken"])')
+    template_id=$(< /proc/sys/kernel/random/uuid)
+    service="$origin/api/v1/self-service"
+    python3 - "$host" "$template_id" "$external_reference" > "$temp/member-approval" <<'PY'
+import json,sys
+quota=dict(vcpus=1,memoryMiB=128,diskGiB=1)
+print(json.dumps(dict(quota=quota,templates=[dict(quota,id=sys.argv[2],title="CI Linux",hostId=sys.argv[1],image=json.loads(sys.argv[3]),start=True)])))
+PY
+    approval=$(request "${admin_args[@]}" -X PUT --data-binary "@$temp/member-approval" "$service/$member_id" | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')
+    printf '{"id":"%s","name":"CI external ISO","templateId":"%s","revision":"%s"}' "$external_vm" "$template_id" "$approval" > "$temp/member-order"
+    request -b "$temp/member-cookie" -H "Origin: $origin" -H "X-CSRF-Token: $member_csrf" -H 'Content-Type: application/json' --data-binary "@$temp/member-order" "$service" > "$temp/external-accepted"
     wait_job "$external_vm" "$temp/external-job"
     grep -Fq '"state":"running"' "$temp/external-job"
     request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/external-inventory"
@@ -1966,6 +1986,9 @@ PY
     queue_delete "$external_vm" "$external_delete" "$external_vm_revision" "CI external ISO" delete
     wait_job "$external_delete" "$temp/external-delete"
     sha256sum --status -c "$temp/external-iso.sha256"
+    request -b "$temp/member-cookie" "$service" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert not p["vms"] and p["used"]==dict(vcpus=0,memoryMiB=0,diskGiB=0),p'
+    request "${admin_args[@]}" -X PATCH --data '{"active":false}' "$origin/api/v1/identity/users/$member_id" > /dev/null
+    echo BBHYPER_SELF_SERVICE_BOOT_DELETE_OK
     echo BBHYPER_EXTERNAL_ISO_LIBRARY_OK
 
     upload_id=$(< /proc/sys/kernel/random/uuid)

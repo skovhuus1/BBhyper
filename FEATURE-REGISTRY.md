@@ -1599,12 +1599,13 @@ Mediesæt, rotation og langtidsarkivering.
 
 Lokal dataoverførsel under central styring.
 
-- Implementering — In development
-- Test — Afventer prøve af lokal kopiering med afbrudt agent og sammenligning af kvitteringer efter genforbindelse.
+- Implementering — Implemented
+- Test — Den installerede KVM-vært gennemførte kopien med agenten stoppet. Efter genstart matchede controllerens resultat den lokale kvittering, og destinationens manifest blev verificeret.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — BBHyper-backupgateway med lokalt net og afgrænsede credentials
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/74)
+- Verifikationsbevis — GitHub Actions 49881735272. Den installerede KVM-vært gennemførte kopien med agenten stoppet. Efter genstart matchede controllerens resultat den lokale kvittering, og destinationens manifest blev verificeret.
 
 **Acceptkriterier**
 
@@ -1685,13 +1686,14 @@ Styr samtidighed, båndbredde og I/O.
 
 Adskilte områder, brugere og retention policies.
 
-- Implementering — In development
-- Test — Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.
+- Implementering — Implemented
+- Test — To konti med separate backupområder og opbevaringsregler fik afvist krydslæsning og krydssletning. Nedgradering og tilbagekaldelse blev kontrolleret med PostgreSQL og HTTPS-handlerne.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Repository med namespaces, separerede credentials og adgangskontrol
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/79)
 - Verifikationsbevis — GitHub Actions 49878638097. Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.
+- Verifikationsbevis — GitHub Actions 49881735147. To konti med separate backupområder og opbevaringsregler fik afvist krydslæsning og krydssletning. Nedgradering og tilbagekaldelse blev kontrolleret med PostgreSQL og HTTPS-handlerne.
 
 **Acceptkriterier**
 
@@ -1769,11 +1771,12 @@ Granulære adgangsrettigheder.
 VM-oprettelse med ressourcekvoter.
 
 - Implementering — In development
-- Test — Chrome på 390 og 1440 px bestod bestilling fra godkendt skabelon og visning af opbrugt kvote. Samtidige bestillinger og afvisning af feltændringer afventer databaseprøven.
+- Test — PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/84)
+- Verifikationsbevis — GitHub Actions 49881735147. PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.
 
 **Acceptkriterier**
 

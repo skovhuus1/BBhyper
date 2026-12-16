@@ -406,6 +406,7 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
         grep -F 'BBHYPER_INSTALLED_MANAGEMENT_RECOVERY_OK' "$work/installed.log"
         if [[ $acceleration == kvm ]]; then
             grep -F 'BBHYPER_INSTALLED_LOCAL_REPOSITORY_VERIFY_OK' "$work/installed.log"
+            grep -F 'BBHYPER_LOCAL_PROXY_CONTROLLER_RECONNECT_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_NATIVE_BACKUP_RECOVERY_OK' "$work/installed.log"
         fi
         if (( ${#usb_fixture[@]} != 0 )); then
@@ -463,6 +464,7 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
             grep -F 'BBHYPER_VM_DISK_LIMITS_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_THIN_STORAGE_OK' "$work/installed.log"
             grep -F 'BBHYPER_EXTERNAL_ISO_LIBRARY_OK' "$work/installed.log"
+            grep -F 'BBHYPER_SELF_SERVICE_BOOT_DELETE_OK' "$work/installed.log"
             grep -F 'BBHYPER_PERMANENT_ISO_UPLOAD_OK' "$work/installed.log"
             grep -F 'BBHYPER_VM_DELETE_OK' "$work/installed.log"
             grep -F 'BBHYPER_INSTALLED_RECOVERY_DISK_ANALYSIS_OK' "$work/installed.log"

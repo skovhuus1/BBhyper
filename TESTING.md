@@ -847,3 +847,7 @@ I `guest-network.yml` kontrollerer `tests/native-nat.sh` DHCP, DNS, HTTPS og uæ
 ### Lokal kopiering under tab af controllerforbindelse
 
 `TestBackupProxyReconciliation` afprøver genforbindelse til samme kvittering efter seks forbindelsesfejl, tidsgrænsen og afvisning af forkert manifest. På den isolerede installationsvært holder `tests/installed-appliance.sh` kopien tilbage indtil agentens bekræftelse. Prøven standser agenten, lader den separate systemd-enhed færdiggøre kopieringen og sammenligner dens lokale kvittering med controllerens resultat efter genforbindelse. Kontrollen afsluttes med verifikation af den nye kopi.
+
+### Selvbetjening og backup-proxy på installeret node
+
+KVM-prøven opretter en læsebruger, godkender én ekstern ISO, starter gæsten fra brugerens bestilling og kontrollerer kvoten efter sletning af både gæst og disk. Prøven kræver `BBHYPER_SELF_SERVICE_BOOT_DELETE_OK`. Under den lokale kopiering stopper prøven agenten efter kvitteret overdragelse. Efter forbindelsen vender tilbage skal controllerens resultat matche den lokale kvittering, og kopien skal verificeres.

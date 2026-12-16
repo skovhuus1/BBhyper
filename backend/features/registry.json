@@ -2620,9 +2620,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Afventer prøve af lokal kopiering med afbrudt agent og sammenligning af kvitteringer efter genforbindelse.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Den installerede KVM-vært gennemførte kopien med agenten stoppet. Efter genstart matchede controllerens resultat den lokale kvittering, og destinationens manifest blev verificeret.",
+      "validationEvidence": [
+        "GitHub Actions 49881735272. Den installerede KVM-vært gennemførte kopien med agenten stoppet. Efter genstart matchede controllerens resultat den lokale kvittering, og destinationens manifest blev verificeret."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "BBHyper-backupgateway med lokalt net og afgrænsede credentials",
       "acceptanceCriteria": [
@@ -2772,10 +2774,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.",
+      "status": "Implemented",
+      "testStatus": "To konti med separate backupområder og opbevaringsregler fik afvist krydslæsning og krydssletning. Nedgradering og tilbagekaldelse blev kontrolleret med PostgreSQL og HTTPS-handlerne.",
       "validationEvidence": [
-        "GitHub Actions 49878638097. Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning."
+        "GitHub Actions 49878638097. Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.",
+        "GitHub Actions 49881735147. To konti med separate backupområder og opbevaringsregler fik afvist krydslæsning og krydssletning. Nedgradering og tilbagekaldelse blev kontrolleret med PostgreSQL og HTTPS-handlerne."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Repository med namespaces, separerede credentials og adgangskontrol",
@@ -2922,8 +2925,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Chrome på 390 og 1440 px bestod bestilling fra godkendt skabelon og visning af opbrugt kvote. Samtidige bestillinger og afvisning af feltændringer afventer databaseprøven.",
-      "validationEvidence": [],
+      "testStatus": "PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.",
+      "validationEvidence": [
+        "GitHub Actions 49881735147. PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter",
       "acceptanceCriteria": [

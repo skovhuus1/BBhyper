@@ -1174,8 +1174,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "To egnede fysiske interfaces og LACP-kompatibel switch",
@@ -1201,8 +1201,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Adskilte interfaces, VLAN eller VRF med dokumenteret routing",
@@ -1298,8 +1298,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "FRRouting, kompatible BGP-peers og WireGuard-endpoints",

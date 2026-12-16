@@ -33,6 +33,8 @@ guestmount
 libguestfs-xfs
 redis-server
 slirp4netns
+wireguard-tools
+bird2
 smartmontools
 sudo
 systemd-sysv

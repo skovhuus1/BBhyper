@@ -8,6 +8,7 @@ on:
       - 'tests/build-network-guest.sh'
       - 'tests/native-vxlan.sh'
       - 'tests/native-evpn.sh'
+      - 'tests/native-fabric.sh'
       - 'tests/native-container-firewall.sh'
       - 'backend/agent/**'
       - 'backend/cmd/bbhyper-compute/**'
@@ -20,6 +21,7 @@ on:
   pull_request:
     paths:
       - 'tests/native-evpn.sh'
+      - 'tests/native-fabric.sh'
       - 'tests/native-container-firewall.sh'
       - '.github/workflows/guest-network.yml'
       - 'network-engine/**'
@@ -29,6 +31,18 @@ permissions:
   contents: read
 
 jobs:
+  fabric:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test forbindelsestab, VLAN og krypteret routing
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get install -y --no-install-recommends bird2 wireguard-tools iputils-ping
+          sudo bash tests/native-fabric.sh
   evpn:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

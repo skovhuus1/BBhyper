@@ -52,6 +52,9 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
+	if len(args) == 2 && args[0] == "fabric" {
+		return network.RunFabric(ctx, args[1])
+	}
 	if args[0] == "reservation" {
 		if len(args) != 2 || !compute.ValidID(args[1]) {
 			return errors.New("reservation requires VM UUID and JSON on stdin")

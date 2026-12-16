@@ -705,8 +705,8 @@ Firewall pr. VM, container, host og cluster.
 
 Active-backup og LACP.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — To egnede fysiske interfaces og LACP-kompatibel switch
 - Rolle — Network Administrator
@@ -720,8 +720,8 @@ Active-backup og LACP.
 
 Separate management-, storage-, migrations- og backupnetværk.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator
@@ -777,8 +777,8 @@ Båndbreddebegrænsning og trafikprioritering.
 
 BGP og WireGuard mellem lokationer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, BGP, WireGuard
 - Kompatibilitet — FRRouting, kompatible BGP-peers og WireGuard-endpoints
 - Rolle — Network Administrator

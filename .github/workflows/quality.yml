@@ -226,7 +226,7 @@ jobs:
           grep -q 'verified live desktop and mobile isolation' "$RUNNER_TEMP/access.log"
           grep -q 'verified Terraform, Ansible' "$RUNNER_TEMP/access.log"
           grep -q 'verified HTTPS CLI' "$RUNNER_TEMP/access.log"
-          sudo apt-get update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ldap-utils
           bash tests/native-directory.sh
           bash tests/native-ad.sh
@@ -244,7 +244,7 @@ jobs:
           go-version-file: go.mod
       - name: Kontrollér gæsteskrivninger og replikering under tab af en OSD
         run: |
-          sudo apt-get update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends ceph-common qemu-system-x86 snapd
           if ! modinfo rbd >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
@@ -264,7 +264,7 @@ jobs:
           go-version-file: go.mod
       - name: Kontrollér iSCSI-disk før og efter genopkobling
         run: |
-          sudo apt-get update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends tgt open-iscsi
           if ! modinfo iscsi_tcp >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"

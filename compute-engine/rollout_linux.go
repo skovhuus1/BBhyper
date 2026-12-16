@@ -71,6 +71,9 @@ func (r RolloutMove) evidence() string {
 }
 
 func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error) {
+	return controlMove(ctx, r, false)
+}
+func controlMove(ctx context.Context, r RolloutMove, replica bool) (RolloutMove, error) {
 	if os.Geteuid() != 0 || !r.Valid() {
 		return RolloutMove{}, ErrFailoverDefinition
 	}
@@ -80,18 +83,18 @@ func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error)
 	}
 	err = WithDefinitionLock(ctx, ownershipDirectory, true, func() error {
 		err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
-			return r.execute(ctx, local, false)
+			return r.execute(ctx, local, false, replica)
 		})
 		if err != nil || r.Phase != "activate" && r.Phase != "standby" {
 			return err
 		}
 		// The systemd network-up and run helpers take shared locks during startup.
-		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true) })
+		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true, false) })
 	})
 	return r, err
 }
 
-func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start bool) error {
+func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start, replica bool) error {
 	id := r.VM.ID
 	if r.Phase == "prepare" || r.Phase == "standby" || r.Phase == "activate" {
 		if err := checkHostAffinity(id); err != nil {
@@ -185,7 +188,28 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	if rolloutRevision(d) != r.Revision {
 		return ErrFailoverDefinition
 	}
-	challenge, err := rolloutChallenge(disk, r.Operation, m.Previous.Generation+1, false)
+	var fence cluster.Fencer = rolloutFence{*r, disk}
+	proofDisk := disk
+	if replica {
+		if len(d.DataDisks) != 0 || d.LinkedTemplate != "" || state != "stopped" || local != m.Previous.Owner || current != m.Previous {
+			return ErrFailoverState
+		}
+		if err = checkRolloutDisk(d); err != nil {
+			return err
+		}
+		header := recoveryQCOW2Header(disk, info.Size())
+		if header.Header != "standalone" || header.Dirty || header.Corrupt || header.VirtualBytes != d.SystemDiskBytes() {
+			return ErrFailoverStorage
+		}
+		remote, e := openReplicaFence(*r, disk, d.SystemDiskBytes())
+		if e != nil {
+			return e
+		}
+		defer remote.close()
+		proofDisk = remote.disk
+		fence = remote
+	}
+	challenge, err := rolloutChallenge(proofDisk, r.Operation, m.Previous.Generation+1, false)
 	if err != nil || challenge != r.Challenge {
 		return ErrFailoverStorage
 	}
@@ -226,7 +250,7 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		} else if state != "stopped" {
 			return ErrPowerState
 		}
-		return cluster.TransferForUpdate(ctx, ownershipDirectory, local, m, rolloutFence{*r, disk})
+		return cluster.TransferForUpdate(ctx, ownershipDirectory, local, m, fence)
 	}
 	if !completed || local != m.Destination {
 		return cluster.ErrOwnershipConflict

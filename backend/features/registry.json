@@ -2107,8 +2107,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Kontrolleret omvendt fuldkopi for stoppet VM med én QCOW2-disk, kvorumspærring og atomisk udskiftning. Test af data skrevet på sekundær og tilbageførsel af skriveret afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Reverserbar replikering og sikker, verificeret primærisolering",

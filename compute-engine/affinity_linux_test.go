@@ -31,7 +31,7 @@ func TestNativeAffinity(t *testing.T) {
 			continue
 		}
 		_, haErr := checkHAStaging(t.Context(), policy, cluster.Handoff{})
-		for _, err := range []error{Save(DefinitionsDir, d), ApplyVMCPUPolicy(t.Context(), d), move.execute(t.Context(), cluster.NodeBoot{}, false), haErr} {
+		for _, err := range []error{Save(DefinitionsDir, d), ApplyVMCPUPolicy(t.Context(), d), move.execute(t.Context(), cluster.NodeBoot{}, false, false), haErr} {
 			if err == nil || !strings.Contains(err.Error(), vm) {
 				t.Fatal("missing placement explanation", err)
 			}

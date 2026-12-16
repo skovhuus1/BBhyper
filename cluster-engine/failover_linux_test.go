@@ -939,12 +939,26 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)
 	run("systemctl", "stop", unit)
+	disk := "/var/lib/bbhyper-guest-" + vm.ID + "/disk.qcow2"
+	replica := filepath.Join("/mnt/bbhyper-replicas", previous.Owner.NodeID, vm.ID)
+	remote := filepath.Join(replica, "disk.qcow2")
+	if !incoming {
+		if _, e := os.Lstat(replica); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("occupied replica directory")
+		}
+		if e := os.MkdirAll(replica, 0700); e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(replica) })
+		run("cp", "--sparse=always", disk, remote)
+	}
 	identity(target)
 	input := map[string]any{"operation": fixtureID(76), "source": previous.Owner.NodeID, "target": target.NodeID, "vm": vm}
+	command := "rollout-move"
 	invoke := func(phase string, reject bool) {
 		t.Helper()
 		input["phase"] = phase
-		cmd := exec.CommandContext(ctx, compute, "rollout-move")
+		cmd := exec.CommandContext(ctx, compute, command)
 		cmd.Stdin = strings.NewReader(string(quorumFixtureJSON(t, input)))
 		var diagnostics strings.Builder
 		cmd.Stderr = &diagnostics
@@ -1019,4 +1033,46 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	if err != nil || owner.Claim.Owner != target || owner.Claim.Generation != previous.Generation+1 || owner.Pending != nil {
 		t.Fatalf("rollout owner %+v: %v", owner, err)
 	}
+	// Model the two directory views by exchanging files only while both nodes
+	// are stopped. The inactive primary still has the pre-failover image.
+	run("systemctl", "stop", unit)
+	run("qemu-io", "-f", "qcow2", "-c", "write -P 95 8M 64k", disk)
+	run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 0 8M 64k", remote)
+	swap := func() {
+		run("mv", disk, remote+".secondary")
+		run("mv", remote, disk)
+		run("mv", remote+".secondary", remote)
+	}
+	swap()
+	identity(previous.Owner)
+	input = map[string]any{"operation": fixtureID(77), "source": target.NodeID, "target": previous.Owner.NodeID, "vm": vm}
+	invoke("prepare", false)
+	swap()
+	identity(target)
+	command = "replica-release"
+	challenge := input["challenge"]
+	input["challenge"] = strings.Repeat("0", 64)
+	invoke("release", true)
+	if e := store.Authorize(ctx, owner.Claim); e != nil {
+		t.Fatal("bad challenge changed owner", e)
+	}
+	input["challenge"] = challenge
+	invoke("release", false)
+	invoke("release", false)
+	if e := store.Authorize(ctx, owner.Claim); !errors.Is(e, ErrOwnershipConflict) {
+		t.Fatal("secondary retained write permit", e)
+	}
+	run("cmp", disk, remote)
+	swap()
+	identity(previous.Owner)
+	run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 95 8M 64k", disk)
+	command = "rollout-move"
+	invoke("activate", false)
+	invoke("verify", false)
+	run("systemctl", "is-active", unit)
+	final, e := store.Observe(ctx, vm)
+	if e != nil || final.Pending != nil || final.Claim.Owner != previous.Owner || final.Claim.Generation != previous.Generation+2 || store.Authorize(ctx, final.Claim) != nil {
+		t.Fatal("invalid primary after failback", final, e)
+	}
+	t.Log("BBHYPER_FAILBACK_WRITER_OK")
 }

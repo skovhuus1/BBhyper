@@ -1267,8 +1267,8 @@ Guest heartbeat og applikations-health checks.
 
 Reverse replication og kontrolleret tilbageflytning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Kontrolleret omvendt fuldkopi for stoppet VM med én QCOW2-disk, kvorumspærring og atomisk udskiftning. Test af data skrevet på sekundær og tilbageførsel af skriveret afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, reverse-replication, fencing
 - Kompatibilitet — Reverserbar replikering og sikker, verificeret primærisolering
 - Rolle — Datacenter Administrator

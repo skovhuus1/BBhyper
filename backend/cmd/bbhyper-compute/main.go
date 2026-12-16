@@ -154,14 +154,18 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
-	case "rollout-move":
+	case "rollout-move", "replica-release":
 		var input compute.RolloutMove
 		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4097))
 		decoder.DisallowUnknownFields()
 		if len(args) != 1 || decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
 			return compute.ErrFailoverDefinition
 		}
-		result, err := compute.ControlRolloutMove(ctx, input)
+		control := compute.ControlRolloutMove
+		if args[0] == "replica-release" {
+			control = compute.ControlReplicaRelease
+		}
+		result, err := control(ctx, input)
 		if err != nil {
 			return err
 		}

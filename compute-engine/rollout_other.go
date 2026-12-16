@@ -15,3 +15,7 @@ func StreamRollout(context.Context, RolloutMove, io.Reader, io.Writer) error { r
 func serveRolloutWriter(string, string, string, bool, uint32) (func(), error) {
 	return nil, ErrFailoverState
 }
+
+func ControlReplicaRelease(context.Context, RolloutMove) (RolloutMove, error) {
+	return RolloutMove{}, ErrFailoverState
+}

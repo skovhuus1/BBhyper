@@ -458,8 +458,8 @@ Lokal storage med checksums, komprimering og redundans.
 
 Distribueret storage med redundans.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Registrering af et monteret RBD-filsystem kontrollerer klynge, pulje og image. Redundans, klientdrift under fejl og rebalancering er endnu ikke verificeret.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, Ceph
 - Kompatibilitet — Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient
 - Rolle — Storage Administrator
@@ -473,8 +473,8 @@ Distribueret storage med redundans.
 
 NFS, SMB, iSCSI og Fibre Channel.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Registrering og panel for allerede monteret NFS, SMB, iSCSI og Fibre Channel. Linux-kontroller af transport og montering er tilføjet. Eksterne SAN-forbindelser er endnu ikke verificeret.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
 - Rolle — Storage Administrator
@@ -1670,14 +1670,15 @@ Separate offline recovery keys.
 
 Styr samtidighed, båndbredde og I/O.
 
-- Implementering — In development
-- Test — Arkivprøven bestod med to Linux-processer. Grænser for samtidighed, byte og overførsler er føjet til administrerede backupjob. Samtidig belastning af de nye Go-arbejdsgange afventer Linux-prøven.
+- Implementering — Implemented
+- Test — Linux-prøver kontrollerede to samtidige Go-overførsler med delte og individuelle grænser for byte og logiske I/O-operationer, ventetid og frigivelse ved afbrydelse. Arkivgrænser blev også afprøvet i separate processer. Grænserne gælder per udførende vært.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/78)
 - Verifikationsbevis — GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.
 - Verifikationsbevis — GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.
+- Verifikationsbevis — GitHub Actions 49920175298. Linux-prøver kontrollerede to samtidige Go-overførsler med delte og individuelle grænser for byte og logiske I/O-operationer, ventetid og frigivelse ved afbrydelse. Arkivgrænser blev også afprøvet i separate processer. Grænserne gælder per udførende vært.
 
 **Acceptkriterier**
 
@@ -1871,11 +1872,12 @@ Automatisk TLS-certifikatfornyelse.
 Diskkryptering og central nøglestyring.
 
 - Implementering — In development
-- Test — Ny LUKS2-container på en dedikeret fil med eksterne versionerede KV-nøgler og mulighed for at genoptage afbrudt rotation. Virtuel prøve med en QCOW2-disk er tilføjet. Afventer Linux-verifikation.
+- Test — Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.
 - Afhængigheder — database, authorization, audit, secure-credentials, key-provider
 - Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/90)
+- Verifikationsbevis — GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.
 
 **Acceptkriterier**
 

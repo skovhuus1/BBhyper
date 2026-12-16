@@ -2476,3 +2476,15 @@ bbhyper-compute encrypted-store open "$STORE_UUID"
 ```
 
 Vælg det monterede `sealed-<lager-UUID>` i VM-guiden. Pladsen reserveres ved oprettelse. Opret først den nye version hos udbyderen. Rotation udskifter adgangsnøglen til LUKS uden at genskrive gæstens disk. Ved afbrydelse gentages rotation med samme version. Slet aldrig tidligere nøgler, som stadig kræves af arkiverede kopier. Stop brugerne af lageret før lukning. Efter genstart åbnes lageret før de tilknyttede VM’er. Krypteringen dækker kun diske på det valgte lager. Kopier, RAM, eksporter og snapshots uden for lageret kræver separat beskyttelse.
+
+### Eksterne lagre
+
+Registrér et allerede monteret NFS-, SMB-, iSCSI-, Fibre Channel- eller RBD-lager. Brug henholdsvis `nfs`, `smb`, `iscsi`, `fc` og `rbd`. Vælg et særskilt monteringspunkt uden symbolske links. SAN-lager skal være formateret og monteret af administratoren. Kun filsystemer med korrekt koordinering må deles mellem skrivende værter.
+
+```sh
+bbhyper-compute storage-link register kontor nfs /mnt/kontor
+bbhyper-compute storage-link check kontor
+bbhyper-compute storage-link forget kontor
+```
+
+Registrering og kontrol opretter en tilfældig prøvefil på 4 KiB, synkroniserer, læser og fjerner den igen. En manglende montering eller forkert kildetype afvises før skrivning. Under Lager vises op til 32 registreringer. Den løbende kontrol læser kapacitet og kildeidentitet. En afbrudt kontrol kan vise utilgængelig status efter 30 sekunder. `forget` fjerner kun registreringen. Brug den eksisterende NFS- eller SMB-guide til at oprette et backupområde med egne loginoplysninger.

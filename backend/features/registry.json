@@ -770,8 +770,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Registrering af et monteret RBD-filsystem kontrollerer klynge, pulje og image. Redundans, klientdrift under fejl og rebalancering er endnu ikke verificeret.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient",
@@ -797,8 +797,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Registrering og panel for allerede monteret NFS, SMB, iSCSI og Fibre Channel. Linux-kontroller af transport og montering er tilføjet. Eksterne SAN-forbindelser er endnu ikke verificeret.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr",
@@ -2746,11 +2746,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Arkivprøven bestod med to Linux-processer. Grænser for samtidighed, byte og overførsler er føjet til administrerede backupjob. Samtidig belastning af de nye Go-arbejdsgange afventer Linux-prøven.",
+      "status": "Implemented",
+      "testStatus": "Linux-prøver kontrollerede to samtidige Go-overførsler med delte og individuelle grænser for byte og logiske I/O-operationer, ventetid og frigivelse ved afbrydelse. Arkivgrænser blev også afprøvet i separate processer. Grænserne gælder per udførende vært.",
       "validationEvidence": [
         "GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.",
-        "GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket."
+        "GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.",
+        "GitHub Actions 49920175298. Linux-prøver kontrollerede to samtidige Go-overførsler med delte og individuelle grænser for byte og logiske I/O-operationer, ventetid og frigivelse ved afbrydelse. Arkivgrænser blev også afprøvet i separate processer. Grænserne gælder per udførende vært."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser",
@@ -3105,8 +3106,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Ny LUKS2-container på en dedikeret fil med eksterne versionerede KV-nøgler og mulighed for at genoptage afbrudt rotation. Virtuel prøve med en QCOW2-disk er tilføjet. Afventer Linux-verifikation.",
-      "validationEvidence": [],
+      "testStatus": "Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.",
+      "validationEvidence": [
+        "GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet krypteret lager og separat nøgleudbyder",
       "acceptanceCriteria": [

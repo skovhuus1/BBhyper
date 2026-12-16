@@ -108,6 +108,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.HostHardware = <-hardware
 	result.Capabilities.Multipath = &multipath
+	result.Capabilities.StorageLinks = storage.ObserveStorageLinks()
 	result.Capabilities.HostConsole = l.HostConsole
 	if l.HostRestart {
 		bootID := update.HostRestartBootID()

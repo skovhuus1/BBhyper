@@ -230,8 +230,9 @@ type Capabilities struct {
 	ContainerTemplates    []string                `json:"containerTemplates,omitempty"`
 	Storage               Runtime                 `json:"storage"`
 
-	ZFS       *storage.ZFSInventory       `json:"zfs,omitempty"`
-	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
+	ZFS          *storage.ZFSInventory       `json:"zfs,omitempty"`
+	StorageLinks []storage.StorageLink       `json:"storageLinks,omitempty"`
+	Multipath    *storage.MultipathInventory `json:"multipath,omitempty"`
 
 	GuestFirmware             compute.GuestFirmwareSupport       `json:"guestFirmware,omitzero"`
 	VMGuestAgent              bool                               `json:"vmGuestAgent,omitempty"`
@@ -486,6 +487,16 @@ func (s Snapshot) Validate() error {
 	}
 	if zfs := s.Capabilities.ZFS; zfs != nil && !zfs.Valid() {
 		return ErrProtocol
+	}
+	if len(s.Capabilities.StorageLinks) > 32 {
+		return errors.New("too many storage links")
+	}
+	seenLinks := map[string]bool{}
+	for _, link := range s.Capabilities.StorageLinks {
+		if !link.Valid() || seenLinks[link.Name] {
+			return errors.New("invalid storage link")
+		}
+		seenLinks[link.Name] = true
 	}
 	if multipath := s.Capabilities.Multipath; multipath != nil && !multipath.Valid() {
 		return ErrProtocol

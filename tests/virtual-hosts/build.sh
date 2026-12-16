@@ -17,9 +17,11 @@ case "$mode" in
     for mod in xts aesni_intel sha256_ssse3; do
       if modinfo "$mod" >/dev/null 2>&1; then modules+=("$mod"); fi
     done
-    files=(/usr/sbin/cryptsetup /usr/sbin/mkfs.ext4 /usr/sbin/blkid /usr/bin/openssl
+    # libpthread loads the unwinder dynamically during Argon2 worker exit;
+    # it is absent from the cryptsetup ELF dependency list.
+    files=(/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/sbin/cryptsetup /usr/sbin/mkfs.ext4 /usr/sbin/blkid /usr/bin/openssl
            /usr/bin/qemu-img /usr/bin/qemu-io /usr/bin/python3 /usr/bin/mount /usr/bin/umount)
-    mkdir -p "$root/usr/lib/bbhyper" "$root/etc/ssl" "$root/etc/bbhyper" "$root/var/lib/bbhyper"
+    mkdir -p "$root/run/lock" "$root/run/cryptsetup" "$root/usr/lib/bbhyper" "$root/etc/ssl" "$root/etc/bbhyper" "$root/var/lib/bbhyper"
     cp -a /usr/lib/python3.12 "$root/usr/lib/"
     while IFS= read -r lib; do files+=("$lib"); done < <(find /usr/lib/python3.12/lib-dynload -name '*.so')
     cp /etc/mke2fs.conf "$root/etc/"
@@ -56,6 +58,12 @@ for file in "${files[@]}"; do
         cp --parents -L "$lib" "$root"
     done
 done
+if [[ $mode == sealed ]]; then
+    for cmd in /usr/sbin/cryptsetup /usr/sbin/mkfs.ext4 /usr/bin/qemu-img /usr/bin/qemu-io /usr/bin/python3; do
+        sudo chroot "$root" /lib64/ld-linux-x86-64.so.2 --list "$cmd" >/dev/null
+    done
+    sudo chroot "$root" /usr/bin/python3 -B -I -c 'import ssl,ctypes,sqlite3; ctypes.CDLL("libgcc_s.so.1")'
+fi
 sudo cp "/boot/vmlinuz-$(uname -r)" "$out/kernel"
 sudo chmod 644 "$out/kernel"
 # Some runner kernels build every requested driver in.

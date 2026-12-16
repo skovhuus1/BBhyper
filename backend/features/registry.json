@@ -1392,9 +1392,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Selvstændigt valg af kilde, VM og mål er tilføjet. Validering af køen afventer.",
+      "validationEvidence": [
+        "Chrome afprøvede dansk mobil og desktop med simuleret API. Klyngeprøven i 49844008517 afprøvede liveflytning på to separate Linux-kerner."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine",
       "acceptanceCriteria": [
@@ -1692,9 +1694,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Evakuering uden opdatering, reservation og eksplicit frigivelse af værten. Køprøve afventer.",
+      "validationEvidence": [
+        "Chrome kontrollerede valg af vedligeholdelse og afslutning i dansk mobil- og desktopvisning med simuleret API."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Klynge med ledig HA-kapacitet og migrerbare gæster",
       "acceptanceCriteria": [
@@ -3069,9 +3073,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Kontrol af krypteret VM-strøm og diskoverførsel gennem separate mTLS-forløb.",
+      "validationEvidence": [
+        "TestLiveRolloutRelay afviste lokalt manglende klientcertifikat ved både kilde og mål, forkert vært og manglende slutkvittering."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible migrationsværter med betroede certifikater",
       "acceptanceCriteria": [

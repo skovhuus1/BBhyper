@@ -269,6 +269,8 @@ Genstart managementservicen og værtsagenten efter vellykket installation. Hvis 
 
 ## Klyngeopdatering med automatisk flytning
 
+For en flytning uden opdatering kan du i **Drift → Opdateringer** åbne **Flyt en VM eller sæt en vært i vedligeholdelse**. Vælg kilde, VM og mål. Valget **Vedligeholdelse** tømmer i stedet værten for egnede gæster. Hold øje med gæster, der kræver manuel håndtering. Ved en ubekræftet flytning skal begge værter kontrolleres før genoptagelse. Brug **Afslut vedligeholdelse** for at åbne for nye placeringer igen. Klyngekravene nedenfor gælder også ved selvstændig flytning.
+
 Planlæg den samme signerede version på alle værter i klyngen. Under **Drift → Opdateringer** viser panelet rækkefølgen. **Opdatér én vært ad gangen** går på pause, hvis der er aktive gæster. **Flyt VM’er automatisk og opdatér** beder om godkendelse af både liveflytning og normal flytning med nedetid. Flytning kræver både opdateringsadgang og ret til VM-styring for organisationen.
 
 - Begge værter skal være tilmeldt samme quorum og have en matchende VM-definition. Målet skal have tilstrækkelig hukommelse, CPU og samme netværksgrupper med samme generation. Systemdisken skal være den samme delte QCOW2-fil med understøttelse af udvidede attributter i `trusted` og OFD-låse mellem værterne. En kopi af disken er utilstrækkelig.

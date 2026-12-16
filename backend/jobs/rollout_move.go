@@ -43,7 +43,8 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
  WHERE v.host_id=$1 AND v.present AND v.kind='vm' AND v.observation_valid AND v.observed_state->>'status'='running'
  AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'
  AND NOT EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=$2 AND m.position_index=$3 AND m.vm::text=v.external_id)
- ORDER BY v.external_id LIMIT 1`, source, r.ID, r.Index).Scan(&vm, &agent)
+ AND ($4::text='' OR v.external_id=$4)
+ ORDER BY v.external_id LIMIT 1`, source, r.ID, r.Index, r.Steps[r.Index].VM).Scan(&vm, &agent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return true, set("paused", "guests")
 		}
@@ -65,7 +66,7 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 		var destination string
 		var fallback string
 		for _, step := range r.Steps {
-			if step.Host == source {
+			if step.Host == source || r.Steps[r.Index].Target != "" && step.Host != r.Steps[r.Index].Target {
 				continue
 			}
 			err = tx.QueryRow(ctx, `SELECT h.agent_id::text FROM host_connections h JOIN host_resources v ON v.host_id=h.id WHERE h.id=$1 AND v.kind='vm' AND v.present AND v.observation_valid AND v.external_id=$2 AND v.observed_state->>'status'='stopped' AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'`, step.Host, vm).Scan(&cmd.Target)
@@ -182,7 +183,7 @@ func checkRolloutAdmission(ctx context.Context, tx pgx.Tx, org, host, id string)
 	var blocked bool
 	err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM jobs WHERE id=$1) AND EXISTS(
  SELECT 1 FROM cluster_rollouts r WHERE r.cluster_id=$2 AND r.organization_id=$3 AND r.evacuate AND
- ((r.state='running' AND (r.steps->r.position_index)->>'hostId'=$4) OR
+ (((r.state='running' OR (r.state='paused' AND r.steps->0->>'mode'='maintenance')) AND (r.steps->r.position_index)->>'hostId'=$4) OR
  EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=r.id AND m.phase<>'confirmed' AND $4 IN (m.source_host::text,m.target_host::text))))`, id, cluster, org, host).Scan(&blocked)
 	if err != nil {
 		return err

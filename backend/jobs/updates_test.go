@@ -656,4 +656,39 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		advance(state, "", i+1)
 	}
 	advance("completed", "", len(plan.Hosts))
+	// No update is scheduled. Move exactly the chosen guest, then drain
+	// the peer and keep its reservation until explicit maintenance exit.
+	if lab != nil {
+		return
+	}
+	live = true
+	for _, action := range []string{"migrate", "maintenance"} {
+		in := RolloutApproval{ID: compute.NewID(), Action: action, Source: host, Target: peer, VM: vm, Approved: true}
+		if action == "maintenance" {
+			in.Source = peer
+			in.Target = ""
+			in.VM = ""
+		}
+		must(service.ChangeRollout(ctx, actor, cluster, in))
+		advance("running", "migrating", 0)
+		advance("running", "activating", 0)
+		advance("running", "verifying", 0)
+		mustExec(`UPDATE host_resources SET observed_state=CASE WHEN host_id=$1 THEN '{"status":"stopped"}'::jsonb ELSE '{"status":"running"}'::jsonb END,observed_at=clock_timestamp() WHERE external_id=$2`, in.Source, vm)
+		advance("running", "moved", 0)
+		if action == "migrate" {
+			advance("completed", "moved", 0)
+			continue
+		}
+		advance("paused", "maintenance", 0)
+		admission := func() error {
+			return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+				return checkRolloutAdmission(ctx, tx, actor.OrganizationID, peer, compute.NewID())
+			})
+		}
+		if !errors.Is(admission(), ErrConflict) {
+			t.Fatal("admitted placement during maintenance")
+		}
+		must(service.ChangeRollout(ctx, actor, cluster, RolloutApproval{ID: in.ID, Action: "cancel", Approved: true}))
+		must(admission())
+	}
 }

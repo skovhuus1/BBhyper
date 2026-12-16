@@ -1,5 +1,9 @@
 # Versionshistorik
 
+## 0.1.0-dev.165
+
+- Under Opdateringer kan administratorer flytte én VM eller tømme en vært og reservere den til vedligeholdelse uden at planlægge en værtsgenstart. Panelet oplyser om mulig nedetid ved forskellige profiler.
+
 ## 0.1.0-dev.164
 
 - Diskoversigten bruger samme identitet, når serienummeret for en disk med kendt placering først bliver tilgængeligt via SMART. Temperaturfølernes separate grænsealarmer bevares hver for sig, så en normal maksimumværdi ikke lukker en kritisk alarm.

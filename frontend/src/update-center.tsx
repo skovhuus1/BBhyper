@@ -131,6 +131,25 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
     return () => { active = false; clearTimeout(next); };
   }, []);
 
+  async function evacuate(clusterId:string,nodes:HostBootUpdate[],form:HTMLFormElement) {
+    if(!csrf||busy)return;
+    const data=new FormData(form);
+    const source=String(data.get("source"));
+    const vm=String(data.get("vm")||"");
+    const target=String(data.get("target")||"");
+    const origin=nodes.find(n=>n.hostId===source);
+    const destination=nodes.find(n=>n.hostId===target);
+    const label=vm?origin?.guests?.find(g=>g.id===vm)?.name:undefined;
+    if(!origin || vm && (!label||!destination||source===target))return;
+    const summary=vm?label+" · "+origin.host+" → "+destination?.host:t("Evakuér alle egnede VM’er og lås for nye placeringer på ","Evacuate eligible VMs and block new placements on ")+origin.host;
+    if(!window.confirm(summary+"\n"+t("Liveflytning foretrækkes. Andre profiler kræver nedlukning og genstart af gæsten. Værten genstartes ikke.","Live migration is preferred. Other profiles require guest shutdown and restart. The host will not reboot.")))return;
+    setBusy("rollout");setActionError(null);
+    try {
+      await api("/updates/clusters/"+clusterId+"/rollout","POST",{id:crypto.randomUUID(),source,approved:true,...(vm?{action:"migrate",vm,target}:{action:"maintenance"})},csrf);
+      setSnapshot(await api<UpdateState>("/updates"));
+    } catch(error){setActionError(error)} finally{setBusy("")}
+  }
+
   async function rollout(clusterId: string, action: "start" | "resume" | "cancel", id: string, move=false) {
     if (!csrf || busy || !snapshot) return;
     const nodes = snapshot.bootHosts?.filter(h => h.clusterId === clusterId) ?? [];
@@ -138,7 +157,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
     const evacuate=sequence?.evacuate ?? move;
     const automatic=sequence ? !!sequence.steps[0]?.automatic : move;
     const order = sequence ? sequence.steps.slice(sequence.index).map(s=>nodes.find(h=>h.hostId===s.hostId)?.host ?? s.hostId) : nodes.map(h=>h.host);
-    if (!window.confirm(action === "cancel" ? t("Stop resten af udrulningen? En afsendt genstart kan fortsætte.", "Stop the remaining rollout? A dispatched restart may continue.") :
+    if (!window.confirm(action==="cancel"&&sequence?.steps[0]?.mode==="maintenance"?t("Afslut vedligeholdelse og tillad nye placeringer?","Leave maintenance and allow new placements?"):action === "cancel" ? t("Stop resten af udrulningen? En afsendt genstart kan fortsætte.", "Stop the remaining rollout? A dispatched restart may continue.") :
       automatic ? t("Flyt kompatible VM’er live. Ved forskellige CPU- eller QEMU-profiler lukkes VM’en ned og startes på målet med nedetid. Ubekræftet lager eller netværk stopper opdateringen. Godkend rækkefølgen. ","Live migrate compatible VMs. Different CPU or QEMU profiles require shutdown and restart with downtime. Unverified storage or networking pauses the update. Approve this order. ")+order.join(" → ") :
       evacuate ? t("Egnede VM’er lukkes ned og startes på en anden vært. Det afbryder driften. Kræver delt QCOW2-disk, samme VM-konfiguration og klyngeejerskab. Godkend flytning og genstart i denne rækkefølge. ","Eligible VMs shut down and restart on another host, causing downtime. Requires shared QCOW2, matching VM configuration and cluster ownership. Approve migration and reboot in this order. ")+order.join(" → ") :
       t("Godkend én genstart ad gangen. Aktive gæster sætter forløbet på pause. ", "Approve one restart at a time. Active guests pause the rollout. ") + order.join(" → "))) return;
@@ -438,8 +457,10 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
         const transferring=plan?.moves?.some(m=>m.phase!=="confirmed");
         const active=plan && ["running","paused"].includes(plan.state);
         const ready=nodes.length>=2 && nodes.every(h=>h.ready && h.canReboot && h.boot.update?.state==="scheduled" && h.boot.update.version===nodes[0].boot.update?.version);
-        if(!plan && !ready) return null;
-        const labels:Record<string,string>={running:t("I gang","Running"),paused:t("På pause","Paused"),completed:t("Fuldført","Completed"),failed:t("Fejlet","Failed"),canceled:t("Annulleret","Canceled"),
+        if(!plan && !ready && nodes.length<2) return null;
+        const mode=plan?.steps[0]?.mode;
+        const title=mode==="maintenance"?t("Vedligeholdelse","Maintenance"):mode==="migrate"||!ready&&!plan?t("VM-flytning","VM migration"):t("Klyngeopdatering","Cluster update");
+        const labels:Record<string,string>={maintenance:t("Værten er tømt og lukket for nye placeringer","Host drained and closed for placement"),running:t("I gang","Running"),paused:t("På pause","Paused"),completed:t("Fuldført","Completed"),failed:t("Fejlet","Failed"),canceled:t("Annulleret","Canceled"),
           release:t("Frigiver kilde","Releasing source"),activate:t("Aktiverer mål","Activating target"),verify:t("Kontrollerer begge værter","Checking both hosts"),confirmed:t("Bekræftet","Confirmed"),
           migrating:t("Liveflytning af VM","Live migration"),releasing:t("Normal flytning med nedetid","Cold migration with downtime"),activating:t("Starter VM på målserveren","Starting VM on destination"),verifying:t("Kontrollerer VM på begge værter","Checking VM on both hosts"),moved:t("Flytning bekræftet","Move confirmed"),
           no_target:t("Ingen klargjort vært med ledig kapacitet og en tilsvarende VM","No prepared host with free capacity and a matching VM"),move_failed:t("Flytning ubekræftet. Kontrollér begge værter, og genoptag samme flytning.","Unconfirmed move. Check both hosts and resume the same move."),
@@ -452,10 +473,10 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
         const ordered=progress ? plan.steps.map(s=>({id:s.hostId,name:nodeName(s.hostId)})) : nodes.map(n=>({id:n.hostId,name:n.host}));
         return <section className="surface rollout-panel" key={clusterId}>
           <header className="section-heading">
-            <h2>{t("Klyngeopdatering","Cluster update")} · {nodes[0]?.cluster??clusterId}</h2>
+            <h2>{title} · {nodes[0]?.cluster??clusterId}</h2>
             {plan && <span className="rollout-state" data-state={plan.state}>{labels[plan.state]}</span>}
           </header>
-          {plan && <p role="status">{plan.index}/{plan.steps.length} · {plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
+          {plan && <p role="status">{mode?nodeName(plan.steps[0].hostId):plan.index+"/"+plan.steps.length+" · "+plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
           <ol className="rollout-hosts" aria-label={t("Opdateringsrækkefølge","Update order")}>
             {ordered.map((n,i)=>{
               const done=progress && i<plan.index;
@@ -476,12 +497,13 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
               <span>{labels[m.phase]}</span>
             </div>)}
           </details>}
+          {csrf&&!active&&nodes.length>=2&&<EvacuationControls nodes={nodes} t={t} busy={!!busy} submit={form=>void evacuate(clusterId,nodes,form)}/>}
           {ready && !active && <p className="rollout-help">{t("Automatisk flytning foretrækker liveflytning. Ved forskellige profiler genstartes VM’en på målet med nedetid.","Automatic migration prefers live migration. Different profiles require downtime to restart the VM on the destination.")}</p>}
           {csrf && <div className="account-actions">
             {ready && !active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID())}>{t("Opdatér én vært ad gangen","Update one host at a time")} · {nodes[0].boot.update?.version}</button>}
             {ready && !active && <button className="primary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID(),true)}>{t("Flyt VM’er automatisk og opdatér","Move VMs automatically and update")}</button>}
-            {plan?.state==="paused" && <button className="primary" disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
-            {active && !transferring && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{t("Stop udrulning","Stop rollout")}</button>}
+            {plan?.state==="paused" && plan.reason!=="maintenance" && <button className="primary" disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
+            {active && !transferring && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{mode==="maintenance"?t("Afslut vedligeholdelse","Leave maintenance"):mode?t("Annuller flytning","Cancel migration"):t("Stop udrulning","Stop rollout")}</button>}
           </div>}
         </section>;
       })}
@@ -579,4 +601,22 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
       </section>}
     </div>
   </>;
+}
+
+function EvacuationControls({nodes,t,busy,submit}:{nodes:HostBootUpdate[];t:Translate;busy:boolean;submit:(form:HTMLFormElement)=>void}){
+  const [id,select]=useState(nodes[0].hostId);
+  const source=nodes.find(n=>n.hostId===id)??nodes[0];
+  const [vm,pick]=useState("");
+  const guests=source.guests??[];
+  const valid=!vm||guests.some(g=>g.id===vm);
+  const peers=nodes.filter(h=>h.hostId!==source.hostId&&h.ready);
+  return <details className="rollout-moves"><summary>{t("Flyt en VM eller sæt en vært i vedligeholdelse","Move a VM or enter maintenance")}</summary>
+    <form className="evacuation-controls" onSubmit={e=>{e.preventDefault();submit(e.currentTarget)}}>
+      <label>{t("Fra vært","Source host")}<select name="source" value={source.hostId} onChange={e=>{select(e.target.value);pick("")}}>{nodes.map(h=><option key={h.hostId} value={h.hostId}>{h.host}</option>)}</select></label>
+      <label>{t("Opgave","Operation")}<select name="vm" value={vm} onChange={e=>pick(e.target.value)}><option value="">{t("Vedligeholdelse · alle VM’er","Maintenance · all VMs")}</option>{guests.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+      {vm&&<label>{t("Til vært","Destination host")}<select name="target" required>{peers.map(h=><option key={h.hostId} value={h.hostId}>{h.host}</option>)}</select></label>}
+      <button className="secondary" disabled={busy||!source.ready||!valid||!peers.length}>{vm?t("Flyt VM","Move VM"):t("Start vedligeholdelse","Enter maintenance")}</button>
+    </form>
+    <small>{t("Kræver delt QCOW2 og tilsvarende VM på målet. Forskellige profiler medfører nedetid. Værten genstartes ikke.","Requires shared QCOW2 and a matching target VM. Different profiles cause downtime. The host will not reboot.")}</small>
+  </details>
 }

@@ -47,6 +47,25 @@ func TestLiveRolloutRelay(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()
 	source, dest := fixture(r.Source, false), fixture(r.Target, false)
+	for _, peer := range []*Client{source, dest} {
+		bad := *peer
+		httpClient := *peer.client
+		transport := httpClient.Transport.(*http.Transport).Clone()
+		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+		transport.TLSClientConfig.Certificates = nil
+		transport.TLSClientConfig.GetClientCertificate = nil
+		httpClient.Transport = transport
+		bad.client = &httpClient
+		left, right := source, dest
+		if peer == source {
+			left = &bad
+		} else {
+			right = &bad
+		}
+		if err := left.RelayRollout(ctx, right, r); err == nil {
+			t.Fatal("relay accepted an unauthenticated peer")
+		}
+	}
 	if err := source.RelayRollout(ctx, dest, r); err != nil {
 		t.Fatal(err)
 	}

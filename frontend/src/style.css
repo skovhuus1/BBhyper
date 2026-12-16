@@ -709,3 +709,7 @@ td details p { margin: .37rem 0; max-width: 65ch; }
   .scope-summary .latest { margin-left: 0; }
   .page-heading { align-items: start; }
 }
+
+.evacuation-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));align-items:end;gap:12px;margin:12px 0}
+.evacuation-controls label{display:grid;gap:5px;min-width:0}
+.evacuation-controls select{width:100%;min-width:0}

@@ -12,6 +12,7 @@ async function exercise(browser,width) {
  const errors=[],submitted=[],prompts=[];
  const hosts=["Nord","Syd"].map((host,i)=>({hostId:"host-"+i,host,clusterId:"cluster",cluster:"Lab",ready:true,canReboot:true,
    restartBlocker:i?"":"guests",observedAt:new Date().toISOString(),boot:{revision:"revision-"+i,update:{state:"scheduled",version:"0.1.0-dev.164"}}}));
+ hosts[0].guests=[{id:"linux-a",name:"Debian 13"}];
  let plan;
  page.on("pageerror",err=>errors.push(err.message));
  page.on("dialog",async dialog=>{prompts.push(dialog.message());await dialog.accept()});
@@ -27,6 +28,10 @@ async function exercise(browser,width) {
  case "/api/v1/updates/clusters/cluster/rollout":{
  const x=req.postDataJSON();
  submitted.push([req.headers()["x-csrf-token"],x]);
+ if(x.action==="migrate"||x.action==="maintenance"||x.action==="cancel"){
+ plan=x.action==="cancel"?undefined:{id:x.id,clusterId:"cluster",evacuate:true,index:0,state:x.action==="maintenance"?"paused":"completed",reason:x.action==="maintenance"?"maintenance":"moved",steps:hosts.map(h=>({hostId:h.hostId,mode:x.action,automatic:true}))};
+ return json({});
+ }
  plan={id:x.id,clusterId:"cluster",evacuate:true,index:0,state:x.action==="start"?"paused":"running",reason:x.action==="start"?"move_failed":"verifying",
  steps:hosts.map(h=>({hostId:h.hostId,version:h.boot.update.version,automatic:true})),
  moves:[{vm:"linux-a",name:"Debian 13",from:"host-0",to:"host-1",live:true,phase:"confirmed"},{vm:"linux-b",name:"Ubuntu 24.04",reason:"profile",from:"host-0",to:"host-1",live:false,phase:"verify"}]};
@@ -41,6 +46,19 @@ async function exercise(browser,width) {
  if(width<600)await page.locator("button.platform-navigation-toggle").click();
  await page.locator("summary").filter({hasText:/^Drift/}).click();
  await page.locator("button.nav-item").filter({hasText:"Opdateringer"}).click();
+ const open=page.locator("summary").filter({hasText:/Flyt en VM eller/});
+ await open.click();
+ await page.locator(".evacuation-controls select[name=vm]").selectOption("linux-a");
+ await button("Flyt VM").click();
+ await page.getByText("Fuldført",{exact:true}).first().waitFor();
+ assert.equal(submitted[0][1].source,"host-0");assert.equal(submitted[0][1].target,"host-1");assert.equal(submitted[0][1].vm,"linux-a");
+ if(!await page.locator(".evacuation-controls").isVisible())await open.click();
+ await page.locator(".evacuation-controls select[name=vm]").selectOption("");
+ await button("Start vedligeholdelse").click();
+ await button("Afslut vedligeholdelse").click();
+ await open.waitFor();
+ assert.deepEqual(submitted.map(i=>i[1].action),["migrate","maintenance","cancel"]);
+ submitted.length=0;prompts.length=0;
  await button("Flyt VM’er automatisk og opdatér").click();
  await page.getByText("Ubuntu 24.04",{exact:true}).waitFor();
  assert.equal(await button("Stop udrulning").count(),0);

@@ -13,6 +13,9 @@ import (
 )
 
 type RolloutStep struct {
+	Mode      string `json:"mode,omitempty"`
+	VM        string `json:"vm,omitempty"`
+	Target    string `json:"target,omitempty"`
 	Automatic bool   `json:"automatic,omitempty"`
 	Host      string `json:"hostId"`
 	Revision  string `json:"revision"`
@@ -76,6 +79,9 @@ type RolloutTarget struct {
 	Revision string `json:"revision"`
 }
 type RolloutApproval struct {
+	Source    string          `json:"source,omitempty"`
+	Target    string          `json:"target,omitempty"`
+	VM        string          `json:"vm,omitempty"`
 	Automatic bool            `json:"automatic,omitempty"`
 	Evacuate  bool            `json:"evacuate"`
 	ID        string          `json:"id"`
@@ -89,6 +95,9 @@ func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster st
 		return ErrInvalid
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if input.Action == "migrate" || input.Action == "maintenance" {
+			return startEvacuation(ctx, tx, actor, cluster, input)
+		}
 		if input.Action == "cancel" || input.Action == "resume" {
 			// Wait for an in-flight handoff before checking its durable phase
 			// in the following READ COMMITTED statement.
@@ -212,7 +221,13 @@ func (s *Service) advanceRollout(ctx context.Context) error {
 			return err
 		}
 		if count != len(r.Steps) {
+			if r.Steps[0].Mode != "" {
+				return set("paused", "membership")
+			}
 			return set("failed", "membership")
+		}
+		if r.Steps[0].Mode != "" {
+			return s.advanceEvacuation(ctx, tx, r, actor, set)
 		}
 		current := r.Steps[r.Index]
 		var found, installed bool

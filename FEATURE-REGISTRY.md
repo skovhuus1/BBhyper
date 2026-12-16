@@ -832,12 +832,13 @@ Valider VLAN, MTU, uplinks og netværksforbindelser.
 
 Flyt aktive VM'er mellem kompatible hosts.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Selvstændigt valg af kilde, VM og mål er tilføjet. Validering af køen afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Kompatible CPU’er, netværk, lager og migrerbar QEMU-maskine
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/42)
+- Verifikationsbevis — Chrome afprøvede dansk mobil og desktop med simuleret API. Klyngeprøven i 49844008517 afprøvede liveflytning på to separate Linux-kerner.
 
 **Acceptkriterier**
 
@@ -1019,12 +1020,13 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 Automatisk evakuering af egnede VM'er.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Evakuering uden opdatering, reservation og eksplicit frigivelse af værten. Køprøve afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Klynge med ledig HA-kapacitet og migrerbare gæster
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/50)
+- Verifikationsbevis — Chrome kontrollerede valg af vedligeholdelse og afslutning i dansk mobil- og desktopvisning med simuleret API.
 
 **Acceptkriterier**
 
@@ -1849,12 +1851,13 @@ Diskkryptering og central nøglestyring.
 
 Krypteret overførsel af VM-data.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Kontrol af krypteret VM-strøm og diskoverførsel gennem separate mTLS-forløb.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
+- Verifikationsbevis — TestLiveRolloutRelay afviste lokalt manglende klientcertifikat ved både kilde og mål, forkert vært og manglende slutkvittering.
 
 **Acceptkriterier**
 

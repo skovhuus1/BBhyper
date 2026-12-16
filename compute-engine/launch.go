@@ -239,6 +239,13 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 		}
 	}
 	socket := filepath.Join(runtime, "qmp.sock")
+	if d.Clustered() && !d.ZFSVolume.Valid() {
+		release, err := serveRolloutWriter(socket, disk, d.ID, d.Incoming.Live, 0)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	args, err := qemuArguments(d, disk, socket, iso, acceleration)
 	if err != nil {
 		return err

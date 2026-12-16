@@ -290,8 +290,7 @@ func checkRolloutDisk(d Definition) error {
 // Cold handoffs require the entire file. During pre-copy, both QEMUs
 // legitimately keep their own block-layer locks on the shared image. Use
 // a separate byte beyond the maximum supported disk size for BBHyper's
-// writer reservation. OFD locks travel with the descriptor, including
-// across SCM_RIGHTS, and disappear only when its last holder exits.
+// writer reservation. The VM service holds this open description until exit.
 func lockRolloutWriter(file *os.File, live bool) error {
 	l := unix.Flock_t{Type: unix.F_WRLCK}
 	if live {
@@ -299,47 +298,4 @@ func lockRolloutWriter(file *os.File, live bool) error {
 		l.Len = 1
 	}
 	return unix.FcntlFlock(file.Fd(), unix.F_OFD_SETLK, &l)
-}
-
-func claimLiveWriter(ctx context.Context, socket, path, vm string) error {
-	const set = 12
-	label := "bbhyper-writer-" + vm
-	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	disk := os.NewFile(uintptr(fd), "migration-writer")
-	defer disk.Close()
-	return withMonitor(ctx, socket, func(m *qmp) error {
-		fds, exists, err := m.fdSet(set)
-		if err != nil {
-			return err
-		}
-		if exists {
-			if len(fds) != 1 || fds[0].Opaque != label {
-				return ErrFailoverStorage
-			}
-		} else {
-			if err = lockRolloutWriter(disk, true); err != nil {
-				return err
-			}
-			if err = m.addFileToFDSet(disk, set, label); err != nil {
-				return err
-			}
-		}
-		// Verify from a different open description after relinquishing our copy.
-		if err = disk.Close(); err != nil {
-			return err
-		}
-		probe, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-		if err != nil {
-			return err
-		}
-		defer unix.Close(probe)
-		l := unix.Flock_t{Type: unix.F_WRLCK, Start: 1 << 62, Len: 1}
-		if err = unix.FcntlFlock(uintptr(probe), unix.F_OFD_GETLK, &l); err != nil || l.Type != unix.F_WRLCK || l.Pid != -1 {
-			return ErrFailoverStorage
-		}
-		return nil
-	})
 }

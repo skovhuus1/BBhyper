@@ -96,6 +96,11 @@ func TestNativeIncomingRollout(t *testing.T) {
 		}
 		return result
 	}
+	release, err := serveRolloutWriter(source, disk, vm.ID, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	if call("standby").Received {
 		t.Fatal("no state has been sent yet")
 	}
@@ -129,6 +134,7 @@ func TestNativeIncomingRollout(t *testing.T) {
 	if err = cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
+	release()
 	file, err := os.OpenFile(disk, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)

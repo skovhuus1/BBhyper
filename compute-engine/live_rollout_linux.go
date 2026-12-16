@@ -53,6 +53,9 @@ func liveProfile(d Definition) string {
 }
 
 func liveRuntime(ctx context.Context, d Definition) bool {
+	if err := claimLiveWriter(ctx, SocketPath(d.ID), SystemDiskPath(d.ID), d.ID); err != nil {
+		return false
+	}
 	var version struct {
 		QEMU struct{ Major, Minor, Micro int }
 	}

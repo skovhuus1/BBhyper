@@ -51,6 +51,11 @@ func TestNativeLiveRollout(t *testing.T) {
 		return socket, conn, cmd
 	}
 	source, a, one := launchVM("source", false)
+	releaseSource, err := serveRolloutWriter(source, disk, "fixture", false, uint32(os.Geteuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseSource()
 	defer a.Close()
 	defer func() {
 		cancel()
@@ -72,6 +77,11 @@ func TestNativeLiveRollout(t *testing.T) {
 	_, _ = a.Write([]byte{7})
 	expect(a, 7)
 	target, b, two := launchVM("target", true)
+	releaseTarget, err := serveRolloutWriter(target, disk, "fixture", true, uint32(os.Geteuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseTarget()
 	defer b.Close()
 	defer func() {
 		cancel()
@@ -103,6 +113,7 @@ func TestNativeLiveRollout(t *testing.T) {
 	if err = one.Wait(); err != nil {
 		t.Fatal(err)
 	}
+	releaseSource()
 	handle, err := os.OpenFile(disk, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)

@@ -1193,6 +1193,8 @@ export interface BootUpdateJob extends JobBase {
 }
 
 export interface HostBootUpdate {
+  cluster?: string;
+  restartBlocker?: "reservation" | "guests" | "health" | "observation";
   hostId: string;
   host: string;
   ready: boolean;

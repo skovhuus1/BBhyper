@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Opdateringscentret viser klyngen og årsagen til en blokeret genstart. En almindelig genstart og en opdateringsgenstart kan ikke længere reservere forskellige værter i samme klynge samtidigt.
+
 - Ressourceoversigten skelner mellem direkte og arvet læseadgang på datacentre, klynger, værter, VM’er, containere, lager og backupværter. CLI viser den med `bbhyper-access --inventory`. Adgang til én gren giver ingen globale rettigheder.
 
 - Krypteret eksport til et særskilt monteret filsystem kontrollerer monterings-id og genlæser kopien før publicering.

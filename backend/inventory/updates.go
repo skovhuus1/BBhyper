@@ -46,24 +46,28 @@ func (s *Service) ControlHostRestart(ctx context.Context, organizationID, hostID
 }
 
 type HostBootUpdate struct {
-	HostID     string                     `json:"hostId"`
-	Host       string                     `json:"host"`
-	Ready      bool                       `json:"ready"`
-	CanReboot  bool                       `json:"canReboot"`
-	ObservedAt time.Time                  `json:"observedAt"`
-	Boot       update.BootNodeObservation `json:"boot"`
+	Cluster        string                     `json:"cluster,omitempty"`
+	RestartBlocker string                     `json:"restartBlocker,omitempty"`
+	HostID         string                     `json:"hostId"`
+	Host           string                     `json:"host"`
+	Ready          bool                       `json:"ready"`
+	CanReboot      bool                       `json:"canReboot"`
+	ObservedAt     time.Time                  `json:"observedAt"`
+	Boot           update.BootNodeObservation `json:"boot"`
 }
 
 func (s *Service) HostBootUpdates(ctx context.Context, organizationID string) ([]HostBootUpdate, error) {
 	rows, err := s.db.Query(ctx, `SELECT id::text,name,status='reachable' AND capabilities @> '{"bootUpdates":true}'::jsonb
-		AND boot_update_seen_at>now()-interval '2 minutes',capabilities @> '{"bootReboot":true}'::jsonb,boot_update_seen_at,boot_update FROM host_connections
+		AND boot_update_seen_at>now()-interval '2 minutes',capabilities @> '{"bootReboot":true}'::jsonb,boot_update_seen_at,boot_update,
+ COALESCE((SELECT c.name FROM host_clusters c WHERE c.id=h.cluster_id AND c.organization_id=h.organization_id),''),
+ COALESCE(cluster_reboot_blocker(cluster_id,organization_id,id,NULL),'') FROM host_connections h
 		WHERE organization_id=$1 AND boot_update IS NOT NULL AND boot_update_seen_at IS NOT NULL ORDER BY name,id`, organizationID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HostBootUpdate, error) {
 		var result HostBootUpdate
-		err := row.Scan(&result.HostID, &result.Host, &result.Ready, &result.CanReboot, &result.ObservedAt, &result.Boot)
+		err := row.Scan(&result.HostID, &result.Host, &result.Ready, &result.CanReboot, &result.ObservedAt, &result.Boot, &result.Cluster, &result.RestartBlocker)
 		return result, err
 	})
 }

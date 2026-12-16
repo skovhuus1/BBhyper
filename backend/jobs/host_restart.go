@@ -56,6 +56,12 @@ func (s *Service) SubmitHostRestart(ctx context.Context, actor auth.User, hostID
 		if pending {
 			return agent.VMError{Code: "host_restart_pending"}
 		}
+		if err := checkClusterReboot(ctx, tx, actor.OrganizationID, hostID, request.OperationID); err != nil {
+			if errors.Is(err, ErrConflict) {
+				return agent.VMError{Code: "host_restart_pending"}
+			}
+			return err
+		}
 		result, _, err = enqueue(ctx, tx, actor, hostID, request.OperationID, RestartHost, request)
 		return err
 	})

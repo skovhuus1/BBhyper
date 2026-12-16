@@ -421,13 +421,19 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             const pending = update.state === "scheduled" || update.state === "reboot_failed";
             const blocked = !!busy || pendingBootHosts.has(host.hostId);
             const approving = restartApproval?.hostId === host.hostId;
+            const reason = host.restartBlocker && {
+              reservation: t("En genstart afventer bekræftelse i klyngen.", "A cluster restart awaits confirmation."),
+              guests: t("Flyt eller stop aktive gæster, og opdatér værtsstatus.", "Move or stop active guests and refresh host status."),
+              health: t("Kontrollér opdateringsfejl på de andre værter.", "Check peer hosts for update failures."),
+              observation: t("Afventer frisk status fra alle klyngeværter.", "Waiting for all cluster hosts to report.")
+            }[host.restartBlocker];
             return [{ id: host.hostId, cells: [
-              host.host,
+              <>{host.host}{host.cluster && <small> · {host.cluster}</small>}</>,
               update.version,
-              <>{t(...bootLabels[update.state])}{update.error && <small className="update-job-error">{update.error}</small>}</>,
+              <>{t(...bootLabels[update.state])}{pending && reason && <small className="update-job-error">{reason}</small>}{update.error && <small className="update-job-error">{update.error}</small>}</>,
               <time dateTime={host.observedAt}>{new Date(host.observedAt).toLocaleString(locale)}</time>,
               pending && host.ready && <div className="update-controls">
-                {host.canReboot && !approving && <button type="button" className="primary" disabled={blocked}
+                {host.canReboot && !reason && !approving && <button type="button" className="primary" disabled={blocked}
                   onClick={() => setRestartApproval({ hostId: host.hostId, revision: host.boot.revision })}>{bootActionName("reboot", t)}</button>}
                 <button type="button" className="secondary" disabled={blocked}
                   onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/cancel-scheduled`, { revision: host.boot.revision, planId: update.planId })}>
@@ -435,7 +441,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
                 {host.canReboot && approving && <div className="update-panel">
                   <p>{t("Godkend genstart nu, når aktive gæster er stoppet eller flyttet.", "Approve an immediate reboot once active guests have been stopped or moved.")}</p>
                   <div className="update-controls">
-                    <button type="button" className="primary" disabled={blocked || restartApproval.revision !== host.boot.revision}
+                    <button type="button" className="primary" disabled={blocked || !!reason || restartApproval.revision !== host.boot.revision}
                       onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/reboot`, { approved: true,
                         revision: restartApproval.revision, planId: update.planId })}>{t("Bekræft genstart af vært", "Confirm host reboot")}</button>
                     <button type="button" className="secondary" onClick={() => setRestartApproval(null)}>{t("Luk", "Close")}</button>

@@ -370,12 +370,29 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			t.Fatalf("expected cluster admission conflict: %v", err)
 		}
 	}
+	blocker := func(target, want string) {
+		t.Helper()
+		var got string
+		must(db.QueryRow(ctx, `SELECT COALESCE(cluster_reboot_blocker($1,$2,$3,NULL),'')`, cluster, actor.OrganizationID, target).Scan(&got))
+		if got != want {
+			t.Fatalf("restart blocker %q, want %q", got, want)
+		}
+	}
 	mustExec(`UPDATE host_connections SET status='unreachable' WHERE id=$1`, peer)
+	blocker(host, "observation")
 	reject(host)
 	mustExec(`UPDATE host_connections SET status='reachable' WHERE id=$1`, peer)
 	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm','busy','{"status":"running"}',now())`, host)
+	blocker(host, "guests")
 	reject(host)
 	mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id='busy'`, host)
+	blocker(host, "")
+	restartID := compute.NewID()
+	mustExec(`INSERT INTO jobs(id,organization_id,actor_id,host_id,kind,request) VALUES($1,$2,$3,$4,'host.restart','{}')`, restartID, actor.OrganizationID, actor.ID, peer)
+	blocker(host, "reservation")
+	reject(host)
+	mustExec(`UPDATE jobs SET status='completed',finished_at=now() WHERE id=$1`, restartID)
+	blocker(host, "")
 	type attempt struct {
 		job Job
 		err error
@@ -412,6 +429,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		must(tx.Commit(ctx))
 	}
 	observe(update.ObserveBootNode(nil))
+	blocker(next, "reservation")
 	reject(next)
 	unrelated := receipt
 	unrelated.State = "installed"
@@ -429,8 +447,14 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			reject(next)
 		}
 	}
+	blocker(next, "")
 	nextJob, err := submit(next)
 	must(err)
 	_, err = service.ChangeBootUpdateJob(ctx, actor, nextJob.ID, "cancel")
 	must(err)
+	blocker(next, "")
+	receipt.State = "failed"
+	observe(update.ObserveBootNode(&receipt))
+	blocker(next, "health")
+	reject(next)
 }

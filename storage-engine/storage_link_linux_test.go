@@ -27,3 +27,10 @@ func TestStorageLinkIdentity(t *testing.T) {
 		t.Fatal("probe touched fallback storage")
 	}
 }
+
+func TestCephHealthIdentity(t *testing.T) {
+	data := []byte(`{"fsid":"store","health":{"status":"HEALTH_WARN"}}`)
+	if cephStatus("store", data) != "warning" || cephStatus("other", data) != "unknown" || cephStatus("store", nil) != "unknown" {
+		t.Fatal("unverified cluster status")
+	}
+}

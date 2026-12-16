@@ -177,7 +177,8 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
             {host.capabilities.storageLinks.map(link=><div key={link.name}>
               <dt>{link.name} · {({nfs:"NFS",smb:"SMB",iscsi:"iSCSI",fc:"Fibre Channel",rbd:"Ceph RBD"})[link.protocol]}</dt>
               <dd>{!current ? t("Status er forældet","Status is stale") : link.state==="online"
-                ? capacity(link.freeBytes)+" "+t("ledig af","free of")+" "+capacity(link.capacityBytes)
+                ? <>{capacity(link.freeBytes)+" "+t("ledig af","free of")+" "+capacity(link.capacityBytes)}
+                  {link.health && <strong> · Ceph {({ok:"OK",warning:t("advarsel","warning"),error:t("fejl","error"),unknown:t("ukendt tilstand","health unknown")})[link.health]}</strong>}</>
                 : link.state==="changed" ? t("Kilden er ændret. Kontrollér forbindelsen.","Source changed. Check the connection.")
                 : t("Forbindelsen kan ikke bekræftes","Connection unconfirmed")}</dd>
             </div>)}

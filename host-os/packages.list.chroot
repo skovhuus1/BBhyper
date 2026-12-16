@@ -1,6 +1,8 @@
 apparmor
 ca-certificates
 certbot
+ceph-common
+open-iscsi
 cifs-utils
 cryptsetup-bin
 curl

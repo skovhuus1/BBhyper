@@ -5,6 +5,7 @@ import "regexp"
 var linkName = regexp.MustCompile("^[a-z][a-z0-9_-]{0,47}$")
 
 type StorageLink struct {
+	Health   string `json:"health,omitempty"`
 	Name     string `json:"name"`
 	Protocol string `json:"protocol"`
 	State    string `json:"state"`
@@ -13,6 +14,9 @@ type StorageLink struct {
 }
 
 func (s StorageLink) Valid() bool {
+	if s.Health != "" && (s.Protocol != "rbd" || s.State != "online" || (s.Health != "ok" && s.Health != "warning" && s.Health != "error" && s.Health != "unknown")) {
+		return false
+	}
 	if !linkName.MatchString(s.Name) {
 		return false
 	}

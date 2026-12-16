@@ -197,7 +197,7 @@ export interface Host {
       memoryErrors?: { name: string; corrected?: number; uncorrected?: number }[];
       raid?: { name: string; level: string; state?: "optimal" | "degraded" | "offline"; degraded: number; memberFaults?: Record<string, boolean> }[];
     };
-    storageLinks?: { name:string; protocol:"nfs"|"smb"|"iscsi"|"fc"|"rbd"; state:"online"|"changed"|"unavailable"; capacityBytes:number; freeBytes:number }[];
+    storageLinks?: { health?:"ok"|"warning"|"error"|"unknown"; name:string; protocol:"nfs"|"smb"|"iscsi"|"fc"|"rbd"; state:"online"|"changed"|"unavailable"; capacityBytes:number; freeBytes:number }[];
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;

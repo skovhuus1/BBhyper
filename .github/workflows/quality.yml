@@ -231,6 +231,26 @@ jobs:
           bash tests/native-directory.sh
           BBHYPER_TEST_DIRECTORY_DB="$BBHYPER_TEST_BACKUP_DB" go test -count=1 -v ./backend/api -run '^TestFederatedAccess$'
 
+  ceph-rbd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér gæsteskrivninger og replikering under tab af en OSD
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ceph-common qemu-system-x86 snapd
+          if ! modinfo rbd >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_CEPH=1 bash scripts/test-native-rbd.sh "$RUNNER_TEMP/compute"
+
   san-iscsi:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

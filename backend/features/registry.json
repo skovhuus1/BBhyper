@@ -771,7 +771,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Registrering af et monteret RBD-filsystem kontrollerer klynge, pulje og image. Redundans, klientdrift under fejl og rebalancering er endnu ikke verificeret.",
+      "testStatus": "RBD-monteringer knyttet til klynge, pool, image-id og filsystem. Panelet viser klyngens helbred separat fra tilgængelighed. Fejlprøve med tre virtuelle OSD’er afventer resultat.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient",
@@ -2871,8 +2871,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "OIDC med PKCE og eksplicit binding til issuer og subject. TOTP og WebAuthn kræver hver sin signerede ACR fra udbyderen. Prøve med en komplet faktorudbyder mangler.",
-      "validationEvidence": [],
+      "testStatus": "OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.",
+      "validationEvidence": [
+        "GitHub Actions 49924790836. OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser",
       "acceptanceCriteria": [
@@ -3051,8 +3053,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "LDAPS med direkte grupper, stabile LDAP- og AD-id’er, rolleændringer, spærring og adskilt lokal nødkonto. Katalogprøver og AD-domænetest udestår.",
-      "validationEvidence": [],
+      "testStatus": "LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.",
+      "validationEvidence": [
+        "GitHub Actions 49924790836. LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig AD- og LDAP-testserver over verificeret TLS",
       "acceptanceCriteria": [

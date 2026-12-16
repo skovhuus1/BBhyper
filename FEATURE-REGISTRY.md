@@ -459,7 +459,7 @@ Lokal storage med checksums, komprimering og redundans.
 Distribueret storage med redundans.
 
 - Implementering — In development
-- Test — Registrering af et monteret RBD-filsystem kontrollerer klynge, pulje og image. Redundans, klientdrift under fejl og rebalancering er endnu ikke verificeret.
+- Test — RBD-monteringer knyttet til klynge, pool, image-id og filsystem. Panelet viser klyngens helbred separat fra tilgængelighed. Fejlprøve med tre virtuelle OSD’er afventer resultat.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, Ceph
 - Kompatibilitet — Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient
 - Rolle — Storage Administrator
@@ -1740,11 +1740,12 @@ Skrivebeskyttet adgang til understøttede backupdiske.
 OpenID Connect, TOTP og WebAuthn.
 
 - Implementering — In development
-- Test — OIDC med PKCE og eksplicit binding til issuer og subject. TOTP og WebAuthn kræver hver sin signerede ACR fra udbyderen. Prøve med en komplet faktorudbyder mangler.
+- Test — OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.
 - Afhængigheder — database, authorization, audit, secure-credentials, OIDC-provider, 2FA
 - Kompatibilitet — OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/82)
+- Verifikationsbevis — GitHub Actions 49924790836. OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.
 
 **Acceptkriterier**
 
@@ -1842,11 +1843,12 @@ Afgrænsede rettigheder, udløb og tilbagekaldelse.
 Synkronisering af brugere og grupper.
 
 - Implementering — In development
-- Test — LDAPS med direkte grupper, stabile LDAP- og AD-id’er, rolleændringer, spærring og adskilt lokal nødkonto. Katalogprøver og AD-domænetest udestår.
+- Test — LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.
 - Afhængigheder — database, authorization, audit, secure-credentials, AD-or-LDAP
 - Kompatibilitet — Tilgængelig AD- og LDAP-testserver over verificeret TLS
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/88)
+- Verifikationsbevis — GitHub Actions 49924790836. LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.
 
 **Acceptkriterier**
 

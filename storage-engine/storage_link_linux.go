@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"golang.org/x/sys/unix"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -62,12 +64,12 @@ func inspectTransport(path string, depth int) (string, string, error) {
 	if matched, _ := regexp.MatchString("^rbd[0-9]+$", filepath.Base(path)); matched {
 		root := "/sys/bus/rbd/devices/" + strings.TrimPrefix(filepath.Base(path), "rbd")
 		var identity string
-		for _, name := range []string{"cluster_fsid", "pool", "name"} {
+		for _, name := range []string{"cluster_fsid", "pool", "name", "image_id"} {
 			data, e := os.ReadFile(filepath.Join(root, name))
 			if e != nil || len(bytes.TrimSpace(data)) == 0 {
 				return "", "", errors.New("missing RBD identity")
 			}
-			identity += string(data)
+			identity += strings.TrimSpace(string(data)) + "\n"
 		}
 		return "rbd", identity, nil
 	}
@@ -111,7 +113,7 @@ func scsiProtocol(path string) string {
 	return ""
 }
 
-func mountIdentity(fd int, write bool) (string, string, error) {
+func mountIdentity(fd int, write bool, fsid *string) (string, string, error) {
 	info, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", fd))
 	if err != nil {
 		return "", "", err
@@ -152,6 +154,9 @@ func mountIdentity(fd int, write bool) (string, string, error) {
 			return "", "", errors.New("read only")
 		}
 		if protocol != "smb" && protocol != "nfs" {
+			if protocol == "rbd" {
+				*fsid, _, _ = strings.Cut(id, "\n")
+			}
 			id += LocalFilesystemFingerprint(stat)
 		}
 		return protocol, fmt.Sprintf("%x", sha256.Sum256([]byte(b[0]+"\n"+id+"\n"+a[3]))), nil
@@ -173,7 +178,8 @@ func probeLink(c linkConfig, write bool) (StorageLink, string, error) {
 	if unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &child) != nil || unix.Statx(fd, "..", 0, unix.STATX_MNT_ID, &parent) != nil || child.Mnt_id == parent.Mnt_id {
 		return report, "", errors.New("not a mount point")
 	}
-	kind, identity, err := mountIdentity(fd, write)
+	var fsid string
+	kind, identity, err := mountIdentity(fd, write, &fsid)
 	if err != nil {
 		return report, "", err
 	}
@@ -215,6 +221,9 @@ func probeLink(c linkConfig, write bool) (StorageLink, string, error) {
 	report.Capacity = stat.Blocks * uint64(stat.Bsize)
 	report.Free = stat.Bavail * uint64(stat.Bsize)
 	report.State = "online"
+	if kind == "rbd" {
+		report.Health = cephHealth(fsid)
+	}
 	return report, identity, nil
 }
 
@@ -357,4 +366,35 @@ func ObserveStorageLinks() []StorageLink {
 		}
 	}
 	return result
+}
+
+func cephHealth(fsid string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/ceph", "--name", "client.bbh-observer", "--conf", "/etc/ceph/ceph.conf", "--keyring", "/etc/ceph/ceph.client.bbh-observer.keyring", "status", "--format", "json")
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	cmd.WaitDelay = time.Second
+	data, e := cmd.Output()
+	if e != nil {
+		return "unknown"
+	}
+	return cephStatus(fsid, data)
+}
+func cephStatus(fsid string, data []byte) string {
+	var status struct {
+		FSID   string
+		Health struct{ Status string }
+	}
+	if json.Unmarshal(data, &status) != nil || fsid == "" || !strings.EqualFold(status.FSID, fsid) {
+		return "unknown"
+	}
+	switch status.Health.Status {
+	case "HEALTH_OK":
+		return "ok"
+	case "HEALTH_WARN":
+		return "warning"
+	case "HEALTH_ERR":
+		return "error"
+	}
+	return "unknown"
 }

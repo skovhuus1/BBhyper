@@ -1661,6 +1661,7 @@ function SnapshotPlanForm({ target, path, csrf, t, onCancel, onSave }: {
 }
 
 type BackupPlan = {
+  selectionTag?: string;
   id: string; vmId: string; repositoryId: string; revision: string; enabled: boolean; cron: string; nextRunAt: string;
   lastOutcome?: string; lastRunStatus?: string; lastRunStep?: string; lastRunError?: string; lastBackupAt?: string;
   restoreCheck?: { timeoutSeconds: number; application?: string; arguments?: string[] };
@@ -1680,6 +1681,14 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
   csrf?: string; revision: number; date: Intl.DateTimeFormat; openJob?: (id: string) => void; t: Translate;
 }) {
   const path = "/hosts/" + host.id;
+  const [refresh, reload] = useState(0);
+  const protection = useBackupRead<Array<{ vm_id: string; name?: string; tags: string[]; revision: string; rpo_minutes: number;
+    backup_rpo: string; replication_rpo: string; backup_at?: string; verified_at?: string; tested_at?: string;
+    peer_at?: string; local_at?: string; last_backup_status?: string; last_replication_status?: string }>>(path + "/protection", revision + refresh, true);
+  const [savingVM, saveVM] = useState("");
+  const [saveError, setSaveError] = useState<unknown>();
+  const rpoLabel = (state: string) => state === "current" ? t("Inden for RPO", "Within RPO") :
+    state === "expired" ? t("RPO overskredet", "RPO exceeded") : t("Ingen kopi", "No copy");
   const { jobs: plans, setJobs: setPlans, failure } = useBackupHistory<BackupPlan>(path + "/backup-plans");
   const sources = useBackupRead<PlanVM[]>(canManage && repository ? path + "/backup-source-vms?forPlan=1" : "", revision);
   const [vmId, setVM] = useState("");
@@ -1695,6 +1704,31 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
   })[value ?? ""] ?? "";
   return <section className="surface" aria-label={t("Planlagte VM-backups", "Scheduled VM backups")}>
     <header className="section-heading"><h2>{t("Planlagte VM-backups", "Scheduled VM backups")}</h2></header>
+    <details>
+      <summary>{t("Beskyttelse og tags pr. VM", "Protection and tags per VM")}</summary>
+      <p>{t("Jobhistorik for denne vært. RPO måles fra jobbets start. Kontroller gælder seneste backup.", "Job history for this host. RPO starts at job submission. Checks refer to the latest backup.")}</p>
+      <button type="button" className="secondary" onClick={() => reload(n => n + 1)}>{t("Opdater status", "Refresh status")}</button>
+      {!!(saveError || protection?.failure) && <p role="alert">{errorText(saveError || protection?.failure, t)}</p>}
+      {protection?.data?.map(row => <details key={row.vm_id + row.revision}>
+        <summary>{row.name || row.vm_id} · {row.tags.map(tag => "#" + tag).join(" ")} · Backup {rpoLabel(row.backup_rpo)} · {t("Replika", "Replica")} {rpoLabel(row.replication_rpo)}</summary>
+        <p>Backup {row.backup_at ? time(row.backup_at) : "—"} ({row.last_backup_status || "—"}) · {t("Checksumkontrol", "Checksum")} {row.verified_at ? time(row.verified_at) : "—"} · {t("Gendannelsestest", "Recovery check")} {row.tested_at ? time(row.tested_at) : "—"}</p>
+        <p>{t("Lokal replika", "Local replica")} {row.local_at ? time(row.local_at) : "—"} · {t("Ekstern replika", "Peer replica")} {row.peer_at ? time(row.peer_at) : "—"} ({row.last_replication_status || "—"})</p>
+        <form className="filters" onSubmit={async event => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          saveVM(row.vm_id); setSaveError(undefined);
+          try {
+            await api(path + "/protection/" + row.vm_id, "PUT", { revision: row.revision,
+              minutes: Number(fields.get("minutes")), tags: String(fields.get("tags")).split(/[, ]+/).filter(Boolean) }, csrf);
+            reload(n => n + 1);
+          } catch (error) { setSaveError(error); } finally { saveVM(""); }
+        }}>
+          <label>RPO (min)<input type="number" min={1} max={525600} required name="minutes" readOnly={!canManage} defaultValue={row.rpo_minutes} /></label>
+          <label>Tags<input name="tags" readOnly={!canManage} defaultValue={row.tags.join(", ")} /></label>
+          {canManage && <button type="submit" disabled={!!savingVM}>{t("Gem beskyttelse", "Save protection")}</button>}
+        </form>
+      </details>)}
+    </details>
     {canManage && repository && <div className="filters">
       <label>{t("Kilde-VM til backupplan", "Source VM for backup plan")}
         <select value={selected?.id ?? ""} onChange={event => setVM(event.target.value)}>
@@ -1716,7 +1750,7 @@ function BackupPlans({ host, repositories, repository, canManage, canCheck, canC
         <th scope="col">{t("Næste kørsel", "Next run")}</th><th scope="col">{t("Seneste backup", "Last backup")}</th>
         <th scope="col">{t("Seneste kørsel", "Last run")}</th>{canManage && <th scope="col">{t("Handling", "Action")}</th>}</tr></thead>
       <tbody>{plans.map(plan => <tr key={plan.id}>
-        <th scope="row">{vmName(plan.vmId)}</th><td>{repositoryName(plan.repositoryId)}</td>
+        <th scope="row">{plan.selectionTag ? "#" + plan.selectionTag : vmName(plan.vmId)}</th><td>{repositoryName(plan.repositoryId)}</td>
         <td>{planCopies(plan).map(repositoryName).join(", ") || "—"}</td>
         <td>{plan.enabled ? t("Aktiv", "Active") : t("Pauseret", "Paused")}
           {plan.lastOutcome && plan.lastOutcome !== "queued" && <><br />{errorText(new RequestError(409, plan.lastOutcome), t)}</>}</td>
@@ -1759,6 +1793,7 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, copyAvailable, 
   onCancel: () => void; onSave: (plan: BackupPlan) => void;
 }) {
   const current = target.existing;
+  const [selectionTag, setSelectionTag] = useState(current?.selectionTag ?? "");
   const [enabled, setEnabled] = useState(current?.enabled ?? true);
   const [cron, setCron] = useState(current?.cron ?? "0 2 * * *");
   const [restore, setRestore] = useState(!!current?.restoreCheck);
@@ -1804,7 +1839,7 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, copyAvailable, 
     setFailure(null);
     try {
       onSave(await api<BackupPlan>(path, "PUT", {
-        revision: current?.revision, enabled, cron, copyRepositoryIds: copyRepositories,
+        revision: current?.revision, enabled, cron, selectionTag: selectionTag || undefined, copyRepositoryIds: copyRepositories,
         restoreCheck: restore ? check : undefined,
         restoreCheckRepositoryId: restore ? checkRepository || undefined : undefined,
       }, csrf));
@@ -1815,6 +1850,9 @@ function BackupPlanForm({ target, path, csrf, canCheck, canCopy, copyAvailable, 
 
   return <form className="filters" aria-label={t("Rediger planlagt backup", "Edit scheduled backup")} onSubmit={submit}>
     <strong>{target.name}</strong>
+    <label>{t("VM-tag på værten (tomt felt vælger kun denne VM)", "Host VM tag (leave blank for this VM only)")}
+      <input value={selectionTag} maxLength={63} pattern="[a-z0-9][a-z0-9_.\x2d]{0,62}" disabled={busy} onChange={event => setSelectionTag(event.target.value)} />
+    </label>
     <label>{t("Aktiv backupplan", "Enable backup plan")}
       <input type="checkbox" checked={enabled} disabled={busy} onChange={event => setEnabled(event.target.checked)} />
     </label>

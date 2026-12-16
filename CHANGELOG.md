@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.165
 
+- Under planlagte backups viser Beskyttelse og tags pr. VM seneste job, lokale og eksterne replikaer, checksum og gendannelsestest på denne vært. Angiv RPO i minutter og kommaseparerede tags med små bogstaver. En plan med tag erstatter valget af én VM med alle aktuelle matches på samme vært. Aktive VM’er springes over. Resultater pr. kørsel findes i backup_selections.
+
 - Under Opdateringer kan administratorer flytte én VM eller tømme en vært og reservere den til vedligeholdelse uden at planlægge en værtsgenstart. Panelet oplyser om mulig nedetid ved forskellige profiler.
 
 ## 0.1.0-dev.164

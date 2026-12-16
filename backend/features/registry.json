@@ -2759,8 +2759,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Værtsopdelt beskyttelsesoversigt med RPO, replikering og separate kontrolresultater. Afventer PostgreSQL-prøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelige backup-, replika- og restore-testhændelser",
@@ -3210,8 +3210,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Tagvalg og historik pr. planlagt kørsel. Afventer prøve af medlemsændring.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "VM-tags og fungerende backupplan",

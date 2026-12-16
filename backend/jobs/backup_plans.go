@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -16,9 +17,11 @@ import (
 )
 
 var ErrBackupPlanPermission = errors.New("backup plan privileges are required")
+var validTag = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 var backupCronFields = regexp.MustCompile(`^[a-zA-Z0-9*?/,-]+(?: [a-zA-Z0-9*?/,-]+){4}$`)
 
 type BackupPlanInput struct {
+	SelectionTag             string                       `json:"selectionTag,omitempty"`
 	Revision                 string                       `json:"revision,omitempty"`
 	Enabled                  bool                         `json:"enabled"`
 	Cron                     string                       `json:"cron"`
@@ -70,7 +73,7 @@ func parseBackupCron(value string) (cron.Schedule, error) {
 	return schedule, nil
 }
 
-const backupPlanSelect = `SELECT p.id::text,p.repository_id::text,p.vm_id::text,p.revision::text,p.enabled,p.cron,
+const backupPlanSelect = `SELECT p.id::text,p.repository_id::text,p.vm_id::text,p.revision::text,p.enabled,p.cron,p.selection_tag,
 	COALESCE(p.copy_repository_ids,array_remove(ARRAY[p.copy_repository_id],NULL))::text[],
 	COALESCE(p.restore_check_repository_id::text,''),p.restore_check,p.next_run_at,p.last_outcome,COALESCE(r.status,''),CASE WHEN r.check_job_id IS NOT NULL THEN 'check'
 		WHEN r.copy_job_id IS NOT NULL THEN 'copy' WHEN r.verify_job_id IS NOT NULL THEN 'verify' WHEN r.backup_job_id IS NOT NULL THEN 'backup' ELSE '' END,
@@ -88,7 +91,7 @@ const backupPlanSelect = `SELECT p.id::text,p.repository_id::text,p.vm_id::text,
 
 func scanBackupPlan(row pgx.CollectableRow) (BackupPlan, error) {
 	var plan BackupPlan
-	err := row.Scan(&plan.ID, &plan.RepositoryID, &plan.VMID, &plan.Revision, &plan.Enabled, &plan.Cron,
+	err := row.Scan(&plan.ID, &plan.RepositoryID, &plan.VMID, &plan.Revision, &plan.Enabled, &plan.Cron, &plan.SelectionTag,
 		&plan.CopyRepositoryIDs, &plan.RestoreCheckRepositoryID, &plan.RestoreCheck,
 		&plan.NextRunAt, &plan.LastOutcome, &plan.LastRunStatus, &plan.LastRunStep, &plan.LastRunError, &plan.LastBackupAt, &plan.LastCopies)
 	if len(plan.CopyRepositoryIDs) == 1 {
@@ -141,7 +144,7 @@ func normalizeBackupPlanDestinations(repository string, input *BackupPlanInput) 
 func (s *Service) SaveBackupPlan(ctx context.Context, actor auth.User, host, repository, vm string, input BackupPlanInput) (BackupPlan, error) {
 	hasExplicitTargets := input.CopyRepositoryIDs != nil
 	if !agent.ValidID(host) || !backup.ValidID(repository) || !agent.ValidID(vm) ||
-		(input.Revision != "" && !agent.ValidID(input.Revision)) || (input.RestoreCheck != nil && !input.RestoreCheck.Valid()) ||
+		(input.SelectionTag != "" && !validTag.MatchString(input.SelectionTag)) || (input.Revision != "" && !agent.ValidID(input.Revision)) || (input.RestoreCheck != nil && !input.RestoreCheck.Valid()) ||
 		!normalizeBackupPlanDestinations(repository, &input) {
 		return BackupPlan{}, ErrInvalid
 	}
@@ -196,6 +199,9 @@ func (s *Service) SaveBackupPlan(ctx context.Context, actor auth.User, host, rep
 		if err != nil {
 			return err
 		}
+		if _, err = tx.Exec(ctx, "UPDATE backup_plans SET selection_tag=$2 WHERE id=$1", id, input.SelectionTag); err != nil {
+			return err
+		}
 		action := "paused"
 		if input.Enabled {
 			action = "enabled"
@@ -222,4 +228,67 @@ func backupPlanAuthorized(ctx context.Context, tx pgx.Tx, actor auth.User, check
 		WHERE u.id=$1 AND u.organization_id=$2 AND u.disabled_at IS NULL)`, actor.ID, actor.OrganizationID).Scan(&permissions)
 	return slices.Contains(permissions, CreateBackupPermission) && slices.Contains(permissions, VerifyBackupPermission) &&
 		(!check || slices.Contains(permissions, CheckBackupPermission)) && (!copyPoint || slices.Contains(permissions, CopyBackupPermission)), err
+}
+
+type ProtectionSettings struct {
+	Tags     []string `json:"tags"`
+	Minutes  int      `json:"minutes"`
+	Revision string   `json:"revision"`
+}
+
+func (s *Service) Protection(ctx context.Context, org, host string) (json.RawMessage, error) {
+	if !agent.ValidID(host) {
+		return nil, ErrInvalid
+	}
+	var data json.RawMessage
+	err := s.db.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(p)||jsonb_build_object(
+ 'tags',ARRAY(SELECT tag FROM vm_tags WHERE resource_id=v.id ORDER BY tag),
+ 'revision',coalesce(c.revision::text,''),'name',v.observed_state->>'name') ORDER BY p.vm_id),'[]')
+ FROM vm_protection p JOIN host_resources v ON v.host_id=p.host_id AND v.kind='vm' AND v.external_id=p.vm_id
+ LEFT JOIN vm_rpo c ON c.resource_id=v.id WHERE p.organization_id=$1 AND p.host_id=$2`, org, host).Scan(&data)
+	return data, err
+}
+func (s *Service) SetProtection(ctx context.Context, actor auth.User, host, vm string, in ProtectionSettings) error {
+	if !agent.ValidID(host) || !agent.ValidID(vm) || in.Minutes < 1 || in.Minutes > 525600 || len(in.Tags) > 32 {
+		return ErrInvalid
+	}
+	for _, tag := range in.Tags {
+		if !validTag.MatchString(tag) {
+			return ErrInvalid
+		}
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		allowed, err := backupPlanAuthorized(ctx, tx, actor, false, false)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrBackupPlanPermission
+		}
+		var id, rev string
+		err = tx.QueryRow(ctx, `SELECT v.id::text FROM host_resources v JOIN host_connections h ON v.host_id=h.id WHERE h.organization_id=$1 AND h.id=$2 AND v.kind='vm' AND v.external_id=$3 AND v.present FOR UPDATE OF v`, actor.OrganizationID, host, vm).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, "SELECT coalesce((SELECT revision::text FROM vm_rpo WHERE resource_id=$1),'')", id).Scan(&rev); err != nil {
+			return err
+		}
+		if rev != in.Revision {
+			return ErrConflict
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO vm_rpo(resource_id,minutes) VALUES($1,$2) ON CONFLICT(resource_id) DO UPDATE SET minutes=$2,revision=gen_random_uuid()", id, in.Minutes); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM vm_tags WHERE resource_id=$1", id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO vm_tags SELECT $1::uuid,unnest($2::text[]) ON CONFLICT DO NOTHING", id, in.Tags); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO audit_logs(organization_id,actor_id,subject_id,action,result) VALUES($1,$2,$3,'backup.protection','updated')`, actor.OrganizationID, actor.ID, id)
+		return err
+	})
 }

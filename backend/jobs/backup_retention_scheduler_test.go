@@ -239,6 +239,63 @@ func TestScheduledBackupRetention(t *testing.T) {
 		t.Fatalf("an already executed slot duplicated the job: %+v", duplicate)
 	}
 	setDue()
+	// Change tag membership between slots. The old member must not be queued again.
+	_, err = db.Exec(ctx, `UPDATE host_connections SET capabilities=capabilities||'{"vmBackup":true}'::jsonb WHERE id=$1`, host)
+	must(err)
+	one, two := compute.NewID(), compute.NewID()
+	for _, guest := range []string{one, two} {
+		_, err = db.Exec(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_at,observed_state)
+ VALUES($1,'vm',$2,now(),jsonb_build_object('status','stopped','configurationRevision',repeat('a',64)))`, host, guest)
+		must(err)
+	}
+	var plan string
+	must(db.QueryRow(ctx, `INSERT INTO backup_plans(organization_id,host_id,repository_id,vm_id,actor_id,enabled,cron,next_run_at,selection_tag)
+ VALUES($1,$2,$3,$4,$5,true,'0 2 * * *',now(),'night') RETURNING id::text`, owner.OrganizationID, host, repository, one, owner.ID).Scan(&plan))
+	var firstRev string
+	for i, guest := range []string{one, two} {
+		if i == 1 {
+			must(service.SetProtection(ctx, owner, host, one, ProtectionSettings{Minutes: 10, Revision: firstRev}))
+			_, err = db.Exec(ctx, `UPDATE backup_plans SET next_run_at=now() WHERE id=$1`, plan)
+			must(err)
+		}
+		must(service.SetProtection(ctx, owner, host, guest, ProtectionSettings{Minutes: 10, Tags: []string{"night"}}))
+		must(db.QueryRow(ctx, `SELECT revision::text FROM vm_rpo JOIN host_resources v ON resource_id=v.id WHERE external_id=$1`, guest).Scan(&firstRev))
+		if ok, err := service.startBackupPlanRun(ctx); !ok || err != nil {
+			t.Fatalf("tag slot %v %v", ok, err)
+		}
+		var job string
+		must(db.QueryRow(ctx, `SELECT job_id::text FROM backup_selections WHERE plan_id=$1 AND vm_id=$2 AND outcome='queued'`, plan, guest).Scan(&job))
+		var total int
+		must(db.QueryRow(ctx, "SELECT count(*) FROM backup_selections WHERE plan_id=$1", plan).Scan(&total))
+		if total != i+1 {
+			t.Fatal("unexpected member")
+		}
+		point := compute.NewID()
+		_, err = db.Exec(ctx, `UPDATE jobs SET status='completed',finished_at=now(),result=jsonb_build_object('pointId',$2::text) WHERE id=$1`, job, point)
+		must(err)
+		_, err = db.Exec(ctx, `UPDATE backup_plan_runs SET status='completed' WHERE backup_job_id=$1`, job)
+		must(err)
+		for _, kind := range []string{"backup.verify", "backup.check"} {
+			_, err = db.Exec(ctx, `INSERT INTO jobs(id,organization_id,actor_id,host_id,kind,request,status,finished_at)
+ SELECT gen_random_uuid(),organization_id,actor_id,host_id,$2,request||result,'completed',now() FROM jobs WHERE id=$1`, job, kind)
+			must(err)
+			var verified, tested bool
+			must(db.QueryRow(ctx, `SELECT verified_at IS NOT NULL,tested_at IS NOT NULL FROM vm_protection WHERE vm_id=$1 AND backup_rpo='current'`, guest).Scan(&verified, &tested))
+			if !verified || tested != (kind == "backup.check") {
+				t.Fatal("restore evidence conflated")
+			}
+		}
+		_, err = db.Exec(ctx, `UPDATE jobs SET created_at=now()-interval '11 minutes' WHERE id=$1`, job)
+		must(err)
+		var state string
+		must(db.QueryRow(ctx, `SELECT backup_rpo FROM vm_protection WHERE vm_id=$1`, guest).Scan(&state))
+		if state != "expired" {
+			t.Fatal(state)
+		}
+	}
+	if _, err := service.Protection(ctx, owner.OrganizationID, host); err != nil {
+		t.Fatal(err)
+	}
 	_, err = db.Exec(ctx, "DELETE FROM role_assignments WHERE user_id=$1", owner.ID)
 	must(err)
 	if processed, err := service.processNextBackupRetentionPolicy(ctx, preview); !processed || err != nil {

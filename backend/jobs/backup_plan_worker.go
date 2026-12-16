@@ -39,6 +39,8 @@ func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
 	processed := false
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var id, host, repository, vm, expression, checkRepository string
+		var selector string
+		var scheduled time.Time
 		var copyRepositories []string
 		var actor auth.User
 		var check *backup.RestoreCheckSettings
@@ -46,11 +48,11 @@ func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
 		err := tx.QueryRow(ctx, `SELECT p.id::text,p.host_id::text,p.repository_id::text,p.vm_id::text,p.cron,
 			p.actor_id::text,p.organization_id::text,p.restore_check,
 			COALESCE(p.copy_repository_ids,array_remove(ARRAY[p.copy_repository_id],NULL))::text[],
-			COALESCE(p.restore_check_repository_id::text,''),now()
+			COALESCE(p.restore_check_repository_id::text,''),now(),p.selection_tag,p.next_run_at
 			FROM backup_plans p WHERE p.enabled AND p.next_run_at<=now() AND p.available_at<=now()
 			AND NOT EXISTS(SELECT 1 FROM backup_plan_runs r WHERE r.plan_id=p.id AND r.status='running')
 			ORDER BY p.next_run_at,p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED`).
-			Scan(&id, &host, &repository, &vm, &expression, &actor.ID, &actor.OrganizationID, &check, &copyRepositories, &checkRepository, &now)
+			Scan(&id, &host, &repository, &vm, &expression, &actor.ID, &actor.OrganizationID, &check, &copyRepositories, &checkRepository, &now, &selector, &scheduled)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -73,28 +75,57 @@ func (s *Service) startBackupPlanRun(ctx context.Context) (bool, error) {
 				last_outcome='invalid_backup_plan' WHERE id=$1`, id)
 			return err
 		}
-		jobID, outcome, err := queuePlanBackup(ctx, tx, actor, host, repository, vm)
-		if err != nil {
-			return err
+		members := []string{vm}
+		if selector != "" {
+			rows, err := tx.Query(ctx, `SELECT r.external_id FROM host_resources r JOIN vm_tags t ON t.resource_id=r.id
+ WHERE r.host_id=$1 AND r.kind='vm' AND r.present AND t.tag=$2 ORDER BY r.external_id`, host, selector)
+			if err != nil {
+				return err
+			}
+			members, err = pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
 		}
-		switch outcome {
-		case "host_unavailable", "vm_power_busy":
-			_, err := tx.Exec(ctx, `UPDATE backup_plans SET available_at=now()+interval '1 minute',last_outcome=$2 WHERE id=$1`, id, outcome)
-			return err
-		case "queued":
-			if _, err := tx.Exec(ctx, `INSERT INTO backup_plan_runs
+		summary := "queued"
+		if len(members) == 0 {
+			summary = "empty_selection"
+		}
+		for _, vm := range members {
+			jobID, outcome, err := queuePlanBackup(ctx, tx, actor, host, repository, vm)
+			if err != nil {
+				return err
+			}
+			if outcome != "queued" {
+				summary = outcome
+			}
+			if selector != "" {
+				if _, err := tx.Exec(ctx, `INSERT INTO backup_selections VALUES($1,$2,$3,$4,NULLIF($5,'')::uuid)`, id, scheduled, vm, outcome, jobID); err != nil {
+					return err
+				}
+			}
+			switch outcome {
+			case "host_unavailable", "vm_power_busy":
+				if selector != "" {
+					continue
+				}
+				_, err := tx.Exec(ctx, `UPDATE backup_plans SET available_at=now()+interval '1 minute',last_outcome=$2 WHERE id=$1`, id, outcome)
+				return err
+			case "queued":
+				if _, err := tx.Exec(ctx, `INSERT INTO backup_plan_runs
 				(backup_job_id,plan_id,restore_check,copy_repository_id,restore_check_repository_id)
 				VALUES ($1,$2,$3,($4::text[]::uuid[])[1],NULLIF($5,'')::uuid)`,
-				jobID, id, check, copyRepositories, checkRepository); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO backup_plan_run_copies (backup_job_id,position,repository_id)
+					jobID, id, check, copyRepositories, checkRepository); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO backup_plan_run_copies (backup_job_id,position,repository_id)
 				SELECT $1::uuid,position,destination::uuid FROM unnest($2::text[]) WITH ORDINALITY AS targets(destination,position)`,
-				jobID, copyRepositories); err != nil {
-				return err
+					jobID, copyRepositories); err != nil {
+					return err
+				}
 			}
 		}
-		_, err = tx.Exec(ctx, "UPDATE backup_plans SET next_run_at=$2,available_at=now(),last_outcome=$3 WHERE id=$1", id, next, outcome)
+		_, err = tx.Exec(ctx, "UPDATE backup_plans SET next_run_at=$2,available_at=now(),last_outcome=$3 WHERE id=$1", id, next, summary)
 		return err
 	})
 	return processed, err

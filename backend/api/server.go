@@ -175,6 +175,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/copies", s.getBackupCopyHistory)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/{repository}/points/{point}/copies", s.submitBackupCopy)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-check-schedules", s.getBackupCheckSchedules)
+	mux.HandleFunc("GET /api/v1/hosts/{id}/protection", s.protection)
+	mux.HandleFunc("PUT /api/v1/hosts/{id}/protection/{vm}", s.protection)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-plans", s.getBackupPlans)
 	mux.HandleFunc("PUT /api/v1/hosts/{id}/backup-repositories/{repository}/backup-plans/{vm}", s.saveBackupPlan)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/snapshot-plans", s.getFilesystemSnapshotPlans)

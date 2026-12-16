@@ -1676,8 +1676,8 @@ Adskilte områder, brugere og retention policies.
 
 RPO, backupstatus, replikering og restore-test pr. VM.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værtsopdelt beskyttelsesoversigt med RPO, replikering og separate kontrolresultater. Afventer PostgreSQL-prøve.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Tilgængelige backup-, replika- og restore-testhændelser
 - Rolle — Backup Administrator
@@ -1937,8 +1937,8 @@ Alarmer via e-mail, webhooks og webinterface.
 
 Automatisk backup baseret på VM-tags.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Tagvalg og historik pr. planlagt kørsel. Afventer prøve af medlemsændring.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — VM-tags og fungerende backupplan
 - Rolle — Infrastructure Operator

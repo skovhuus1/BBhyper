@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"virtualization-platform/backup-engine"
 )
 
-func checkLiveLocalQCOW2Replica(t *testing.T, ctx context.Context, vm Definition, dataDiskID, destination string, write func(byte)) {
+func checkLiveLocalQCOW2Replica(t *testing.T, ctx context.Context, vm Definition, dataDiskID, destination, fastStore string, write func(byte)) {
 	t.Helper()
 	const tool = "/usr/lib/bbhyper/bbhyper-compute"
 	replicaID := NewID()
@@ -121,15 +124,101 @@ func checkLiveLocalQCOW2Replica(t *testing.T, ctx context.Context, vm Definition
 		t.Fatal(err)
 	}
 	input := backup.CreationRequest{VMID: vm.ID, RepositoryID: replicaID, Revision: current.Revision(), Live: true}
-	write(24)
-	write(0x80 | 72)
-	point, err := createScheduledPoint(ctx, store, NewID(), input)
-	if err != nil {
-		store.Close()
+	measure := func(label string) backup.RecoveryPoint {
+		t.Helper()
+		write(24)
+		write(0x80 | 72)
+		type outcome struct {
+			point backup.RecoveryPoint
+			err   error
+		}
+		result := make(chan outcome, 1)
+		started := time.Now()
+		go func() {
+			p, e := createScheduledPoint(ctx, store, NewID(), input)
+			result <- outcome{p, e}
+		}()
+		var latency, slowest time.Duration
+		for range 24 {
+			then := time.Now()
+			write(0x80 | 72)
+			elapsed := time.Since(then)
+			latency += elapsed
+			slowest = max(slowest, elapsed)
+			time.Sleep(2 * time.Millisecond)
+		}
+		got := <-result
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		t.Logf("backup scratch=%s elapsed=%v writes=24 mean=%v max=%v", label, time.Since(started), latency/24, slowest)
+		return got.point
+	}
+	baseline := measure("repository")
+	if err := os.MkdirAll(scratchConfigDir, 0700); err != nil {
 		t.Fatal(err)
+	}
+	name := vm.ID + ".json"
+	if err := writePrivateJobRecord(scratchConfigDir, name, scratchConfig{StorageID: fastStore}); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(filepath.Join(scratchConfigDir, name))
+	dir, err := backup.OpenBackupScratch(ctx, fastStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	stat, err := dir.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := uint64(stat.Sys().(*syscall.Stat_t).Dev)
+	if _, err := liveBackupScratch(ctx, vm.ID, device, nil); !errors.Is(err, ErrReplicaSourceFilesystem) {
+		t.Fatalf("shared destination accepted: %v", err)
+	}
+	if _, err := liveBackupScratch(ctx, vm.ID, 0, []liveReplicaDisk{{sourceDevice: device}}); !errors.Is(err, ErrReplicaSourceFilesystem) {
+		t.Fatalf("shared source accepted: %v", err)
+	}
+	if _, err := liveBackupScratch(ctx, vm.ID, 0, []liveReplicaDisk{{bytes: 1 << 50}}); !errors.Is(err, ErrDiskCapacity) {
+		t.Fatalf("capacity check: %v", err)
+	}
+	file, err := createLiveReplicaScratch(ctx, dir, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uint64(file.info.Dev) != device || file.info.Nlink != 0 {
+		t.Fatal("scratch is not anonymous on selected volume")
+	}
+	// Crash the process holding the last descriptor, as in an interrupted capture.
+	holder := exec.CommandContext(ctx, "sleep", "60")
+	holder.ExtraFiles = []*os.File{file.file}
+	if err := holder.Start(); err != nil {
+		file.file.Close()
+		t.Fatal(err)
+	}
+	file.file.Close()
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Wait(); err == nil {
+		t.Fatal("scratch owner unexpectedly completed")
+	}
+	if names, err := dir.Readdirnames(-1); err != nil || len(names) != 0 {
+		t.Fatalf("interrupted scratch cleanup %v %v", names, err)
+	}
+	if _, err := dir.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	write(13)
+	write(0x80 | 19)
+	point := measure("separate")
+	if names, err := dir.Readdirnames(-1); err != nil || len(names) != 0 {
+		t.Fatalf("scratch files remained %v, %v", names, err)
 	}
 	replay, err := createScheduledPoint(ctx, store, point.Manifest.ID, input)
 	store.Close()
+	verify(LocalQCOW2ReplicaResult{RecoveryPoint: baseline}, "", 24)
+	verify(LocalQCOW2ReplicaResult{RecoveryPoint: baseline}, dataDiskID, 72)
 	if err != nil || !point.Manifest.LiveReplica || point.SHA256 != replay.SHA256 {
 		t.Fatal("live plan replay", err)
 	}

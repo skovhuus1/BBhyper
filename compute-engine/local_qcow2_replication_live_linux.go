@@ -19,13 +19,14 @@ var (
 )
 
 type liveReplicaDisk struct {
-	id       string
-	slot     int
-	bytes    uint64
-	source   string
-	identity string
-	base     string
-	scratch  openDiskImport
+	sourceDevice uint64
+	id           string
+	slot         int
+	bytes        uint64
+	source       string
+	identity     string
+	base         string
+	scratch      openDiskImport
 }
 
 func captureLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, stage *backup.Stage,
@@ -57,6 +58,12 @@ func backupLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, st
 	var vm Definition
 	var disks []liveReplicaDisk
 	var captured time.Time
+	var scratch *os.File
+	defer func() {
+		if scratch != nil {
+			scratch.Close()
+		}
+	}()
 	capture := liveReplicaCapture{socket: SocketPath(vmID), operation: operationID}
 	base := latestVMBackupPoint(repository, vmID)
 	if base != nil {
@@ -113,8 +120,21 @@ func backupLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, st
 		if err != nil {
 			return err
 		}
+		// Only a scheduled live backup carries a pinned VM revision.
+		if expected != "" {
+			scratch, err = liveBackupScratch(ctx, vmID, device, disks)
+			if err != nil {
+				return err
+			}
+		}
+		if scratch == nil {
+			scratch, err = stage.Root().Open(".")
+			if err != nil {
+				return err
+			}
+		}
 		for i := range disks {
-			disks[i].scratch, err = createLiveReplicaScratch(ctx, stage, disks[i].bytes)
+			disks[i].scratch, err = createLiveReplicaScratch(ctx, scratch, disks[i].bytes)
 			if err != nil {
 				return err
 			}
@@ -165,12 +185,67 @@ func backupLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, st
 	return point, err
 }
 
-func createLiveReplicaScratch(ctx context.Context, stage *backup.Stage, size uint64) (openDiskImport, error) {
-	dir, err := stage.Root().Open(".")
-	if err != nil {
-		return openDiskImport{}, err
+const scratchConfigDir = DefinitionsDir + "/.backup-scratch"
+
+type scratchConfig struct {
+	StorageID string `json:"storageId"`
+}
+
+func liveBackupScratch(ctx context.Context, vmID string, destination uint64, disks []liveReplicaDisk) (*os.File, error) {
+	if !ValidID(vmID) {
+		return nil, ErrBackupJobConflict
 	}
-	defer dir.Close()
+	if _, err := os.Lstat(scratchConfigDir); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if !trustedImportDir(scratchConfigDir) {
+		return nil, ErrBackupJobConflict
+	}
+	var cfg scratchConfig
+	if err := readPrivateJobRecord(scratchConfigDir, vmID+".json", &cfg); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil || cfg.StorageID == "" {
+		return nil, ErrBackupJobConflict
+	}
+	dir, err := backup.OpenBackupScratch(ctx, cfg.StorageID)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			dir.Close()
+		}
+	}()
+	var stat unix.Stat_t
+	if err = unix.Fstat(int(dir.Fd()), &stat); err != nil {
+		return nil, err
+	}
+	if uint64(stat.Dev) == destination {
+		return nil, ErrReplicaSourceFilesystem
+	}
+	var required uint64
+	for _, disk := range disks {
+		if disk.sourceDevice == uint64(stat.Dev) {
+			return nil, ErrReplicaSourceFilesystem
+		}
+		// Reserve headroom for QCOW metadata; do not rely on sparse-file size.
+		if disk.bytes > (1<<62) || required > (1<<63)-disk.bytes-disk.bytes/32-(16<<20) {
+			return nil, ErrDiskCapacity
+		}
+		required += disk.bytes + disk.bytes/32 + (16 << 20)
+	}
+	if err = unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return nil, err
+	}
+	if err = checkDiskCapacity("/proc/self/fd/"+strconv.Itoa(int(dir.Fd())), required); err != nil {
+		return nil, err
+	}
+	ok = true
+	return dir, nil
+}
+
+func createLiveReplicaScratch(ctx context.Context, dir *os.File, size uint64) (openDiskImport, error) {
 	path := "/proc/self/fd/" + strconv.FormatUint(uint64(dir.Fd()), 10)
 	virtual := strconv.FormatUint(size, 10)
 	required, err := requiredDiskBytes(ctx, virtual)

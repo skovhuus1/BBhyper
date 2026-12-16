@@ -1635,8 +1635,8 @@ Afhængigheder mellem backup, verificering og kopiering.
 
 Midlertidigt hurtigt storage til reduceret backupbelastning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Valgfrit separat arbejdsområde til livebackup. Sammenligning af skriveforsinkelse og oprydning efter afbrudt proces afventer QEMU-prøve.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — QEMU blockjob- og storageunderstøttelse til fleecing
 - Rolle — Backup Administrator

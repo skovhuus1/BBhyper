@@ -2682,8 +2682,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Valgfrit separat arbejdsområde til livebackup. Sammenligning af skriveforsinkelse og oprydning efter afbrudt proces afventer QEMU-prøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "QEMU blockjob- og storageunderstøttelse til fleecing",

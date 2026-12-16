@@ -2420,3 +2420,9 @@ På en managementvært med Certbot og den aktuelle Nginx-konfiguration kan root 
 4. Brug `journalctl -u bbh-acme.service` ved fejl. `web-acme renew` kontrollerer manuelt. `web-acme disable` fjerner DNS-lytteren og standser timeren. Konto og nøgler bevares under `/var/lib/bbhyper/web-acme`.
 
 DNS-navnet bruger en separat TLS-konfiguration. Værtens IP-adresse og nodeindmelding beholder det oprindelige certifikat. Første skift fra IP til DNS kræver login på det nye domæne. Fornyelse på samme domæne genindlæser kun Nginx.
+
+### Midlertidigt lager under livebackup
+
+For planlagte livebackups af QCOW2-diske kan root vælge et separat monteret lager pr. VM. Find lagerets id med `bbhyper-compute backup restore-data-stores`. Opret mappen `/etc/bbhyper/vms/.backup-scratch` som root med rettigheder 0700. Gem `{"storageId":"LAGER-ID"}` i `<VM-UUID>.json` i mappen med rettigheder 0600. Brug en hurtig disk med plads til alle virtuelle diske samt metadata.
+
+Et konfigureret lager skal være tilgængeligt og have et andet filsystem end kilde og backupmål. Der tillades én aktiv optagelse pr. midlertidigt lager. Arbejdsfilerne har ingen filnavne og frigives, når sidste åbne filreference lukkes. Slet kun VM’ens konfigurationsfil for igen at bruge backupmålets arbejdsområde ved næste backup. Forkert konfiguration giver fejl. En separat disk garanterer ikke hurtigere backup.

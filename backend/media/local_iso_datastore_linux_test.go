@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"io"
@@ -241,5 +242,84 @@ func TestNativeManagedISODatastore(t *testing.T) {
 		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, receipts[i]) {
 			t.Fatalf("the receipt %s did not survive detachment and reimport: %v", path, err)
 		}
+	}
+}
+
+// Run inside the installed disposable VM, alongside the permanent upload.
+// Catalog and manual sources use Download; peer transfers use PullPeerISOTo.
+func TestInstalledSelectedISOSources(t *testing.T) {
+	id := os.Getenv("BBHYPER_CI_SELECTED_STORE")
+	if id == "" {
+		t.Skip("requires installed CiStore")
+	}
+	ctx := t.Context()
+	file := os.Getenv("BBHYPER_CI_ISO_PROBE")
+	original, err := os.ReadFile(file)
+	if err != nil || len(original) == 0 {
+		t.Fatal("missing probe", err)
+	}
+	root := "/mnt/bbhyper-backup-volumes/CiStore/.bbhyper-iso"
+	if filepath.Dir(file) != root || !compute.ValidID(id) {
+		t.Fatal("wrong fixture")
+	}
+	for _, kind := range []string{"url", "catalog", "peer"} {
+		t.Run(kind, func(t *testing.T) {
+			image := append(bytes.Clone(original), make([]byte, 2048)...)
+			copy(image[len(original):], kind)
+			sum := fmt.Sprintf("%x", sha256.Sum256(image))
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.ServeContent(w, r, "probe.iso", time.Time{}, bytes.NewReader(image))
+			}))
+			defer server.Close()
+			fallback := t.TempDir()
+			d := testDownloader(t, fallback, server)
+			get := func(store string) (Result, error) {
+				progress := func(Progress) error { return nil }
+				if kind == "peer" {
+					return d.PullPeerISOTo(ctx, compute.NewID(), "ci-peer.iso", sum, server.URL+"/ci-peer.iso", store, server.Client(), progress)
+				}
+				req := Request{Name: "ci-" + kind + ".iso", URL: "https://mirror.example.test/ci-" + kind + ".iso", Temporary: true, StorageID: store}
+				req.SHA256 = sum
+				if kind == "catalog" {
+					req.SHA512 = fmt.Sprintf("%x", sha512.Sum512(image))
+				}
+				return d.Download(ctx, compute.NewID(), req, progress)
+			}
+			if _, err := get(compute.NewID()); err == nil {
+				t.Fatal("unknown store accepted")
+			}
+			result, err := get(id)
+			if err != nil || !result.Verified || result.StorageID != id || result.SHA256 != sum || result.Policy != Temporary || !compute.ValidID(result.CacheID) {
+				t.Fatal(result, err)
+			}
+			path := filepath.Join(root, compute.MediaCacheName, sum+".iso")
+			if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, image) {
+				t.Fatal("wrong bytes", err)
+			}
+			reused, err := get(id)
+			if err != nil || !reused.Reused || reused.CacheID != result.CacheID {
+				t.Fatal("cache not reused", reused, err)
+			}
+			clean := func(state CacheDisposition) {
+				got, err := d.CleanupCache(ctx, CacheReference{ID: result.CacheID, SHA256: sum, StorageID: id}, func() (CacheDisposition, error) { return state, nil })
+				if err != nil || got != state && !(state == "" && got == CacheRemoved) {
+					t.Fatal(got, err)
+				}
+			}
+			clean(CacheInUse)
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
+			}
+			clean("")
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("temporary file remained", err)
+			}
+			if entries, err := os.ReadDir(fallback); err != nil || len(entries) != 0 {
+				t.Fatal("fallback store modified", err)
+			}
+			if b, err := os.ReadFile(file); err != nil || !bytes.Equal(b, original) {
+				t.Fatal("permanent upload changed", err)
+			}
+		})
 	}
 }

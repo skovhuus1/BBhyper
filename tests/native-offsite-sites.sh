@@ -56,6 +56,7 @@ docker stop "$server" >/dev/null
 
 docker run --rm --network none -v "$compute:/compute:ro" -v "$work/offline:/offline:ro" \
     -v "$work/transfer:/transfer:ro" debian:13-slim bash -euc '
+    set -o pipefail
     read -r point manifest disk < /transfer/expected
     install -d -m 0700 /recovery
     /compute backup init --repository /recovery
@@ -63,5 +64,27 @@ docker run --rm --network none -v "$compute:/compute:ro" -v "$work/offline:/offl
       --identity /offline/recovery.age-key --id "$point" --expect-manifest "$manifest"
     /compute backup verify --repository /recovery --id "$point" --expect-manifest "$manifest"
     printf "%s  %s\n" "$disk" "/recovery/$point/disk.qcow2" | sha256sum --check
+
+    # A virtual sequential volume managed by GNU dd. The relay preserves
+    # exact byte counts, including the final short block.
+    opts=(--identity /offline/recovery.age-key --id "$point" --expect-manifest "$manifest")
+    /compute backup stream-export --repository /recovery "${opts[@]}" |
+        dd of=/volume.bbh bs=64K iflag=fullblock conv=fsync status=none
+    test -s /volume.bbh
+    mv /recovery /detached
+    head -c -1 /volume.bbh > /truncated.bbh
+    if /compute backup stream-verify "${opts[@]}" < /truncated.bbh; then exit 1; fi
+    dd if=/volume.bbh bs=32K status=none | /compute backup stream-verify "${opts[@]}"
+    install -d -m 0700 /restored
+    /compute backup init --repository /restored
+    if /compute backup stream-import --repository /restored "${opts[@]}" < /truncated.bbh; then exit 1; fi
+    test ! -e "/restored/$point"
+    for pass in 1 2; do
+        dd if=/volume.bbh bs=32K status=none |
+            /compute backup stream-import --repository /restored "${opts[@]}"
+    done
+    /compute backup verify --repository /restored --id "$point" --expect-manifest "$manifest"
+    printf "%s  %s\n" "$disk" "/restored/$point/disk.qcow2" | sha256sum --check
+    echo BBHYPER_NATIVE_SEQUENTIAL_VOLUME_RESTORE_OK
 '
 echo BBHYPER_NATIVE_OFFLINE_SITE_RESTORE_OK

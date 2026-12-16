@@ -2403,6 +2403,11 @@ if [[ -c /dev/kvm && -f $store/bbh-ci-graphical.iso ]]; then
         grep -Fq "\"storageId\":\"$storage_id\"" "$temp/selected-receipt"
         grep -Fq '"verified":true' "$temp/selected-receipt"
         cmp "$selected_iso" "$selected_path"
+        if [[ -x $cache_probe ]]; then
+            BBHYPER_CI_SELECTED_STORE="$storage_id" BBHYPER_CI_ISO_PROBE="$selected_path" \
+                "$cache_probe" -test.run '^TestInstalledSelectedISOSources$' -test.v -test.timeout 2m
+            echo BBHYPER_SELECTED_ISO_SOURCES_OK
+        fi
         test ! -e "$store/$selected_name"
         printf '%s  %s\n' "$selected_digest" "$selected_path" > "$restart_probe/datastore.sha256"
         boot_media=$(printf '"iso":"%s","isoStorageId":"%s"' "$selected_name" "$storage_id")

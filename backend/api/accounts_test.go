@@ -315,6 +315,52 @@ func TestLocalAccountDirectory(t *testing.T) {
 		t.Fatal("the audit cursor exposed entries to another organization")
 	}
 
+	// A user without organization grants sees the selected subtree only.
+	scoped, scopedCookie := user(org, "read-only")
+	_, err = db.Exec(ctx, "DELETE FROM role_assignments WHERE user_id=$1", scoped)
+	must(err)
+	var dc, cluster, host, vm, otherDC string
+	must(db.QueryRow(ctx, "INSERT INTO datacenters(organization_id,name) VALUES($1,'Inventory') RETURNING id::text", org).Scan(&dc))
+	must(db.QueryRow(ctx, "INSERT INTO datacenters(organization_id,name) VALUES($1,'Inventory') RETURNING id::text", foreignOrg).Scan(&otherDC))
+	must(db.QueryRow(ctx, "INSERT INTO host_clusters(organization_id,datacenter_id,name) VALUES($1,$2,'A') RETURNING id::text", org, dc).Scan(&cluster))
+	must(db.QueryRow(ctx, `INSERT INTO host_connections (organization_id,datacenter_id,cluster_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+ VALUES($1,$2,$3,gen_random_uuid(),'Test','https://fixture.invalid','fixture','0.1.0','6.12','{"installationRole":"backup"}','reachable',now(),now()) RETURNING id::text`, org, dc, cluster).Scan(&host))
+	for _, kind := range []string{"storage", "container", "vm"} {
+		must(db.QueryRow(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,$2,'test','{}',now()) RETURNING id::text`, host, kind).Scan(&vm))
+	}
+	accessPath := directory + "/" + scoped + "/access"
+	scope := func(kind, id string, grant bool) auth.InventoryGrant {
+		return auth.InventoryGrant{Kind: kind, ID: id, Role: "read-only", Grant: &grant}
+	}
+	readAccess := func(want int) []auth.InventoryAccess {
+		t.Helper()
+		var items []auth.InventoryAccess
+		must(json.Unmarshal(call("GET", "/api/v1/identity/access", scopedCookie, nil, false, 200), &items))
+		if len(items) != want {
+			t.Fatalf("inventory got %v, want %d", items, want)
+		}
+		return items
+	}
+	readAccess(0)
+	call("GET", accessPath, foreignToken, nil, false, 404)
+	call("PATCH", accessPath, adminToken, scope("datacenter", otherDC, true), true, 403)
+	call("PATCH", accessPath, adminToken, scope("host", host, true), false, 403)
+	call("PATCH", accessPath, auditToken, scope("host", host, true), true, 403)
+	for _, item := range []struct {
+		kind, id string
+		n        int
+	}{{"datacenter", dc, 7}, {"cluster", cluster, 6}, {"host", host, 5}, {"vm", vm, 1}, {"backup-server", host, 1}} {
+		call("PATCH", accessPath, adminToken, scope(item.kind, item.id, true), true, 204)
+		for _, entry := range readAccess(item.n) {
+			if (entry.Kind == item.kind) != (len(entry.Direct) == 1) || len(entry.Direct)+len(entry.Inherited) != 1 {
+				t.Fatal("incorrect inheritance", entry)
+			}
+		}
+		call("GET", "/api/v1/inventory", scopedCookie, nil, false, 403)
+		call("PATCH", accessPath, adminToken, scope(item.kind, item.id, false), true, 204)
+		readAccess(0)
+	}
+
 	// Access CLI over TLS against the same directory and grants.
 	if addr := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); addr != "" {
 		cache := redis.NewClient(&redis.Options{Addr: addr})
@@ -340,7 +386,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 		must(os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0600))
 		checkCLI := func(name, id, organization, role, search string, want int) {
 			t.Helper()
-			cmd := exec.CommandContext(ctx, bin, "--server", ts.URL, "--user", name, "--search", search)
+			cmd := exec.CommandContext(ctx, bin, "--server", ts.URL, "--user", name, "--search", search, "--inventory")
 			cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
 			cmd.Stdin = bytes.NewBufferString(password + "\n")
 			out, err := cmd.CombinedOutput()
@@ -358,10 +404,21 @@ func TestLocalAccountDirectory(t *testing.T) {
 				var response struct {
 					User      auth.User
 					Directory auth.AccountDirectory
+					Inventory []auth.InventoryAccess
 				}
 				must(json.Unmarshal(out, &response))
 				var grants []string
 				must(db.QueryRow(ctx, "SELECT ARRAY(SELECT permission_id FROM role_permissions WHERE role_id=$1 ORDER BY permission_id)", role).Scan(&grants))
+				wantScopes := 0
+				if slices.Contains(grants, "inventory.read") {
+					wantScopes = 7
+					if organization == foreignOrg {
+						wantScopes = 1
+					}
+				}
+				if len(response.Inventory) != wantScopes {
+					t.Fatalf("CLI %s returned %d scopes, want %d", role, len(response.Inventory), wantScopes)
+				}
 				if response.User.ID != id || response.User.OrganizationID != organization || !slices.Equal(response.User.Permissions, grants) || response.Directory.Total != want || len(response.Directory.Accounts) != want || want == 1 && response.Directory.Accounts[0].ID != id {
 					t.Fatal("incorrect CLI scope", role)
 				}

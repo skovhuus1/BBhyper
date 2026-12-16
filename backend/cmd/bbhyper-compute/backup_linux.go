@@ -18,7 +18,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-export|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-mount|offsite-export|offsite-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -77,6 +77,16 @@ func runBackup(ctx context.Context, args []string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(status)
+	case "offsite-mount":
+		if len(args) != 2 {
+			return errors.New("provide a mount point")
+		}
+		id, err := backup.ArchiveMountID(args[1])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Println(id)
+		return err
 	case "offsite-export":
 		flags := flag.NewFlagSet("backup "+command, flag.ContinueOnError)
 		path := flags.String("repository", "", "Initialized source repository")

@@ -38,7 +38,11 @@ func TestMountedArchiveRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer dir.Close()
-		return backupDirectoryMountID(dir)
+		id, err := ArchiveMountID(mount)
+		if err != nil || id != archiveMountID(dir) {
+			t.Fatal(id, err)
+		}
+		return id
 	}
 	id := mountVolume()
 	defer func() { _ = unix.Unmount(mount, 0) }()

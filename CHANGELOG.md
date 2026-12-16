@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Ressourceoversigten skelner mellem direkte og arvet læseadgang på datacentre, klynger, værter, VM’er, containere, lager og backupværter. CLI viser den med `bbhyper-access --inventory`. Adgang til én gren giver ingen globale rettigheder.
+
 - Krypteret eksport til et særskilt monteret filsystem kontrollerer monterings-id og genlæser kopien før publicering.
 
 - PXE-prøven bruger udviklingsnøglen fra dev.162 til nyere medier. Det virtuelle ISO-lager har nu plads til både testmediet og den krævede reserve på 256 MiB.

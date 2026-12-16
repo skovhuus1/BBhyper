@@ -2331,10 +2331,10 @@ Resultatet er JSON med bruger-id, organisations-id og aktuelle rettigheder. Tilf
 
 ### Eksportér et krypteret gendannelsespunkt til et monteret medie
 
-Brug et separat, betroet filsystem med sekventiel skrivning, genlæsning, synkronisering af mapper og atomisk omdøbning uden overskrivning. Kontrollér enheden med `findmnt -M /mnt/export -o ID,SOURCE,FSTYPE,TARGET`. Angiv det kontrollerede monterings-id i stedet for eksemplets 123. Et nyt medie eller en genmontering kræver ny kontrol. Opbevar nøgle og kilde adskilt fra eksportmediet.
+Brug et separat, betroet filsystem med sekventiel skrivning, genlæsning, synkronisering af mapper og atomisk omdøbning uden overskrivning. Kontrollér enheden med `findmnt -M /mnt/export -o ID,SOURCE,FSTYPE,TARGET`. Hent derefter den opstartsbundne identifikator med `bbhyper-compute backup offsite-mount /mnt/export`, og gem værdien som `mount_id`. Den kræver STATX_MNT_ID_UNIQUE. Brug ikke det korte nummer fra findmnt. Et nyt medie eller en genmontering kræver ny kontrol. Opbevar nøgle og kilde adskilt fra eksportmediet.
 
 ```bash
-bbhyper-compute backup offsite-export --repository /srv/backup --mount /mnt/export --mount-id 123 \
+bbhyper-compute backup offsite-export --repository /srv/backup --mount /mnt/export --mount-id "$mount_id" \
   --identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest"
 bbhyper-compute backup offsite-import --repository /srv/recovery --archive "/mnt/export/$point.bbh.age" \
   --identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest"

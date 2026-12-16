@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -35,7 +36,7 @@ func ExportMountedArchive(ctx context.Context, repo *Repository, mount, mountID,
 			return err
 		}
 		defer current.Close()
-		if parentID := backupDirectoryMountID(parent); parentID == "" || parentID == mountID || backupDirectoryMountID(current) != mountID || backupDirectoryMountID(dir) != mountID {
+		if parentID := archiveMountID(parent); parentID == "" || parentID == mountID || archiveMountID(current) != mountID || archiveMountID(dir) != mountID {
 			return fmt.Errorf("%w: expected a distinct approved mount", ErrRepository)
 		}
 		return ctx.Err()
@@ -49,7 +50,7 @@ func ExportMountedArchive(ctx context.Context, repo *Repository, mount, mountID,
 	}
 	defer keyDir.Close()
 	for _, src := range []*os.File{keyDir, repo.dir} {
-		if id := backupDirectoryMountID(src); id == "" || id == mountID {
+		if id := archiveMountID(src); id == "" || id == mountID {
 			return empty, ErrRepository
 		}
 	}
@@ -78,7 +79,7 @@ func ExportMountedArchive(ctx context.Context, repo *Repository, mount, mountID,
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() || backupDirectoryMountID(file) != mountID {
+		if !info.Mode().IsRegular() || archiveMountID(file) != mountID {
 			return ErrIntegrity
 		}
 		_, err = readOffsiteArchive(ctx, file, pointID, digest, nil, keys.identities...)
@@ -129,4 +130,38 @@ func ExportMountedArchive(ctx context.Context, repo *Repository, mount, mountID,
 		return empty, err
 	}
 	return receipt, nil
+}
+
+func archiveMountID(file *os.File) string {
+	var stat unix.Statx_t
+	if unix.Statx(int(file.Fd()), "", unix.AT_EMPTY_PATH|unix.AT_STATX_DONT_SYNC, unix.STATX_MNT_ID_UNIQUE, &stat) != nil || stat.Mask&unix.STATX_MNT_ID_UNIQUE == 0 || stat.Mnt_id == 0 {
+		return ""
+	}
+	raw, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	boot := strings.TrimSpace(string(raw))
+	if err != nil || !ValidID(boot) {
+		return ""
+	}
+	return fmt.Sprintf("%s-%d", boot, stat.Mnt_id)
+}
+
+func ArchiveMountID(mount string) (string, error) {
+	if !validConfigPath(mount) || mount == "/" {
+		return "", ErrRepository
+	}
+	dir, err := os.OpenFile(mount, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	parent, err := os.Open(filepath.Dir(mount))
+	if err != nil {
+		return "", err
+	}
+	defer parent.Close()
+	id, parentID := archiveMountID(dir), archiveMountID(parent)
+	if id == "" || parentID == "" || id == parentID {
+		return "", fmt.Errorf("%w: requires a separate filesystem and STATX_MNT_ID_UNIQUE", ErrRepository)
+	}
+	return id, nil
 }

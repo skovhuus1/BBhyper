@@ -98,3 +98,38 @@ func (s *Server) writeLocalAccountError(w http.ResponseWriter, err error) {
 		s.internalError(w, "local account directory", err)
 	}
 }
+
+func (s *Server) inventoryAccess(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, "")
+	if !ok {
+		return
+	}
+	target := r.PathValue("id")
+	if target == "" {
+		target = actor.ID
+	}
+	items, err := s.auth.InventoryAccess(r.Context(), actor, target)
+	if err != nil {
+		s.writeLocalAccountError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) changeInventoryAccess(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, auth.ManageUsersPermission)
+	if !ok {
+		return
+	}
+	var input auth.InventoryGrant
+	if !decodeBody(w, r, &input, 4096) {
+		return
+	}
+	target := r.PathValue("id")
+	if err := s.auth.ChangeInventoryGrant(r.Context(), actor, target, input); err != nil {
+		s.recordAuditAttempt(r.Context(), actor, "auth.scope.change", target, localAccountAuditResult(err))
+		s.writeLocalAccountError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

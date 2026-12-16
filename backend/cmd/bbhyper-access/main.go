@@ -21,17 +21,18 @@ func main() {
 	origin := flag.String("server", "", "HTTPS origin of BBHyper")
 	user := flag.String("user", "", "Username")
 	search := flag.String("search", "", "Also search the organization's account directory")
+	scopes := flag.Bool("inventory", false, "Show direct and inherited inventory access")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*origin, *user, *search); err != nil {
+	if err := run(*origin, *user, *search, *scopes); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
-func run(origin, user, search string) (err error) {
+func run(origin, user, search string, scopes bool) (err error) {
 	endpoint, err := url.Parse(origin)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || origin != "https://"+endpoint.Host || user == "" {
 		return errors.New("provide --server https://HOST[:PORT] and --user NAME")
@@ -96,6 +97,19 @@ func run(origin, user, search string) (err error) {
 		}
 	}()
 	result := map[string]any{"user": session.User}
+	if scopes {
+		var items []struct {
+			Kind      string   `json:"kind"`
+			ID        string   `json:"id"`
+			Name      string   `json:"name"`
+			Direct    []string `json:"direct"`
+			Inherited []string `json:"inherited"`
+		}
+		if err = request("GET", "identity/access", nil, &items); err != nil {
+			return err
+		}
+		result["inventory"] = items
+	}
 	if search != "" {
 		var listing struct {
 			Total    int `json:"total"`

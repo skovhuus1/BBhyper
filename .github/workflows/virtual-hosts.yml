@@ -28,3 +28,39 @@ jobs:
         run: |
           python3 tests/virtual-hosts/hardware.py "$RUNNER_TEMP/lab"
           BBHYPER_VIRTUAL_READINGS="$RUNNER_TEMP/lab" go test -count=1 -v ./backend/inventory -run '^TestVirtualHostAlerts$'
+  rollout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Byg to agentversioner, virtuelle værter og fælles VM-disk
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get install -y --no-install-recommends busybox-static cpio zstd qemu-system-x86 qemu-utils
+          bash tests/virtual-hosts/build.sh "$RUNNER_TEMP/lab" rollout
+          go test -c -o "$RUNNER_TEMP/jobs.test" ./backend/jobs
+      - name: Evakuer en aktiv gæst, afprøv mistet svar og opdatér to separate kerner
+        env:
+          BBHYPER_TEST_UPDATE_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
+        run: |
+          sudo --preserve-env=BBHYPER_TEST_UPDATE_DB env BBHYPER_VIRTUAL_ROLLOUT="$RUNNER_TEMP/lab" \
+            "$RUNNER_TEMP/jobs.test" -test.v -test.run '^TestUpdateDeliveryQueue$' -test.timeout 4m | tee "$RUNNER_TEMP/rollout.log"
+          grep -q BBH_TWO_HOST_ROLLOUT_OK "$RUNNER_TEMP/rollout.log"

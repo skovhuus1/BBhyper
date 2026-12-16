@@ -11,6 +11,18 @@ modules=(nvme)
 case "$mode" in
  hardware) files=(/usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm); modules+=(raid1); package=backend/agent;;
  ha) package=cluster-engine;;
+ rollout)
+    files=(/usr/bin/qemu-system-x86_64)
+    modules=(virtio_pci virtio_net virtio_blk)
+    package=compute-engine
+    mkdir -p "$root/usr/share" "$out/share"
+    cp -a /usr/share/qemu /usr/share/seabios "$root/usr/share/"
+    as --32 -o "$out/boot.o" compute-engine/testdata/live-disk-guest.s
+    ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$out/boot.raw" "$out/boot.o"
+    truncate -s 32M "$out/boot.raw"
+    qemu-img convert -f raw -O qcow2 -o preallocation=full "$out/boot.raw" "$out/share/vm.img"
+    truncate -s 80M "$out/share/vm.img"
+    ;;
  *) exit 2;;
 esac
 for file in "${files[@]}"; do
@@ -36,4 +48,14 @@ done
 cp tests/virtual-hosts/init "$root/init"
 chmod 755 "$root/init"
 CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
-(cd "$root"; find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/initrd"
+pack() {
+    (cd "$root"; find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/$1"
+}
+if [[ "$mode" = rollout ]]; then
+    for v in 0.1.0 0.2.0; do
+        CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=$v" -o "$root/bin/bbh-agent" ./backend/cmd/bbhyper-agent
+        pack "initrd-$v"
+    done
+else
+    pack initrd
+fi

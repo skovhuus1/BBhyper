@@ -8,6 +8,18 @@ mount -t devtmpfs dev /dev
 mkdir -p /dev/md /run/mdadm /dev/pts
 mount -t devpts devpts /dev/pts
 . /modules
+case "$(cat /sys/class/dmi/id/product_serial)" in
+ BBHLAB-R1|BBHLAB-R2)
+    export BBHYPER_ROLLOUT_NODE=$(cat /sys/class/dmi/id/product_serial)
+    if [ "$BBHYPER_ROLLOUT_NODE" = BBHLAB-R1 ]; then addr=1; else addr=2; fi
+    ip link set eth0 up
+    ip address add "192.0.2.$addr/24" dev eth0
+    export BBHYPER_ROLLOUT_VERSION=$(bbh-agent -version)
+    stty -echo
+    /probe -test.v -test.run '^TestVirtualRolloutNode$' -test.timeout 4m
+    poweroff -f
+    ;;
+esac
 if [ "$(cat /sys/class/dmi/id/product_serial)" = BBHLAB-HA ]; then
     for i in $(seq 1 50); do
         [ -b /dev/nvme0n1 ] && break

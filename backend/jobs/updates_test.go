@@ -108,7 +108,11 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires a disposable PostgreSQL database")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	timeout := 25 * time.Second
+	if os.Getenv("BBHYPER_VIRTUAL_ROLLOUT") != "" {
+		timeout = 150 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	must := func(err error) {
 		t.Helper()
@@ -533,6 +537,8 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm',$3,'{"status":"running"}',now()),($2,'vm',$3,'{"status":"stopped"}',now())`, host, peer, vm)
 	var lastMove compute.RolloutMove
 	lost := true
+	lab := startRolloutLab(t, ctx)
+	position := 0
 	service.controlRolloutMove = func(_ context.Context, org, node string, c compute.RolloutMove) (compute.RolloutMove, error) {
 		if org != actor.OrganizationID || !c.Valid() || c.VM.ID != vm || c.VM.ClusterID != cluster {
 			t.Fatal("unexpected move", c)
@@ -559,6 +565,9 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		} else if c.Live != live {
 			t.Fatal("wrong transfer mode")
 		}
+		if c.Phase == "release" {
+			lab.move(position, c.Live)
+		}
 		if c.Phase == "release" && lost {
 			lost = false
 			return compute.RolloutMove{}, context.DeadlineExceeded
@@ -568,6 +577,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now(),version='0.1.0' WHERE cluster_id=$1`, cluster, current)
 	must(service.ChangeRollout(ctx, actor, cluster, plan))
 	for i := range plan.Hosts {
+		position = i
 		if i == 0 {
 			advance("running", "migrating", i)
 		} else {
@@ -607,6 +617,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		}
 		r := advance("running", "rebooting", i)
 		step := r.Steps[i]
+		lab.reboot(i, step.Version)
 		receipt := *current.Update
 		receipt.OperationID = step.Operation
 		receipt.State = "rebooting"

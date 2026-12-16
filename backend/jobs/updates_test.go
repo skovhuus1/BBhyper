@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
@@ -546,6 +547,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			c.Revision = strings.Repeat("a", 64)
 			c.Challenge = strings.Repeat("b", 64)
 			lastMove = c
+			return c, nil
 		} else if c.Move != lastMove.Move {
 			t.Fatal("changed operation after retry")
 		}
@@ -559,6 +561,13 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	must(service.ChangeRollout(ctx, actor, cluster, plan))
 	for i := range plan.Hosts {
 		advance("running", "releasing", i)
+		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+			_, _, err := enqueue(ctx, tx, actor, plan.Hosts[i].Host, compute.NewID(), PowerVM, PowerRequest{VMID: vm, Action: compute.PowerStart})
+			return err
+		})
+		if !errors.Is(err, ErrConflict) {
+			t.Fatal("power admitted during evacuation", err)
+		}
 		if i == 0 {
 			advance("paused", "move_failed", i)
 			plan.Action = "cancel"

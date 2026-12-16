@@ -24,7 +24,7 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 	}
 	var allowed, busy bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM role_assignments a JOIN role_permissions p ON p.role_id=a.role_id WHERE a.user_id=$1 AND a.scope_kind='organization' AND a.scope_id=$2 AND p.permission_id='vms.power'),
- EXISTS(SELECT 1 FROM jobs j JOIN host_connections h ON j.host_id=h.id WHERE h.cluster_id=$3 AND h.organization_id=$2 AND j.status IN ('queued','running','retrying','recovery_required') AND (j.kind LIKE 'vm.%' OR j.kind LIKE 'backup.%'))`, actor.ID, actor.OrganizationID, r.Cluster).Scan(&allowed, &busy)
+ EXISTS(SELECT 1 FROM jobs j JOIN host_connections h ON j.host_id=h.id WHERE h.cluster_id=$3 AND h.organization_id=$2 AND j.status IN ('queued','running','retrying','recovery_required') AND (j.kind LIKE 'vm.%' OR j.kind LIKE 'backup.%' OR j.kind='container.change'))`, actor.ID, actor.OrganizationID, r.Cluster).Scan(&allowed, &busy)
 	if err != nil {
 		return true, err
 	}
@@ -127,4 +127,29 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 		return true, ErrConflict
 	}
 	return true, set("running", status)
+}
+
+// Serialize new work against the maintenance window. Replays of an existing
+// job still pass through enqueue's actor, host and payload comparisons.
+func checkRolloutAdmission(ctx context.Context, tx pgx.Tx, org, host, id string) error {
+	var cluster string
+	err := tx.QueryRow(ctx, `SELECT c.id::text FROM host_connections h JOIN host_clusters c ON c.id=h.cluster_id AND c.organization_id=h.organization_id WHERE h.id=$1 AND h.organization_id=$2 FOR SHARE OF c`, host, org).Scan(&cluster)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var blocked bool
+	err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM jobs WHERE id=$1) AND EXISTS(
+ SELECT 1 FROM cluster_rollouts r WHERE r.cluster_id=$2 AND r.organization_id=$3 AND r.evacuate AND
+ ((r.state='running' AND (r.steps->r.position_index)->>'hostId'=$4) OR
+ EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=r.id AND m.phase<>'confirmed' AND $4 IN (m.source_host::text,m.target_host::text))))`, id, cluster, org, host).Scan(&blocked)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return ErrConflict
+	}
+	return nil
 }

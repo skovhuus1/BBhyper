@@ -245,6 +245,11 @@ func (s *Service) advanceRollout(ctx context.Context) error {
 			}
 			return set("running", "")
 		}
+		if r.Evacuate {
+			if _, err := tx.Exec(ctx, `SELECT id FROM host_clusters WHERE id=$1 AND organization_id=$2 FOR UPDATE`, r.Cluster, actor.OrganizationID); err != nil {
+				return err
+			}
+		}
 		var reason string
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(cluster_reboot_blocker($1,$2,$3,$4),'')", r.Cluster, actor.OrganizationID, current.Host, current.Operation).Scan(&reason); err != nil {
 			return err

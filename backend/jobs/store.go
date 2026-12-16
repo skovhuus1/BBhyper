@@ -447,6 +447,11 @@ func bindVMPortGroup(ctx context.Context, tx pgx.Tx, host, id, kind string, requ
 
 func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind string, payload any) (Job, bool, error) {
 	var job Job
+	if hostID != "" && (strings.HasPrefix(kind, "vm.") || strings.HasPrefix(kind, "backup.") || kind == ChangeContainer) {
+		if err := checkRolloutAdmission(ctx, tx, actor.OrganizationID, hostID, id); err != nil {
+			return Job{}, false, err
+		}
+	}
 	result, err := tx.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request)
 		VALUES ($1,$2,$3,NULLIF($4,'')::uuid,$5,$6) ON CONFLICT (id) DO NOTHING`, id, actor.OrganizationID, actor.ID, hostID, kind, payload)
 	if err != nil {

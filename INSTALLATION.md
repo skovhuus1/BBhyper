@@ -2371,6 +2371,26 @@ læs_punkt "$point" | bbhyper-compute backup stream-import --repository /srv/rec
 
 Eksport kræver et rør. Verifikation kræver intet lokalt lager. Import kontrollerer et eksisterende punkt ved gentagelse. Den virtuelle prøve omfatter datastrømmen og udelader fysisk drevstyring.
 
+#### Arkiv på monterede medier under udvikling, krav 072 og 077
+
+Opret som root `/etc/bbhyper/data/daily.json` med rettigheder 0600. Brug en separat monteret mappe pr. medie. I roden af hvert medie skal filen `.bbhyper-label` indeholde den tilsvarende nøgle fra `volumes`. Begge medier i eksemplet skal være monteret samtidig.
+
+```json
+{
+  "name": "daily",
+  "identity": "/etc/bbhyper/offsite.age-key",
+  "repository": "/srv/backup",
+  "restore": "/srv/recovery",
+  "volumes": {"tape-a": "/mnt/a", "tape-b": "/mnt/b"},
+  "volume_bytes": 1073741824,
+  "limits": {"jobs": 1, "bytes": 10485760, "ops": 80, "job_bytes": 5242880, "job_ops": 40}
+}
+```
+
+Kør `bbhyper-compute data archive daily "$point" "$digest"` med samme punkt-id og manifest som ovenfor. Brug `verify` for at kontrollere arkivet kan læses og `restore` for at importere det i gendannelseslageret. Gem en separat sikkerhedskopi af `/var/lib/bbhyper/data-services/catalog/daily` og beskyt nøglen. Hvert punkt kan bruge højst `volume_bytes` pr. medie. Tidligere punkter bevares, så kontrollér den ledige plads.
+
+Grænserne gælder for dataoverførsel gennem denne kommando på én vært. `bytes` og `ops` angiver byte og blokoverførsler pr. sekund for profilen. `job_bytes` og `job_ops` gælder pr. job. Arkivkataloget tillader én aktiv operation pr. profil, også hvis `jobs` sættes højere. Kontrolsummer læses separat. Fysiske drev og automatiske medieskift er ikke afprøvet.
+
 ### Direkte og arvet læseadgang
 
 Vælg Administration → Brugere og rettigheder, vælg en aktiv konto og tryk Vis adgang. Søg efter navn, type eller id. En direkte læserolle på en klynge omfatter også dens værter og deres aktuelle ressourcer. Fjernelse af direkte adgang ændrer ikke arvede roller. En konto med organisationsdækkende læseadgang bevarer den adgang. Vælg en organisationsrolle uden inventory.read, hvis kun udvalgte grene skal være synlige.

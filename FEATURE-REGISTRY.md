@@ -673,7 +673,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 VLAN, VXLAN og EVPN.
 
 - Implementering — Implemented
-- Test — Bestået for VLAN og VXLAN i Open vSwitch og for et separat IPv4 EVPN-gatewaypar med FRRouting og privat iBGP. FRR-konfiguration og sammenkobling med adgangsporte administreres på gatewayen.
+- Test — VLAN, VXLAN og EVPN bestod i virtuelle netværk. NAT leverede DHCP, DNS og HTTPS før og efter genstart og var isoleret fra en anden portgruppe. FRR og adgangsporte administreres på gatewayen.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator
@@ -682,6 +682,7 @@ VLAN, VXLAN og EVPN.
 - Verifikationsbevis — CI 46558039442 viste gæstetrafik over VXLAN mellem to Linux-netværksmiljøer med dedikerede OVS-dæmoner, VNI-isolation, persistering og rollback.
 - Verifikationsbevis — CI 46558516680 leverede tre 1500-byte IP-pakker til en KVM-gæst via en IPv6-tunnel og afviste både en for lav rute-MTU og modstridende tunnelparametre.
 - Verifikationsbevis — GitHub Actions 49648344924 afprøvede separat VLAN og VXLAN i KVM. I 49653854940 udvekslede to FRR-instanser type 2- og type 3-ruter med dynamiske fjernadresser. Ping virkede begge veje på VNI 7020, mens VNI 7030 forblev isoleret. Nedtagning blev afvist med en tilsluttet adgangsport og lykkedes efter frakobling.
+- Verifikationsbevis — GitHub Actions 49870321012. VLAN, VXLAN og EVPN bestod i virtuelle netværk. NAT leverede DHCP, DNS og HTTPS før og efter genstart og var isoleret fra en anden portgruppe. FRR og adgangsporte administreres på gatewayen.
 
 **Acceptkriterier**
 
@@ -1582,11 +1583,12 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 Mediesæt, rotation og langtidsarkivering.
 
 - Implementering — In development
-- Test — Medierotation og arkivkontrol afventer virtuel prøve og fysisk medieprøve.
+- Test — Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/73)
+- Verifikationsbevis — GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -1665,11 +1667,12 @@ Separate offline recovery keys.
 Styr samtidighed, båndbredde og I/O.
 
 - Implementering — In development
-- Test — Procesdelt begrænsning for arkivjob afventer belastningsprøve.
+- Test — Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/78)
+- Verifikationsbevis — GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.
 
 **Acceptkriterier**
 

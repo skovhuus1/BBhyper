@@ -147,7 +147,7 @@ export function VMDataDisks({ vm, host, hostVMs, csrf, canAllocate, canDeleteDis
           return <tr key={disk.id} data-selected={disk.id === selectedDiskId || undefined}
             ref={disk.id === selectedDiskId ? selectedRow : undefined} tabIndex={disk.id === selectedDiskId ? -1 : undefined}>
             <th scope="row">{disk.name}</th>
-            <td>{size(disk.virtualBytes)}
+            <td><span>{size(disk.virtualBytes)}</span>
               {disk.allocatedBytes !== undefined && <small>{size(disk.allocatedBytes)} {t("optaget", "allocated")}</small>}
               <small>CBT · {tracking.diskStatus(disk.id, disk.id === vm.externalId, t)}</small>
               <VMBackupTrackingReset key={vm.configurationRevision} tracking={tracking}

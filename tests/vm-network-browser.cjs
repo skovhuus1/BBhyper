@@ -11,7 +11,7 @@ const recoveredBytes = Buffer.from([0, 0xff, 0x7f]);
 const dataFileID = "b42a32e2-bc97-4d7f-9cad-e578679c746e";
 const dataDiskID = "476643da-b642-4232-975c-a544d4471d7f";
 const dataRecoveredBytes = Buffer.from([0, 0xff, 0x5a]);
-const dist = resolve(process.argv[2] ?? "frontend/dist");
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith("--")) ?? "frontend/dist");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const gen = character => character.repeat(64);
 
@@ -313,6 +313,7 @@ async function check(browser, language, width, internetSharing = false) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
+      if (pathname === "/api/v1/hosts/host/protection") return reply([]);
       if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, mountAvailable: true, diskRestoreAvailable: true,
         diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true,
         offsiteFileRecoveryAvailable: true, vmRestoreAvailable: true },

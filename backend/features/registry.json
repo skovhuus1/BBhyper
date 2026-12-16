@@ -1119,12 +1119,13 @@
       },
       "supportedVersions": [],
       "status": "Implemented",
-      "testStatus": "Bestået for VLAN og VXLAN i Open vSwitch og for et separat IPv4 EVPN-gatewaypar med FRRouting og privat iBGP. FRR-konfiguration og sammenkobling med adgangsporte administreres på gatewayen.",
+      "testStatus": "VLAN, VXLAN og EVPN bestod i virtuelle netværk. NAT leverede DHCP, DNS og HTTPS før og efter genstart og var isoleret fra en anden portgruppe. FRR og adgangsporte administreres på gatewayen.",
       "validationEvidence": [
         "CI 46553399088 viste to Linux-gæster med trafik på VLAN 203 og isolation mod en gæst på VLAN 204 før og efter genstart.",
         "CI 46558039442 viste gæstetrafik over VXLAN mellem to Linux-netværksmiljøer med dedikerede OVS-dæmoner, VNI-isolation, persistering og rollback.",
         "CI 46558516680 leverede tre 1500-byte IP-pakker til en KVM-gæst via en IPv6-tunnel og afviste både en for lav rute-MTU og modstridende tunnelparametre.",
-        "GitHub Actions 49648344924 afprøvede separat VLAN og VXLAN i KVM. I 49653854940 udvekslede to FRR-instanser type 2- og type 3-ruter med dynamiske fjernadresser. Ping virkede begge veje på VNI 7020, mens VNI 7030 forblev isoleret. Nedtagning blev afvist med en tilsluttet adgangsport og lykkedes efter frakobling."
+        "GitHub Actions 49648344924 afprøvede separat VLAN og VXLAN i KVM. I 49653854940 udvekslede to FRR-instanser type 2- og type 3-ruter med dynamiske fjernadresser. Ping virkede begge veje på VNI 7020, mens VNI 7030 forblev isoleret. Nedtagning blev afvist med en tilsluttet adgangsport og lykkedes efter frakobling.",
+        "GitHub Actions 49870321012. VLAN, VXLAN og EVPN bestod i virtuelle netværk. NAT leverede DHCP, DNS og HTTPS før og efter genstart og var isoleret fra en anden portgruppe. FRR og adgangsporte administreres på gatewayen."
       ],
       "deliveryTrack": "Product",
       "compatibility": "OVS og FRRouting med kompatibelt undernet, VTEP og EVPN",
@@ -2590,8 +2591,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Medierotation og arkivkontrol afventer virtuel prøve og fysisk medieprøve.",
-      "validationEvidence": [],
+      "testStatus": "Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.",
+      "validationEvidence": [
+        "GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt LTO-drev eller tape library",
       "acceptanceCriteria": [
@@ -2737,8 +2740,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Procesdelt begrænsning for arkivjob afventer belastningsprøve.",
-      "validationEvidence": [],
+      "testStatus": "Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.",
+      "validationEvidence": [
+        "GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser",
       "acceptanceCriteria": [

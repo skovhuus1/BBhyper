@@ -41,12 +41,19 @@ func openReplicaFence(r RolloutMove, source *os.File, size uint64) (*replicaFenc
 	}
 	f := &replicaFence{rolloutFence: rolloutFence{r, os.NewFile(uintptr(target), "disk.qcow2")}, source: source, dir: dir, size: size}
 	var a, b unix.Stat_t
-	if unix.Fstat(int(source.Fd()), &a) != nil || unix.Fstat(target, &b) != nil || b.Mode&unix.S_IFMT != unix.S_IFREG || b.Nlink != 1 || a.Nlink != 1 || a.Dev == b.Dev && a.Ino == b.Ino {
+	if unix.Fstat(int(source.Fd()), &a) != nil || unix.Fstat(target, &b) != nil || !validReplicaOwner(b) || b.Nlink != 1 || a.Nlink != 1 || a.Dev == b.Dev && a.Ino == b.Ino {
 		f.close()
 		return nil, ErrFailoverStorage
 	}
 	return f, nil
 }
+
+// A DynamicUser disk must be accessible to its dedicated owner. A root-only
+// replica would pass data verification but be unusable after the handoff.
+func validReplicaOwner(st unix.Stat_t) bool {
+	return st.Mode&unix.S_IFMT == unix.S_IFREG && st.Uid != 0 && st.Mode&0600 == 0600 && st.Mode&0022 == 0
+}
+
 func (f *replicaFence) close() {
 	if f.stage != nil {
 		f.stage.Close()
@@ -98,8 +105,8 @@ func (f *replicaFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fe
 		return empty, ErrFailoverStorage
 	}
 	var target unix.Stat_t
-	if e = unix.Fstat(int(f.disk.Fd()), &target); e != nil {
-		return empty, e
+	if e = unix.Fstat(int(f.disk.Fd()), &target); e != nil || !validReplicaOwner(target) {
+		return empty, ErrFailoverStorage
 	}
 	dir := int(f.dir.Fd())
 	attribute := fmt.Sprintf("%s.%d", rolloutAttribute, (m.Previous.Generation+1)%2)
@@ -144,7 +151,7 @@ func (f *replicaFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fe
 	}
 	matches := func(name string, file *os.File) bool {
 		var a, b unix.Stat_t
-		return unix.Fstatat(dir, name, &a, unix.AT_SYMLINK_NOFOLLOW) == nil && unix.Fstat(int(file.Fd()), &b) == nil && a.Dev == b.Dev && a.Ino == b.Ino && b.Nlink == 1
+		return unix.Fstatat(dir, name, &a, unix.AT_SYMLINK_NOFOLLOW) == nil && unix.Fstat(int(file.Fd()), &b) == nil && a.Dev == b.Dev && a.Ino == b.Ino && b.Nlink == 1 && validReplicaOwner(a) && a.Uid == target.Uid && a.Gid == target.Gid
 	}
 	if !matches(name, f.stage) || !matches("disk.qcow2", f.disk) {
 		return empty, ErrFailoverStorage

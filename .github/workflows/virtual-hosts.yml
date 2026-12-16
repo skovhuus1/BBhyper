@@ -27,6 +27,31 @@ jobs:
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi
           bash tests/virtual-hosts/pci.sh "$RUNNER_TEMP/pci"
+  ltfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Byg LTFS-referencedriver og genlæs to virtuelle kassetter
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends libfuse-dev libicu-dev icu-devtools libxml2-dev uuid-dev libsnmp-dev attr
+          src="$RUNNER_TEMP/ltfs"
+          git init -q "$src"
+          git -C "$src" fetch --depth 1 https://github.com/LinearTapeFileSystem/ltfs.git 41b843fb1b5cebb2f3d38a0566dbd9320543fb85
+          git -C "$src" checkout --detach FETCH_HEAD
+          git -C "$src" submodule update --init --recursive
+          cmake -S "$src" -B "$src/build" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ltfs-install"
+          cmake --build "$src/build" -j 3
+          cmake --install "$src/build"
+          go test -c -o "$RUNNER_TEMP/fixture" ./backup-engine
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo python3 tests/virtual-hosts/ltfs.py "$RUNNER_TEMP"
   mediated-display:
     runs-on: ubuntu-24.04
     timeout-minutes: 14

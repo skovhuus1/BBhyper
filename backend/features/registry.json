@@ -579,9 +579,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.",
+      "testStatus": "Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.",
       "validationEvidence": [
-        "GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet."
+        "GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.",
+        "GitHub Actions 49933411915. Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet IOMMU, GPU, driver og eventuel vGPU-licens",
@@ -2119,7 +2120,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Kontrolleret omvendt fuldkopi for stoppet VM med én QCOW2-disk, kvorumspærring og atomisk udskiftning. Test af data skrevet på sekundær og tilbageførsel af skriveret afventer.",
+      "testStatus": "Tilbageflytning kontrollerer primærkopiens ejer og filrettigheder før overdragelse. Genprøve af opstart fra den verificerede kopi afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Reverserbar replikering og sikker, verificeret primærisolering",
@@ -2701,10 +2702,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Valg af separat lager via CLI med kapacitetskontrol, anonym midlertidig disk og oprydning. Sammenlignelig belastning og gendannelse bestod i 49875698725. De virtuelle diske viste ingen hastighedsgevinst. Ny CLI-prøve afventer.",
+      "status": "Implemented",
+      "testStatus": "Livebackup og oprydning efter processtop bestod. 24 skrivninger pr. prøve tog i snit 0,604 og 0,751 ms direkte mod 0,697 og 0,806 ms på separat virtuelt lager. Backup sluttede 8–11 ms tidligere. Ingen målt gevinst for gæstens svartid.",
       "validationEvidence": [
-        "GitHub Actions 49875698725. QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger."
+        "GitHub Actions 49875698725. QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.",
+        "GitHub Actions 49930358333. Livebackup og oprydning efter processtop bestod. 24 skrivninger pr. prøve tog i snit 0,604 og 0,751 ms direkte mod 0,697 og 0,806 ms på separat virtuelt lager. Backup sluttede 8–11 ms tidligere. Ingen målt gevinst for gæstens svartid."
       ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU blockjob- og storageunderstøttelse til fleecing",

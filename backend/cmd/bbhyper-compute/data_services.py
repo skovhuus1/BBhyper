@@ -163,6 +163,11 @@ def catalog_from_media(config,point,digest):
     labels=[p["label"] for p in entry["volumes"]]
     require(labels and len(labels)==len(set(labels)) and all(x in paths for x in labels)
             and labels[-1]==config["catalog_label"],"wrong media set")
+    order=list(paths)
+    start=order.index(labels[0])
+    require(labels==[order[(start+i)%len(order)] for i in range(len(labels))] and
+            type(entry["next"]) is int and entry["next"]==(start+len(labels))%len(order),
+            "invalid media rotation")
     return entry
 
 def archive(config, point, digest, source, budget):
@@ -261,6 +266,10 @@ def tape(config, action, point, digest):
             proc.stdin.close()
             require(proc.wait()==0,"archive verification failed")
         if action=="recover-catalog":
+            # Never move an existing rotation cursor backwards when importing
+            # an older point. Rebuild a lost cursor from the verified set.
+            if not (catalog/"next").exists():
+                save(catalog/"next",entry["next"])
             save(record,entry)
         if action=="archive":
             if "drive" in config:

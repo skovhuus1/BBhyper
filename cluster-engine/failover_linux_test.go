@@ -964,7 +964,7 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 			t.Fatal(e)
 		}
 		t.Cleanup(func() { _ = os.RemoveAll(replica) })
-		run("cp", "--sparse=always", disk, remote)
+		run("cp", "--preserve=ownership,mode", "--sparse=always", disk, remote)
 	}
 	identity(target)
 	input := map[string]any{"operation": fixtureID(76), "source": previous.Owner.NodeID, "target": target.NodeID, "vm": vm}
@@ -1134,6 +1134,12 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	swap()
 	identity(target)
 	command = "replica-release"
+	run("chown", "0:0", remote)
+	invoke("release", true)
+	if e := store.Authorize(ctx, owner.Claim); e != nil {
+		t.Fatal("unreadable replica changed owner", e)
+	}
+	run("chown", "--reference="+disk, remote)
 	challenge := input["challenge"]
 	input["challenge"] = strings.Repeat("0", 64)
 	invoke("release", true)

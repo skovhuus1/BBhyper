@@ -347,12 +347,13 @@ CPU-profiler til migration mellem kompatible processorer.
 GPU-passthrough og vGPU på understøttet hardware.
 
 - Implementering — In development
-- Test — VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
+- Test — Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/17)
 - Verifikationsbevis — GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49933411915. Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -1274,7 +1275,7 @@ Guest heartbeat og applikations-health checks.
 Reverse replication og kontrolleret tilbageflytning.
 
 - Implementering — In development
-- Test — Kontrolleret omvendt fuldkopi for stoppet VM med én QCOW2-disk, kvorumspærring og atomisk udskiftning. Test af data skrevet på sekundær og tilbageførsel af skriveret afventer.
+- Test — Tilbageflytning kontrollerer primærkopiens ejer og filrettigheder før overdragelse. Genprøve af opstart fra den verificerede kopi afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, reverse-replication, fencing
 - Kompatibilitet — Reverserbar replikering og sikker, verificeret primærisolering
 - Rolle — Datacenter Administrator
@@ -1646,13 +1647,14 @@ Afhængigheder mellem backup, verificering og kopiering.
 
 Midlertidigt hurtigt storage til reduceret backupbelastning.
 
-- Implementering — In development
-- Test — Valg af separat lager via CLI med kapacitetskontrol, anonym midlertidig disk og oprydning. Sammenlignelig belastning og gendannelse bestod i 49875698725. De virtuelle diske viste ingen hastighedsgevinst. Ny CLI-prøve afventer.
+- Implementering — Implemented
+- Test — Livebackup og oprydning efter processtop bestod. 24 skrivninger pr. prøve tog i snit 0,604 og 0,751 ms direkte mod 0,697 og 0,806 ms på separat virtuelt lager. Backup sluttede 8–11 ms tidligere. Ingen målt gevinst for gæstens svartid.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — QEMU blockjob- og storageunderstøttelse til fleecing
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/76)
 - Verifikationsbevis — GitHub Actions 49875698725. QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.
+- Verifikationsbevis — GitHub Actions 49930358333. Livebackup og oprydning efter processtop bestod. 24 skrivninger pr. prøve tog i snit 0,604 og 0,751 ms direkte mod 0,697 og 0,806 ms på separat virtuelt lager. Backup sluttede 8–11 ms tidligere. Ingen målt gevinst for gæstens svartid.
 
 **Acceptkriterier**
 

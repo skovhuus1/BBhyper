@@ -1,7 +1,9 @@
 package compute
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"strings"
 
 	"io"
@@ -307,4 +309,132 @@ func TestCheckpointRecoveryIntent(t *testing.T) {
 			t.Fatal(step, e)
 		}
 	}
+}
+
+// Two independent Linux kernels exchange ICMP over a loopback-only Ethernet
+// link. Only the local guest is restored; its peer never rolls back.
+func TestNativeRuntimeCheckpointNetwork(t *testing.T) {
+	lab := os.Getenv("BBHYPER_CHECKPOINT_LAB")
+	if lab == "" {
+		t.Skip("requires disposable Linux guest images")
+	}
+	dir, e := os.MkdirTemp("/tmp", ".ft-")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(t.Context(), 130*time.Second)
+	defer cancel()
+	addr := func() string {
+		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pc.Close()
+		return pc.LocalAddr().String()
+	}
+	first, second := addr(), addr()
+	for first == second {
+		second = addr()
+	}
+	disk := filepath.Join(dir, "disk.qcow2")
+	if out, e := exec.Command("qemu-img", "create", "-f", "qcow2", disk, "128M").CombinedOutput(); e != nil {
+		t.Fatal(e, string(out))
+	}
+	block, e := fileBlock(systemDiskNode, "qcow2", disk, false, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	launch := func(name string, peer bool) (string, net.Conn, *exec.Cmd) {
+		local, remote, num := first, second, 1
+		if peer {
+			local, remote, num = second, first, 2
+		}
+		sock := filepath.Join(dir, name)
+		args := []string{"-machine", "q35", "-accel", "tcg", "-nodefaults", "-display", "none", "-m", "512", "-no-reboot", "-kernel", filepath.Join(lab, "kernel"), "-initrd", filepath.Join(lab, "initrd"), "-append", "console=ttyS0 quiet panic=1 net.ifnames=0", "-smbios", fmt.Sprintf("type=1,serial=BBHLAB-N%d", num), "-serial", "unix:" + sock + ".serial,server=on,wait=off", "-qmp", "unix:" + sock + ",server=on,wait=off", "-netdev", "socket,id=link,udp=" + remote + ",localaddr=" + local, "-device", fmt.Sprintf("virtio-net-pci,netdev=link,mac=02:00:00:00:00:0%d", num)}
+		if !peer {
+			args = append(args, "-S", "-blockdev", block, "-device", "ide-hd,bus=ide.0,drive=disk0,id="+systemDiskDevice)
+		}
+		cmd, e := startQEMU(ctx, args)
+		if e != nil {
+			t.Fatal(e)
+		}
+		conn := dialMirrorGuest(t, ctx, sock+".serial")
+		_ = conn.SetDeadline(time.Now().Add(115 * time.Second))
+		t.Cleanup(func() {
+			conn.Close()
+			if cmd.ProcessState == nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		})
+		return sock, conn, cmd
+	}
+	_, _, _ = launch("peer", true)
+	sock, serial, cmd := launch("source", false)
+	reader := bufio.NewReader(serial)
+	expect := func(marker string) {
+		t.Helper()
+		for {
+			line, e := reader.ReadString('\n')
+			if e != nil {
+				t.Fatalf("expected %s: %v", marker, e)
+			}
+			if strings.TrimSpace(line) == marker {
+				return
+			}
+			t.Log(strings.TrimSpace(line))
+		}
+	}
+	ping := func(n int) {
+		t.Helper()
+		if _, e := io.WriteString(serial, "ping\n"); e != nil {
+			t.Fatal(e)
+		}
+		expect(fmt.Sprintf("BBH_ACK_%d", n))
+	}
+	writer := func(socket string) func() {
+		release, e := serveRolloutWriter(socket, disk, "net", false, uint32(os.Geteuid()))
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(release)
+		f, e := os.OpenFile(disk, os.O_RDWR, 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer f.Close()
+		if lockRolloutWriter(f, true) == nil {
+			t.Fatal("second writer")
+		}
+		return release
+	}
+	release := writer(sock)
+	if e = Apply(ctx, sock, "resume"); e != nil {
+		t.Fatal(e)
+	}
+	expect("BBH_READY")
+	ping(1)
+	tag := "bbh-ft-" + strings.Repeat("b", 64)
+	if e = runtimeCheckpoint(ctx, sock, tag, "save"); e != nil {
+		t.Fatal(e)
+	}
+	ping(2)
+	fault := time.Now()
+	if e = cmd.Process.Kill(); e != nil || cmd.Wait() == nil {
+		t.Fatal("process fault failed", e)
+	}
+	release()
+	sock, serial, _ = launch("recovered", false)
+	reader = bufio.NewReader(serial)
+	writer(sock)
+	if e = runtimeCheckpoint(ctx, sock, tag, "restore"); e != nil {
+		t.Fatal(e)
+	}
+	if e = Apply(ctx, sock, "resume"); e != nil {
+		t.Fatal(e)
+	}
+	ping(2)
+	ping(3)
+	t.Logf("BBH_NETWORK_RECOVERED_OK link and addressing restored, one acknowledged ping rolled back, two fresh replies in %s", time.Since(fault))
 }

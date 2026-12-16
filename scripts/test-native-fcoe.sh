@@ -51,8 +51,8 @@ mkdir "$hba/store"
 echo "fd_dev_name=$tmp/lun,fd_dev_size=268435456" >"$hba/store/control"
 echo 1 >"$hba/store/enable"
 echo "$uuid" >"$hba/store/wwn/vpd_unit_serial"
-mkdir -p "$base/tcm_fc"
-target=$base/tcm_fc/${wwpn[1]}
+mkdir -p "$base/fc"
+target=$base/fc/${wwpn[1]}
 pg=$target/tpgt_1
 acl=$pg/acls/${wwpn[0]}
 mkdir "$target"
@@ -78,6 +78,7 @@ attach() {
     sleep 1
   done
   cat /sys/class/fc_host/*/port_state
+  dmesg | grep -Ei "fcoe|rport|scsi host|tcm_fc" | tail -n 25
   return 1
 }
 attach

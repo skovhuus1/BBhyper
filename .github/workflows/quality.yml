@@ -22,8 +22,9 @@ jobs:
       - name: Gendan CPU, RAM, netkort og disk fra et kontrolpunkt efter processtop
         run: |
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
-          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86
-          BBHYPER_TEST_QEMU=1 go test -count=1 -v -timeout 2m ./compute-engine -run '^TestNativeRuntimeCheckpoint$'
+          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 busybox-static cpio zstd
+          bash tests/virtual-hosts/build.sh "$RUNNER_TEMP/ft" checkpoint
+          BBHYPER_TEST_QEMU=1 BBHYPER_CHECKPOINT_LAB="$RUNNER_TEMP/ft" go test -count=1 -v -timeout 4m ./compute-engine -run '^TestNativeRuntimeCheckpoint(Network)?$'
   encrypted-store:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -281,7 +282,7 @@ jobs:
         run: |
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends iproute2 jq
-          if ! modinfo tcm_fc || ! modinfo fcoe >/dev/null 2>&1; then
+          if ! modinfo tcm_fc >/dev/null 2>&1 || ! modinfo fcoe >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi
           go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute

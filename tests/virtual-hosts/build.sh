@@ -11,6 +11,7 @@ modules=(nvme)
 case "$mode" in
  hardware) files=(/usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm); modules+=(raid1); package=backend/agent;;
  ha) package=cluster-engine;;
+ checkpoint) modules=(virtio_pci virtio_net);;
  rollout)
     files=(/usr/bin/qemu-system-x86_64)
     modules=(virtio_pci virtio_net virtio_blk)
@@ -52,7 +53,9 @@ awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r sour
 done
 cp tests/virtual-hosts/init "$root/init"
 chmod 755 "$root/init"
-CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
+if [[ $mode != checkpoint ]]; then
+    CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
+fi
 pack() {
     (cd "$root"; find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/$1"
 }

@@ -347,11 +347,12 @@ CPU-profiler til migration mellem kompatible processorer.
 GPU-passthrough og vGPU på understøttet hardware.
 
 - Implementering — In development
-- Test — VFIO og mdev kontrollerer enhed og IOMMU-gruppe ved tildeling og start. Prøve med emuleret grafikkort er tilføjet. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
+- Test — VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/17)
+- Verifikationsbevis — GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -378,12 +379,13 @@ Virtualisering inde i virtuelle maskiner.
 
 Direkte adgang til understøttede virtuelle PCI-funktioner.
 
-- Implementering — In development
-- Test — Oprettelse, kontrol, reservation og fjernelse af VF-grupper med identitetskontrol. Test med to indlejrede QEMU-gæster og emuleret SR-IOV afventer.
+- Implementering — Implemented
+- Test — KVM med emuleret Intel SR-IOV, IOMMU og to indlejrede Linux-gæster. Begge gæster fik 2 af 2 svar. Grupper, dobbeltreservation, frigivelse og fjernelse af VF’er blev kontrolleret. Fysisk netkort er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, IOMMU
 - Kompatibilitet — SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/19)
+- Verifikationsbevis — GitHub Actions 49932602319. KVM med emuleret Intel SR-IOV, IOMMU og to indlejrede Linux-gæster. Begge gæster fik 2 af 2 svar. Grupper, dobbeltreservation, frigivelse og fjernelse af VF’er blev kontrolleret. Fysisk netkort er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -1118,11 +1120,12 @@ N+1- og N+2-kapacitetsreservation.
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
 - Implementering — In development
-- Test — Roterende QEMU-kontrolpunkter og kontrolleret overtagelse med kvorum, skrivelås og spærring af almindelig opstart. Fejlprøve af tilstandstab og netværk udestår.
+- Test — QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/54)
+- Verifikationsbevis — GitHub Actions 49930358333. QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.
 
 **Acceptkriterier**
 

@@ -579,8 +579,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "VFIO og mdev kontrollerer enhed og IOMMU-gruppe ved tildeling og start. Prøve med emuleret grafikkort er tilføjet. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.",
-      "validationEvidence": [],
+      "testStatus": "VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.",
+      "validationEvidence": [
+        "GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet IOMMU, GPU, driver og eventuel vGPU-licens",
       "acceptanceCriteria": [
@@ -636,9 +638,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Oprettelse, kontrol, reservation og fjernelse af VF-grupper med identitetskontrol. Test med to indlejrede QEMU-gæster og emuleret SR-IOV afventer.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "KVM med emuleret Intel SR-IOV, IOMMU og to indlejrede Linux-gæster. Begge gæster fik 2 af 2 svar. Grupper, dobbeltreservation, frigivelse og fjernelse af VF’er blev kontrolleret. Fysisk netkort er ikke afprøvet.",
+      "validationEvidence": [
+        "GitHub Actions 49932602319. KVM med emuleret Intel SR-IOV, IOMMU og to indlejrede Linux-gæster. Begge gæster fik 2 af 2 svar. Grupper, dobbeltreservation, frigivelse og fjernelse af VF’er blev kontrolleret. Fysisk netkort er ikke afprøvet."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere",
       "acceptanceCriteria": [
@@ -1863,8 +1867,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Roterende QEMU-kontrolpunkter og kontrolleret overtagelse med kvorum, skrivelås og spærring af almindelig opstart. Fejlprøve af tilstandstab og netværk udestår.",
-      "validationEvidence": [],
+      "testStatus": "QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.",
+      "validationEvidence": [
+        "GitHub Actions 49930358333. QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer."
+      ],
       "deliveryTrack": "R&D",
       "compatibility": "Teknisk valideret understøttelse af aktiv tilstand og entydig primær",
       "acceptanceCriteria": [

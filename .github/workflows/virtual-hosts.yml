@@ -27,6 +27,21 @@ jobs:
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
           fi
           bash tests/virtual-hosts/pci.sh "$RUNNER_TEMP/pci"
+  mediated-display:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Afprøv en medieret Linux-skærm i en separat gæst
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends busybox-static cpio zstd qemu-system-x86 iproute2
+          if ! modinfo igbvf >/dev/null 2>&1 || ! modinfo bochs >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          bash tests/virtual-hosts/pci.sh "$RUNNER_TEMP/mediated" mdev
   hardware:
     runs-on: ubuntu-24.04
     timeout-minutes: 16

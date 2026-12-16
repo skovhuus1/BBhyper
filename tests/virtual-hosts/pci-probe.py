@@ -36,6 +36,8 @@ def guest(record, mode, owner):
             "-m", "512", "-kernel", "/kernel", "-initrd", "/child.cpio.gz",
             "-append", "console=ttyS0 quiet panic=1 net.ifnames=0 "+mode,
             "-device", "vfio-pci,host="+record["device"]]
+    if record["kind"]=="vgpu":
+        args[-1]="vfio-pci,sysfsdev="+str(pci.MDEV/record["device"])
     return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), vm
 
 
@@ -49,6 +51,19 @@ def finish(work, marker):
     pci.handle(SimpleNamespace(action="release", vm=vm))
     assert not (pci.DEV/"bbhyper-vfio"/vm).exists()
 
+
+if Path("/mdpy.ko").exists():
+    print("Testing Linux mediated display",list(Path("/sys/class/mdev_bus").glob("*")))
+    profile=next(Path("/sys/class/mdev_bus/mdpy/mdev_supported_types").iterdir())
+    identifier=str(uuid.uuid4())
+    record=pci.create_vgpu("mdpy",profile.name,identifier)
+    work=guest(record,"display",60004)
+    finish(work,"BBH_DISPLAY_OK")
+    (pci.BASE/(work[1]+".json")).unlink()
+    pci.remove_vgpu(identifier)
+    assert not (pci.MDEV/identifier).exists()
+    print("BBH_MDEV_OK")
+    raise SystemExit(0)
 
 print("Testing emulated display through VFIO", display.name)
 finish(guest(pci.identify("gpu", display.name), "display", 60001), "BBH_DISPLAY_OK")

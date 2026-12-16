@@ -22,12 +22,20 @@ def valid_uuid(s):
 def read(p):
     return p.read_text().strip()
 
+def display_identity(parent):
+    # The Linux mdpy reference driver has a virtual parent and no PCI ids.
+    if parent.name=="mdpy" and parent.is_relative_to(Path("/sys/devices/virtual")):
+        require(parent==(Path("/sys/class/mdev_bus/mdpy")).resolve(strict=True),"unrecognised virtual display")
+        return dict(parent="mdpy",vendor="linux",model="mdpy")
+    require(re.fullmatch(BDF,parent.name) and read(parent/"class").startswith("0x03"),"not a display controller")
+    return dict(parent=parent.name,vendor=read(parent/"vendor"),model=read(parent/"device"))
+
 def identify(kind,device):
     if kind=="vgpu":
         require(valid_uuid(device),"invalid mediated device")
         path=MDEV/device
         parent=path.resolve(strict=True).parent
-        require(read(parent/"class").startswith("0x03"),"not a mediated display device")
+        identity=display_identity(parent)
         subtype=(path/"mdev_type").resolve(strict=True).name
         require(read(path/"mdev_type/device_api")=="vfio-pci","unsupported mediated driver")
     else:
@@ -49,6 +57,8 @@ def identify(kind,device):
     require(group.parent==GROUPS and group.name.isdecimal(),"missing IOMMU group")
     members=list((group/"devices").iterdir())
     require(len(members)==1 and members[0].resolve()==path.resolve(),"shared or changed IOMMU group")
+    if kind=="vgpu":
+        return dict(kind=kind,device=device,group=int(group.name),subtype=subtype,**identity)
     require(re.fullmatch(BDF,parent.name),"invalid parent")
     return dict(kind=kind,device=device,group=int(group.name),parent=parent.name,subtype=subtype,
                 vendor=read(parent/"vendor"),model=read(parent/"device"))
@@ -65,7 +75,19 @@ def save(path,text,mode=0o600):
     try: os.fsync(d)
     finally: os.close(d)
 
+def guard_display(vm,record,claim=False):
+    if record["kind"]!="gpu":
+        return
+    address=record["device"]
+    lease=BASE/"gpu-owners"/address
+    if lease.exists():
+        require(read(lease)==vm,"non-resettable display dedicated to another VM")
+        return
+    if claim and not (PCI/address/"reset").exists():
+        save(lease,vm)
+
 def exclusive(vm,record):
+    guard_display(vm,record)
     for p in BASE.glob("*.json"):
         if p.stem==vm: continue
         other=json.loads(p.read_text())
@@ -95,6 +117,7 @@ def grant(vm,record):
     directory.mkdir(mode=0o700,exist_ok=True)
     check=directory.lstat()
     require(stat.S_ISDIR(check.st_mode) and check.st_uid==0 and not check.st_mode&0o077,"untrusted lease directory")
+    guard_display(vm,record,claim=True)
     node=directory/vm
     node.unlink(missing_ok=True)
     os.mknod(node,stat.S_IFCHR|0o600,info.st_rdev)
@@ -120,6 +143,8 @@ def handle(args):
     state=subprocess.check_output(["systemctl","show","-p","ActiveState","--value",service],text=True).strip()
     require(state in ("inactive","failed"),"stop VM first")
     if args.action=="detach":
+        if path.exists():
+            guard_display(vm,json.loads(path.read_text()),claim=True)
         if drop.exists():
             require(drop.read_text()==settings(vm,json.loads(path.read_text())),"drop-in changed")
             drop.unlink()
@@ -140,14 +165,14 @@ def handle(args):
     print(json.dumps(record))
 
 def create_vgpu(address,subtype,identifier):
-    require(re.fullmatch(BDF,address) and valid_uuid(identifier),"invalid mediated device id")
+    require((address=="mdpy" or re.fullmatch(BDF,address)) and valid_uuid(identifier),"invalid mediated device id")
     require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}",subtype) and subtype not in (".",".."),"invalid type")
-    parent=PCI/address
-    require(read(parent/"class").startswith("0x03"),"not a display controller")
+    parent=Path("/sys/class/mdev_bus/mdpy").resolve(strict=True) if address=="mdpy" else PCI/address
+    identity=display_identity(parent)
     profile=parent/"mdev_supported_types"/subtype
     require(read(profile/"device_api")=="vfio-pci","unsupported API")
     record=BASE/"mediated"/identifier
-    request=dict(parent=address,subtype=subtype,vendor=read(parent/"vendor"),model=read(parent/"device"))
+    request=dict(subtype=subtype,**identity)
     if record.exists():
         require(json.loads(record.read_text())==request,"different creation request")
     else:

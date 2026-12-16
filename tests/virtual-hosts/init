@@ -10,6 +10,24 @@ mkdir -p /dev/md /run/mdadm /dev/pts
 mount -t devpts devpts /dev/pts
 . /modules
 case "$(cat /sys/class/dmi/id/product_serial)" in
+ BBHLAB-N1|BBHLAB-N2)
+    ip link set eth0 up
+    if [ "$(cat /sys/class/dmi/id/product_serial)" = BBHLAB-N2 ]; then
+        ip addr add 192.0.2.2/24 dev eth0
+        while :; do sleep 60; done
+    fi
+    ip addr add 192.0.2.1/24 dev eth0
+    stty -echo < /dev/ttyS0
+    echo BBH_READY >/dev/ttyS0
+    count=0
+    while read -r command; do
+        [ "$command" = ping ] || exit 1
+        ping -I eth0 -c 1 -W 4 192.0.2.2 >/dev/null
+        count=$((count+1))
+        echo "BBH_ACK_$count" >/dev/ttyS0
+    done </dev/ttyS0
+    exit 1
+    ;;
  BBHLAB-R1|BBHLAB-R2)
     export BBHYPER_ROLLOUT_NODE=$(cat /sys/class/dmi/id/product_serial)
     if [ "$BBHYPER_ROLLOUT_NODE" = BBHLAB-R1 ]; then addr=1; else addr=2; fi

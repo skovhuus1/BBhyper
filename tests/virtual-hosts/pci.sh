@@ -3,7 +3,25 @@
 set -euo pipefail
 lab=$1
 mkdir "$lab"
-sudo cp "/boot/vmlinuz-$(uname -r)" "$lab/kernel"
+kernel=$(uname -r)
+if [[ ${2:-} == mdev ]]; then
+  sudo apt-get install -y --no-install-recommends linux-headers-generic linux-source-6.8.0
+  kernel=$(basename "$(find /usr/src -maxdepth 1 -name 'linux-headers-6.8.0-*-generic' | sort -V | tail -1)" | sed 's/linux-headers-//')
+  [[ $kernel == 6.8.0-*-generic ]]
+  (
+    cd "$lab"
+    apt-get download "linux-image-$kernel" "linux-modules-$kernel" "linux-modules-extra-$kernel"
+    for deb in *.deb; do dpkg-deb -x "$deb" pkg; done
+    cp "pkg/boot/vmlinuz-$kernel" kernel
+    tar -xf /usr/src/linux-source-6.8.0/linux-source-6.8.0.tar.bz2 --strip-components=3 --wildcards '*/samples/vfio-mdev/mdpy*'
+    printf 'obj-m += mdpy.o mdpy-fb.o\n' >Makefile
+    make -C "/usr/src/linux-headers-$kernel" M="$lab" modules
+    if [[ -d pkg/usr/lib/modules && ! -e pkg/lib ]]; then ln -s usr/lib pkg/lib; fi
+    depmod -b "$lab/pkg" "$kernel"
+  )
+else
+  sudo cp "/boot/vmlinuz-$kernel" "$lab/kernel"
+fi
 sudo chmod 644 "$lab/kernel"
 pack() {
   local root=$lab/$1
@@ -13,7 +31,13 @@ pack() {
   cp tests/virtual-hosts/pci-init "$root/init"
   chmod +x "$root/init"
   : >"$root/modules"
-  for mod in "$@"; do modprobe --show-depends "$mod"; done > "$lab/modules"
+  for mod in "$@"; do
+    if [[ -d $lab/pkg ]]; then
+      modprobe -d "$lab/pkg" -S "$kernel" --show-depends "$mod"
+    else
+      modprobe --show-depends "$mod"
+    fi
+  done > "$lab/modules"
   awk '$1=="insmod" && !seen[$2]++ {print $2}' "$lab/modules" | while read -r source; do
     file=/lib/modules/$(basename "$source" | sed 's/\.ko.*/.ko/')
     case "$source" in
@@ -29,8 +53,16 @@ image() {
   (cd "$lab/$1"; find . -print0 | cpio --null -o -H newc | gzip -1) >"$lab/$1.cpio.gz"
 }
 pack child igbvf bochs
+if [[ -f $lab/mdpy.ko ]]; then
+  cp "$lab/mdpy-fb.ko" "$lab/child/"
+  echo 'insmod /mdpy-fb.ko' >> "$lab/child/modules"
+  pack host igb vfio-pci mdev
+  cp "$lab/mdpy.ko" "$lab/host/"
+  echo 'insmod /mdpy.ko' >> "$lab/host/modules"
+else
+  pack host igb vfio-pci
+fi
 image child
-pack host igb vfio-pci
 root=$lab/host
 cp "$lab/kernel" "$lab/child.cpio.gz" backend/cmd/bbhyper-compute/pci.py tests/virtual-hosts/pci-probe.py "$root/"
 mkdir -p "$root/usr/share" "$root/usr/lib"
@@ -53,3 +85,4 @@ sudo timeout 360 qemu-system-x86_64 -machine q35,accel=kvm,kernel-irqchip=split 
   -kernel "$lab/kernel" -initrd "$lab/host.cpio.gz" \
   -append 'console=ttyS0 quiet panic=1 intel_iommu=on net.ifnames=0' | tee "$lab/log"
 grep -q BBHYPER_VIRTUAL_PCI_OK "$lab/log"
+if [[ -f $lab/mdpy.ko ]]; then grep -q BBH_MDEV_OK "$lab/log"; fi

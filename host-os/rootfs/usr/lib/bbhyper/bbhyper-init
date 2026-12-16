@@ -348,6 +348,14 @@ ensure_tls "$credentials" "$address" serverAuth
 printf 'BBHYPER_PUBLIC_ORIGIN=https://%s\n' "$address" > "$settings/manager.env"
 printf 'listen %s:443 ssl;\n' "$address" > "$settings/listener.conf"
 
+if [[ -L /var/lib/bbhyper/web-acme/current ]]; then
+    if ! /usr/lib/bbhyper/bbhyper-compute web-acme refresh; then
+        echo "BBHyper could not refresh the DNS listener. Keeping IP access." >&2
+        unlink /var/lib/bbhyper/web-acme/current
+        rm -f /etc/bbhyper/acme-active
+    fi
+fi
+
 runuser -u postgres -- psql --no-password --set=ON_ERROR_STOP=1 --dbname=postgres <<'SQL'
 SELECT 'CREATE ROLE bbhyper LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='bbhyper')\gexec
 SELECT 'CREATE DATABASE bbhyper OWNER bbhyper' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='bbhyper')\gexec

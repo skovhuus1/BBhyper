@@ -1,5 +1,6 @@
 apparmor
 ca-certificates
+certbot
 cifs-utils
 curl
 dialog

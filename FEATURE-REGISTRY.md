@@ -1583,12 +1583,13 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 Mediesæt, rotation og langtidsarkivering.
 
 - Implementering — In development
-- Test — Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
+- Test — BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/73)
 - Verifikationsbevis — GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -1667,12 +1668,13 @@ Separate offline recovery keys.
 Styr samtidighed, båndbredde og I/O.
 
 - Implementering — In development
-- Test — Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.
+- Test — To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/78)
 - Verifikationsbevis — GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.
+- Verifikationsbevis — GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.
 
 **Acceptkriterier**
 
@@ -1844,8 +1846,8 @@ Synkronisering af brugere og grupper.
 
 Automatisk TLS-certifikatfornyelse.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — HTTP-01 med Certbot, særskilt DNS-certifikat og automatisk genindlæsning af Nginx afventer virtuel prøve.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tilgængelig ACME-autoritet og understøttet challenge-metode
 - Rolle — Super Administrator

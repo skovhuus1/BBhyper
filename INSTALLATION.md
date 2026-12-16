@@ -2408,3 +2408,15 @@ Ressourceadgang viser VM-status og brugerens seneste delegerede opgave. Vælg Op
 Klargør og planlæg samme version på alle klyngens værter. Vælg Opdatér én vært ad gangen i Opdateringscentret. Bekræft rækkefølgen. Vedligeholdelsesvinduet skal omfatte alle værter i planen. Klyngen skal have mellem 2 og 128 værter. En anden aktiv eller pauset plan i klyngen blokerer en ny plan.
 
 Management gemmer planen og hver operations identitet i PostgreSQL. Efter genstart kontrolleres den installerede version og den tilhørende kvittering. Ukendt tilstand, tab af rettigheder, aktive gæster eller 30 minutter uden fremdrift sætter planen på pause. Flyt eller luk aktive gæster efter den aftalte driftsprocedure inden genoptagelse. Ingen gæster lukkes automatisk. Ved fejl i installationen eller ændring af plan eller klyngemedlemskab skal forløbet undersøges og godkendes på ny. Stop udrulning afbryder de resterende trin. En genstart, der allerede er afsendt, kan stadig gennemføres.
+
+### ACME til webpanelets DNS-navn
+
+På en managementvært med Certbot og den aktuelle Nginx-konfiguration kan root aktivere HTTP-01. DNS-navnet skal pege på værten, og certifikatudstederen skal kunne nå port 80 under valideringen. Installationen åbner ingen firewallporte. Brug en autoritet, som systemet har tillid til.
+
+1. Gem ét DNS-navn med små bogstaver i `/etc/bbhyper/acme-domain`.
+2. Gem `/etc/bbhyper/acme.json` med rettigheder 0600. Angiv udstederens HTTPS-URL, en kontaktadresse og eksplicit accept af udstederens vilkår efter gennemlæsning. Eksempel med en intern udsteder
+   `{"directory":"https://ca.example.org/dir","email":"admin@example.org","agree_tos":true}`
+3. Kør `/usr/lib/bbhyper/bbhyper-compute web-acme enable`. Første udstedelse skal lykkes, før timeren aktiveres. Kontrollér `systemctl status bbh-acme.timer`. Timeren kontrollerer fornyelse to gange dagligt med tilfældig forsinkelse.
+4. Brug `journalctl -u bbh-acme.service` ved fejl. `web-acme renew` kontrollerer manuelt. `web-acme disable` fjerner DNS-lytteren og standser timeren. Konto og nøgler bevares under `/var/lib/bbhyper/web-acme`.
+
+DNS-navnet bruger en separat TLS-konfiguration. Værtens IP-adresse og nodeindmelding beholder det oprindelige certifikat. Første skift fra IP til DNS kræver login på det nye domæne. Fornyelse på samme domæne genindlæser kun Nginx.

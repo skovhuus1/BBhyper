@@ -2591,9 +2591,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.",
+      "testStatus": "BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.",
       "validationEvidence": [
-        "GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet."
+        "GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.",
+        "GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt LTO-drev eller tape library",
@@ -2740,9 +2741,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.",
+      "testStatus": "To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.",
       "validationEvidence": [
-        "GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket."
+        "GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.",
+        "GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser",
@@ -3058,8 +3060,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "HTTP-01 med Certbot, særskilt DNS-certifikat og automatisk genindlæsning af Nginx afventer virtuel prøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig ACME-autoritet og understøttet challenge-metode",

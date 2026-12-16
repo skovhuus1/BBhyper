@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -347,7 +348,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != s.origin {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.webOrigin(r) {
 			writeError(w, http.StatusForbidden, "invalid_origin", "The request origin does not match the platform.")
 			return
 		}
@@ -631,4 +632,39 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// The optional DNS origin must match both the provisioned name and this request.
+// The management IP remains the origin for pinned node enrollment.
+func (s *Server) webOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) != 1 {
+		return false
+	}
+	if origins[0] == s.origin {
+		return true
+	}
+	if !s.secure || origins[0] != "https://"+r.Host {
+		return false
+	}
+	domain, err := os.ReadFile("/etc/bbhyper/acme-active")
+	return err == nil && exactWebDomain(r.Host, string(domain))
+}
+
+func exactWebDomain(host, domain string) bool {
+	domain = strings.TrimSpace(domain)
+	if host != domain || !strings.Contains(domain, ".") || net.ParseIP(domain) != nil || len(domain) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

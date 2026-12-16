@@ -27,6 +27,25 @@ class TestServices(unittest.TestCase):
             (self.volumes["b"]/(entry["set"]+".bbh")).write_bytes(b"x"*319)
             with self.assertRaises(ValueError):
                 ds.replay(self.cfg,entry,io.BytesIO(),budget)
+    def test_changer(self):
+        import contextlib
+        order=[]
+        @contextlib.contextmanager
+        def swap(config,paths,label):
+            order.append(label)
+            yield self.volumes[label]
+        config=dict(self.cfg,drive=str(ds.BASE/"drive"),labels=list(self.volumes))
+        data=os.urandom(2*ds.CHUNK+231)
+        with patch.object(ds,"volume",swap),ds.Budget("daily","a",self.limits).acquire() as budget:
+            entry=ds.archive(config,str(uuid.uuid4()),"2"*64,io.BytesIO(data),budget)
+            target=io.BytesIO()
+            ds.replay(config,entry,target,budget)
+            self.assertEqual(order,list("abcabc"))
+            self.assertEqual(target.getvalue(),data)
+            ds.save(ds.BASE/"catalog/daily/next",1)
+            second=ds.archive(config,str(uuid.uuid4()),"3"*64,io.BytesIO(data),budget)
+            self.assertEqual([item["label"] for item in second["volumes"]],list("bca"))
+
     def test_process_limits(self):
         # Linux processes use separate SQLite connections and file descriptors.
         ctx = multiprocessing.get_context("fork")

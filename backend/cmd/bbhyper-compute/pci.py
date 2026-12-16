@@ -139,26 +139,77 @@ def handle(args):
     subprocess.run(["systemctl","daemon-reload"],check=True)
     print(json.dumps(record))
 
+def create_vgpu(address,subtype,identifier):
+    require(re.fullmatch(BDF,address) and valid_uuid(identifier),"invalid mediated device id")
+    require(re.fullmatch(r"[a-zA-Z0-9._-]{1,128}",subtype) and subtype not in (".",".."),"invalid type")
+    parent=PCI/address
+    require(read(parent/"class").startswith("0x03"),"not a display controller")
+    profile=parent/"mdev_supported_types"/subtype
+    require(read(profile/"device_api")=="vfio-pci","unsupported API")
+    record=BASE/"mediated"/identifier
+    request=dict(parent=address,subtype=subtype,vendor=read(parent/"vendor"),model=read(parent/"device"))
+    if record.exists():
+        require(json.loads(record.read_text())==request,"different creation request")
+    else:
+        require(not (MDEV/identifier).exists(),"external mediated device")
+        save(record,json.dumps(request))
+    if not (MDEV/identifier).exists():
+        require(int(read(profile/"available_instances"))>0,"no available instance")
+        (profile/"create").write_text(identifier)
+    device=identify("vgpu",identifier)
+    require(all(device[k]==v for k,v in request.items()),"unexpected instance")
+    return device
+
+def remove_vgpu(identifier):
+    require(valid_uuid(identifier),"invalid instance id")
+    record=BASE/"mediated"/identifier
+    request=json.loads(record.read_text())
+    for item in BASE.glob("*.json"):
+        require(json.loads(item.read_text())["device"]!=identifier,"detach the VM first")
+    if (MDEV/identifier).exists():
+        device=identify("vgpu",identifier)
+        require(all(device[k]==request[k] for k in ("parent","subtype","vendor","model")),"changed instance")
+        (MDEV/identifier/"remove").write_text("1")
+        require(not (MDEV/identifier).exists(),"device still present")
+    record.unlink()
+
 def create_vfs(address,count):
     require(re.fullmatch(BDF,address) and 1<=count<=64,"invalid PF or VF count")
     path=PCI/address
     require(read(path/"class").startswith("0x02") and not (path/"physfn").exists(),"network PF required")
     require(int(read(path/"sriov_totalvfs"))>=count and read(path/"sriov_numvfs")=="0","PF capacity or existing VFs")
     require((path/"iommu_group").exists(),"IOMMU is required")
+    reservations=[]
+    for item in BASE.glob("*.json"):
+        record=json.loads(item.read_text())
+        if record["parent"]==address:
+            require(record["kind"]=="vf" and record["subtype"] in {f"virtfn{i}" for i in range(count)},"different PF reservation")
+            reservations.append(record)
     autoprobe=path/"sriov_drivers_autoprobe"
     old=read(autoprobe)
     require(old in ("0","1"),"unknown VF probe mode")
     subprocess.run(["modprobe","vfio-pci"],check=True)
     autoprobe.write_text("0")
     created=[]
+    installed=False
     try:
         (path/"sriov_numvfs").write_text(str(count))
+        installed=True
         for index in range(count):
             vf=(path/f"virtfn{index}").resolve(strict=True)
             require(re.fullmatch(BDF,vf.name) and not (vf/"driver").exists(),"VF already bound")
             (vf/"driver_override").write_text("vfio-pci")
             (PCI.parent/"drivers_probe").write_text(vf.name)
             created.append(identify("vf",vf.name))
+        require(all(r in created for r in reservations),"a reserved VF has changed identity")
+    except Exception:
+        # Only undo the new batch, never an externally created or rebound VF.
+        if installed and read(path/"sriov_numvfs")==str(count):
+            vfs=[(path/f"virtfn{i}").resolve(strict=True) for i in range(count)]
+            if all((vf/"physfn").resolve(strict=True)==path.resolve() and
+                   (not (vf/"driver").exists() or (vf/"driver").resolve().name=="vfio-pci") for vf in vfs):
+                (path/"sriov_numvfs").write_text("0")
+        raise
     finally:
         autoprobe.write_text(old)
     return created
@@ -166,17 +217,21 @@ def create_vfs(address,count):
 def main():
     require(os.geteuid()==0,"root required")
     parser=argparse.ArgumentParser(prog="bbhyper-compute pci")
-    parser.add_argument("action",choices=["attach","detach","show","grant","release","create-vfs"])
+    parser.add_argument("action",choices=["attach","detach","show","grant","release","create-vfs","create-vgpu","remove-vgpu"])
     parser.add_argument("vm")
     parser.add_argument("kind",nargs="?")
     parser.add_argument("device",nargs="?")
     args=parser.parse_args()
-    require((args.action=="create-vfs" and args.kind and not args.device) or (args.action=="attach" and args.kind and args.device) or (args.action!="attach" and not args.kind),"check attachment arguments")
+    require((args.action=="create-vfs" and args.kind and not args.device) or (args.action in ("attach","create-vgpu") and args.kind and args.device) or (args.action not in ("attach","create-vgpu","create-vfs") and not args.kind),"check attachment arguments")
     BASE.mkdir(mode=0o755,exist_ok=True)
     BASE.chmod(0o755)
     with (BASE/".lock").open("a") as f:
         fcntl.flock(f,fcntl.LOCK_EX)
-        if args.action=="create-vfs":
+        if args.action=="create-vgpu":
+            print(json.dumps(create_vgpu(args.vm,args.kind,args.device)))
+        elif args.action=="remove-vgpu":
+            remove_vgpu(args.vm)
+        elif args.action=="create-vfs":
             print(json.dumps(create_vfs(args.vm,int(args.kind))))
         else:
             handle(args)

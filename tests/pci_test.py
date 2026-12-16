@@ -60,6 +60,20 @@ class Assignment(unittest.TestCase):
         second.action="detach"
         with self.assertRaises(ValueError): pci.handle(second)
 
+    @patch("pci.subprocess.run")
+    def test_vf_rollback(self,run):
+        (self.pf/"class").write_text("0x020000")
+        (self.pf/"iommu_group").mkdir()
+        for field,value in (("sriov_totalvfs","4"),("sriov_numvfs","0"),("sriov_drivers_autoprobe","1")):
+            (self.pf/field).write_text(value)
+        vf=pci.PCI/"0000:01:00.1"
+        vf.mkdir()
+        (vf/"physfn").symlink_to(self.pf)
+        (self.pf/"virtfn0").symlink_to(vf)
+        with self.assertRaises((ValueError,FileNotFoundError)): pci.create_vfs(self.pf.name,1)
+        self.assertEqual(pci.read(self.pf/"sriov_numvfs"),"0")
+        self.assertEqual(pci.read(self.pf/"sriov_drivers_autoprobe"),"1")
+
     def test_display(self):
         (self.pf/"class").write_text("0x030000")
         (self.pf/"driver").symlink_to(self.driver)
@@ -74,5 +88,29 @@ class Assignment(unittest.TestCase):
         (device/"mdev_type/device_api").write_text("vfio-pci")
         self.group(device,6)
         self.assertEqual(pci.identify("vgpu",device.name)["group"],6)
+
+        profile=self.pf/"mdev_supported_types"/"mdev_type"
+        profile.parent.mkdir()
+        profile.symlink_to(device/"mdev_type")
+        (profile/"available_instances").write_text("1")
+        (pci.MDEV/device.name).unlink()
+        write=Path.write_text
+        def emulate(path,data,*args,**kw):
+            if path==profile/"create":
+                self.assertEqual(data,device.name)
+                (pci.MDEV/device.name).symlink_to(device)
+            if path==pci.MDEV/device.name/"remove":
+                (pci.MDEV/device.name).unlink()
+                return 1
+            return write(path,data,*args,**kw)
+        with patch.object(Path,"write_text",emulate):
+            record=pci.create_vgpu(self.pf.name,profile.name,device.name)
+            self.assertEqual(pci.create_vgpu(self.pf.name,profile.name,device.name),record)
+            reservation=pci.BASE/"guest.json"
+            reservation.write_text(json.dumps(record))
+            with self.assertRaises(ValueError): pci.remove_vgpu(device.name)
+            reservation.unlink()
+            pci.remove_vgpu(device.name)
+            self.assertFalse((pci.MDEV/device.name).exists())
 
 if __name__=="__main__":unittest.main()

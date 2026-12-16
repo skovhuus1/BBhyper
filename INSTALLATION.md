@@ -2375,6 +2375,8 @@ Eksport kræver et rør. Verifikation kræver intet lokalt lager. Import kontrol
 
 Opret som root `/etc/bbhyper/data/daily.json` med rettigheder 0600. Brug en separat monteret mappe pr. medie. I roden af hvert medie skal filen `.bbhyper-label` indeholde den tilsvarende nøgle fra `volumes`. Begge medier i eksemplet skal være monteret samtidig.
 
+For ét udskifteligt drev med monterede filsystemer, eksempelvis LTFS, kan `volumes` erstattes med `"drive":"/mnt/ltfs","labels":["a","b"],"wait_seconds":900,"catalog_label":"b"`. Montér det efterspurgte medie, når værktøjet beder om det. Det læser mærkningen og holder monteringen åben under brug. Vælg `catalog_label` svarende til sidste medie i det aktuelle sæt ved kataloggendannelse. Tag også backup af det lokale katalog. Hvis det mangler, bruges `bbhyper-compute data recover-catalog daily PUNKT-UUID MANIFEST-SHA256`. Gendannelse kræver den oprindelige identitet, korrekt manifest og alle medier. Værktøjet foretager ingen rå skrivning til bånddrev og styrer ikke en fysisk robot.
+
 ```json
 {
   "name": "daily",
@@ -2502,4 +2504,4 @@ bbhyper-compute pci show "$VM_UUID"
 bbhyper-compute pci detach "$VM_UUID"
 ```
 
-`create-vfs` er kun for en dedikeret PF uden eksisterende VF’er. Hvis en driver afviser oprettelsen, kontrollér de faktisk oprettede funktioner før en ny handling. Ved GPU vælges `gpu` og PCI-adressen. Ved medieret GPU vælges `vgpu` og enhedens UUID. Ingen automatisk ændring af værtens eksisterende drivertildeling. Start kontrollerer gruppen og identiteten igen. Driftsadgangen fjernes efter stop. Reservationen gælder til `detach` og forhindrer sletning af VM’en. Opret de samme virtuelle funktioner på værten før VM-start efter genstart. Hardwareprøver udestår.
+`create-vfs` er kun for en dedikeret PF uden eksisterende VF’er. Hvis en driver afviser oprettelsen, kontrollér de faktisk oprettede funktioner før en ny handling. Ved GPU vælges `gpu` og PCI-adressen. Ved medieret GPU vælges `vgpu` og enhedens UUID. På en vært med kompatibel mdev-driver opretter `bbhyper-compute pci create-vgpu PCI-ADRESSE TYPE UUID` instansen. Brug type-mappens navn fra `mdev_supported_types` og en ny UUID. Genbrug samme kald ved genstart. Efter `detach` kan `bbhyper-compute pci remove-vgpu UUID` fjerne en instans oprettet af BBHyper. Ingen automatisk ændring af værtens eksisterende drivertildeling. Start kontrollerer gruppen og identiteten igen. Driftsadgangen fjernes efter stop. Reservationen gælder til `detach` og forhindrer sletning af VM’en. Opret de samme virtuelle funktioner på værten før VM-start efter genstart. Hardwareprøver udestår.

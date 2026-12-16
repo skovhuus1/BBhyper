@@ -91,7 +91,7 @@ echo BBHYPER_NATIVE_OFFLINE_SITE_RESTORE_OK
 
 # Exercise the packaged command with two independent virtual media, no network,
 # and the actual encrypted export from the previous site.
-docker run --rm --network none --tmpfs /a:size=32m --tmpfs /b:size=32m \
+docker run --rm --network none --tmpfs /a:size=32m --tmpfs /b:size=32m --tmpfs /drive:size=64m \
     -v "$compute:/usr/lib/bbhyper/bbhyper-compute:ro" \
     -v "$work/offline:/offline:ro" -v "$work/transfer:/transfer:ro" \
     python:3.13-slim-trixie bash -euc '
@@ -113,8 +113,27 @@ docker run --rm --network none --tmpfs /a:size=32m --tmpfs /b:size=32m \
 EOF
     data(){ "$cli" data "$1" lab "$point" "$manifest"; }
     data archive
+    echo single >/drive/.bbhyper-label
+    cat >/etc/bbhyper/data/drive.json <<EOF
+{"name":"drive","identity":"/offline/recovery.age-key","repository":"/source","restore":"/drive-restore",
+ "drive":"/drive","labels":["single"],"catalog_label":"single","wait_seconds":0,"volume_bytes":52428800,
+ "limits":{"jobs":1,"bytes":67108864,"ops":1000,"job_bytes":33554432,"job_ops":500}}
+EOF
+    drive(){ "$cli" data "$1" drive "$point" "$manifest"; }
+    drive archive
+    mv /var/lib/bbhyper/data-services/catalog/drive /detached-catalog
     test -s /a/*.bbh && test -s /b/*.bbh || exit 1
     mv /source /detached
+    echo wrong >/drive/.bbhyper-label
+    if drive recover-catalog; then exit 1; fi
+    echo single >/drive/.bbhyper-label
+    drive recover-catalog
+    cmp "/detached-catalog/$point.json" "/var/lib/bbhyper/data-services/catalog/drive/$point.json"
+    install -d -m 0700 /drive-restore
+    "$cli" backup init --repository /drive-restore
+    drive restore
+    printf "%s  %s\n" "$disk" "/drive-restore/$point/disk.qcow2" | sha256sum --check
+    echo BBHYPER_MEDIA_CATALOG_REBUILT_OK
     data verify
     echo wrong >/b/.bbhyper-label
     if data restore; then exit 1; fi

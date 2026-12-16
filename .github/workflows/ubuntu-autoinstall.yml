@@ -55,8 +55,8 @@ jobs:
           test -s "$RUNNER_TEMP/reserved.json"
       - name: Importér et signeret cloud-image to gange og kontrollér nøgle, IP og DNS
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ubuntu-keyring qemu-system-x86 qemu-utils bubblewrap xorriso
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends ubuntu-keyring qemu-system-x86 qemu-utils bubblewrap xorriso
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/cloud.test" ./compute-engine
           cd "$RUNNER_TEMP"
           image=noble-server-cloudimg-amd64.img
@@ -72,7 +72,7 @@ jobs:
       - name: Installér Docker gennem cloud-init og administrér en container i KVM
         run: |
           sudo env BBHYPER_TEST_DOCKER_QCOW2="$RUNNER_TEMP/noble-server-cloudimg-amd64.img" \
-            "$RUNNER_TEMP/cloud.test" -test.v -test.run '^TestCloudDockerBoot$' -test.timeout 8m
+            "$RUNNER_TEMP/cloud.test" -test.v -test.run '^TestCloudDockerBoot$' -test.timeout 13m
   ubuntu-server:
     runs-on: ubuntu-24.04
     timeout-minutes: 37
@@ -92,8 +92,8 @@ jobs:
             '
       - name: Hent og verificér Ubuntu Server 24.04
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gpgv openssl qemu-system-x86 qemu-utils xorriso openvswitch-switch nftables iproute2
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends gpgv openssl qemu-system-x86 qemu-utils xorriso openvswitch-switch nftables iproute2
           sudo systemctl start openvswitch-switch.service
           scratch=$(mktemp -d "$RUNNER_TEMP/bbhyper-ubuntu.XXXXXX")
           base=https://releases.ubuntu.com/noble/

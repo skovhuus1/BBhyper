@@ -108,6 +108,7 @@ func readDisks(ctx context.Context) ([]Disk, error) {
 	}
 
 	if _, err := os.Stat("/usr/sbin/smartctl"); err != nil {
+		disks = stableDiskInventory("/sys/class/block", disks)
 		matchEnclosures("/sys/class/enclosure", disks)
 		return disks, nil
 	}
@@ -143,8 +144,22 @@ probeLoop:
 	}
 	close(queue)
 	workers.Wait()
+	// Revalidate after the whole scan: earlier probes can finish minutes
+	// before the last disk, and the same device name may have been reused.
+	disks = stableDiskInventory("/sys/class/block", disks)
 	matchEnclosures("/sys/class/enclosure", disks)
 	return disks, nil
+}
+
+func stableDiskInventory(root string, disks []Disk) []Disk {
+	return slices.DeleteFunc(disks, func(d Disk) bool {
+		for name, sequence := range d.blockSequences {
+			if sequence != "" && metricFile(filepath.Join(root, name, "diskseq")) != sequence {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func diskLabel(value string) string {
@@ -294,6 +309,10 @@ func applySMARTReport(data []byte, disk *Disk) {
 	if json.Unmarshal(data, &report) != nil {
 		return
 	}
+	if serial := diskLabel(report.Serial); serial != "" && disk.Serial != "" && serial != disk.Serial {
+		disk.SMART = nil
+		return
+	}
 	if model := diskLabel(report.Model); model != "" {
 		disk.Model = model
 	} else if product := diskLabel(report.Product); disk.Model == "" && product != "" {
@@ -301,6 +320,11 @@ func applySMARTReport(data []byte, disk *Disk) {
 	}
 	if serial := diskLabel(report.Serial); serial != "" {
 		disk.Serial = serial
+		// A controller index identifies a probe position, not the physical
+		// member. A replacement must not acknowledge the old drive's incident.
+		if disk.Controller != "" {
+			disk.ID = diskKey(disk.Controller, serial)
+		}
 	}
 	if disk.SizeBytes == 0 {
 		disk.SizeBytes = report.Capacity.Bytes

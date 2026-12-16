@@ -35,6 +35,7 @@ func (s *Service) PhysicalDisks(ctx context.Context, organizationID string) ([]H
 		if result.Stale {
 			for i := range result.Devices {
 				result.Devices[i].SMART = nil
+				result.Devices[i].SlotFault = nil
 			}
 		}
 		return result, err

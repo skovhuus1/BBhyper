@@ -189,7 +189,9 @@ func TestCloudDockerBoot(t *testing.T) {
 	if source == "" {
 		t.Skip("requires signed Ubuntu cloud image and KVM")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Minute)
+	// Cold guest downloads include containerd and Docker, sometimes on a
+	// heavily rate-limited Ubuntu mirror. Still bound the full boot and test.
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 	defer cancel()
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {

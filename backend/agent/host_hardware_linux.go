@@ -22,7 +22,7 @@ func readHostHardware(clock metricClock) *HostHardware {
 	hardware.readSensors("/sys/class")
 	hardware.readReliability("/sys")
 	if hardware.Model == "" && hardware.Serial == "" && hardware.UptimeSeconds == 0 &&
-		hardware.CPUTemperature == nil && len(hardware.Temperatures) == 0 && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 && len(hardware.Power) == 0 &&
+		hardware.CPUTemperature == nil && len(hardware.Temperatures) == 0 && len(hardware.Fans) == 0 && len(hardware.Supplies) == 0 && len(hardware.Mains) == 0 && len(hardware.Power) == 0 &&
 		len(hardware.RAID) == 0 && len(hardware.MemoryErrors) == 0 {
 		return nil
 	}
@@ -121,8 +121,18 @@ func (h *HostHardware) readSensors(root string) {
 		if !validLabel(name, 128) || metricFile(filepath.Join(dir, "type")) != "Mains" {
 			continue
 		}
+		supply := SupplyHealth{Name: name, Model: sensorLabel(filepath.Join(dir, "model_name")), Serial: sensorLabel(filepath.Join(dir, "serial_number")), Health: metricFile(filepath.Join(dir, "health"))}
+		if state := metricFile(filepath.Join(dir, "present")); state == "0" || state == "1" {
+			supply.Present = new(state == "1")
+		}
+		if supply.Failure() == nil {
+			supply.Health = ""
+		}
+		if (supply.Present != nil || supply.Health != "") && len(h.Supplies) < maxHardwareReadings {
+			h.Supplies = append(h.Supplies, supply)
+		}
 		if state := metricFile(filepath.Join(dir, "online")); state == "0" || state == "1" {
-			h.Mains = append(h.Mains, MainsReading{Name: name, Online: state == "1", Model: sensorLabel(filepath.Join(dir, "model_name")), Serial: sensorLabel(filepath.Join(dir, "serial_number"))})
+			h.Mains = append(h.Mains, MainsReading{Name: name, Online: state == "1", Model: supply.Model, Serial: supply.Serial})
 		}
 	}
 }

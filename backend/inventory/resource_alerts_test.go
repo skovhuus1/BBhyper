@@ -176,6 +176,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 					Temperatures:   []agent.ThermalSensor{{Name: "sensor-a", Fault: new(true)}, {Name: "sensor-b", Alarm: new(true)}},
 					CPUTemperature: new(91.0), Fans: []agent.FanReading{{Name: "fan1", Alarm: true}},
 					Power:        []agent.PowerSensor{{Name: "psu1/power1", Alarm: new(true)}},
+					Supplies:     []agent.SupplyHealth{{Name: "PSU1", Present: new(false)}, {Name: "PSU2", Health: "Overheat"}},
 					Mains:        []agent.MainsReading{{Name: "AC0", Online: false}},
 					MemoryErrors: []agent.MemoryErrors{{Name: "mc0", Corrected: new(int64(3)), Uncorrected: new(int64(1))}},
 					RAID:         []agent.RAIDReading{{Name: "md0", Level: "raid1", Degraded: 1, Members: map[string]bool{"sda1": true}}},
@@ -186,12 +187,13 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		observe := func(snapshot agent.Snapshot) {
 			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, snapshot) }))
 		}
-		kinds := []string{"disk.smart", "disk.enclosure", "disk.failed", "raid.degraded", "host.temperature", "host.thermal-alarm", "host.thermal-fault", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.power-sensor", "host.fan", "storage.pool-fault"}
+		kinds := []string{"disk.smart", "disk.enclosure", "disk.failed", "raid.degraded", "host.temperature", "host.thermal-alarm", "host.thermal-fault", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.supply-missing", "host.supply-health", "host.power-sensor", "host.fan", "storage.pool-fault"}
 		observe(snap)
 		open := active(kinds...)
 		observe(snap)
 		observe(agent.Snapshot{})
 		h := snap.Capabilities.HostHardware
+		h.Supplies = nil
 		h.Power[0].Alarm = nil
 		h.Temperatures = nil
 		h.CPUTemperature = new(87.0)
@@ -211,6 +213,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		h.CPUTemperature = new(85.0)
 		h.Fans[0].Alarm = false
 		h.Fans[0].RPM = new(int64(900))
+		h.Supplies = []agent.SupplyHealth{{Name: "PSU1", Present: new(true)}, {Name: "PSU2", Health: "Good"}}
 		h.Mains[0].Online = true
 		h.Power[0].Alarm = new(false)
 		h.MemoryErrors[0].Corrected = new(int64(0))

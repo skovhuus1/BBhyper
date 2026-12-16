@@ -1,3 +1,5 @@
+//go:build linux && (amd64 || arm64)
+
 package storage
 
 import (
@@ -341,27 +343,31 @@ func TestNativeZFSVolumeCopy(t *testing.T) {
 			firstPoint.StreamBytes < uint64(len(contents)) {
 			t.Fatalf("unexpected full replication receipt: %+v", firstPoint)
 		}
+		// Do not change readonly on a zvol after creation. Some OpenZFS
+		// kernels dereference a missing disk in zvol_os_set_disk_ro, even
+		// with volmode=none. Inherit readonly from a filesystem that has
+		// no volumes yet and never toggle the property on the child.
+		parent := targetName + "/verify"
+		run(t, "zfs", "create", "-o", "mountpoint=none", "-o", "readonly=on", parent)
 		verifySnapshot := func(point LocalVMReplicaPoint, cloneVM string, expected []byte) {
 			t.Helper()
 			destination := targetName + "/bbhyper-replica-" + replicaID
 			snapshot := destination + "@" + first.snapshotTag(point.OperationID)
-			clone := targetName + "/bbhyper-vm-" + cloneVM
-			// Setting both properties in the clone ioctl still raced in
-			// zvol_os_set_disk_ro. Finish cloning before applying readonly.
-			run(t, "zfs", "clone", "-o", "volmode=none", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
-			if run(t, "zfs", "get", "-H", "-o", "value", "volmode", clone) != "none" {
-				t.Fatal("verification clone exposed prematurely")
+			clone := parent + "/bbhyper-vm-" + cloneVM
+			run(t, "zfs", "clone", "-o", "volmode=dev", "-o", vmVolumeOwner+"="+cloneVM, snapshot, clone)
+			guid := run(t, "zfs", "get", "-Hp", "-o", "value", "guid", clone)
+			target, err := findVMVolumeTarget(ctx, targetGUID, cloneVM)
+			if err != nil {
+				t.Fatal(err)
 			}
-			run(t, "zfs", "set", "readonly=on", clone)
-			if run(t, "zfs", "get", "-H", "-o", "value", "readonly", clone) != "on" {
-				t.Fatal("verification clone not sealed")
-			}
-			run(t, "zfs", "set", "volmode=dev", clone)
-			if got := run(t, "zfs", "get", "-H", "-o", "value", "readonly", clone); got != "on" {
-				t.Fatal("writable verification clone", got)
-			}
-			ref := VMVolumeRef{PoolGUID: targetGUID, VolumeGUID: run(t, "zfs", "get", "-Hp", "-o", "value", "guid", clone)}
-			disk, err := OpenVMVolumeForRead(ctx, cloneVM, ref, replicaSize)
+			target.name = clone
+			disk, err := openVerifiedVMVolumeDevice(ctx, replicaSize, false, func() (VMVolume, error) {
+				volume, err := target.read(ctx, guid)
+				if err == nil && !volume.ReadOnly {
+					return VMVolume{}, ErrVMVolumeChanged
+				}
+				return volume, err
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

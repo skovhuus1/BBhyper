@@ -14,6 +14,8 @@ const alertKinds: Record<string, [string, string]> = {
   "host.fan": ["Blæseralarm", "Fan alarm"],
   "host.power-sensor": ["Alarm fra strømsensor", "Power sensor alarm"],
   "disk.enclosure": ["Fejl på diskplads i kabinet", "Drive bay fault"],
+  "host.supply-missing": ["Strømforsyning mangler", "Power supply absent"],
+  "host.supply-health": ["Fejl i strømforsyning", "Power supply fault"],
   "host.mains": ["Netstrøm afbrudt", "Mains power lost"],
   "host.ecc-corrected": ["Rettede ECC-fejl registreret", "Corrected ECC errors recorded"],
   "host.ecc-uncorrected": ["Urettede ECC-fejl registreret", "Uncorrected ECC errors recorded"],

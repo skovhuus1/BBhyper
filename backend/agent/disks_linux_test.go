@@ -84,3 +84,30 @@ func TestDirectBayWithoutSerial(t *testing.T) {
 		t.Fatal("ambiguous slot")
 	}
 }
+
+func TestDiskReplacementDuringScan(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "sda"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sda", "diskseq"), []byte("11\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	disks := []Disk{{ID: "old", blockSequences: map[string]string{"sda": "10"}}, {ID: "new", blockSequences: map[string]string{"sda": "11"}}, {ID: "gone", blockSequences: map[string]string{"sdb": "9"}}, {ID: "nvme", blockSequences: map[string]string{"sda": "11", "sdc": "17"}}}
+	if got := stableDiskInventory(root, disks); len(got) != 1 || got[0].ID != "new" {
+		t.Fatal(got)
+	}
+	d := Disk{Serial: "original", Model: "original"}
+	applySMARTReport([]byte(`{"serial_number":"other","model_name":"other","smart_status":{"passed":true}}`), &d)
+	if d.SMART != nil || d.Serial != "original" || d.Model != "original" {
+		t.Fatal("mixed identities", d)
+	}
+	member := func(serial string) Disk {
+		d := Disk{Device: "/dev/bus/0", Controller: "/dev/bus/0 (megaraid,1)"}
+		applySMARTReport([]byte(`{"serial_number":"`+serial+`","smart_status":{"passed":true}}`), &d)
+		return d
+	}
+	if member("first").ID == member("second").ID || member("first").ID != member("first").ID {
+		t.Fatal("RAID identity did not follow replacement")
+	}
+}

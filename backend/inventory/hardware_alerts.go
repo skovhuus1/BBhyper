@@ -65,6 +65,14 @@ func hostSignals(host string, snapshot agent.Snapshot, observed time.Time) []har
 				add("host.power-sensor", sensor.Name, sensor.Name, "critical", *sensor.Alarm)
 			}
 		}
+		for _, v := range h.Supplies {
+			if v.Present != nil {
+				add("host.supply-missing", v.Name, v.Name, "critical", !*v.Present)
+			}
+			if fault := v.Failure(); fault != nil {
+				add("host.supply-health", v.Name, v.Name+" / "+v.Health, "critical", *fault)
+			}
+		}
 		for _, power := range h.Mains {
 			add("host.mains", power.Name, power.Name, "critical", !power.Online)
 		}

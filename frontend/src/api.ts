@@ -190,6 +190,7 @@ export interface Host {
       model?: string; serial?: string; uptimeSeconds?: number; cpuTemperature?: number;
       temperatures?: {name: string; label?: string; milliCelsius?: number; fault?: boolean; alarm?: boolean}[];
       fans?: { name: string; rpm?: number; alarm?: boolean; fault?: boolean }[];
+      supplies?: { name:string; present?:boolean; health?:string; model?:string; serial?:string }[];
       mains?: { name: string; online: boolean; model?: string; serial?: string }[];
       power?: { name: string; label?: string; microwatts?: number; alarm?: boolean }[];
       memoryErrors?: { name: string; corrected?: number; uncorrected?: number }[];

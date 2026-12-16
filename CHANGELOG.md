@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Strømforsyninger kan vise tilstedeværelse og fejl uafhængigt af netstrøm. En manglende måling lukker ikke en eksisterende alarm. Ved diskskift kontrolleres enhedens sekvens igen efter SMART-aflæsning. RAID-medlemmer med serienummer får en identitet, der skelner udskiftninger på samme controllerplads.
+
 - Opdateringscentret kan gennemføre allerede planlagte opdateringer i rækkefølge. Det kontrollerer installationskvittering og aktiv version før næste vært. Aktive gæster sætter forløbet på pause, og operatøren kan stoppe eller genoptage det.
 
 - Administratorer kan uddelegere VM-styring for et datacenter, en klynge, en vært eller en enkelt VM. Eksisterende læseadgang ændres ikke. Jobkøen kontrollerer rettigheden igen inden afsendelse.

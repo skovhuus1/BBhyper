@@ -1878,6 +1878,11 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
               {sensor.name} {sensor.label} · {sensor.microwatts == null ? "—" : locale.format(sensor.microwatts / 1e6)+" W"}
               {sensor.alarm === true && <strong> · {t("Alarm fra strømsensor","Power sensor alarm")}</strong>}
             </small>)}
+            {live && hardware?.supplies?.map(psu => <small key={"psu-"+psu.name}>
+              {[psu.name,psu.model,psu.serial].filter(Boolean).join(" · ")} · {psu.present===false ?
+                <strong>{t("Mangler","Absent")}</strong> : psu.health==="Good" ? t("I orden","Healthy") :
+                psu.health ? <strong>{psu.health}</strong> : t("Til stede · tilstand ukendt","Present · health unknown")}
+            </small>)}
             {live && hardware?.mains?.map(supply => <small key={supply.name}>
               {[supply.name,supply.model,supply.serial].filter(Boolean).join(" · ")} · {supply.online ? t("Netstrøm tilsluttet", "Mains online") : <strong>{t("Netstrøm afbrudt", "Mains offline")}</strong>}
             </small>)}

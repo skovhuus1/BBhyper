@@ -46,6 +46,29 @@ type PowerSensor struct {
 	Alarm      *bool  `json:"alarm,omitempty"`
 }
 
+type SupplyHealth struct {
+	Name    string `json:"name"`
+	Present *bool  `json:"present,omitempty"`
+	Health  string `json:"health,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Serial  string `json:"serial,omitempty"`
+}
+
+// Only explicit Linux fault states can raise or clear a health incident.
+// An absent module says nothing about the health of its replacement.
+func (s SupplyHealth) Failure() *bool {
+	if s.Present != nil && !*s.Present {
+		return nil
+	}
+	switch s.Health {
+	case "Good":
+		return new(false)
+	case "Overheat", "Dead", "Over voltage", "Under voltage", "Unspecified failure", "Watchdog timer expire", "Safety timer expire", "Over current", "Blown fuse", "Hot":
+		return new(true)
+	}
+	return nil
+}
+
 type MainsReading struct {
 	Model  string `json:"model,omitempty"`
 	Serial string `json:"serial,omitempty"`
@@ -69,6 +92,7 @@ type RAIDReading struct {
 }
 
 type HostHardware struct {
+	Supplies       []SupplyHealth  `json:"supplies,omitempty"`
 	Temperatures   []ThermalSensor `json:"temperatures,omitempty"`
 	Power          []PowerSensor   `json:"power,omitempty"`
 	MemoryErrors   []MemoryErrors  `json:"memoryErrors,omitempty"`
@@ -129,6 +153,16 @@ func (h HostHardware) valid() bool {
 			return false
 		}
 		seen[sensor.Name] = true
+	}
+	if len(h.Supplies) > maxHardwareReadings {
+		return false
+	}
+	supplyNames := map[string]bool{}
+	for _, v := range h.Supplies {
+		if !validLabel(v.Name, 128) || supplyNames[v.Name] || v.Model != "" && !validLabel(v.Model, 128) || v.Serial != "" && !validLabel(v.Serial, 128) || v.Health != "" && v.Failure() == nil || v.Health == "" && v.Present == nil {
+			return false
+		}
+		supplyNames[v.Name] = true
 	}
 	for _, supply := range h.Mains {
 		if !validLabel(supply.Name, 128) || supply.Model != "" && !validLabel(supply.Model, 128) || supply.Serial != "" && !validLabel(supply.Serial, 128) {

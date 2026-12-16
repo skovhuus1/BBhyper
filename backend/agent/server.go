@@ -593,8 +593,8 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 	}
 	if operations.ChangeLocalDatastore != nil {
 		mux.HandleFunc("PUT /v1/storage/{id}/local-datastore-change",
-			operationHandler(agentID, make(chan struct{}, 1), "invalid_local_datastore_change", operations.ChangeLocalDatastore,
-				func(_ string, input storage.LocalDatastoreChange) bool { return input.Valid() }))
+			timedOperationHandler(agentID, make(chan struct{}, 1), "invalid_local_datastore_change", operations.ChangeLocalDatastore,
+				func(_ string, input storage.LocalDatastoreChange) bool { return input.Valid() }, LocalDatastoreTimeout))
 	}
 	if operations.ISOPeer != nil && operations.ISOPeer.replica != nil {
 		operations.ISOPeer.registerReplicas(mux, agentID)

@@ -1710,12 +1710,13 @@ RPO, backupstatus, replikering og restore-test pr. VM.
 
 Skrivebeskyttet adgang til understøttede backupdiske.
 
-- Implementering — In development
-- Test — Ny prøve af skrivebeskyttelse på eksisterende filer afventer Linux-kørsel.
+- Implementering — Implemented
+- Test — Tre monteringer på en virtuel Linux-vært gav de forventede filbytes, afviste oprettelse og skrivning og bestod integritetskontrol efter afmontering.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Kompatibel backupdisk og understøttet filsystem
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/81)
+- Verifikationsbevis — GitHub Actions 49864410931. Tre monteringer på en virtuel Linux-vært gav de forventede filbytes, afviste oprettelse og skrivning og bestod integritetskontrol efter afmontering.
 
 **Acceptkriterier**
 

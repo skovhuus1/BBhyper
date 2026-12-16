@@ -15,7 +15,7 @@ import (
 )
 
 func localDatastoreFormatTools() bool {
-	for _, binary := range []string{"lsblk", "wipefs", "blkid", "mkfs.ext4"} {
+	for _, binary := range []string{"lsblk", "wipefs", "blkid", "mkfs.ext4", "e2fsck"} {
 		if _, err := exec.LookPath(binary); err != nil {
 			return false
 		}
@@ -70,7 +70,15 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 	source := LocalDatastoreFilesystem{UUID: jobID, ByID: disk.ByID}
 	if len(signatures) != 0 {
 		if len(signatures) == 1 && signatures[0] == "ext4" && probeLocalFilesystem(ctx, device, source) {
-			return source, notifyLocalDatastoreDevice(ctx, disk, device)
+			// A UUID can appear before mkfs has finished writing group metadata.
+			// Never mount or repair an incomplete filesystem on a retry.
+			verify := exec.CommandContext(ctx, "e2fsck", "-fn", "/proc/self/fd/3")
+			verify.ExtraFiles = []*os.File{device}
+			verify.WaitDelay = time.Second
+			if err := verify.Run(); err != nil {
+				return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreFormatReview, err)
+			}
+			return source, notifyLocalDatastoreDevice(ctx, disk, device, source)
 		}
 		return LocalDatastoreFilesystem{}, ErrLocalDatastoreDiskChanged
 	}
@@ -78,9 +86,19 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 		return LocalDatastoreFilesystem{}, ErrLocalDatastoreDiskChanged
 	}
 
-	format := exec.CommandContext(ctx, "mkfs.ext4", "-F", "-q", "-U", jobID, "-E", "nodiscard", "/proc/self/fd/3")
+	// Do not kill mkfs in the middle of a superblock write if the manager
+	// disconnects. The agent still holds the device and directory locks.
+	formatCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
+	}
+	format := exec.CommandContext(formatCtx, "mkfs.ext4", "-F", "-q", "-U", jobID, "-E", "nodiscard", "/proc/self/fd/3")
 	format.ExtraFiles = []*os.File{device}
 	format.WaitDelay = time.Second
+	if err := claimLocalFormat(localDatastoreConfig, jobID); err != nil {
+		return LocalDatastoreFilesystem{}, err
+	}
 	if output, err := format.CombinedOutput(); err != nil {
 		slog.Error("local datastore mkfs.ext4 failed", "job", jobID, "device", disk.Device,
 			"error", err, "diagnostic", strings.TrimSpace(string(output)))
@@ -90,23 +108,96 @@ func PrepareLocalDatastoreFilesystem(ctx context.Context, jobID string, plan Loc
 		!probeLocalFilesystem(ctx, device, source) {
 		return LocalDatastoreFilesystem{}, errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
-	return source, notifyLocalDatastoreDevice(ctx, disk, device)
+	return source, notifyLocalDatastoreDevice(ctx, disk, device, source)
 }
 
-func notifyLocalDatastoreDevice(ctx context.Context, disk ZFSPoolDisk, device *os.File) error {
+// Keep the marker across agent restarts. A previously interrupted format
+// may have left no readable signatures. Replaying a request is never
+// permission to invoke mkfs twice, even if the device appears blank.
+func claimLocalFormat(dir, jobID string) error {
+	f, err := os.OpenFile(filepath.Join(dir, ".format-"+jobID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return ErrLocalDatastoreFormatReview
+	}
+	if err != nil {
+		return errors.Join(ErrLocalDatastoreUnconfirmed, err)
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return errors.Join(ErrLocalDatastoreUnconfirmed, err)
+	}
+	parent, err := os.Open(dir)
+	if err != nil {
+		return errors.Join(ErrLocalDatastoreUnconfirmed, err)
+	}
+	if err := errors.Join(parent.Sync(), parent.Close()); err != nil {
+		return errors.Join(ErrLocalDatastoreUnconfirmed, err)
+	}
+	return nil
+}
+
+func notifyLocalDatastoreDevice(ctx context.Context, disk ZFSPoolDisk, device *os.File, source LocalDatastoreFilesystem) error {
+	if !sameLocalDatastoreDevice(disk, device) {
+		return ErrLocalDatastoreDiskChanged
+	}
 	if disk.ByID != "" {
 		return nil
 	}
 	if err := device.Close(); err != nil {
 		return errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
-	command := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--collect",
-		"--property=RuntimeMaxSec=10s", "--", "/usr/bin/udevadm", "trigger", "--action=change",
-		"--subsystem-match=block", "--sysname-match="+filepath.Base(disk.Device))
-	if err := command.Run(); err != nil {
+	// udev needs the exclusive flock released. Verify both disk sequence and
+	// device number again after releasing it, including on a replay.
+	check := func() (bool, error) {
+		seq, ok := zfsDiskSequence(filepath.Join("/sys/class/block", filepath.Base(disk.Device)))
+		if !ok || seq != disk.sequence {
+			return false, ErrLocalDatastoreDiskChanged
+		}
+		var stat unix.Stat_t
+		if err := unix.Stat(source.mountDevice(), &stat); err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				return false, nil
+			}
+			return false, errors.Join(ErrLocalDatastoreUnconfirmed, err)
+		}
+		if stat.Mode&unix.S_IFMT != unix.S_IFBLK || fmt.Sprintf("%d:%d", unix.Major(stat.Rdev), unix.Minor(stat.Rdev)) != disk.majorMinor {
+			return false, ErrLocalDatastoreDiskChanged
+		}
+		return true, nil
+	}
+	return awaitLocalDatastoreLink(ctx, check, func(ctx context.Context) error {
+		command := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--wait", "--collect",
+			"--property=RuntimeMaxSec=10s", "--", "/usr/bin/udevadm", "trigger", "--action=change",
+			"--subsystem-match=block", "--sysname-match="+filepath.Base(disk.Device))
+		command.WaitDelay = time.Second
+		if output, err := command.CombinedOutput(); err != nil {
+			return fmt.Errorf("refresh block device: %w: %s", err, strings.TrimSpace(string(output)))
+		}
+		return nil
+	})
+}
+
+func awaitLocalDatastoreLink(ctx context.Context, check func() (bool, error), trigger func(context.Context) error) error {
+	if ready, err := check(); err != nil || ready {
+		return err
+	}
+	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := wait.Err(); err != nil {
 		return errors.Join(ErrLocalDatastoreUnconfirmed, err)
 	}
-	return nil
+	triggerErr := trigger(wait)
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if ready, err := check(); err != nil || ready {
+			return err
+		}
+		select {
+		case <-wait.Done():
+			return errors.Join(ErrLocalDatastoreUnconfirmed, ErrLocalDatastoreLink, fmt.Errorf("wait for verified filesystem UUID: %w", wait.Err()), triggerErr)
+		case <-tick.C:
+		}
+	}
 }
 
 func openLocalDatastoreDevice(disk ZFSPoolDisk) (*os.File, error) {

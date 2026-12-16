@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.165
 
+- Lokal lageroprettelse har sin egen tidsgrænse. Samme job kan kun starte formatering én gang. Ved genoptagelse kontrolleres filsystemet skrivebeskyttet. Eksisterende UUID-links til den valgte disk accepteres uden et ekstra udev-kald.
+
 - Værtskonsollen kan fordele en krypteret backupstrøm over mærkede arkivmedier og begrænse samtidighed, overførsel og I/O på den lokale proxy.
 
 

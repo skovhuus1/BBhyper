@@ -111,6 +111,10 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 	var job Job
 	var lease string
 	var empty bool
+	leaseDuration := time.Minute
+	if kind == ChangeLocalDatastore {
+		leaseDuration = agent.LocalDatastoreTimeout + time.Minute
+	}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `WITH expired AS (
 			UPDATE jobs SET status='recovery_required',error_code=$3,
@@ -132,9 +136,9 @@ func (s *Service) claim(ctx context.Context, kind string) (Job, string, error) {
 			ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
 		)
 		UPDATE jobs SET status='running',attempts=attempts+1,started_at=COALESCE(started_at,now()),
-			lease_token=gen_random_uuid(),lease_until=now()+interval '60 seconds'
+			lease_token=gen_random_uuid(),lease_until=now()+$3::integer*interval '1 second'
 		FROM candidate WHERE jobs.id=candidate.candidate_id RETURNING `+columns+`,lease_token::text`,
-			maxAttempts, kind).Scan(append(job.destinations(), &lease)...)
+			maxAttempts, kind, int(leaseDuration/time.Second)).Scan(append(job.destinations(), &lease)...)
 		if errors.Is(err, pgx.ErrNoRows) {
 			empty = true
 			return nil
@@ -201,7 +205,9 @@ func (s *Service) execute(ctx context.Context, job Job, lease string) error {
 		allowBusyRetry = reason == "host_busy" && (mediaJob(job.Kind) || job.Kind == FinishInstallation || job.Kind == DeleteISO ||
 			((job.Kind == PowerVM || job.Kind == EditVM || job.Kind == DeleteVM || job.Kind == ResizeVMDisk || job.Kind == SetVMDiskLimits) &&
 				time.Since(job.CreatedAt) < 2*time.Minute))
-		if job.Kind == ChangeContainer && (reason == container.JobUnknown ||
+		if job.Kind == ChangeLocalDatastore && reason == "local_datastore_format_review" {
+			status = "recovery_required"
+		} else if job.Kind == ChangeContainer && (reason == container.JobUnknown ||
 			((job.Phase == containerOnHost || job.Attempts > 1) && unconfirmedContainerHost(reason))) {
 			status = "recovery_required"
 			reason = container.JobUnknown
@@ -774,7 +780,7 @@ func failure(kind string, err error) (code string, retry bool) {
 		case "invalid_local_datastore_change", "local_datastore_disk_changed", "local_datastore_conflict",
 			"local_datastore_unsupported", "local_datastore_in_use":
 			return input.Code, false
-		case "local_datastore_unconfirmed":
+		case "local_datastore_unconfirmed", "local_datastore_link_pending", "local_datastore_format_review":
 			return input.Code, true
 		case "invalid_multipath_change", "multipath_last_path", "multipath_path_changed", "multipath_path_offline":
 			return input.Code, false

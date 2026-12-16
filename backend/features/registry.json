@@ -2819,9 +2819,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Ny prøve af skrivebeskyttelse på eksisterende filer afventer Linux-kørsel.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Tre monteringer på en virtuel Linux-vært gav de forventede filbytes, afviste oprettelse og skrivning og bestod integritetskontrol efter afmontering.",
+      "validationEvidence": [
+        "GitHub Actions 49864410931. Tre monteringer på en virtuel Linux-vært gav de forventede filbytes, afviste oprettelse og skrivning og bestod integritetskontrol efter afmontering."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibel backupdisk og understøttet filsystem",
       "acceptanceCriteria": [

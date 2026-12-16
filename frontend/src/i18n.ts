@@ -470,6 +470,8 @@ function describeError(code: string, t: Translate, fallback?: string) {
     case "local_datastore_disk_changed": return t("Disken eller monteringspunktet er ændret. Opdatér diskoversigten.", "The disk or mount point changed. Refresh the disk inventory.");
     case "local_datastore_in_use": return t("Lageret indeholder data eller er i brug. Flyt indholdet først.", "The datastore contains data or is in use. Move its contents first.");
     case "local_datastore_conflict": return t("Opgave-id’et er allerede brugt til en anden lagerændring.", "The job identifier is already used by another datastore change.");
+    case "local_datastore_format_review": return t("Formatering er forsøgt. Filsystemet kunne ikke bekræftes. Kontrollér disken før genoptagelse. Samme job formaterer ikke igen.", "Formatting was attempted. The filesystem could not be verified. Inspect the disk before resuming. This job will not format it again.");
+    case "local_datastore_link_pending": return t("Filsystemet blev fundet. Værten venter på diskens UUID-link. Genoptag det samme job.", "Filesystem found. Waiting for the disk UUID link. Resume the same job.");
     case "local_datastore_unconfirmed": return t("Værten har endnu ikke bekræftet lagerændringen.", "The host has yet to confirm the datastore change.");
     case "local_datastore_resume_unavailable": return t("Lagerændringen afventer ikke genoptagelse.", "The datastore change is not awaiting recovery.");
     case "zfs_pool_create_conflict": return t("Opgavens id er allerede knyttet til en anden plan.", "The job ID is already bound to another plan.");

@@ -123,7 +123,7 @@ func supportEventCode(value string) string {
 		"backup_create_unavailable", "backup_verify_timeout", "backup_restore_timeout",
 		"update_boot_interrupted", "update_delivery_interrupted", "update_plan_interrupted",
 		"invalid_local_datastore_change", "local_datastore_unconfirmed", "local_datastore_disk_changed",
-		"local_datastore_in_use", "local_datastore_conflict", "local_datastore_unsupported",
+		"local_datastore_link_pending", "local_datastore_format_review", "local_datastore_in_use", "local_datastore_conflict", "local_datastore_unsupported",
 		"invalid_zfs_pool_create", "zfs_pool_disk_changed", "zfs_pool_name_in_use", "zfs_pool_create_conflict",
 		"zfs_pool_create_unsupported", "zfs_pool_create_unconfirmed", "zfs_scrub_unconfirmed", "zfs_scrub_data_errors",
 		"invalid_vm_export", "invalid_vm_storage_move", "iso_delete_unconfirmed", "backup_retention_failed",

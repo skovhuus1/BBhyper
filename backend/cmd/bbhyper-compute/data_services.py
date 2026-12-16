@@ -23,7 +23,7 @@ def syncdir(path):
 
 def save(path, data):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
         try:
             json.dump(data, f, sort_keys=True)
             f.flush()

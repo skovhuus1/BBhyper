@@ -42,7 +42,7 @@ func (s *Service) runLocalDatastoreChange(ctx context.Context, job Job) (agent.L
 	if s.changeLocalDatastore == nil {
 		return agent.LocalDatastoreResult{}, agent.VMError{Code: "local_datastore_unsupported"}
 	}
-	work, cancel := context.WithTimeout(ctx, 43*time.Second)
+	work, cancel := context.WithTimeout(ctx, agent.LocalDatastoreTimeout+25*time.Second)
 	defer cancel()
 	return s.changeLocalDatastore(work, job.OrganizationID, job.HostID, job.ID, change)
 }

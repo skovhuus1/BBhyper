@@ -26,13 +26,15 @@ func (store LocalISOStore) Valid() bool {
 }
 
 var (
-	ErrLocalDatastoreUnsupported = errors.New("managed local storage is unavailable")
-	ErrLocalDatastoreDiskChanged = errors.New("the selected local disk has changed or is already in use")
-	ErrLocalDatastoreUnconfirmed = errors.New("the host could not confirm the managed local filesystem")
-	ErrLocalDatastoreInUse       = errors.New("the datastore still contains data")
-	ErrLocalISOStore             = errors.New("the selected datastore is unavailable for managed ISO files")
-	localDatastoreName           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$`)
-	localDatastoreUUID           = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	ErrLocalDatastoreUnsupported  = errors.New("managed local storage is unavailable")
+	ErrLocalDatastoreDiskChanged  = errors.New("the selected local disk has changed or is already in use")
+	ErrLocalDatastoreUnconfirmed  = errors.New("the host could not confirm the managed local filesystem")
+	ErrLocalDatastoreFormatReview = errors.New("format attempted, cannot verify an intact filesystem")
+	ErrLocalDatastoreLink         = errors.New("filesystem UUID link not ready")
+	ErrLocalDatastoreInUse        = errors.New("the datastore still contains data")
+	ErrLocalISOStore              = errors.New("the selected datastore is unavailable for managed ISO files")
+	localDatastoreName            = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$`)
+	localDatastoreUUID            = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // LocalDatastorePlan binds initialization to the disk revision the operator saw.

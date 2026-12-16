@@ -49,7 +49,9 @@ jobs:
       - name: Mål NUMA, CPU-binding og systemd-grænser
         run: |
           go test -c ./compute-engine -o "$RUNNER_TEMP/limits.test"
-          sudo env BBHYPER_TEST_CPU_POLICY=1 "$RUNNER_TEMP/limits.test" -test.v -test.run '^Test(NativeReservation|ReservationBudget|NativeSystemdVMCPUPolicy|MigrationCPUProfile)$'
+          sudo apt-get install -y --no-install-recommends qemu-utils
+          sudo env BBHYPER_TEST_CPU_POLICY=1 "$RUNNER_TEMP/limits.test" -test.v -test.run '^Test(NativeTemplates|NativeReservation|ReservationBudget|NativeSystemdVMCPUPolicy|MigrationCPUProfile)$'
+          sudo bash tests/native-host-profile.sh
   rollout:
     runs-on: ubuntu-24.04
     timeout-minutes: 18

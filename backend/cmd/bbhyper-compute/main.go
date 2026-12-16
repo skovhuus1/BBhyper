@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
 	"strconv"
@@ -21,6 +23,9 @@ import (
 	"virtualization-platform/network-engine"
 	"virtualization-platform/storage-engine"
 )
+
+//go:embed profile.py
+var hostProfile string
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -52,6 +57,20 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
+	if args[0] == "host-profile" && len(args) <= 3 {
+		cmd := exec.CommandContext(ctx, "/usr/bin/python3", append([]string{"-I", "-c", hostProfile}, args[1:]...)...)
+		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+	if args[0] == "guest-health" && len(args) == 3 {
+		data, err := os.ReadFile(args[2])
+		if err != nil {
+			return err
+		}
+		return compute.WatchGuest(ctx, args[1], data)
+	}
 	if len(args) == 2 && args[0] == "fabric" {
 		return network.RunFabric(ctx, args[1])
 	}
@@ -69,6 +88,9 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("unexpected trailing data")
 		}
 		return compute.SetReservation(ctx, args[1], policy)
+	}
+	if args[0] == "template" {
+		return compute.Template(ctx, args[1:])
 	}
 	if args[0] == "metadata" {
 		return platformMetadata(ctx, args[1:])

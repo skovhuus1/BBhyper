@@ -35,6 +35,7 @@ const (
 )
 
 type Definition struct {
+	LinkedTemplate            string                      `json:"linkedTemplate,omitempty"`
 	Reservation               Reservation                 `json:"reservation,omitzero"`
 	CloudInit                 CloudInit                   `json:"cloudInit,omitzero"`
 	Version                   int                         `json:"version"`
@@ -169,6 +170,9 @@ func (d Definition) Validate() error {
 		}
 	}
 	clustered := d.Clustered()
+	if d.LinkedTemplate != "" && (!ValidID(d.LinkedTemplate) || clustered || d.ZFSVolume.Valid() || d.SystemDiskStorageID != "") {
+		return errors.New("linked disks require local template storage")
+	}
 	protected := d.GuestPolicy != (network.GuestPolicy{})
 	multipleAdapters := d.Version == MultipleNetworkAdaptersVersion
 	disconnectedDisks := d.Version == DisconnectedDataDisksVersion

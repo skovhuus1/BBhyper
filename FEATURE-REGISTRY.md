@@ -88,8 +88,8 @@ Native systemcontainere med egen lifecycle management.
 
 Full clones, linked clones og masseudrulning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Kloner fra offline skabelon. Afventer samtidig udrulning og beskyttelsesprøve.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Understøttet snapshot- og klonfunktion på destinationslageret
 - Rolle — Infrastructure Operator
@@ -944,8 +944,8 @@ Evakuer og opdater én node ad gangen.
 
 Versions-, driver- og softwareprofiler.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Værtsprofil med godkendt ændringsliste. Afventer systemd-prøve.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Valideret pakke-, kernel-, driver- og konfigurationsinventar
 - Rolle — Cluster Administrator
@@ -1235,8 +1235,8 @@ Evakuering ved kritiske hardwarealarmer.
 
 Guest heartbeat og applikations-health checks.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Separat QGA-heartbeat og applikationskontrol. Afventer gæsteprøve.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Tilgængelig guest-agent eller forud godkendt health check
 - Rolle — Datacenter Administrator

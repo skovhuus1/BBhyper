@@ -147,8 +147,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Kloner fra offline skabelon. Afventer samtidig udrulning og beskyttelsesprøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet snapshot- og klonfunktion på destinationslageret",
@@ -1578,8 +1578,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Værtsprofil med godkendt ændringsliste. Afventer systemd-prøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Valideret pakke-, kernel-, driver- og konfigurationsinventar",
@@ -2049,8 +2049,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Separat QGA-heartbeat og applikationskontrol. Afventer gæsteprøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig guest-agent eller forud godkendt health check",

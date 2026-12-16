@@ -114,6 +114,37 @@ func testNativeGuestAgentChannel(t *testing.T, image string, network bool) {
 			t.Fatalf("no guest output on serial console without network: %v", err)
 		}
 	}
+	policy := HealthPolicy{Failures: 2, OnHeartbeat: "heartbeat", OnApplication: "app"}
+	policy.Check.Application = "/bin/busybox"
+	policy.Check.Arguments = []string{"false"}
+	policy.Check.TimeoutSeconds = 5
+	var monitorState guestHealth
+	var actions []string
+	checkHealth := func(want string) {
+		state, e := probeGuest(ctx, vm, policy, monitor)
+		if e != nil || state != want {
+			t.Fatalf("guest probe %s wanted %s: %v", state, want, e)
+		}
+		for range 3 {
+			if err := monitorState.observe(policy, state, func(_ string, action string) error { actions = append(actions, action); return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	checkHealth("application_failed")
+	policy.Check.Arguments = []string{"true"}
+	checkHealth("healthy")
+	socketPath := guestAgentSocket(monitor)
+	if err := os.Rename(socketPath, socketPath+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	checkHealth("heartbeat_lost")
+	if err := os.Rename(socketPath+".offline", socketPath); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(actions, []string{"app", "", "heartbeat"}) {
+		t.Fatal(actions)
+	}
 	if err := Apply(ctx, monitor, "pause"); err != nil {
 		t.Fatal(err)
 	}

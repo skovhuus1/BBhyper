@@ -97,7 +97,11 @@ func validateIncoming(ctx context.Context, d Definition) error {
 	if err != nil || !r.Valid() || local != r.Move.Destination || r.Revision != rolloutRevision(d) || liveProfile(d) != r.Profile {
 		return ErrFailoverDefinition
 	}
-	owner, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, r.VM)
+	authority, _, err := vmAuthority(d)
+	if err != nil {
+		return err
+	}
+	owner, err := cluster.ObserveHostVMOwnership(ctx, authority, r.VM)
 	if err != nil || owner.Pending != nil || owner.Claim != r.Move.Previous {
 		return cluster.ErrOwnershipConflict
 	}

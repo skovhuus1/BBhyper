@@ -37,6 +37,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 		t.Skip("requires a disposable systemd host with etcd, BBHyper, OpenZFS and QEMU")
 	}
 	t.Run("incoming live update", func(t *testing.T) { testNativeVMFailover(t, "incoming") })
+	t.Run("federated live migration", func(t *testing.T) { testNativeVMFailover(t, "federated") })
 	t.Run("rolling update", func(t *testing.T) { testNativeVMFailover(t, "rollout") })
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
@@ -88,7 +89,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	if ha || quorumRecovery {
 		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
 	}
-	if mode == "rollout" || mode == "incoming" {
+	if mode == "rollout" || mode == "incoming" || mode == "federated" {
 		source.BootID = destination.BootID
 	}
 	previous, err := store.Bootstrap(ctx, vm, source)
@@ -111,8 +112,8 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		clear(value)
 	}
 
-	if mode == "rollout" || mode == "incoming" {
-		testRolloutHandoff(t, ctx, compute, store, previous, destination, run, mode == "incoming")
+	if mode == "rollout" || mode == "incoming" || mode == "federated" {
+		testRolloutHandoff(t, ctx, compute, store, previous, destination, run, mode != "rollout", mode == "federated")
 		return
 	}
 	files := t.TempDir()
@@ -911,7 +912,7 @@ func startFixtureWriter(t *testing.T, ctx context.Context, disk *os.File) func()
 
 // Model two node identities on one disposable runner. Both use the same
 // file, real QEMU service, local etcd quorum, and production compute binary.
-func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte, incoming bool) {
+func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte, incoming, federated bool) {
 	vm := previous.VM
 	unit := "bbhyper-vm@" + vm.ID + ".service"
 	definition := "/etc/bbhyper/vms/" + vm.ID + ".json"
@@ -977,7 +978,58 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		}
 	}
 	input["automatic"] = true
+	switchCluster := func(bool) {}
+	if federated {
+		resident, _, _, other, _, _ := newOwnershipTestClusterWithObserver(t, os.Getenv("BBHYPER_TEST_ETCD_BINARY"))
+		residentID := fixtureID(93)
+		if resident.clusterID == store.clusterID {
+			t.Fatal("quorums must differ")
+		}
+		input["destinationCluster"] = residentID
+		home := "/etc/bbhyper/ownership"
+		delegated := "/etc/bbhyper/federation/" + vm.ID
+		if _, e := os.Lstat(delegated); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("federation path already present")
+		}
+		if e := os.MkdirAll(filepath.Dir(delegated), 0700); e != nil {
+			t.Fatal(e)
+		}
+		path := filepath.Join(other, "quorum.json")
+		bytes, e := os.ReadFile(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var cfg hostOwnershipConfig
+		if e = json.Unmarshal(bytes, &cfg); e != nil {
+			t.Fatal(e)
+		}
+		cfg.ClusterID = residentID
+		if e = os.WriteFile(path, quorumFixtureJSON(t, cfg), 0600); e != nil {
+			t.Fatal(e)
+		}
+		mapping := map[string]any{"HomeCluster": vm.ClusterID, "LocalCluster": residentID, "VM": vm.ID, "Node": target.NodeID, "Ports": []any{}}
+		if e = os.WriteFile(filepath.Join(home, "mapping.json"), quorumFixtureJSON(t, mapping), 0600); e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(delegated) })
+		switchCluster = func(dest bool) {
+			if dest {
+				run("mv", home, delegated)
+				run("cp", "-a", other, home)
+			} else {
+				if e := os.RemoveAll(home); e != nil {
+					t.Fatal(e)
+				}
+				run("mv", delegated, home)
+			}
+		}
+		switchCluster(true)
+		input["destinationCluster"] = fixtureID(94)
+		invoke("prepare", true)
+		input["destinationCluster"] = residentID
+	}
 	invoke("prepare", false)
+	switchCluster(false)
 	if !incoming {
 		// A different CPU/QEMU digest must select the ordinary handoff,
 		// which still checks storage and ownership on both nodes.
@@ -999,6 +1051,7 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		}
 		run("systemctl", "stop", unit)
 		identity(target)
+		switchCluster(true)
 		binary := os.Getenv("BBHYPER_TEST_INCOMING_BINARY")
 		if !filepath.IsAbs(binary) {
 			t.Fatal("missing disposable incoming test binary")
@@ -1010,6 +1063,9 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		t.Log(string(out))
 		if err != nil || !strings.Contains(string(out), "BBHYPER_LIVE_QUORUM_OK") {
 			t.Fatal("live target", err)
+		}
+		if federated && !strings.Contains(string(out), "BBHYPER_CROSS_CLUSTER_LIVE_OK") {
+			t.Fatal("missing cross-cluster receipt")
 		}
 		return
 	}

@@ -972,8 +972,8 @@ Versions-, driver- og softwareprofiler.
 
 Live migration mellem kompatible clusters.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Liveflytning via administrations-API med eksplicit portmapping, to klyngers legitimationsoplysninger og ét autoritativt hjemmekvorum. Afprøvning med to virtuelle kvorummer udestår.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, compatible-clusters
 - Kompatibilitet — To klynger med kompatible CPU’er, lager og tilladte netværk
 - Rolle — Cluster Administrator

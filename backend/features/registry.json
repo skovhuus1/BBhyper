@@ -1629,8 +1629,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Liveflytning via administrations-API med eksplicit portmapping, to klyngers legitimationsoplysninger og ét autoritativt hjemmekvorum. Afprøvning med to virtuelle kvorummer udestår.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "To klynger med kompatible CPU’er, lager og tilladte netværk",

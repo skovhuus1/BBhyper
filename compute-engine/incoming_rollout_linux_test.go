@@ -139,7 +139,14 @@ func TestNativeIncomingRollout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = cluster.TransferForUpdate(ctx, ownershipDirectory, r.Move.Previous.Owner, r.Move, exitedRolloutSource{rolloutFence{r, file}, cmd.ProcessState.Exited()})
+	authority, _, e := vmAuthority(vm)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.DestinationCluster != "" && authority == ownershipDirectory {
+		t.Fatal("missing delegated home authority")
+	}
+	err = cluster.TransferForUpdate(ctx, authority, r.Move.Previous.Owner, r.Move, exitedRolloutSource{rolloutFence{r, file}, cmd.ProcessState.Exited()})
 	_ = file.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +157,15 @@ func TestNativeIncomingRollout(t *testing.T) {
 	current, err := Load(DefinitionsDir, vm.ID)
 	if err != nil || current.Incoming.Live || current.Ownership.Owner != r.Move.Destination || current.RolloutDisk != r.Challenge {
 		t.Fatal("missing destination ownership", err)
+	}
+	if r.DestinationCluster != "" {
+		if err := CheckVMOwnership(ctx, current); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, r.VM); err == nil {
+			t.Fatal("foreign VM authorized by local cluster")
+		}
+		t.Log("BBHYPER_CROSS_CLUSTER_LIVE_OK")
 	}
 	t.Log("BBHYPER_LIVE_QUORUM_OK")
 }

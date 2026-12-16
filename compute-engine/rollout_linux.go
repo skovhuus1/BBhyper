@@ -120,7 +120,27 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	if err = d.CheckNetworkGroups(network.GroupsDir); err != nil {
 		return err
 	}
-	owner, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, r.VM)
+	authority, _, err := vmAuthority(d)
+	if err != nil {
+		return err
+	}
+	if authority != ownershipDirectory && (!r.Automatic || !r.Live && r.Phase != "prepare" && r.Phase != "inspect") {
+		return ErrFailoverDefinition
+	}
+	if r.DestinationCluster != "" {
+		if local.NodeID == r.Target {
+			if authority == ownershipDirectory {
+				return ErrFailoverDefinition
+			}
+			_, resident, e := cluster.FederationPolicy(ownershipDirectory, authority, r.VM)
+			if e != nil || resident != r.DestinationCluster {
+				return ErrFailoverDefinition
+			}
+		} else if authority != ownershipDirectory || r.Phase == "release" && !r.Live {
+			return ErrFailoverDefinition
+		}
+	}
+	owner, err := cluster.ObserveHostVMOwnership(ctx, authority, r.VM)
 	if err != nil {
 		return err
 	}
@@ -250,12 +270,12 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		} else if state != "stopped" {
 			return ErrPowerState
 		}
-		return cluster.TransferForUpdate(ctx, ownershipDirectory, local, m, fence)
+		return cluster.TransferForUpdate(ctx, authority, local, m, fence)
 	}
 	if !completed || local != m.Destination {
 		return cluster.ErrOwnershipConflict
 	}
-	if err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, local, owner.Claim); err != nil {
+	if err = cluster.AuthorizeNodeClaim(ctx, authority, local, owner.Claim); err != nil {
 		return err
 	}
 	if current == owner.Claim && (d.RolloutDisk != r.Challenge || d.RolloutOperation != r.Operation) {
@@ -292,6 +312,13 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 }
 
 func rolloutRevision(d Definition) string {
+	if d.Clustered() {
+		_, home, err := vmAuthority(d)
+		if err != nil {
+			return ""
+		}
+		d = home
+	}
 	d.Incoming = RolloutMove{}
 	d.RolloutDisk, d.RolloutOperation = "", ""
 	return d.Revision()

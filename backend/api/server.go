@@ -79,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /health/ready", s.healthReady)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
+	mux.HandleFunc("GET /api/v1/cross-cluster/{id}", s.crossCluster)
+	mux.HandleFunc("POST /api/v1/cross-cluster/{id}", s.crossCluster)
 	mux.HandleFunc("GET /api/v1/audit", s.listAudit)
 	mux.HandleFunc("GET /api/v1/identity/users", s.getLocalAccounts)
 	mux.HandleFunc("GET /api/v1/identity/access", s.inventoryAccess)
@@ -677,4 +679,24 @@ func exactWebDomain(host, domain string) bool {
 		}
 	}
 	return true
+}
+
+func (s *Server) crossCluster(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, "vms.power")
+	if !ok {
+		return
+	}
+	var input *jobs.CrossClusterInput
+	if r.Method == http.MethodPost {
+		input = new(jobs.CrossClusterInput)
+		if !decodeBody(w, r, input, 2048) {
+			return
+		}
+	}
+	state, e := s.jobs.CrossCluster(r.Context(), actor, r.PathValue("id"), input)
+	if e != nil {
+		writeError(w, http.StatusConflict, "cross_cluster_rejected", "Check your administrator role, host bindings and active moves.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("id"), "state": state})
 }

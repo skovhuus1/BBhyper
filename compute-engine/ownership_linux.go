@@ -156,6 +156,9 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 	if !d.Clustered() {
 		return authorizeVMStartupCapacity(ctx, d, directory)
 	}
+	if err := checkRolloutDisk(d); err != nil {
+		return err
+	}
 	permit, err := vmOwnershipPermit(d, directory)
 	if err != nil {
 		return err

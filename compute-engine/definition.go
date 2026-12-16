@@ -83,6 +83,8 @@ type Definition struct {
 	StoragePolicy             StoragePolicyAssignment     `json:"storagePolicy,omitzero"`
 	StorageMove               StorageMoveReceipt          `json:"storageMove,omitzero"`
 	FileStorageMove           StorageMoveReceipt          `json:"fileStorageMove,omitzero"`
+	RolloutDisk               string                      `json:"rolloutDisk,omitempty"`
+	RolloutOperation          string                      `json:"rolloutOperation,omitempty"`
 	Ownership                 cluster.Claim               `json:"ownership,omitzero"`
 }
 
@@ -181,6 +183,9 @@ func (d Definition) Validate() error {
 	}
 	if (clustered && (!d.Ownership.Valid() || d.Ownership.VM.ID != d.ID)) || (!clustered && d.Ownership != (cluster.Claim{})) {
 		return errors.New("invalid cluster ownership claim")
+	}
+	if (d.RolloutDisk != "" || d.RolloutOperation != "") && (!clustered || d.ZFSVolume.Valid() || !ValidMediaDigest(d.RolloutDisk) || !ValidID(d.RolloutOperation) || d.Ownership.Generation < 2) {
+		return ErrFailoverStorage
 	}
 	if strings.TrimSpace(d.Name) == "" || len(d.Name) > 160 || strings.IndexFunc(d.Name, unicode.IsControl) != -1 {
 		return errors.New("invalid VM name")

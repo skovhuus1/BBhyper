@@ -24,7 +24,7 @@ func nodeRolloutHandler(agentID string) http.HandlerFunc {
 		data, _ := json.Marshal(input)
 		ctx, stop := context.WithTimeout(r.Context(), 60*time.Second)
 		defer stop()
-		raw, _, err := runSystemBootService(ctx, defaultNodeUpdateTransactions, data, "/usr/lib/bbhyper/bbhyper-compute", "rollout-move")
+		raw, _, err := runLocalSystemService(ctx, defaultNodeUpdateTransactions, data, 58*time.Second, &systemServiceSandbox{hostNetwork: true, stopOnCancel: true, privateTmp: true}, "/usr/lib/bbhyper/bbhyper-compute", "rollout-move")
 		var result compute.RolloutMove
 		if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &result) != nil || !input.Matches(result) {
 			writeVM(w, 409, VMError{"update_boot_rejected"})

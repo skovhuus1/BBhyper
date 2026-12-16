@@ -15,13 +15,16 @@ import (
 
 const rolloutAttribute = "trusted.bbhyper.rollout"
 
-func rolloutChallenge(f *os.File, op string, issue bool) (string, error) {
+// Alternate slots so preparing the next move never invalidates the
+// current generation's startup proof, including after a cancelled plan.
+func rolloutChallenge(f *os.File, op string, generation uint64, issue bool) (string, error) {
+	attribute := fmt.Sprintf("%s.%d", rolloutAttribute, generation%2)
 	var nonce [32]byte
 	if issue {
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return "", err
 		}
-		if err := unix.Fsetxattr(int(f.Fd()), rolloutAttribute, nonce[:], 0); err != nil {
+		if err := unix.Fsetxattr(int(f.Fd()), attribute, nonce[:], 0); err != nil {
 			return "", err
 		}
 		if err := f.Sync(); err != nil {
@@ -29,7 +32,7 @@ func rolloutChallenge(f *os.File, op string, issue bool) (string, error) {
 		}
 	}
 	var observed [32]byte
-	n, err := unix.Fgetxattr(int(f.Fd()), rolloutAttribute, observed[:])
+	n, err := unix.Fgetxattr(int(f.Fd()), attribute, observed[:])
 	if err != nil || n != len(observed) || issue && nonce != observed {
 		return "", ErrFailoverStorage
 	}
@@ -57,7 +60,7 @@ func (f rolloutFence) Fence(ctx context.Context, m cluster.Handoff) (cluster.Fen
 	if err = f.disk.Sync(); err != nil {
 		return cluster.FenceProof{}, err
 	}
-	challenge, err := rolloutChallenge(f.disk, m.ID, false)
+	challenge, err := rolloutChallenge(f.disk, m.ID, m.Previous.Generation+1, false)
 	if err != nil || challenge != f.r.Challenge {
 		return cluster.FenceProof{}, ErrFailoverStorage
 	}
@@ -140,19 +143,19 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 			return err
 		}
 		d.Ownership = owner.Claim
-		r.Revision = d.Revision()
+		r.Revision = rolloutRevision(d)
 		r.Move = cluster.Handoff{ID: r.Operation, Previous: owner.Claim, Destination: local}
 		r.Phase = "release"
-		r.Challenge, err = rolloutChallenge(disk, r.Operation, true)
+		r.Challenge, err = rolloutChallenge(disk, r.Operation, owner.Claim.Generation+1, true)
 		return err
 	}
 	m := r.Move
 	current := d.Ownership
 	d.Ownership = m.Previous
-	if d.Revision() != r.Revision {
+	if rolloutRevision(d) != r.Revision {
 		return ErrFailoverDefinition
 	}
-	challenge, err := rolloutChallenge(disk, r.Operation, false)
+	challenge, err := rolloutChallenge(disk, r.Operation, m.Previous.Generation+1, false)
 	if err != nil || challenge != r.Challenge {
 		return ErrFailoverStorage
 	}
@@ -191,6 +194,9 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	if err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, local, owner.Claim); err != nil {
 		return err
 	}
+	if current == owner.Claim && (d.RolloutDisk != r.Challenge || d.RolloutOperation != r.Operation) {
+		return ErrFailoverStorage
+	}
 	if current == owner.Claim && state == "running" {
 		return nil
 	}
@@ -201,6 +207,8 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		return err
 	}
 	d.Ownership = owner.Claim
+	d.RolloutDisk = r.Challenge
+	d.RolloutOperation = r.Operation
 	if current != owner.Claim {
 		if start {
 			return ErrFailoverDefinition
@@ -214,4 +222,30 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	}
 	_, err = changePower(ctx, id, PowerStart)
 	return err
+}
+
+func rolloutRevision(d Definition) string {
+	d.RolloutDisk, d.RolloutOperation = "", ""
+	return d.Revision()
+}
+
+func checkRolloutDisk(d Definition) error {
+	if d.RolloutDisk == "" {
+		return nil
+	}
+	layout, err := InspectVMState("/var/lib", d.ID)
+	if err != nil || !layout.Disk {
+		return ErrFailoverStorage
+	}
+	fd, err := unix.Open(SystemDiskPath(d.ID), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return ErrFailoverStorage
+	}
+	disk := os.NewFile(uintptr(fd), "rollout")
+	defer disk.Close()
+	proof, err := rolloutChallenge(disk, d.RolloutOperation, d.Ownership.Generation, false)
+	if err != nil || proof != d.RolloutDisk {
+		return ErrFailoverStorage
+	}
+	return nil
 }

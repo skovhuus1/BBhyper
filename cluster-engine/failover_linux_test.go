@@ -36,6 +36,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
 		t.Skip("requires a disposable systemd host with etcd, BBHyper, OpenZFS and QEMU")
 	}
+	t.Run("rolling update", func(t *testing.T) { testNativeVMFailover(t, "rollout") })
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
 	t.Run("automatic HA recovery", func(t *testing.T) { testNativeVMFailover(t, "automatic") })
@@ -86,6 +87,9 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	if ha || quorumRecovery {
 		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
 	}
+	if mode == "rollout" {
+		source.BootID = destination.BootID
+	}
 	previous, err := store.Bootstrap(ctx, vm, source)
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +110,10 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		clear(value)
 	}
 
+	if mode == "rollout" {
+		testRolloutHandoff(t, ctx, compute, store, previous, destination, run)
+		return
+	}
 	files := t.TempDir()
 	pool := fmt.Sprintf("bbh-failover-%d", os.Getpid())
 	left, right := filepath.Join(files, "left"), filepath.Join(files, "right")
@@ -870,4 +878,76 @@ func startFixtureWriter(t *testing.T, ctx context.Context, disk *os.File) func()
 		}
 		return seq, errors.Join(stopErr, readErr)
 	})
+}
+
+// Model two node identities on one disposable runner. Both use the same
+// file, real QEMU service, local etcd quorum, and production compute binary.
+func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte) {
+	vm := previous.VM
+	unit := "bbhyper-vm@" + vm.ID + ".service"
+	definition := "/etc/bbhyper/vms/" + vm.ID + ".json"
+	for _, path := range []string{definition, "/var/lib/bbhyper-guest-" + vm.ID, "/var/lib/private/bbhyper-guest-" + vm.ID} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("fixture path already occupied: %s", path)
+		}
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "stop", unit).Run()
+		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
+		_ = os.Remove(definition)
+	})
+	machine := map[string]any{"version": 3, "id": vm.ID, "name": "Rolling update", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "ownership": previous}
+	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+	identity := func(node NodeBoot) { writeQuorumFixture(t, "/etc/bbhyper-agent/agent-id", []byte(node.NodeID+"\n")) }
+	identity(previous.Owner)
+	run(compute, "start", vm.ID)
+	run("systemctl", "stop", unit)
+	identity(target)
+	input := map[string]any{"operation": fixtureID(76), "source": previous.Owner.NodeID, "target": target.NodeID, "vm": vm}
+	invoke := func(phase string, reject bool) {
+		t.Helper()
+		input["phase"] = phase
+		cmd := exec.CommandContext(ctx, compute, "rollout-move")
+		cmd.Stdin = strings.NewReader(string(quorumFixtureJSON(t, input)))
+		var diagnostics strings.Builder
+		cmd.Stderr = &diagnostics
+		out, err := cmd.Output()
+		if reject {
+			if err == nil {
+				t.Fatalf("%s unexpectedly succeeded", phase)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatalf("%s: %v %s", phase, err, diagnostics.String())
+		}
+		if err = json.Unmarshal(out, &input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invoke("prepare", false)
+	identity(previous.Owner)
+	run(compute, "start", vm.ID)
+	proof := input["challenge"]
+	input["challenge"] = strings.Repeat("0", 64)
+	invoke("inspect", true)
+	input["challenge"] = proof
+	invoke("inspect", false)
+	// Recover the durable intent after the source has already stopped.
+	run("systemctl", "stop", unit)
+	invoke("release", false)
+	invoke("release", false)
+	if err := store.Authorize(ctx, previous); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("old writer: %v", err)
+	}
+	invoke("activate", true)
+	identity(target)
+	invoke("activate", false)
+	invoke("activate", false)
+	invoke("verify", false)
+	run("systemctl", "is-active", unit)
+	owner, err := store.Observe(ctx, vm)
+	if err != nil || owner.Claim.Owner != target || owner.Claim.Generation != previous.Generation+1 || owner.Pending != nil {
+		t.Fatalf("rollout owner %+v: %v", owner, err)
+	}
 }

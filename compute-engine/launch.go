@@ -233,7 +233,7 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := prepareLaunchFirmware(state, d); err != nil {
 		return err
 	}
-	if d.ImportedDisk == (ImportedDisk{}) && native == nil {
+	if d.ImportedDisk == (ImportedDisk{}) && native == nil && d.RolloutDisk == "" {
 		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 			return err
 		}

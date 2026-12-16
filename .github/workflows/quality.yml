@@ -169,6 +169,7 @@ jobs:
           export BBHYPER_TEST_ACCESS_WEB="$PWD/frontend/dist"
           test -x "$BBHYPER_CHROME"
           node tests/inventory-access-browser.cjs
+          node tests/rollout-browser.cjs
           go test -v -count=1 -timeout 4m ./backend/api -run '^TestLocalAccountDirectory$' | tee "$RUNNER_TEMP/access.log"
           grep -q 'verified live desktop and mobile isolation' "$RUNNER_TEMP/access.log"
           grep -q 'verified HTTPS CLI' "$RUNNER_TEMP/access.log"

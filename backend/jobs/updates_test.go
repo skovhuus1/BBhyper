@@ -598,6 +598,12 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		if len(confirmed.Moves) != i+1 || confirmed.Moves[0].VM != vm || confirmed.Moves[0].Live != live || confirmed.Moves[0].Phase != "confirmed" {
 			t.Fatalf("migration history %+v", confirmed.Moves)
 		}
+		if i == 0 {
+			mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id=$2`, peer, vm)
+			advance("paused", "guest_health", i)
+			mustExec(`UPDATE host_resources SET observed_state='{"status":"running"}' WHERE host_id=$1 AND external_id=$2`, peer, vm)
+			must(service.ChangeRollout(ctx, actor, cluster, plan))
+		}
 		r := advance("running", "rebooting", i)
 		step := r.Steps[i]
 		receipt := *current.Update

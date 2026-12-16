@@ -246,6 +246,15 @@ func (s *Service) advanceRollout(ctx context.Context) error {
 				return set("paused", "observation")
 			}
 		}
+		if r.Evacuate && (!found || installed) {
+			healthy, err := rolloutGuestsHealthy(ctx, tx, r.ID)
+			if err != nil {
+				return err
+			}
+			if !healthy {
+				return set("paused", "guest_health")
+			}
+		}
 		if found {
 			if !installed {
 				return set("running", "rebooting")

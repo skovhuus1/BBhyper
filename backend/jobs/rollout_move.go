@@ -192,3 +192,24 @@ func checkRolloutAdmission(ctx context.Context, tx pgx.Tx, org, host, id string)
 	}
 	return nil
 }
+
+// A confirmed migration is not a permanent health certificate. Keep checking
+// the most recent owner for each VM, including at reboot dispatch. A second
+// move supersedes its earlier destination only after a new durable intent.
+func rolloutGuestsHealthy(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
+	var healthy bool
+	err := tx.QueryRow(ctx, `WITH latest AS (
+ SELECT DISTINCT ON(vm) vm,target_host,phase,command FROM cluster_rollout_moves
+ WHERE rollout=$1 ORDER BY vm,position_index DESC)
+ SELECT NOT EXISTS(SELECT 1 FROM latest m JOIN cluster_rollouts r ON r.id=$1
+ WHERE m.phase='confirmed' AND (NOT EXISTS(
+ SELECT 1 FROM host_resources v JOIN host_connections h ON h.id=v.host_id
+ WHERE v.host_id=m.target_host AND v.kind='vm' AND v.external_id=m.vm::text
+ AND h.cluster_id=r.cluster_id AND h.organization_id=r.organization_id AND h.agent_id::text=m.command->>'target'
+ AND v.observation_valid AND v.present AND v.observed_state->>'status'='running'
+ AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds')
+ OR EXISTS(SELECT 1 FROM host_resources v JOIN host_connections h ON h.id=v.host_id
+ WHERE h.cluster_id=r.cluster_id AND h.organization_id=r.organization_id AND v.kind='vm' AND v.external_id=m.vm::text
+ AND v.host_id<>m.target_host AND v.present AND (NOT v.observation_valid OR COALESCE(v.observed_state->>'status','')<>'stopped'))))`, id).Scan(&healthy)
+	return healthy, err
+}

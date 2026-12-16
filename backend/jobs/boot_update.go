@@ -144,7 +144,11 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 				if err != nil {
 					return err
 				}
-				if !active {
+				healthy, err := rolloutGuestsHealthy(ctx, tx, request.RolloutID)
+				if err != nil {
+					return err
+				}
+				if !active || !healthy {
 					return ErrConflict
 				}
 			}

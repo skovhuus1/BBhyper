@@ -2517,9 +2517,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Der er tilføjet et skrivebeskyttet diskindeks og en isoleret QEMU-gæst med baggrundskopiering. Linux-kompilering og go vet er gennemført. Skrivning under kopiering og efter frakobling afventer KVM-prøven.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Debian 13 med QEMU 10 startede den isolerede BIOS-gæst fra et verificeret blokindeks. Gæsten skrev under materialisering og igen efter frakobling. QCOW2-kontrol og bytevis sammenligning af hele disken bestod. Understøtter én VirtIO-systemdisk.",
+      "validationEvidence": [
+        "GitHub Actions 49919240062. Debian 13 med QEMU 10 startede den isolerede BIOS-gæst fra et verificeret blokindeks. Gæsten skrev under materialisering og igen efter frakobling. QCOW2-kontrol og bytevis sammenligning af hele disken bestod. Understøtter én VirtIO-systemdisk."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Dokumenteret block gateway med læsning og nye writes under restore",
       "acceptanceCriteria": [
@@ -2745,7 +2747,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.",
+      "testStatus": "Arkivprøven bestod med to Linux-processer. Grænser for samtidighed, byte og overførsler er føjet til administrerede backupjob. Samtidig belastning af de nye Go-arbejdsgange afventer Linux-prøven.",
       "validationEvidence": [
         "GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.",
         "GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket."

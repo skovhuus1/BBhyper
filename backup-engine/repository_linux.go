@@ -641,7 +641,13 @@ func (r contextReader) Read(b []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return r.Reader.Read(b)
+	n, err := r.Reader.Read(b)
+	if n > 0 {
+		if e := paceTransfer(r.ctx, n); e != nil {
+			return 0, e
+		}
+	}
+	return n, err
 }
 
 func Copy(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {

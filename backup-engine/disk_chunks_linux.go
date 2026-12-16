@@ -121,6 +121,9 @@ func (s *Stage) writeChunkedDisk(ctx context.Context, vmID, name string, virtual
 			changed = changed[1:]
 		}
 		if previous == nil || len(changed) > 0 && changed[0].Offset < offset+uint64(length) {
+			if err := paceTransfer(ctx, length); err != nil {
+				return File{}, 0, err
+			}
 			data := block[:length]
 			n, err := disk.ReadAt(data, int64(offset))
 			if n != length || err != nil && !errors.Is(err, io.EOF) {
@@ -327,6 +330,9 @@ func (p *Point) readDiskChunks(ctx context.Context, name string, virtualBytes ui
 	defer decoder.Close()
 	block := make([]byte, DiskChunkBytes)
 	return p.walkDiskIndex(ctx, name, virtualBytes, func(offset int64, length int, id chunkID) error {
+		if err := paceTransfer(ctx, length); err != nil {
+			return err
+		}
 		data, err := loadDiskChunk(p.chunks, decoder, id, length, block)
 		if err != nil {
 			return err
@@ -397,6 +403,9 @@ func (p *Point) transferDiskChunks(ctx context.Context, base map[chunkID]int, re
 		seen[id] = length
 		if base[id] == length {
 			return nil
+		}
+		if err := paceTransfer(ctx, length); err != nil {
+			return err
 		}
 		compressed, err := readStoredDiskChunk(p.chunks, id)
 		if err != nil {

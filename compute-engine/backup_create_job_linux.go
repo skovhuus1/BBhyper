@@ -37,6 +37,11 @@ func RunBackupCreation(ctx context.Context, id string) error {
 			return status.State != "pending" && status.Valid(id, input)
 		},
 		func(input backup.CreationRequest) (backup.CreationStatus, error) {
+			ctx, release, err := backup.WithRepositoryLimits(ctx, input.RepositoryID)
+			if err != nil {
+				return backup.CreationStatus{State: "failed", ErrorCode: backupCreationError(err)}, nil
+			}
+			defer release()
 			repository, err := backup.OpenRegisteredRepository(input.RepositoryID)
 			if err != nil {
 				return backup.CreationStatus{State: "failed", ErrorCode: backupCreationError(err)}, nil

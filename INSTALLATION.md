@@ -2452,3 +2452,13 @@ bbhyper-compute backup live-restore --repository-id "$REPO" --id "$POINT" --expe
 ```
 
 Processen kører i forgrunden med frakoblet gæstenet. Brug serielforbindelsen `run/serial` i destinationsmappen. Kilden er skrivebeskyttet. Hvert læst stykke kontrolleres mod det godkendte indeks. Nye writes lander kun i den nye QCOW2-disk. Bevar kilden og brug samme mappe og manifest ved afbrudt materialisering. Frigiv først backup efter bekræftet tilstand `independent` og gæstens nedlukning. Efter nedlukning kan du importere `disk.qcow2`. En fil med navnet `pending-…` må ikke importeres.
+
+### Begræns belastning fra backupjob
+
+På den udførende vært kan administratoren oprette `/etc/bbhyper/backup-limits/<lager-UUID>.json` for hvert registreret lager. Brug for eksempel følgende indhold.
+
+```json
+{"jobs":2,"bytes":52428800,"ops":250,"job_bytes":31457280,"job_ops":150}
+```
+
+`jobs` begrænser antallet af samtidige job. `bytes` og `ops` angiver byte og logiske overførsler pr. sekund for lageret. `job_bytes` og `job_ops` gælder det enkelte job. Blokke på op til 4 MiB kan ankomme samlet. En overførsel kan medføre flere fysiske diskoperationer. Ved kopiering gælder begge lagres grænser. Kontrolsummer og verificering tæller også. Indstillingerne læses ved start af et administreret job til oprettelse, kopiering, kontrol eller gendannelse af VM. En fil med ufuldstændige grænser afvises. Uden fil kører lageret uden begrænsning. Hver vært koordinerer sine egne processer gennem låse i `/run`.

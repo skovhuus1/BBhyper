@@ -1538,12 +1538,13 @@ Daglige, ugentlige, månedlige og årlige recovery points.
 
 Start VM, mens gendannelse fortsætter.
 
-- Implementering — In development
-- Test — Der er tilføjet et skrivebeskyttet diskindeks og en isoleret QEMU-gæst med baggrundskopiering. Linux-kompilering og go vet er gennemført. Skrivning under kopiering og efter frakobling afventer KVM-prøven.
+- Implementering — Implemented
+- Test — Debian 13 med QEMU 10 startede den isolerede BIOS-gæst fra et verificeret blokindeks. Gæsten skrev under materialisering og igen efter frakobling. QCOW2-kontrol og bytevis sammenligning af hele disken bestod. Understøtter én VirtIO-systemdisk.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, BBHyper Live Restore Gateway
 - Kompatibilitet — Dokumenteret block gateway med læsning og nye writes under restore
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/71)
+- Verifikationsbevis — GitHub Actions 49919240062. Debian 13 med QEMU 10 startede den isolerede BIOS-gæst fra et verificeret blokindeks. Gæsten skrev under materialisering og igen efter frakobling. QCOW2-kontrol og bytevis sammenligning af hele disken bestod. Understøtter én VirtIO-systemdisk.
 
 **Acceptkriterier**
 
@@ -1670,7 +1671,7 @@ Separate offline recovery keys.
 Styr samtidighed, båndbredde og I/O.
 
 - Implementering — In development
-- Test — To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.
+- Test — Arkivprøven bestod med to Linux-processer. Grænser for samtidighed, byte og overførsler er føjet til administrerede backupjob. Samtidig belastning af de nye Go-arbejdsgange afventer Linux-prøven.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
 - Rolle — Backup Administrator

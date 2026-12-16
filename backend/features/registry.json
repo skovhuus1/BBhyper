@@ -2932,10 +2932,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.",
+      "status": "Implemented",
+      "testStatus": "Installeret virtuel vært oprettede, startede og slettede VM fra godkendt skabelon med begrænset konto og frigav kvoten. Samtidige bestillinger og afviste rettigheder er desuden kontrolleret i 49881735147.",
       "validationEvidence": [
-        "GitHub Actions 49881735147. PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven."
+        "GitHub Actions 49881735147. PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.",
+        "GitHub Actions 49917459600. Installeret virtuel vært oprettede, startede og slettede VM fra godkendt skabelon med begrænset konto og frigav kvoten. Samtidige bestillinger og afviste rettigheder er desuden kontrolleret i 49881735147."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter",

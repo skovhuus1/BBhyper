@@ -14,7 +14,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=dc.example.test \
 docker run -d --name "$name" --hostname dc -p 127.0.0.1:1637:636 -v "$work:/fixture:ro" debian:13-slim bash -euc '
  export DEBIAN_FRONTEND=noninteractive
  apt-get update -qq
- apt-get install -y --no-install-recommends samba-ad-dc samba-common-bin winbind
+ apt-get install -y --no-install-recommends samba-ad-dc samba-ad-provision samba-common-bin winbind
  mv /etc/samba/smb.conf /etc/samba/fixture.orig
  pass=$(cat /fixture/password)
  samba-tool domain provision --realm=EXAMPLE.TEST --domain=EXAMPLE --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass="$pass" --option="posix:eadb = /var/lib/samba/eadb.tdb"

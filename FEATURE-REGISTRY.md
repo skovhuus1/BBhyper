@@ -1775,13 +1775,14 @@ Granulære adgangsrettigheder.
 
 VM-oprettelse med ressourcekvoter.
 
-- Implementering — In development
-- Test — PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.
+- Implementering — Implemented
+- Test — Installeret virtuel vært oprettede, startede og slettede VM fra godkendt skabelon med begrænset konto og frigav kvoten. Samtidige bestillinger og afviste rettigheder er desuden kontrolleret i 49881735147.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/84)
 - Verifikationsbevis — GitHub Actions 49881735147. PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.
+- Verifikationsbevis — GitHub Actions 49917459600. Installeret virtuel vært oprettede, startede og slettede VM fra godkendt skabelon med begrænset konto og frigav kvoten. Samtidige bestillinger og afviste rettigheder er desuden kontrolleret i 49881735147.
 
 **Acceptkriterier**
 

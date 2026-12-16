@@ -831,3 +831,5 @@ Ubuntu-prøven i `ubuntu-autoinstall.yml` bruger en lokal OVS-portgruppe uden fy
 - TestNativeImportFormats bruger syntetiske, bootbare VMDK-, VHDX-, QCOW2- og XVA-filer. Den sammenligner læsbart indhold, kildehash, CPU, RAM og netkortmodel og starter hver disk to gange uden kilden i QEMU. Det er en formatprøve. Producenternes API’er indgår ikke.
 - TestNativeMountedVMDiskMoves køres både med nyoprettet disk og med en importeret QCOW2-disk. Sidstnævnte forløb kontrollerer frakoblet mål, kvittering, data og placering mellem virtuelle ext4-lagre.
 - tests/inventory-access-browser.cjs afprøver dansk desktop og mobil i en isoleret Chromium-session med simuleret API. Angiv BBHYPER_CHROME og installér playwright-core til testkørslen.
+
+I TestNativeClusterVMFailover/automatic_HA_recovery skriver en separat rutine fortløbende, synkroniserede blokke til en midlertidig ZFS-enhed. Den simulerede Redfish-tjeneste bekræfter først isolering, når skriveren er lukket. Efter overtagelse og gæsteopstart skal hele den sidste bekræftede blok kunne genlæses. Prøven simulerer ikke en fysisk afbrydelse af strømmen.

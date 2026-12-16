@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -218,6 +220,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	reject(ErrFencingUnconfirmed.Error(), before)
 	activateArgs := append(args, before)
 	var claim Claim
+	var stopSource func() (uint64, error)
 	if ha {
 		handoff.HAApproval = fixtureID(77)
 		client, err := newQuorumClient(configuration)
@@ -225,9 +228,27 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 		defer client.Close()
+		// Only the approved automatic fixture has an active source writer.
+		// Its final acknowledged record must survive losing the source lease.
+		if automatic {
+			writer, err := storage.OpenVMVolumeDevice(ctx, vm.ID, volume.Ref, 1<<30)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stopSource = startFixtureWriter(ctx, writer)
+			defer stopSource()
+		}
 		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref,
 			func(fence context.Context) error {
 				if automatic {
+					state, err := store.Observe(fence, vm)
+					if err != nil || state.Claim != previous || state.Pending == nil || state.Fenced != nil {
+						return fmt.Errorf("ownership changed before source isolation: %v", err)
+					}
+					seq, err := stopSource()
+					if err != nil || seq < 2 {
+						return fmt.Errorf("source did not drain: %d writes, %v", seq, err)
+					}
 					return nil
 				}
 				out, err := exec.CommandContext(fence, "zfs", "set", "readonly=on", volume.Dataset).CombinedOutput()
@@ -521,6 +542,25 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		run("systemctl", "stop", unit)
 		command := "resume-activations"
 		if automatic {
+			seq, err := stopSource()
+			if err != nil {
+				t.Fatal(err)
+			}
+			recovered, err := storage.OpenVMVolumeForRead(ctx, vm.ID, volume.Ref, 1<<30)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var last [4096]byte
+			_, readErr := recovered.ReadAt(last[:], fixtureWriteOffset)
+			if err := errors.Join(readErr, recovered.Close()); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < len(last); i += 8 {
+				if binary.LittleEndian.Uint64(last[i:]) != seq {
+					t.Fatal("missing or torn final source write")
+				}
+			}
+			t.Logf("verified automatic HA takeover after %d synced fixture writes", seq)
 			command = "run-failover"
 		} else {
 			activate("stopped")
@@ -735,4 +775,39 @@ func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *Ownership
 	writeQuorumFixture(t, node+"-ca.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bmc.Certificate().Raw}))
 	writeQuorumFixture(t, node+"-password", []byte("disposable fixture password"))
 	return source, posts
+}
+
+// A dedicated sector range on the disposable zvol, far from the boot sector.
+const fixtureWriteOffset = 64 << 20
+
+func startFixtureWriter(ctx context.Context, disk *os.File) func() (uint64, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var seq uint64
+	var failure error
+	go func() {
+		defer close(done)
+		defer func() { failure = errors.Join(failure, disk.Close()) }()
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		var record [4096]byte
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				for i := 0; i < len(record); i += 8 {
+					binary.LittleEndian.PutUint64(record[i:], seq+1)
+				}
+				if _, failure = disk.WriteAt(record[:], fixtureWriteOffset); failure != nil {
+					return
+				}
+				if failure = disk.Sync(); failure != nil {
+					return
+				}
+				seq++
+			}
+		}
+	}()
+	return sync.OnceValues(func() (uint64, error) { cancel(); <-done; return seq, failure })
 }

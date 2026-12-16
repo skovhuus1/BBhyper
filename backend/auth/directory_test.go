@@ -48,15 +48,20 @@ func TestDirectoryLDAPS(t *testing.T) {
 	hash, e := hashPassword(pass)
 	must(e)
 	var org, admin string
+	ad := os.Getenv("BBHYPER_TEST_AD") == "1"
+	prefix, base, mode, server, bind, group := "", "dc=example,dc=test", "ldap", "ldaps://127.0.0.1:1636", "cn=manager,dc=example,dc=test", "cn=operators,dc=example,dc=test"
+	if ad {
+		prefix, base, mode, server, bind, group = "ad", "cn=Users,dc=example,dc=test", "ad", "ldaps://127.0.0.1:1637", "Administrator@example.test", "cn=bbhoperators,cn=Users,dc=example,dc=test"
+	}
+	local := prefix + "breakglass@example.test"
 	must(db.QueryRow(ctx, "INSERT INTO organizations(name) VALUES('LDAPS') RETURNING id::text").Scan(&org))
-	must(db.QueryRow(ctx, "INSERT INTO users(organization_id,email,password_hash) VALUES($1,'breakglass@example.test',$2) RETURNING id::text", org, hash).Scan(&admin))
+	must(db.QueryRow(ctx, "INSERT INTO users(organization_id,email,password_hash) VALUES($1,$3,$2) RETURNING id::text", org, hash, local).Scan(&admin))
 	_, e = db.Exec(ctx, "INSERT INTO role_assignments(user_id,role_id,scope_kind,scope_id) VALUES($1,'super-admin','organization',$2)", admin, org)
 	must(e)
 	s, e := New(db, "", make([]byte, 32), nil)
 	must(e)
-	const group = "cn=operators,dc=example,dc=test"
-	const email = "one@example.test"
-	cfg := directoryConfig{Organization: org, Mode: "ldap", CA: os.Getenv("BBHYPER_TEST_LDAP_CA"), Server: "ldaps://127.0.0.1:1636", BindDN: "cn=manager,dc=example,dc=test", Password: pass, Groups: map[string]string{group: "read-only"}}
+	email := prefix + "one@example.test"
+	cfg := directoryConfig{Organization: org, Mode: mode, CA: os.Getenv("BBHYPER_TEST_LDAP_CA"), Server: server, BindDN: bind, Password: pass, Groups: map[string]string{group: "read-only"}}
 	data, e := json.Marshal(cfg)
 	must(e)
 	path := t.TempDir() + "/config"
@@ -86,7 +91,7 @@ func TestDirectoryLDAPS(t *testing.T) {
 	if !user.Can("inventory.read") {
 		t.Fatal("role missing")
 	}
-	if s.directoryLogin(ctx, "cn=one,dc=example,dc=test", "other", pass) {
+	if s.directoryLogin(ctx, "cn="+prefix+"one,"+base, "other", pass) {
 		t.Fatal("identity mismatch")
 	}
 	s.directory.Groups[group] = "backup-admin"
@@ -99,14 +104,14 @@ func TestDirectoryLDAPS(t *testing.T) {
 	defer conn.Close()
 	must(conn.Bind(cfg.BindDN, pass))
 	change := ldap.NewModifyRequest(group, nil)
-	change.Replace("member", []string{"cn=two,dc=example,dc=test"})
+	change.Replace("member", []string{"cn=" + prefix + "two," + base})
 	must(conn.Modify(change))
 	refresh()
 	rejected(tok)
 	if _, e = s.Login(ctx, email, pass); e != ErrCredentials {
 		t.Fatal("removed user", e)
 	}
-	tok, e = s.Login(ctx, "two@example.test", pass)
+	tok, e = s.Login(ctx, prefix+"two@example.test", pass)
 	must(e)
 	s.directory.Server = "ldaps://127.0.0.1:1"
 	if _, e = s.directory.read(ctx); e == nil {
@@ -114,15 +119,28 @@ func TestDirectoryLDAPS(t *testing.T) {
 	}
 	must(s.expireDirectory(ctx))
 	rejected(tok)
-	if _, e = s.Login(ctx, "two@example.test", pass); e != ErrCredentials {
+	if _, e = s.Login(ctx, prefix+"two@example.test", pass); e != ErrCredentials {
 		t.Fatal("outage", e)
 	}
-	_, e = s.Login(ctx, "breakglass@example.test", pass)
+	_, e = s.Login(ctx, local, pass)
 	must(e)
 	s.directory.Server = cfg.Server
 	refresh()
 	rejected(tok)
-	_, e = s.Login(ctx, "two@example.test", pass)
+	tok, e = s.Login(ctx, prefix+"two@example.test", pass)
 	must(e)
+	if ad {
+		disable := ldap.NewModifyRequest("cn=adtwo,"+base, nil)
+		disable.Replace("userAccountControl", []string{"514"})
+		must(conn.Modify(disable))
+		people, e := s.directory.read(ctx)
+		must(e)
+		if len(people) != 0 {
+			t.Fatal("disabled domain account imported")
+		}
+		must(s.applyDirectory(ctx, people))
+		rejected(tok)
+		t.Log("verified Samba AD disabled user")
+	}
 	t.Log("verified LDAPS membership, changed role, removal, outage, local access and recovery")
 }

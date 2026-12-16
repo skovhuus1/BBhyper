@@ -33,7 +33,7 @@ func LiveRestore(ctx context.Context, p *backup.Point, target string) error {
 	}
 	return runLiveRestore(ctx, p, target, vm.VCPUs, vm.MemoryMiB, 0, liveRestoreHooks{
 		ready: func(dir string) error {
-			return json.NewEncoder(os.Stdout).Encode(map[string]string{"state": "independent", "disk": filepath.Join(dir, "disk.qcow2"), "serial": filepath.Join(dir, "serial"), "qmp": filepath.Join(dir, "qmp")})
+			return json.NewEncoder(os.Stdout).Encode(map[string]string{"state": "independent", "disk": filepath.Join(target, "disk.qcow2"), "serial": filepath.Join(dir, "serial"), "qmp": filepath.Join(dir, "qmp")})
 		}})
 }
 
@@ -72,7 +72,15 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 		if name == partial && info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink == 1 {
 			continue
 		}
-		if (name == "qmp" || name == "source" || name == "serial") && info.Mode()&os.ModeSocket != 0 {
+		if name == "run" && info.IsDir() {
+			for _, s := range []string{"serial", "qmp", "source"} {
+				path := filepath.Join(target, "run", s)
+				if fi, e := os.Lstat(path); e == nil && fi.Mode()&os.ModeSocket != 0 {
+					if e = os.Remove(path); e != nil {
+						return e
+					}
+				}
+			}
 			if err = os.Remove(join(name)); err != nil {
 				return err
 			}
@@ -90,11 +98,28 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 		} else if e != nil {
 			return e
 		}
-		listener, e := net.Listen("unix", join("source"))
+		work := join("run")
+		if e := os.Mkdir(work, 0700); e != nil {
+			return e
+		}
+		disk, e := os.OpenFile(join(partial), os.O_RDWR|syscall.O_NOFOLLOW, 0)
+		if e != nil {
+			return e
+		}
+		defer disk.Close()
+		listener, e := net.Listen("unix", filepath.Join(work, "source"))
 		if e != nil {
 			return e
 		}
 		defer listener.Close()
+		if os.Geteuid() == 0 {
+			if e = os.Chown(filepath.Join(work, "source"), 65534, 65534); e != nil {
+				return e
+			}
+			if e = os.Chown(work, 65534, 65534); e != nil {
+				return e
+			}
+		}
 		transfer, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() {
@@ -110,13 +135,20 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 		cmd := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "q35,accel=kvm:tcg", "-nodefaults", "-display", "none", "-nic", "none",
 			"-smp", fmt.Sprint(cpu), "-m", fmt.Sprint(ram), "-qmp", "unix:qmp,server=on,wait=off", "-serial", "unix:serial,server=on,wait=off",
 			"-blockdev", "driver=nbd,node-name=source,server.type=unix,server.path=source,read-only=on",
-			"-blockdev", "driver=qcow2,node-name=active,file.driver=file,file.filename="+partial+",backing=source",
+			"-add-fd", "fd=3,set=3", "-blockdev", "driver=qcow2,node-name=active,file.driver=file,file.filename=/dev/fdset/3,backing=source",
 			"-device", "virtio-blk-pci,drive=active,bootindex=1", "-S", "-no-reboot")
 		if os.Geteuid() == 0 {
-			cmd.Args = append(cmd.Args, "-run-with", "user=nobody")
+			// Enter the protected working directory before dropping credentials.
+			// Only the open overlay descriptor is handed to the guest process.
+			args := []string{"--reuid=65534", "--regid=65534", "--clear-groups", "--no-new-privs", "--pdeathsig", "KILL", cmd.Path}
+			if device, err := os.Stat("/dev/kvm"); err == nil {
+				args[2] = fmt.Sprintf("--groups=%d", device.Sys().(*syscall.Stat_t).Gid)
+			}
+			cmd = exec.CommandContext(ctx, "setpriv", append(args, cmd.Args[1:]...)...)
 		}
 		cmd.Args = append(cmd.Args, "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
-		cmd.Dir = target
+		cmd.Dir = work
+		cmd.ExtraFiles = []*os.File{disk}
 		cmd.Stderr = os.Stderr
 		// The death signal follows the creating Linux thread, even while
 		// other Go scheduler threads remain alive.
@@ -144,9 +176,9 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 			cmd.Process.Kill()
 			<-exited
 		}()
-		monitor := func(f func(*qmp) error) error { return withMonitor(ctx, join("qmp"), f) }
+		monitor := func(f func(*qmp) error) error { return withMonitor(ctx, filepath.Join(work, "qmp"), f) }
 		for i := 0; i < 200; i++ {
-			if _, err = os.Stat(join("qmp")); err == nil {
+			if _, err = os.Stat(filepath.Join(work, "qmp")); err == nil {
 				break
 			}
 			select {
@@ -164,7 +196,7 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 			return fmt.Errorf("start stream: %w", err)
 		}
 		if hooks.before != nil {
-			if err = hooks.before(target); err != nil {
+			if err = hooks.before(work); err != nil {
 				return err
 			}
 		}
@@ -215,7 +247,7 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 			return err
 		}
 		if hooks.ready != nil {
-			if err = hooks.ready(target); err != nil {
+			if err = hooks.ready(work); err != nil {
 				return err
 			}
 		}

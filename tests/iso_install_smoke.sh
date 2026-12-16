@@ -228,7 +228,8 @@ echo 'BBHYPER_EXISTING_STORAGE_PRESERVED'
 
 storage_fixture=()
 if [[ -z $node_role && -z $filesystem_guest ]]; then
-    truncate -s 256M "$work/local-datastore.raw"
+    # Leave space for the ISO and filesystem above the 256 MiB media reserve.
+    truncate -s 1G "$work/local-datastore.raw"
     storage_fixture=(-drive "file=$work/local-datastore.raw,if=none,format=raw,id=localstore"
         -device virtio-blk-pci,drive=localstore,serial=bbh-ci-local)
 fi

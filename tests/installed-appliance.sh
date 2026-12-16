@@ -818,7 +818,7 @@ import sys
 
 with open(sys.argv[1]) as source:
     disk, = (d for d in json.load(source)["disks"] if d["device"] == os.path.realpath(sys.argv[2]))
-if disk.get("blocked") or disk.get("serial") != "bbh-ci-local" or disk["sizeBytes"] != 256 << 20:
+if disk.get("blocked") or disk.get("serial") != "bbh-ci-local" or disk["sizeBytes"] != 1 << 30:
     raise SystemExit("Unexpected CI datastore disk")
 print(json.dumps(dict(id=sys.argv[3], name="CiStore", confirmation="CiStore",
                       disk={key: disk[key] for key in ("id", "revision")})))

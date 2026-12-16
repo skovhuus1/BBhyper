@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- PXE-prøven bruger udviklingsnøglen fra dev.162 til nyere medier. Det virtuelle ISO-lager har nu plads til både testmediet og den krævede reserve på 256 MiB.
+
 - Klienten bbhyper-access viser effektive rettigheder og kan søge i organisationens brugerkatalog via HTTPS.
 
 - Diskkonvertering kan samle en udtrykkeligt valgt ekstern QCOW2-kæde to til 32 lag dyb i en uafhængig disk.

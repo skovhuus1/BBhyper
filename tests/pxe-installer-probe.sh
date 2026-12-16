@@ -10,12 +10,16 @@ case "$test_phase" in media|install) ;; *) exit 2 ;; esac
 project=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 port=49183
 release="$work/release"
-key="$project/security/release-trust/bbh-development-ed25519.pem"
+key="$project/security/release-trust/bbh-development-dev162-ed25519.pem"
 release_tool=${BBHYPER_RELEASE_TOOL:-bbhyper-release}
 tag=${BBHYPER_TEST_PXE_TAG:-}
 if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
     printf 'Set BBHYPER_TEST_PXE_TAG to a published BBHyper development release.\n' >&2
     exit 2
+fi
+# Keep older published media tied to the original development key.
+if [[ $tag == v0.1.0-dev.* ]] && (( 10#${tag##*.} < 162 )); then
+    key="$project/security/release-trust/bbh-development-ed25519.pem"
 fi
 mkdir -p "$work/overlay"
 access=()

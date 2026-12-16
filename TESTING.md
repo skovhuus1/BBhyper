@@ -843,3 +843,7 @@ I TestNativeClusterVMFailover/automatic_HA_recovery skriver en separat rutine fo
 Byg `frontend/dist`, og kør `node tests/vm-network-browser.cjs --lan` med Playwright Core og `BBHYPER_CHROME` sat til Chrome. Uden `--lan` afprøves også bl.a. diskhandlinger, gendannelse og opgavestatus. Testen bruger et simuleret API på dansk desktop og engelsk mobil. Den kontrollerer standardvalget, advarslen om manglende link, skift mellem LAN, NAT og frakobling samt portgruppens nummer og generation i oprettelsesanmodningen.
 
 I `guest-network.yml` kontrollerer `tests/native-nat.sh` DHCP, DNS, HTTPS og uændret standardrute på værten før og efter genstart af NAT. Et andet virtuelt netværk må hverken få en DHCP-adresse eller DNS-svar fra NAT. På et konkret LAN skal en gæsts DHCP-leje kontrolleres mod den lokale router særskilt.
+
+### Lokal kopiering under tab af controllerforbindelse
+
+`TestBackupProxyReconciliation` afprøver genforbindelse til samme kvittering efter seks forbindelsesfejl, tidsgrænsen og afvisning af forkert manifest. På den isolerede installationsvært holder `tests/installed-appliance.sh` kopien tilbage indtil agentens bekræftelse. Prøven standser agenten, lader den separate systemd-enhed færdiggøre kopieringen og sammenligner dens lokale kvittering med controllerens resultat efter genforbindelse. Kontrollen afsluttes med verifikation af den nye kopi.

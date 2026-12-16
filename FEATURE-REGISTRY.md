@@ -1599,8 +1599,8 @@ Mediesæt, rotation og langtidsarkivering.
 
 Lokal dataoverførsel under central styring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Afventer prøve af lokal kopiering med afbrudt agent og sammenligning af kvitteringer efter genforbindelse.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — BBHyper-backupgateway med lokalt net og afgrænsede credentials
 - Rolle — Backup Administrator
@@ -1847,11 +1847,12 @@ Synkronisering af brugere og grupper.
 Automatisk TLS-certifikatfornyelse.
 
 - Implementering — In development
-- Test — HTTP-01 med Certbot, særskilt DNS-certifikat og automatisk genindlæsning af Nginx afventer virtuel prøve.
+- Test — Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tilgængelig ACME-autoritet og understøttet challenge-metode
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/89)
+- Verifikationsbevis — GitHub Actions 49874103152. Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve.
 
 **Acceptkriterier**
 

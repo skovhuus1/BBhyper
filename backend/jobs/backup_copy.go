@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -58,8 +60,17 @@ func (s *Service) runBackupCopy(ctx context.Context, job Job) (*backup.CopyRecei
 	}
 	work, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
+	expired := job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute
 	status, err := s.copyBackup(work, job.OrganizationID, job.HostID, job.ID, input)
 	if err != nil {
+		// After acknowledgement the detached unit owns this copy. Poll its
+		// journal with the original ID, even if several connections are lost.
+		if job.Phase == backupCopyOnHost && job.StartedAt != nil && proxyDisconnected(err) {
+			if expired {
+				return nil, agent.VMError{Code: "backup_copy_unknown"}
+			}
+			return nil, hostJobPending{backupCopyOnHost}
+		}
 		return nil, err
 	}
 	if !status.Valid(input) {
@@ -67,7 +78,7 @@ func (s *Service) runBackupCopy(ctx context.Context, job Job) (*backup.CopyRecei
 	}
 	switch status.State {
 	case "pending":
-		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
+		if expired {
 			return nil, agent.VMError{Code: "backup_copy_unknown"}
 		}
 		return nil, hostJobPending{backupCopyOnHost}
@@ -76,4 +87,10 @@ func (s *Service) runBackupCopy(ctx context.Context, job Job) (*backup.CopyRecei
 	default:
 		return status.Receipt, nil
 	}
+}
+
+func proxyDisconnected(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }

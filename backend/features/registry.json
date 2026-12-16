@@ -2620,8 +2620,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Afventer prøve af lokal kopiering med afbrudt agent og sammenligning af kvitteringer efter genforbindelse.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "BBHyper-backupgateway med lokalt net og afgrænsede credentials",
@@ -3061,8 +3061,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "HTTP-01 med Certbot, særskilt DNS-certifikat og automatisk genindlæsning af Nginx afventer virtuel prøve.",
-      "validationEvidence": [],
+      "testStatus": "Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve.",
+      "validationEvidence": [
+        "GitHub Actions 49874103152. Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Tilgængelig ACME-autoritet og understøttet challenge-metode",
       "acceptanceCriteria": [

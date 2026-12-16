@@ -77,6 +77,15 @@ second=$(readlink "$root/current")
 test "$first" != "$second"
 ! cmp -s /first.crt "$second/cert.pem" || exit 1
 /bin-test/bbhyper-compute web-acme refresh
+# Force a candidate reload to fail once. The second reload must use the previous pair.
+sed -i '2i if [[ -e /fail-reload ]]; then rm /fail-reload; exit 1; fi' /usr/local/bin/systemctl
+touch /fail-reload
+sed -i '/^renew_before_expiry/d' "$root/config/renewal/panel.example.test.conf"
+sed -i '1i renew_before_expiry = 120 days' "$root/config/renewal/panel.example.test.conf"
+if renew; then exit 1; fi
+test ! -f /fail-reload
+test "$second" = "$(readlink "$root/current")"
+curl -fsS -b session=fixture https://panel.example.test/health/test | grep -q 'session preserved'
 echo '{"directory":"https://localhost:14001/dir","email":"ops@example.org","agree_tos":true}' >/etc/bbhyper/acme.json
 if renew; then exit 1; fi
 test "$second" = "$(readlink "$root/current")"

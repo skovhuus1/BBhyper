@@ -1598,8 +1598,37 @@ if [[ $start == true ]]; then
     initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
     local_copy_job=$(< /proc/sys/kernel/random/uuid)
     printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$local_copy_job" "$local_backup_id" "$initial_manifest" > "$temp/local-copy"
+    # Hold the detached proxy until the controller sees its durable receipt of dispatch.
+    copy_dropin="/run/systemd/system/bbhyper-backup-copy@$local_copy_job.service.d"
+    mkdir -p "$copy_dropin"
+    printf "%s\n" "[Service]" "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -e /run/bbh-ci-copy-release; do sleep 1; done'" > "$copy_dropin/hold.conf"
+    systemctl daemon-reload
     local_backup_post "$temp/local-copy" "$tracking_repo_id/points/$initial_backup/copies" > "$temp/local-copy-queued"
+    for attempt in {1..40}; do
+        request -b "$cookiejar" "$origin/api/v1/jobs/$local_copy_job" > "$temp/copy-pending"
+        if grep -Fq '"phase":"backup_copy_on_host"' "$temp/copy-pending"; then break; fi
+        sleep 1
+    done
+    grep -Fq '"phase":"backup_copy_on_host"' "$temp/copy-pending"
+    systemctl stop bbh-agent.service
+    touch /run/bbh-ci-copy-release
+    copy_result="/etc/bbhyper/vms/.backup-copies/$local_copy_job/result.json"
+    for attempt in {1..60}; do
+        if test -s "$copy_result"; then break; fi
+        sleep 1
+    done
+    python3 -c 'import json,sys; assert json.load(sys.stdin)["state"]=="completed"' < "$copy_result"
+    sleep 16
+    systemctl start bbh-agent.service
+    rm -f "$copy_dropin/hold.conf" /run/bbh-ci-copy-release
+    systemctl daemon-reload
     wait_job "$local_copy_job" "$temp/local-copy-completed"
+    python3 - "$copy_result" "$temp/local-copy-completed" <<'PY'
+import json,sys
+local,reported = [json.load(open(path)) for path in sys.argv[1:]]
+assert local["receipt"] == reported["result"], (local,reported)
+PY
+    echo BBHYPER_LOCAL_PROXY_CONTROLLER_RECONNECT_OK
     grep -Fq "\"destinationRepositoryId\":\"$local_backup_id\"" "$temp/local-copy-completed"
     local_verify_job=$(< /proc/sys/kernel/random/uuid)
     printf '{"id":"%s","manifestSha256":"%s"}' "$local_verify_job" "$initial_manifest" > "$temp/local-verify"

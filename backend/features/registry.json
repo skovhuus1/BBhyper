@@ -3244,10 +3244,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Planlæggeren valgte ændrede taggrupper i PostgreSQL. Aktiv QCOW2-backup afventer udvidet diskprøve.",
+      "status": "Implemented",
+      "testStatus": "PostgreSQL valgte nye medlemmer ved næste kørsel. En aktiv QCOW2-gæst fortsatte under kopiering af system- og datadisk. Begge blev gendannet med forventet indhold, og samme job kunne gentages.",
       "validationEvidence": [
-        "GitHub Actions 49854048762. PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer."
+        "GitHub Actions 49854048762. PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.",
+        "GitHub Actions 49861872345. PostgreSQL valgte nye medlemmer ved næste kørsel. En aktiv QCOW2-gæst fortsatte under kopiering af system- og datadisk. Begge blev gendannet med forventet indhold, og samme job kunne gentages."
       ],
       "deliveryTrack": "Product",
       "compatibility": "VM-tags og fungerende backupplan",

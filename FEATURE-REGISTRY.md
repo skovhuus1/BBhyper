@@ -1957,13 +1957,14 @@ Alarmer via e-mail, webhooks og webinterface.
 
 Automatisk backup baseret på VM-tags.
 
-- Implementering — In development
-- Test — Planlæggeren valgte ændrede taggrupper i PostgreSQL. Aktiv QCOW2-backup afventer udvidet diskprøve.
+- Implementering — Implemented
+- Test — PostgreSQL valgte nye medlemmer ved næste kørsel. En aktiv QCOW2-gæst fortsatte under kopiering af system- og datadisk. Begge blev gendannet med forventet indhold, og samme job kunne gentages.
 - Afhængigheder — inventory, authorization, monitoring
 - Kompatibilitet — VM-tags og fungerende backupplan
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/95)
 - Verifikationsbevis — GitHub Actions 49854048762. PostgreSQL valgte den aktuelle taggruppe i to på hinanden følgende planlagte kørsler efter ændring af medlemmer.
+- Verifikationsbevis — GitHub Actions 49861872345. PostgreSQL valgte nye medlemmer ved næste kørsel. En aktiv QCOW2-gæst fortsatte under kopiering af system- og datadisk. Begge blev gendannet med forventet indhold, og samme job kunne gentages.
 
 **Acceptkriterier**
 

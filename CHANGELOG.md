@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.165
 
+- Internet til VM’en viser først utagget LAN med routerens DHCP. Guiden vælger det konfigurerede standard-LAN, også til nye Docker-VM’er. På en tom gæsteswitch klargøres portgruppen LAN med internt nummer 2. Tilslutning af en fysisk port kræver fortsat godkendelse.
+
 - Opdateringspakken medbringer slirp4netns og libslirp0 til offline aktivering af gæste-NAT på eksisterende computeværter.
 - Lokale diske kan oprettes med ext4 eller XFS. Omformatering af en frakoblet hel disk kræver bekræftelse med gammelt UUID, nyt navn og filsystem.
 

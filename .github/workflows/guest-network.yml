@@ -142,7 +142,15 @@ jobs:
       - name: Kontrollér VXLAN mellem to isolerede KVM-miljøer
         run: sudo bash tests/native-vxlan.sh /usr/lib/bbhyper/bbhyper-compute "$RUNNER_TEMP/bbhyper-network-agent.test" "$RUNNER_TEMP/bbhyper-network-policy.test"
       - name: Test DHCP, DNS, HTTPS, isolation og genstart på NAT-portgruppen
-        run: sudo bash tests/native-nat.sh
+        run: |
+          # Use the same signed Debian helper as the appliance. Ubuntu 24.04's
+          # slirp4netns lacks the tapfd backend even at the same upstream version.
+          docker build --target nat-packages --output type=local,dest="$RUNNER_TEMP/nat-debian" .
+          dpkg-deb -x "$RUNNER_TEMP/nat-debian/bundle/slirp4netns.deb" "$RUNNER_TEMP/nat-helper"
+          sudo install -m 0755 "$RUNNER_TEMP/nat-helper/usr/bin/slirp4netns" /usr/lib/bbhyper/slirp4netns-debian
+          sudo install -d /etc/systemd/system/bbh-guest-internet.service.d
+          printf '%s\n' '[Service]' 'BindReadOnlyPaths=/usr/lib/bbhyper/slirp4netns-debian:/usr/bin/slirp4netns' | sudo tee /etc/systemd/system/bbh-guest-internet.service.d/debian.conf
+          sudo bash tests/native-nat.sh
       - name: Vis switchdiagnostik
         if: failure()
         run: |

@@ -280,6 +280,7 @@ export interface Host {
     guestUplinkManagement?: boolean;
     guestLANUplink?: boolean;
     defaultLANVlan?: number;
+    defaultLANUntagged?: boolean;
     defaultLANLinkUp?: boolean;
     sharedPortGroups?: boolean;
     portMirroring?: boolean;

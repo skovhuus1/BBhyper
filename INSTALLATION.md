@@ -544,6 +544,8 @@ Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper f�
 
 BBHyper aktiverer porten efter godkendelse. Ved agentens opstart aktiveres den igen, hvis port og portgrupper stadig matcher den gemte konfiguration, og porten stadig er dedikeret til gæstenetværket. **Kabelforbindelse** viser den aktuelle fysiske linkstatus.
 
+Fra dev.165 klargør BBHyper portgruppen **LAN** på en tom gæsteswitch, hvis nummer 2 er ledigt. Portgruppen alene giver ingen adgang til routeren. Når du har tilsluttet en port og bekræftet standarden, viser **Internet til VM’en** LAN som valgt for nye VM’er. Eksisterende VM’er bevarer deres netværk.
+
 ### Del managementporten med gæsternes LAN
 
 På en vært med én Ethernet-port kan Open vSwitch dele routerens utaggede LAN mellem management og gæster. Opret først en lokal portgruppe med et ledigt VLAN fra 2 til 4094. VLAN-nummeret adskiller trafikken inde i BBHyper. Den fysiske port sender utagget til routeren. Værten skal have en aktiv ifupdown-profil med DHCP eller fast IPv4, én standardrute og en portgruppe uden et eksisterende LAN-uplink.

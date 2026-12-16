@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1
-FROM debian:13-slim AS nat-packages
+FROM debian:13-slim AS nat-download
 WORKDIR /bundle
 RUN apt-get update -o APT::Update::Error-Mode=any \
     && apt-get download slirp4netns libslirp0 \
     && mv slirp4netns_*.deb slirp4netns.deb \
     && mv libslirp0_*.deb libslirp0.deb
+
+FROM scratch AS nat-packages
+COPY --from=nat-download /bundle/ /bundle/
 
 FROM golang:1.27.5-bookworm AS backend-build
 WORKDIR /src

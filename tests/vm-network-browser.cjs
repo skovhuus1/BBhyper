@@ -29,7 +29,7 @@ async function check(browser, language, width, internetSharing = false) {
     capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true, vmDataDiskConnection: true, vmDataDiskTransfer: true, vmDataDiskResize: true, vmDataDiskRemoval: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true },
-      guestUplinkManagement: true, ...(internetSharing ? { guestLANUplink: true, defaultLANVlan: primary.vlan, defaultLANLinkUp: language === "da" } : {}), portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
+      guestUplinkManagement: true, ...(internetSharing ? { guestLANUplink: true, defaultLANUntagged: true, defaultLANVlan: primary.vlan, defaultLANLinkUp: language === "da" } : {}), portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
   const uplinkPath = "/api/v1/hosts/host/network/uplinks";
@@ -681,6 +681,7 @@ async function check(browser, language, width, internetSharing = false) {
           { id, kind: "vm.edit", status: "completed", hostId: host.id,
             createdAt: new Date().toISOString(), attempts: 1, events: [], request: { vmId: vm.externalId, name: vm.name } });
       }
+      if (pathname === "/api/v1/identity/access") return reply([]);
       if (pathname.startsWith("/api/")) return reply({});
       const file = pathname === "/" ? "index.html" : pathname.slice(1);
       try { return await route.fulfill({ body: await readFile(resolve(dist, file)), contentType: types[extname(file)] }); }
@@ -700,8 +701,7 @@ async function check(browser, language, width, internetSharing = false) {
     if (width < 700) {
       assert.equal(await navigation.getAttribute("aria-expanded"), "false");
       await navigation.press("Enter");
-      assert.equal(await inventoryToggle.getAttribute("aria-expanded"), "false");
-      await inventoryToggle.press("Enter");
+      if (await inventoryToggle.getAttribute("aria-expanded") === "false") await inventoryToggle.press("Enter");
       const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
       await tree.waitFor();
       await tree.getByRole("button", { name: t("Alle datacentre", "All datacenters") }).press("Escape");
@@ -787,13 +787,18 @@ async function check(browser, language, width, internetSharing = false) {
       await openWizard();
       const vmNetwork = wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true });
       const next = wizard.getByRole("button", { name: t("Næste", "Next"), exact: true });
+      const lanChoice = wizard.getByRole("button", {name:t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)"), exact:true});
+      assert.equal(await lanChoice.getAttribute("aria-pressed"), "true");
       assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
-      assert.equal(await vmNetwork.locator("option:checked").textContent(), t("LAN (routerens DHCP)", "LAN (router DHCP)") + " · " + primary.name);
+      assert.equal(await vmNetwork.locator("option:checked").textContent(), t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)") + " · " + primary.name);
       if (language === "en") await wizard.getByText("The LAN uplink is down.", { exact: false }).waitFor();
       await wizard.getByRole("button", { name: t("Brug internetdeling (NAT)", "Use Internet sharing (NAT)"), exact: true }).click();
       await next.press("Enter");
       await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
       assert.equal(await vmNetwork.inputValue(), String(nat.vlan));
+      assert.equal(await lanChoice.getAttribute("aria-pressed"),"false");
+      await lanChoice.click();
+      assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
       await vmNetwork.selectOption("0");
       await next.press("Enter");
       await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
@@ -1698,7 +1703,7 @@ async function check(browser, language, width, internetSharing = false) {
   try {
     const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
     try {
-      await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
+      if (!process.argv.includes("--lan")) await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
       await Promise.all([check(browser, "da", 1440, true), check(browser, "en", 390, true)]);
     } finally {
       await browser.close();

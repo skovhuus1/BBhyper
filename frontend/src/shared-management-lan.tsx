@@ -30,7 +30,7 @@ export function SharedManagementLAN({ host, active, csrf, t, openPortGroups, onC
   const previewDetails = useRef<HTMLDListElement>(null);
   const path = `/hosts/${encodeURIComponent(host.id)}/network/shared-lan`;
   const groups = (host.capabilities.portGroups ?? []).filter(group => group.vlan >= 2 && !group.internetSharing);
-  const selected = groups.find(group => String(group.vlan) === vlan);
+  const selected = vlan ? groups.find(group => String(group.vlan) === vlan) : groups.find(group => group.name === "LAN");
   const checking = state?.status === "pending" || state?.status === "applying";
 
   useEffect(() => () => inFlight.current?.abort(), []);
@@ -123,8 +123,8 @@ export function SharedManagementLAN({ host, active, csrf, t, openPortGroups, onC
     <summary className="section-heading">{t("Del værtens LAN med VM’er", "Share the host LAN with VMs")}</summary>
     {opened && <div className="detail guest-uplink-form">
       {canStart && !preview && <p className="field-note">
-        {t("Brug værtens managementport til routerens DHCP. Den valgte portgruppe bliver standard for nye VM’er efter bekræftelse.",
-          "Use the host management port for router DHCP. The selected port group becomes the default for new VMs after confirmation.")}
+        {t("Brug værtens managementport til routerens DHCP. Trafikken sendes utagget til routeren. VLAN-nummeret bruges kun internt. Den valgte portgruppe bliver standard for nye VM’er efter bekræftelse.",
+          "Use the host management port for router DHCP. Traffic leaves untagged. The VLAN number is internal only. The selected port group becomes the default for new VMs after confirmation.")}
       </p>}
       {!state && !readError && <p role="status">{t("Henter LAN-status…", "Loading LAN status…")}</p>}
       {waiting && <p role="status">{t("Kontrollerer værtens netværksstatus…", "Checking the host network status…")}</p>}
@@ -176,7 +176,7 @@ export function SharedManagementLAN({ host, active, csrf, t, openPortGroups, onC
       </div>}
       {canStart && groups.length > 0 && <form className="guest-uplink-form" onSubmit={submit}>
         {!preview && <label>{t("LAN-portgruppe", "LAN port group")}
-          <select value={selected ? vlan : ""} onChange={event => { setVLAN(event.target.value); setChangeError(null); }}
+          <select value={selected?.vlan ?? ""} onChange={event => { setVLAN(event.target.value); setChangeError(null); }}
             disabled={!changesAllowed} required>
             <option value="">{t("Vælg en lokal portgruppe", "Select a local port group")}</option>
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{group.name} (VLAN {group.vlan})</option>)}

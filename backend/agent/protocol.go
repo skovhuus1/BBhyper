@@ -217,6 +217,7 @@ type Capabilities struct {
 	GuestUplinkManagement bool                    `json:"guestUplinkManagement,omitempty"`
 	GuestLANUplink        bool                    `json:"guestLANUplink,omitempty"`
 	DefaultLANVLAN        uint16                  `json:"defaultLANVlan,omitempty"`
+	DefaultLANUntagged    bool                    `json:"defaultLANUntagged,omitempty"`
 	DefaultLANLinkUp      bool                    `json:"defaultLANLinkUp,omitempty"`
 	PortMirroring         bool                    `json:"portMirroring,omitempty"`
 	VXLANManagement       bool                    `json:"vxlanManagement,omitempty"`
@@ -724,7 +725,7 @@ func (s Snapshot) Validate() error {
 			hasLANDefault = true
 		}
 	}
-	if !hasLANDefault || (s.Capabilities.DefaultLANLinkUp && s.Capabilities.DefaultLANVLAN == 0) {
+	if !hasLANDefault || ((s.Capabilities.DefaultLANLinkUp || s.Capabilities.DefaultLANUntagged) && s.Capabilities.DefaultLANVLAN == 0) {
 		return ErrProtocol
 	}
 	media := make(map[string]bool, len(s.Capabilities.ISOMedia))

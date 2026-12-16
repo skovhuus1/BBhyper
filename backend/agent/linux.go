@@ -66,6 +66,8 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	zfsPools := make(chan storage.ZFSInventory, 1)
 	multipathLUNs := make(chan storage.MultipathInventory, 1)
 	clock := readMetricClock()
+	hardware := make(chan *HostHardware, 1)
+	go func() { hardware <- readHostHardware(ctx, clock) }()
 	if guestRuntime {
 		go func() { virtualMachines <- readQEMU(ctx, hostname, clock, l.GuestIPs) }()
 		go func() { containers <- readLXC(ctx, hostname, clock) }()
@@ -104,7 +106,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		Resources:    []Resource{host}, UpdateInstall: l.UpdateInstall, Disks: disks,
 		StorageInventoryIncomplete: localStorage.incomplete,
 	}
-	result.Capabilities.HostHardware = readHostHardware(clock)
+	result.Capabilities.HostHardware = <-hardware
 	result.Capabilities.Multipath = &multipath
 	result.Capabilities.HostConsole = l.HostConsole
 	if l.HostRestart {

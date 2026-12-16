@@ -1,12 +1,13 @@
 package agent
 
 import (
+	"context"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
 
-func readHostHardware(clock metricClock) *HostHardware {
+func readHostHardware(ctx context.Context, clock metricClock) *HostHardware {
 	hardware := HostHardware{
 		Model:         readDMI("product_name"),
 		Serial:        readDMI("product_serial"),
@@ -21,6 +22,7 @@ func readHostHardware(clock metricClock) *HostHardware {
 
 	hardware.readSensors("/sys/class")
 	hardware.readReliability("/sys")
+	hardware.readControllers(ctx)
 	if hardware.Model == "" && hardware.Serial == "" && hardware.UptimeSeconds == 0 &&
 		hardware.CPUTemperature == nil && len(hardware.Temperatures) == 0 && len(hardware.Fans) == 0 && len(hardware.Supplies) == 0 && len(hardware.Mains) == 0 && len(hardware.Power) == 0 &&
 		len(hardware.RAID) == 0 && len(hardware.MemoryErrors) == 0 {

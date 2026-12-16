@@ -85,6 +85,7 @@ type MemoryErrors struct {
 }
 
 type RAIDReading struct {
+	State    string          `json:"state,omitempty"`
 	Name     string          `json:"name"`
 	Level    string          `json:"level"`
 	Degraded int64           `json:"degraded"`
@@ -117,6 +118,9 @@ func (h HostHardware) valid() bool {
 		}
 	}
 	for _, array := range h.RAID {
+		if array.State != "" && (array.Degraded != 0 || array.State != "optimal" && array.State != "degraded" && array.State != "offline") {
+			return false
+		}
 		if !validLabel(array.Name, 64) || !validLabel(array.Level, 64) || array.Degraded < 0 || array.Degraded > 65535 ||
 			len(array.Members) > maxHardwareReadings {
 			return false

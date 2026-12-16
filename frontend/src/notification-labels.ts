@@ -19,7 +19,7 @@ const alertKinds: Record<string, [string, string]> = {
   "host.mains": ["Netstrøm afbrudt", "Mains power lost"],
   "host.ecc-corrected": ["Rettede ECC-fejl registreret", "Corrected ECC errors recorded"],
   "host.ecc-uncorrected": ["Urettede ECC-fejl registreret", "Uncorrected ECC errors recorded"],
-  "raid.degraded": ["RAID mangler diske", "RAID degraded"],
+  "raid.degraded": ["RAID-fejl", "RAID degraded"],
   "disk.failed": ["Fejl på RAID-medlem", "RAID member failure"],
   "disk.smart": ["SMART-advarsel", "SMART warning"],
   "storage.pool-fault": ["Fejl i ZFS-pulje", "ZFS pool fault"],

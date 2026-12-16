@@ -194,7 +194,7 @@ export interface Host {
       mains?: { name: string; online: boolean; model?: string; serial?: string }[];
       power?: { name: string; label?: string; microwatts?: number; alarm?: boolean }[];
       memoryErrors?: { name: string; corrected?: number; uncorrected?: number }[];
-      raid?: { name: string; level: string; degraded: number; memberFaults?: Record<string, boolean> }[];
+      raid?: { name: string; level: string; state?: "optimal" | "degraded" | "offline"; degraded: number; memberFaults?: Record<string, boolean> }[];
     };
     multipath?: MultipathInventory;
     kvmDevice: boolean;

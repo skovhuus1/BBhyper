@@ -1865,7 +1865,8 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
               {" · "}{t("Urettede", "Uncorrected")} {mc.uncorrected == null ? "—" : locale.format(mc.uncorrected)}
             </small>)}
             {live && hardware?.raid?.map(array => <small key={"md-" + array.name}>
-              {array.name} · {array.level} · {t("Manglende diske", "Missing disks")} {array.degraded}
+              {array.name} · {array.level} · {array.state ? (array.state === "optimal" ? t("I orden", "Optimal") : array.state === "offline" ? t("Frakoblet", "Offline") : t("Nedsat redundans", "Degraded")) : t("Manglende diske", "Missing disks")+" "+array.degraded}
+              {array.state && Object.keys(array.memberFaults ?? {}).length>0 && <> · {t("Kabinet og plads","Enclosure and slot")} {Object.keys(array.memberFaults ?? {}).join(", ")}</>}
               {Object.entries(array.memberFaults ?? {}).map(([name, fault]) => fault && <strong key={name}> · {t("Fejl", "Fault")} {name}</strong>)}
             </small>)}
             {live && hardware?.temperatures?.length ? <details>

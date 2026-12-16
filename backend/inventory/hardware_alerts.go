@@ -85,7 +85,7 @@ func hostSignals(host string, snapshot agent.Snapshot, observed time.Time) []har
 			}
 		}
 		for _, array := range h.RAID {
-			add("raid.degraded", array.Name, array.Name, "critical", array.Degraded > 0)
+			add("raid.degraded", array.Name, array.Name, "critical", array.Degraded > 0 || array.State == "degraded" || array.State == "offline")
 			for member, fault := range array.Members {
 				add("disk.failed", array.Name+"\x00"+member, array.Name+" / "+member, "critical", fault)
 			}

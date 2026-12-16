@@ -2,4 +2,6 @@
 
 package agent
 
-func readHostHardware(metricClock) *HostHardware { return nil }
+import "context"
+
+func readHostHardware(context.Context, metricClock) *HostHardware { return nil }

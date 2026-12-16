@@ -7,11 +7,12 @@ import (
 )
 
 type InventoryAccess struct {
-	Kind      string   `json:"kind"`
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Direct    []string `json:"direct"`
-	Inherited []string `json:"inherited"`
+	Unavailable bool     `json:"unavailable,omitempty"`
+	Kind        string   `json:"kind"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Direct      []string `json:"direct"`
+	Inherited   []string `json:"inherited"`
 }
 
 type InventoryGrant struct {
@@ -56,7 +57,14 @@ func (s *Service) InventoryAccess(ctx context.Context, actor User, target string
  (scope_kind='datacenter' AND scope_id=s.dc AND s.kind<>'datacenter') OR
  (scope_kind='cluster' AND scope_id=s.cluster AND s.kind<>'cluster') OR
  (scope_kind='host' AND scope_id=s.host AND s.kind<>'host') ORDER BY role_id)
- FROM inventory_scopes s WHERE s.org=$2 ORDER BY s.kind,s.label,s.id`, target, actor.OrganizationID)
+ ,false AS unavailable
+ FROM inventory_scopes s WHERE s.org=$2
+ UNION ALL
+ SELECT a.scope_kind,a.scope_id::text,'',array_agg(a.role_id ORDER BY a.role_id),ARRAY[]::text[],true
+ FROM grants a WHERE $3::boolean AND a.scope_kind IN ('datacenter','cluster','host','vm','container','storage','backup-server')
+ AND NOT EXISTS (SELECT 1 FROM inventory_scopes s WHERE s.org=$2 AND s.kind=a.scope_kind AND s.id=a.scope_id)
+ GROUP BY a.scope_kind,a.scope_id
+ ORDER BY 1,3,2`, target, actor.OrganizationID, admin)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +72,7 @@ func (s *Service) InventoryAccess(ctx context.Context, actor User, target string
 	result := []InventoryAccess{}
 	for rows.Next() {
 		var item InventoryAccess
-		if err := rows.Scan(&item.Kind, &item.ID, &item.Name, &item.Direct, &item.Inherited); err != nil {
+		if err := rows.Scan(&item.Kind, &item.ID, &item.Name, &item.Direct, &item.Inherited, &item.Unavailable); err != nil {
 			return nil, err
 		}
 		if admin || len(item.Direct)+len(item.Inherited) > 0 {
@@ -81,11 +89,13 @@ func (s *Service) ChangeInventoryGrant(ctx context.Context, actor User, target s
 	}
 	return s.withAdministration(ctx, actor, ManageUsersPermission, func(tx pgx.Tx) error {
 		var permitted bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inventory_scopes s
- JOIN users u ON u.organization_id=s.org AND u.id=$2 AND u.disabled_at IS NULL
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u
  JOIN roles r ON r.id=$5 AND r.organization_id IS NULL
  JOIN role_permissions p ON p.role_id=r.id AND p.permission_id='inventory.read'
- WHERE s.org=$1 AND s.kind=$3 AND s.id=$4 AND u.id<>$6)`, actor.OrganizationID, target, g.Kind, g.ID, g.Role, actor.ID).Scan(&permitted)
+ WHERE u.organization_id=$1 AND u.id=$2 AND u.disabled_at IS NULL AND u.id<>$6
+ AND (EXISTS(SELECT 1 FROM inventory_scopes s WHERE s.org=$1 AND s.kind=$3 AND s.id=$4)
+ OR (NOT $7::boolean AND $3 IN ('datacenter','cluster','host','vm','container','storage','backup-server')
+ AND EXISTS(SELECT 1 FROM role_assignments a WHERE a.user_id=u.id AND a.scope_kind=$3 AND a.scope_id=$4 AND a.role_id=r.id))))`, actor.OrganizationID, target, g.Kind, g.ID, g.Role, actor.ID, *g.Grant).Scan(&permitted)
 		if err != nil {
 			return err
 		}

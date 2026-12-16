@@ -361,6 +361,29 @@ func TestLocalAccountDirectory(t *testing.T) {
 		readAccess(0)
 	}
 
+	// A missing resource must be revocable without exposing its identity
+	// in the scoped user's inventory or allowing a new grant.
+	call("PATCH", accessPath, adminToken, scope("vm", vm, true), true, 204)
+	_, err = db.Exec(ctx, "UPDATE host_resources SET present=false WHERE id=$1", vm)
+	must(err)
+	readAccess(0)
+	var missing []auth.InventoryAccess
+	must(json.Unmarshal(call("GET", accessPath, adminToken, nil, false, 200), &missing))
+	foundMissing := false
+	for _, row := range missing {
+		if row.ID == vm && row.Kind == "vm" && row.Unavailable && len(row.Direct) == 1 && len(row.Inherited) == 0 {
+			foundMissing = true
+		}
+	}
+	if !foundMissing {
+		t.Fatal("missing VM grant hidden from administrator")
+	}
+	call("PATCH", accessPath, adminToken, scope("vm", vm, true), true, 403)
+	call("PATCH", accessPath, adminToken, scope("vm", vm, false), true, 204)
+	_, err = db.Exec(ctx, "UPDATE host_resources SET present=true WHERE id=$1", vm)
+	must(err)
+	readAccess(0)
+
 	// Access CLI over TLS against the same directory and grants.
 	if addr := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); addr != "" {
 		cache := redis.NewClient(&redis.Options{Addr: addr})

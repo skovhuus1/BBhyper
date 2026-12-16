@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { errorText, type Translate } from "./i18n";
 
-type Entry = { kind: string; id: string; name: string; direct: string[]; inherited: string[] };
+type Entry = { unavailable?: boolean; kind: string; id: string; name: string; direct: string[]; inherited: string[] };
 
 export function InventoryAccess({ account, csrf, t }: { account?: string; csrf?: string; t: Translate }) {
   const [open, setOpen] = useState(!account);
@@ -58,11 +58,11 @@ export function InventoryAccess({ account, csrf, t }: { account?: string; csrf?:
       <ul className="account-permissions">{matches?.map(row => {
         const direct = row.direct.includes("read-only");
         return <li key={row.kind + row.id}>
-          <strong>{row.name}</strong> · {kinds[row.kind]} <small title={row.id}>{row.id.slice(0,8)}</small>
+          <strong>{row.unavailable ? t("Utilgængelig ressource","Unavailable resource") : row.name}</strong> · {kinds[row.kind]} <small title={row.id}>{row.unavailable ? row.id : row.id.slice(0,8)}</small>
           {row.direct.length > 0 && <div>{t("Direkte","Direct")} · {row.direct.join(", ")}</div>}
           {row.inherited.length > 0 && <div>{t("Arvet","Inherited")} · {row.inherited.join(", ")}</div>}
           {!row.direct.length && !row.inherited.length && <div>{t("Ingen adgang","No access")}</div>}
-          {csrf && (direct || !row.direct.length && !row.inherited.length) && <button className="secondary" type="button" disabled={busy}
+          {csrf && (direct || !row.unavailable && !row.direct.length && !row.inherited.length) && <button className="secondary" type="button" disabled={busy}
             onClick={() => void change(row,!direct)}>{direct ? t("Fjern direkte læseadgang", "Remove direct read access") : t("Giv læseadgang", "Grant read access")}</button>}
         </li>;
       })}</ul>

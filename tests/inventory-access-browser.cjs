@@ -33,7 +33,7 @@ async function exercise(browser, admin) {
         return route.fulfill({status:204});
       }
       const vm={kind:"vm",id:"vm-1",name:"Alpine",direct:[],inherited:["read-only"]};
-      return json(admin?[vm,{kind:"host",id:"host-2",name:"North",direct:direct?["read-only"]:[],inherited:[]}]:[vm]);
+      return json(admin?[vm,{kind:"host",id:"host-2",name:direct?"":"North",unavailable:direct,direct:direct?["read-only"]:[],inherited:[]}]:[vm]);
     }
     if (url.pathname.startsWith("/api/v1/")) return json([]);
     try {
@@ -49,6 +49,8 @@ async function exercise(browser, admin) {
     await button("scoped-user").click();
     await button("Vis adgang").click();
     await button("Giv læseadgang").click();
+    await page.getByText("Utilgængelig ressource",{exact:true}).waitFor();
+    assert.equal(await button("Giv læseadgang").count(),0);
     await button("Fjern direkte læseadgang").click();
     await button("Giv læseadgang").waitFor();
     assert.deepEqual(changes,[true,false].map(grant=>["fixture",{kind:"host",id:"host-2",role:"read-only",grant}]));

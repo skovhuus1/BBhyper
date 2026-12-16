@@ -151,7 +151,7 @@ func unmountBackupFixture(ctx context.Context, mount string) ([]byte, error) {
 
 func verifyStorageLink(t *testing.T, protocol, id string) func(bool) {
 	t.Helper()
-	bin := os.Getenv("BBHYPER_TEST_METADATA_COMPUTE")
+	bin := os.Getenv("BBHYPER_TEST_STORAGE_LINK")
 	if bin == "" {
 		return func(bool) {}
 	}

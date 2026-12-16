@@ -13,6 +13,37 @@ import (
 	"virtualization-platform/backup-engine"
 )
 
+func TestReadOnlyRestoreGateway(t *testing.T) {
+	source := bytes.Repeat([]byte{22, 33, 44, 55}, 1<<18)
+	socket := filepath.Join(t.TempDir(), "source")
+	listener, e := net.Listen("unix", socket)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer listener.Close()
+	done := make(chan error, 1)
+	go func() {
+		c, e := listener.Accept()
+		if e == nil {
+			e = serveRestoreDisk(t.Context(), c, bytes.NewReader(source), uint64(len(source)))
+		}
+		done <- e
+	}()
+	r, e := openBackupNBD(t.Context(), socket, uint64(len(source)))
+	if e != nil {
+		t.Fatal(e)
+	}
+	dest := make([]byte, 8192)
+	_, e = r.ReadAt(dest, 512)
+	r.Close()
+	if e != nil || !bytes.Equal(source[512:512+len(dest)], dest) {
+		t.Fatalf("bad recovery read %v", e)
+	}
+	if e = <-done; e != nil && e != io.EOF {
+		t.Fatal(e)
+	}
+}
+
 func TestNativeLiveRestore(t *testing.T) {
 	guest := os.Getenv("BBHYPER_LIVE_RESTORE_BOOT")
 	if guest == "" {

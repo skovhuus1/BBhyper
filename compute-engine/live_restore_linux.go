@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -79,7 +80,7 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 		}
 		return errors.New("use an empty directory or the pending restore for the exact same point")
 	}
-	return p.WithDiskReader(ctx, "", func(src io.ReaderAt, size uint64) error {
+	return p.WithDiskReader(ctx, "", func(src io.ReaderAt, size uint64) (result error) {
 		if _, e := os.Lstat(join(partial)); errors.Is(e, os.ErrNotExist) {
 			create := exec.CommandContext(ctx, "qemu-img", "create", "-q", "-f", "qcow2", "-u", "-F", "raw", "-b", "nbd+unix:///?socket=source", partial, fmt.Sprint(size))
 			create.Dir = target
@@ -110,19 +111,39 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 			"-smp", fmt.Sprint(cpu), "-m", fmt.Sprint(ram), "-qmp", "unix:qmp,server=on,wait=off", "-serial", "unix:serial,server=on,wait=off",
 			"-blockdev", "driver=nbd,node-name=source,server.type=unix,server.path=source,read-only=on",
 			"-blockdev", "driver=qcow2,node-name=active,file.driver=file,file.filename="+partial+",backing=source",
-			"-device", "virtio-blk-pci,drive=active,bootindex=1", "-S", "-no-reboot", "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
+			"-device", "virtio-blk-pci,drive=active,bootindex=1", "-S", "-no-reboot")
 		if os.Geteuid() == 0 {
 			cmd.Args = append(cmd.Args, "-run-with", "user=nobody")
 		}
+		cmd.Args = append(cmd.Args, "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
 		cmd.Dir = target
 		cmd.Stderr = os.Stderr
+		// The death signal follows the creating Linux thread, even while
+		// other Go scheduler threads remain alive.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 		if err = cmd.Start(); err != nil {
 			return err
 		}
 		exited := make(chan error, 1)
 		go func() { exited <- cmd.Wait(); close(exited) }()
-		defer func() { cmd.Process.Kill(); <-exited }()
+		defer func() {
+			if result != nil {
+				select {
+				case e := <-exited:
+					result = errors.Join(result, fmt.Errorf("restore process exited: %v", e))
+				case <-time.After(300 * time.Millisecond):
+				}
+				select {
+				case e := <-done:
+					result = errors.Join(result, fmt.Errorf("restore source closed: %v", e))
+				default:
+				}
+			}
+			cmd.Process.Kill()
+			<-exited
+		}()
 		monitor := func(f func(*qmp) error) error { return withMonitor(ctx, join("qmp"), f) }
 		for i := 0; i < 200; i++ {
 			if _, err = os.Stat(join("qmp")); err == nil {
@@ -140,7 +161,7 @@ func runLiveRestore(ctx context.Context, p *backup.Point, target string, cpu uin
 			}
 			return m.call("cont", nil)
 		}); err != nil {
-			return err
+			return fmt.Errorf("start stream: %w", err)
 		}
 		if hooks.before != nil {
 			if err = hooks.before(target); err != nil {

@@ -2423,7 +2423,7 @@ DNS-navnet bruger en separat TLS-konfiguration. Værtens IP-adresse og nodeindme
 
 ### Midlertidigt lager under livebackup
 
-For planlagte livebackups af QCOW2-diske kan root vælge et separat monteret lager pr. VM. Find lagerets id med `bbhyper-compute backup restore-data-stores`. Opret mappen `/etc/bbhyper/vms/.backup-scratch` som root med rettigheder 0700. Gem `{"storageId":"LAGER-ID"}` i `<VM-UUID>.json` i mappen med rettigheder 0600. Brug en hurtig disk med plads til alle virtuelle diske samt metadata.
+For planlagte livebackups af QCOW2-diske kan root vælge et separat monteret lager pr. VM. Find lagerets id med `bbhyper-compute backup restore-data-stores`. Vælg lager med `bbhyper-compute backup-scratch set VM-UUID LAGER-ID`. Kontrollér valget med `bbhyper-compute backup-scratch status VM-UUID` og gendan standarden med `bbhyper-compute backup-scratch clear VM-UUID`. Ændringer gælder fra næste optagelse. Brug en hurtig disk med plads til alle virtuelle diske samt metadata.
 
 Et konfigureret lager skal være tilgængeligt og have et andet filsystem end kilde og backupmål. Der tillades én aktiv optagelse pr. midlertidigt lager. Arbejdsfilerne har ingen filnavne og frigives, når sidste åbne filreference lukkes. Slet kun VM’ens konfigurationsfil for igen at bruge backupmålets arbejdsområde ved næste backup. Forkert konfiguration giver fejl. En separat disk garanterer ikke hurtigere backup.
 
@@ -2480,6 +2480,8 @@ Vælg det monterede `sealed-<lager-UUID>` i VM-guiden. Pladsen reserveres ved op
 ### Eksterne lagre
 
 Registrér et allerede monteret NFS-, SMB-, iSCSI-, Fibre Channel- eller RBD-lager. Brug henholdsvis `nfs`, `smb`, `iscsi`, `fc` og `rbd`. Vælg et særskilt monteringspunkt uden symbolske links. SAN-lager skal være formateret og monteret af administratoren. Kun filsystemer med korrekt koordinering må deles mellem skrivende værter.
+
+Til Ceph RBD skal kernelklientens mapping og den tilhørende VM-disk være monteret på den skrivende vært. Anvend et replikeret pool med en placering, der passer til klyngens fejldomæner. Brug `/etc/ceph/ceph.conf` og en separat læseidentitet `client.bbh-observer` med rettigheder til klyngestatus i `/etc/ceph/ceph.client.bbh-observer.keyring`, ejet af root med rettigheder 0600. Ved manglende læseadgang eller afvigende klynge-id viser panelet ukendt tilstand. Kapacitet og forbindelse vises separat. Overvågning kan ikke erstatte Ceph-administration eller sikre eksklusiv montering af ext4.
 
 ```sh
 bbhyper-compute storage-link register kontor nfs /mnt/kontor

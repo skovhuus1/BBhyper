@@ -154,6 +154,12 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
+	case "backup-scratch":
+		selected, e := compute.BackupScratch(ctx, args[1:])
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"storageId": selected})
 	case "runtime-checkpoint":
 		if len(args) != 4 || args[1] != "save" && args[1] != "restore" && args[1] != "forget" {
 			return errors.New("usage: runtime-checkpoint save|restore|forget VM_UUID CHECKPOINT_UUID")

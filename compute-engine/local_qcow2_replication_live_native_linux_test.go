@@ -155,14 +155,12 @@ func checkLiveLocalQCOW2Replica(t *testing.T, ctx context.Context, vm Definition
 		return got.point
 	}
 	baseline := measure("repository")
-	if err := os.MkdirAll(scratchConfigDir, 0700); err != nil {
-		t.Fatal(err)
+	run(tool, "backup-scratch", "set", vm.ID, fastStore)
+	defer os.Remove(filepath.Join(scratchConfigDir, vm.ID+".json"))
+	var selected scratchConfig
+	if json.Unmarshal(run(tool, "backup-scratch", "status", vm.ID), &selected) != nil || selected.StorageID != fastStore {
+		t.Fatal("temporary storage selection")
 	}
-	name := vm.ID + ".json"
-	if err := writePrivateJobRecord(scratchConfigDir, name, scratchConfig{StorageID: fastStore}); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(filepath.Join(scratchConfigDir, name))
 	dir, err := backup.OpenBackupScratch(ctx, fastStore)
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +210,10 @@ func checkLiveLocalQCOW2Replica(t *testing.T, ctx context.Context, vm Definition
 	write(13)
 	write(0x80 | 19)
 	point := measure("separate")
+	run(tool, "backup-scratch", "clear", vm.ID)
+	if json.Unmarshal(run(tool, "backup-scratch", "status", vm.ID), &selected) != nil || selected.StorageID != "" {
+		t.Fatal("temporary storage still selected")
+	}
 	if names, err := dir.Readdirnames(-1); err != nil || len(names) != 0 {
 		t.Fatalf("scratch files remained %v, %v", names, err)
 	}

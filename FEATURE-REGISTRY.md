@@ -458,12 +458,13 @@ Lokal storage med checksums, komprimering og redundans.
 
 Distribueret storage med redundans.
 
-- Implementering — In development
-- Test — RBD-monteringer knyttet til klynge, pool, image-id og filsystem. Panelet viser klyngens helbred separat fra tilgængelighed. Fejlprøve med tre virtuelle OSD’er afventer resultat.
+- Implementering — Implemented
+- Test — En KVM-gæst skrev til RBD før, under og efter tab af én af tre virtuelle OSD’er. Kontrol af klynge-id, fejlmelding, genopretning til active+clean og læsning af gemte data efter genmontering bestod på en isoleret runner.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, Ceph
 - Kompatibilitet — Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/23)
+- Verifikationsbevis — GitHub Actions 49927227590. En KVM-gæst skrev til RBD før, under og efter tab af én af tre virtuelle OSD’er. Kontrol af klynge-id, fejlmelding, genopretning til active+clean og læsning af gemte data efter genmontering bestod på en isoleret runner.
 
 **Acceptkriterier**
 
@@ -474,13 +475,14 @@ Distribueret storage med redundans.
 NFS, SMB, iSCSI og Fibre Channel.
 
 - Implementering — In development
-- Test — NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.
+- Test — NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/24)
 - Verifikationsbevis — GitHub Actions 49922139383. På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
 - Verifikationsbevis — GitHub Actions 49922686891. NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.
+- Verifikationsbevis — GitHub Actions 49925162685. NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.
 
 **Acceptkriterier**
 
@@ -1640,7 +1642,7 @@ Afhængigheder mellem backup, verificering og kopiering.
 Midlertidigt hurtigt storage til reduceret backupbelastning.
 
 - Implementering — In development
-- Test — QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.
+- Test — Valg af separat lager via CLI med kapacitetskontrol, anonym midlertidig disk og oprydning. Sammenlignelig belastning og gendannelse bestod i 49875698725. De virtuelle diske viste ingen hastighedsgevinst. Ny CLI-prøve afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — QEMU blockjob- og storageunderstøttelse til fleecing
 - Rolle — Backup Administrator

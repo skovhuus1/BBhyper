@@ -892,12 +892,20 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		}
 	}
 	t.Cleanup(func() {
+		if t.Failed() {
+			logs, _ := exec.Command("journalctl", "-u", unit, "--no-pager", "-n", "14").CombinedOutput()
+			t.Log(string(logs))
+		}
 		_ = exec.Command("systemctl", "stop", unit).Run()
+		_ = exec.Command("systemctl", "reset-failed", unit).Run()
 		_ = exec.Command("systemctl", "clean", "--what=state", unit).Run()
 		_ = os.Remove(definition)
 	})
 	machine := map[string]any{"version": 3, "id": vm.ID, "name": "Rolling update", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "ownership": previous}
 	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+	if err := os.Chmod(definition, 0644); err != nil {
+		t.Fatal(err)
+	}
 	identity := func(node NodeBoot) { writeQuorumFixture(t, "/etc/bbhyper-agent/agent-id", []byte(node.NodeID+"\n")) }
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)

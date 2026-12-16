@@ -61,7 +61,7 @@ jobs:
       - name: Klargør software-TPM til registreringsprøven
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends swtpm
+          apt-get install -y --no-install-recommends swtpm mtools
       - name: Kontrollér samtidige IP-reservationer og VM-importkøen
         env:
           BBHYPER_TEST_VM_POWER_DB: postgres://fixture:local-ci-fixture@postgres:5432/postgres?sslmode=disable

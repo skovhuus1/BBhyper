@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -98,7 +99,7 @@ func testBMCInstallerLaunch(t *testing.T, registration bool) {
 	physicalID := compute.NewID()
 	var mounted, bootOnce, powered, corruptISO, loseResponse atomic.Bool
 	var usbMounted, rejectUSB atomic.Bool
-	var usbImage, usbCredential, pairingCode atomic.Value
+	var usbImage, usbCredential, pairingCode, registrationDisk atomic.Value
 	var starts, inserts, bootWrites atomic.Int32
 	var onReset func()
 	var imageAddress string
@@ -200,6 +201,7 @@ func testBMCInstallerLaunch(t *testing.T, registration bool) {
 			if _, err := nodejoin.FetchPairedProfile(r.Context(), code, nodejoin.PairingTarget{SystemUUID: physicalID, Version: version}); err == nil {
 				t.Error("the BMC registration code worked before the power request was recorded")
 			}
+			registrationDisk.Store(bytes.Clone(disk))
 			usbImage.Store(body.Image)
 			usbCredential.Store(body.Password)
 			pairingCode.Store(code)
@@ -300,7 +302,6 @@ func testBMCInstallerLaunch(t *testing.T, registration bool) {
 	var inv *inventory.Service
 	var datacenter, nodeAddress string
 	origin := "https://management.example.test"
-	var controllerPEM []byte
 	if registration {
 		public, private, err := ed25519.GenerateKey(rand.Reader)
 		must(err)
@@ -308,7 +309,6 @@ func testBMCInstallerLaunch(t *testing.T, registration bool) {
 			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 		raw, err := x509.CreateCertificate(rand.Reader, cert, cert, public, private)
 		must(err)
-		controllerPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw})
 		inv = inventory.New(db, secretVault, &tls.Certificate{Certificate: [][]byte{raw}, PrivateKey: private}, time.Hour)
 		must(db.QueryRow(ctx, "INSERT INTO datacenters (organization_id,name) VALUES ($1,'Provisioned') RETURNING id::text", org).Scan(&datacenter))
 		nodeAddress, _, err = net.SplitHostPort(bmc.Listener.Addr().String())
@@ -438,35 +438,71 @@ func testBMCInstallerLaunch(t *testing.T, registration bool) {
 		if !ok || code == "" {
 			t.Fatal("the BMC did not receive a registration code")
 		}
+		// Read the FAT directory entry on the actual HTTPS-delivered medium.
+		if mcopy, err := exec.LookPath("mcopy"); err == nil {
+			image := filepath.Join(t.TempDir(), "registration.img")
+			disk := registrationDisk.Load().([]byte)
+			must(os.WriteFile(image, disk, 0600))
+			clear(disk)
+			payload, err := exec.CommandContext(ctx, mcopy, "-i", image, "::BBHJOIN.KEY", "-").Output()
+			must(err)
+			must(os.Remove(image))
+			if !bytes.Equal(payload, []byte(code)) {
+				t.Fatal("registration FAT contents differ")
+			}
+			code = string(payload)
+			clear(payload)
+		} else if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal("mtools required to read the registration medium")
+		}
 		target := nodejoin.PairingTarget{SystemUUID: physicalID, Version: version}
 		profileJSON, err := nodejoin.FetchPairedProfile(ctx, code, target)
 		must(err)
 		profile, err := nodejoin.DecodeProfile(bytes.NewReader(profileJSON))
 		clear(profileJSON)
 		must(err)
-		node, err := nodejoin.PrepareListener(t.TempDir(), profile)
+		parent := t.TempDir()
+		node, err := nodejoin.PrepareListener(parent, profile)
 		must(err)
-		controller, err := agent.ServerTLS(controllerPEM)
-		must(err)
-		controller.Certificates = []tls.Certificate{node.Certificate}
 		agentID := compute.NewID()
-		fixture := &http.Server{TLSConfig: controller, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if len(r.TLS.VerifiedChains) == 0 || r.Header.Get("Authorization") != "Bearer "+node.Token {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			_ = json.NewEncoder(w).Encode(agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, SystemUUID: physicalID,
-				Hostname: "provisioned", Version: version, Kernel: "6.12.1",
-				Resources: []agent.Resource{{Kind: "host", ExternalID: agentID, Name: "provisioned", Node: "provisioned", Status: "online"}}})
-		})}
-		listener, err := net.Listen("tcp4", node.Bind)
-		must(err)
-		go fixture.ServeTLS(listener, "", "")
-		defer fixture.Close()
+		startAgent := func(binding nodejoin.Listener) *http.Server {
+			controller, err := agent.ServerTLS(binding.Authority)
+			must(err)
+			controller.Certificates = []tls.Certificate{binding.Certificate}
+			handler, err := agent.Handler(binding.Token, agentID, func(context.Context) (agent.Snapshot, error) {
+				return agent.Snapshot{Protocol: agent.ProtocolVersion, AgentID: agentID, SystemUUID: physicalID, Hostname: "provisioned", Version: version, Kernel: "6.12.1", Resources: []agent.Resource{{Kind: "host", ExternalID: agentID, Name: "provisioned", Node: "provisioned", Status: "online"}}}, nil
+			}, nil, nil, nil, nil, nil, nil, nil)
+			must(err)
+			fixture := &http.Server{TLSConfig: controller, Handler: handler}
+			listener, err := net.Listen("tcp4", binding.Bind)
+			must(err)
+			go fixture.ServeTLS(listener, "", "")
+			t.Cleanup(func() { fixture.Close() })
+			return fixture
+		}
+		fixture := startAgent(node)
 		claim := nodejoin.Claim{AgentID: agentID, Token: node.Token,
 			Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: node.Certificate.Certificate[0]}))}
 		receipt, err := nodejoin.Enroll(ctx, profile, claim)
 		must(err)
+		must(fixture.Close())
+		restarted, err := nodejoin.ReadListener(filepath.Join(parent, nodejoin.ListenerDirName))
+		must(err)
+		if restarted.Token != node.Token || !bytes.Equal(restarted.Certificate.Certificate[0], node.Certificate.Certificate[0]) {
+			t.Fatal("listener identity changed after restart")
+		}
+		startAgent(restarted)
+		actor, err := authenticator.CurrentUser(ctx, admin)
+		must(err)
+		must(inv.Refresh(ctx, actor, receipt.HostID))
+		var cleaned bool
+		must(db.QueryRow(ctx, `SELECT j.grant_digest IS NULL AND j.delivery_digest IS NULL AND j.delivery_payload IS NULL AND j.registration_media IS NULL AND h.status='reachable' AND h.agent_id=$2 FROM managed_node_joins j JOIN host_connections h ON j.host_id=h.id WHERE j.launch_id=$1`, approval.ID, agentID).Scan(&cleaned))
+		if !cleaned {
+			t.Fatal("bootstrapping material survived registration or refreshed identity changed")
+		}
+		if _, err := nodejoin.FetchPairedProfile(ctx, code, target); err == nil {
+			t.Fatal("registration code survived enrollment")
+		}
 		var placed string
 		must(db.QueryRow(ctx, "SELECT datacenter_id::text FROM host_connections WHERE id=$1", receipt.HostID).Scan(&placed))
 		if placed != datacenter {

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -235,7 +236,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stopSource = startFixtureWriter(ctx, writer)
+			stopSource = startFixtureWriter(t, ctx, writer)
 			defer stopSource()
 		}
 		sourceLease, posts := prepareNativeHARecovery(t, ctx, store, client, nodeCert, handoff, before, volume.Ref,
@@ -247,7 +248,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 					}
 					seq, err := stopSource()
 					if err != nil || seq < 2 {
-						return fmt.Errorf("source did not drain: %d writes, %v", seq, err)
+						return fmt.Errorf("source termination not confirmed: %d writes, %v", seq, err)
 					}
 					return nil
 				}
@@ -551,7 +552,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 				t.Fatal(err)
 			}
 			var last [4096]byte
-			_, readErr := recovered.ReadAt(last[:], fixtureWriteOffset)
+			_, readErr := recovered.ReadAt(last[:], fixtureRecordOffset(seq))
 			if err := errors.Join(readErr, recovered.Close()); err != nil {
 				t.Fatal(err)
 			}
@@ -780,34 +781,93 @@ func prepareNativeHARecovery(t *testing.T, ctx context.Context, store *Ownership
 // A dedicated sector range on the disposable zvol, far from the boot sector.
 const fixtureWriteOffset = 64 << 20
 
-func startFixtureWriter(ctx context.Context, disk *os.File) func() (uint64, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+// Alternate slots so an unacknowledged in-flight write cannot overwrite
+// the last fsynced record. This models process loss, not removal of power.
+func fixtureRecordOffset(seq uint64) int64 { return fixtureWriteOffset + int64(seq%2)*4096 }
+
+// The child can only use the parent's already verified test volume and
+// acknowledgement pipe. No path or device lookup is accepted here.
+func TestHAWriterChild(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_HA_WRITER_CHILD") != "yes" || os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
+		t.Skip("spawned by the automatic failover fixture")
+	}
+	disk, ack := os.NewFile(3, "test-zvol"), os.NewFile(4, "ack")
+	if disk == nil || ack == nil {
+		t.Fatal("missing test handles")
+	}
+	info, err := ack.Stat()
+	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		t.Fatal("missing acknowledgement pipe")
+	}
+	if err := storage.CheckVMVolumeDevice(disk, 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	var record [4096]byte
+	for seq := uint64(1); ; seq++ {
+		for i := 0; i < len(record); i += 8 {
+			binary.LittleEndian.PutUint64(record[i:], seq)
+		}
+		if _, err := disk.WriteAt(record[:], fixtureRecordOffset(seq)); err != nil {
+			t.Fatal(err)
+		}
+		if err := disk.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ack.Write(record[:8]); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func startFixtureWriter(t *testing.T, ctx context.Context, disk *os.File) func() (uint64, error) {
+	t.Helper()
+	defer disk.Close()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHAWriterChild$", "-test.timeout=4m")
+	cmd.Env = append(os.Environ(), "BBHYPER_TEST_HA_WRITER_CHILD=yes")
+	cmd.ExtraFiles = []*os.File{disk, w}
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		r.Close()
+		t.Fatal(err)
+	}
 	var seq uint64
-	var failure error
+	var readErr error
+	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer func() { failure = errors.Join(failure, disk.Close()) }()
-		tick := time.NewTicker(20 * time.Millisecond)
-		defer tick.Stop()
-		var record [4096]byte
+		defer r.Close()
 		for {
-			select {
-			case <-ctx.Done():
+			var value uint64
+			if err := binary.Read(r, binary.LittleEndian, &value); err != nil {
+				if err != io.EOF {
+					readErr = err
+				}
 				return
-			case <-tick.C:
-				for i := 0; i < len(record); i += 8 {
-					binary.LittleEndian.PutUint64(record[i:], seq+1)
-				}
-				if _, failure = disk.WriteAt(record[:], fixtureWriteOffset); failure != nil {
-					return
-				}
-				if failure = disk.Sync(); failure != nil {
-					return
-				}
-				seq++
 			}
+			if value != seq+1 {
+				readErr = errors.New("source acknowledgement out of order")
+				return
+			}
+			seq = value
 		}
 	}()
-	return sync.OnceValues(func() (uint64, error) { cancel(); <-done; return seq, failure })
+	return sync.OnceValues(func() (uint64, error) {
+		// Simulate sudden source loss. No signal handler, application shutdown
+		// or final successful flush can run after fencing starts.
+		stopErr := cmd.Process.Kill()
+		waitErr := cmd.Wait()
+		<-done
+		var exit *exec.ExitError
+		if !errors.As(waitErr, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+			return seq, fmt.Errorf("source writer exited before isolation: %v", waitErr)
+		}
+		return seq, errors.Join(stopErr, readErr)
+	})
 }

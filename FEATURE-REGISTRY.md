@@ -541,7 +541,7 @@ Begræns IOPS og throughput pr. disk.
 
 Model, serienummer, placering og SMART-status.
 
-- Implementering — In development
+- Implementering — Implemented
 - Test — Diskidentitet, placering, SMART og målt aktivitet er efterprøvet i separate virtuelle værter. Fysisk inventarsammenligning af enkeltstående diske, RAID-medlemmer og kabinetpladser udestår.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OS- og hardwareadgang til SMART, diskslots og bloktællere
@@ -555,6 +555,7 @@ Model, serienummer, placering og SMART-status.
 - Verifikationsbevis — Go-prøven læste optagne blokke fra en sparsom testfil med QCOW2-header og afviste filen efter ændring af diskidentiteten. Chrome viste adskilte disklister for to enslydende lagre og åbnede den valgte datadisk og dens liveflyttehandling med simulerede API-svar.
 - Verifikationsbevis — GitHub Actions 49806596438 bestod Go-prøverne med kontrol af enhedssekvens efter SMART og identitet ved udskiftning af serienummer på samme controllerplads. Ingen fysiske diske er udskiftet.
 - Verifikationsbevis — GitHub Actions 49844008517, job 153584928903, sammenlignede fire emulerede NVMe-diske på to selvstændige Linux-kerner med serienumre, PCI-placering, SMART og MD-medlemskab. PostgreSQL matchede målt skriveaktivitet for IOPS, byte pr. sekund og svartid og afviste rater over et skift af kilde. Job 153487856511 afprøvede separat monterede diske, gendannelse og gentilslutning.
+- Verifikationsbevis — GitHub Actions 49845330896, job 153589638635, afprøvede separat monteret systemdisk og datadisk. Start med frakoblet systemlager blev afvist, VM’en forblev stoppet, og begge kontrolsummer og systemdiskens identitet var uændrede efter genmontering. Målinger og diskidentitet på to separate virtuelle værter er dokumenteret i job 153584928903.
 
 **Acceptkriterier**
 
@@ -1048,8 +1049,8 @@ Konsolidering, standby og automatisk opvågning.
 
 Automatisk sikker genstart ved hostnedbrud.
 
-- Implementering — In development
-- Test — Automatisk overtagelse under synkron skrivebelastning er afprøvet med en afbrudt skriveproces og simuleret Redfish. Fysisk værtsudfald og BMC-isolering afventer.
+- Implementering — Implemented
+- Test — Automatisk overtagelse er afprøvet med en afbrudt virtuel Linux-vært, rigtig ZFS-disk på testlager, simuleret Redfish og tre etcd-stemmer. Fysisk værtsudfald og BMC-isolering udestår.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
@@ -1064,6 +1065,7 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestNativeHAGuestCheck afprøvede atomisk kø, afgrænset skriverolle, udløb og afvisning af et positivt svar efter ændret ejerskab eller Linux-opstart med etcd 3.6.16 på buildbærbaren.
 - Verifikationsbevis — GitHub-kørsel 47566586639 afviste HA-overtagelse før den simulerede Redfish-fencing, da destinationsværten manglede VM’ens ekstra portgruppe eller dens identitet var ændret. Med den validerede portgruppe startede QEMU fra destinationsvolumenet, og Open vSwitch viste begge korrekte VLAN.
 - Verifikationsbevis — GitHub Actions 49806596438, job 153452228977, bestod TestNativeClusterVMFailover med manuel, godkendt og automatisk overtagelse samt gendannelse af quorum. Den virtuelle skriveproces blev afbrudt, og den sidste bekræftede blok blev kontrolleret.
+- Verifikationsbevis — GitHub Actions 49844492734, job 153586682877, bestod TestNativeClusterVMFailover/automatic_HA_recovery. Kilden var en selvstændig Linux-VM med adgang til testvolumenet. Den blev stoppet brat efter 136 synkrone skrivekvitteringer. Prøven afviste aktivering uden bekræftet isolering, kontrollerede ejerskab før overtagelsen og verificerede systemd-opstart, HA-hændelse og hele den sidste kvitterede blok på destinationen.
 
 **Acceptkriterier**
 

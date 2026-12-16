@@ -126,6 +126,7 @@ func TestScheduledBackupRetention(t *testing.T) {
 		t.Fatal(rating)
 	}
 
+	testPowerLoop(t, ctx, service, fleet, owner)
 	repository, vm := compute.NewID(), compute.NewID()
 	input := BackupRetentionPolicyInput{Enabled: true, Cron: "0 3 * * *", Policy: backup.RetentionPolicy{VMID: vm, KeepLast: 1}, ReclaimBlocks: true}
 	policy, err := service.SaveBackupRetentionPolicy(ctx, owner, host, repository, input)

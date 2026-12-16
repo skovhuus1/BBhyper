@@ -175,6 +175,9 @@ func (s *Service) runRollouts(ctx context.Context, log *slog.Logger) {
 			if err := s.evaluatePolicy(work); err != nil && ctx.Err() == nil {
 				log.Error("cluster placement", "error", err)
 			}
+			if err := s.reconcileWorker(work); err != nil && ctx.Err() == nil {
+				log.Error("cluster standby", "error", err)
+			}
 			if err := s.advanceRollout(work); err != nil && ctx.Err() == nil {
 				log.Error("cluster rollout", "error", err)
 			}

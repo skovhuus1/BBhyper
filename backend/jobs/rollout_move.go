@@ -38,93 +38,100 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 		return true, set("paused", "move_failed")
 	}
 	if !pending {
-		var vm, agent string
-		err = tx.QueryRow(ctx, `SELECT v.external_id,h.agent_id::text FROM host_resources v JOIN host_connections h ON h.id=v.host_id
+		rows, err := tx.Query(ctx, `SELECT v.external_id,h.agent_id::text FROM host_resources v JOIN host_connections h ON h.id=v.host_id
  WHERE v.host_id=$1 AND v.present AND v.kind='vm' AND v.observation_valid AND v.observed_state->>'status'='running'
  AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'
  AND NOT EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=$2 AND m.position_index=$3 AND m.vm::text=v.external_id)
  AND ($4::text='' OR v.external_id=$4)
- ORDER BY v.external_id LIMIT 1`, source, r.ID, r.Index, r.Steps[r.Index].VM).Scan(&vm, &agent)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return true, set("paused", "guests")
-		}
+ ORDER BY v.external_id`, source, r.ID, r.Index, r.Steps[r.Index].VM)
 		if err != nil {
 			return true, err
 		}
-		if !compute.ValidID(vm) {
+		type guest struct{ VM, Agent string }
+		guests, err := pgx.CollectRows(rows, pgx.RowToStructByPos[guest])
+		if err != nil {
+			return true, err
+		}
+		if len(guests) == 0 {
 			return true, set("paused", "guests")
 		}
-		cmd.Operation = compute.NewID()
-		cmd.Source = agent
-		cmd.Phase = "prepare"
-		cmd.Automatic = r.Steps[r.Index].Automatic
-		cmd.VM.ClusterID = r.Cluster
-		cmd.VM.ID = vm
-		// Prefer a live-compatible node over every cold option. Preserve the
-		// plan order among equals, preferring already updated members.
-		var chosen compute.RolloutMove
-		var destination string
-		var fallback string
-		for _, step := range r.Steps {
-			if step.Host == source || r.Steps[r.Index].Target != "" && step.Host != r.Steps[r.Index].Target {
-				continue
+		for _, g := range guests {
+			vm, agent := g.VM, g.Agent
+			if !compute.ValidID(vm) {
+				return true, set("paused", "guests")
 			}
-			err = tx.QueryRow(ctx, `SELECT h.agent_id::text FROM host_connections h JOIN host_resources v ON v.host_id=h.id WHERE h.id=$1 AND v.kind='vm' AND v.present AND v.observation_valid AND v.external_id=$2 AND v.observed_state->>'status'='stopped' AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'`, step.Host, vm).Scan(&cmd.Target)
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return true, err
-			}
-			out, err := s.controlRolloutMove(ctx, actor.OrganizationID, step.Host, cmd)
-			if err != nil || !cmd.Matches(out) {
-				continue
-			}
-			probe := out
-			probe.Phase = "inspect"
-			reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
-			if err != nil || !probe.Matches(reply) {
-				continue
-			}
-			if !reply.Live && cmd.Automatic {
-				if fallback == "" {
-					fallback = step.Host
+			cmd.Operation = compute.NewID()
+			cmd.Source = agent
+			cmd.Phase = "prepare"
+			cmd.Automatic = r.Steps[r.Index].Automatic
+			cmd.VM.ClusterID = r.Cluster
+			cmd.VM.ID = vm
+			// Prefer a live-compatible node over every cold option. Preserve the
+			// plan order among equals, preferring already updated members.
+			var chosen compute.RolloutMove
+			var destination string
+			var fallback string
+			for _, step := range r.Steps {
+				if step.Host == source || r.Steps[r.Index].Target != "" && step.Host != r.Steps[r.Index].Target {
+					continue
 				}
-				continue
+				err = tx.QueryRow(ctx, `SELECT h.agent_id::text FROM host_connections h JOIN host_resources v ON v.host_id=h.id WHERE h.id=$1 AND v.kind='vm' AND v.present AND v.observation_valid AND v.external_id=$2 AND v.observed_state->>'status'='stopped' AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'`, step.Host, vm).Scan(&cmd.Target)
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return true, err
+				}
+				out, err := s.controlRolloutMove(ctx, actor.OrganizationID, step.Host, cmd)
+				if err != nil || !cmd.Matches(out) {
+					continue
+				}
+				probe := out
+				probe.Phase = "inspect"
+				reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
+				if err != nil || !probe.Matches(reply) {
+					continue
+				}
+				if !reply.Live && cmd.Automatic {
+					if fallback == "" {
+						fallback = step.Host
+					}
+					continue
+				}
+				out.Live = reply.Live
+				chosen, destination = out, step.Host
+				break
 			}
-			out.Live = reply.Live
-			chosen, destination = out, step.Host
-			break
-		}
-		if destination == "" && fallback != "" {
-			// Probing another candidate may change the shared disk challenge.
-			// Reissue and validate it for the selected cold destination.
-			err = tx.QueryRow(ctx, `SELECT agent_id::text FROM host_connections WHERE id=$1 AND organization_id=$2 AND cluster_id=$3`, fallback, actor.OrganizationID, r.Cluster).Scan(&cmd.Target)
-			if err != nil {
-				return true, err
+			if destination == "" && fallback != "" {
+				// Probing another candidate may change the shared disk challenge.
+				// Reissue and validate it for the selected cold destination.
+				err = tx.QueryRow(ctx, `SELECT agent_id::text FROM host_connections WHERE id=$1 AND organization_id=$2 AND cluster_id=$3`, fallback, actor.OrganizationID, r.Cluster).Scan(&cmd.Target)
+				if err != nil {
+					return true, err
+				}
+				out, err := s.controlRolloutMove(ctx, actor.OrganizationID, fallback, cmd)
+				if err != nil || !cmd.Matches(out) {
+					return true, set("paused", "no_target")
+				}
+				probe := out
+				probe.Phase = "inspect"
+				reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
+				if err != nil || !probe.Matches(reply) {
+					return true, set("paused", "no_target")
+				}
+				out.Live = reply.Live
+				chosen, destination = out, fallback
 			}
-			out, err := s.controlRolloutMove(ctx, actor.OrganizationID, fallback, cmd)
-			if err != nil || !cmd.Matches(out) {
-				return true, set("paused", "no_target")
+			if destination != "" {
+				_, err = tx.Exec(ctx, `INSERT INTO cluster_rollout_moves(operation,rollout,position_index,source_host,target_host,vm,command,phase) VALUES($1,$2,$3,$4,$5,$6,$7,'release')`, cmd.Operation, r.ID, r.Index, source, destination, vm, chosen)
+				if err != nil {
+					return true, err
+				}
+				if chosen.Live {
+					return true, set("running", "migrating")
+				}
+				return true, set("running", "releasing")
 			}
-			probe := out
-			probe.Phase = "inspect"
-			reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
-			if err != nil || !probe.Matches(reply) {
-				return true, set("paused", "no_target")
-			}
-			out.Live = reply.Live
-			chosen, destination = out, fallback
-		}
-		if destination != "" {
-			_, err = tx.Exec(ctx, `INSERT INTO cluster_rollout_moves(operation,rollout,position_index,source_host,target_host,vm,command,phase) VALUES($1,$2,$3,$4,$5,$6,$7,'release')`, cmd.Operation, r.ID, r.Index, source, destination, vm, chosen)
-			if err != nil {
-				return true, err
-			}
-			if chosen.Live {
-				return true, set("running", "migrating")
-			}
-			return true, set("running", "releasing")
 		}
 		return true, set("paused", "no_target")
 	}

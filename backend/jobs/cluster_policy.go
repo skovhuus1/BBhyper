@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"github.com/jackc/pgx/v5"
+	"os"
 	"sort"
 	"virtualization-platform/backend/auth"
+	bmc "virtualization-platform/cluster-engine"
 	"virtualization-platform/compute-engine"
 )
 
@@ -48,6 +50,9 @@ func (p *placementPolicy) choose(nodes []demand, options []movable) decision {
 		return decision{Reason: "membership"}
 	}
 	for _, n := range nodes {
+		if n.Host == p.Standby && !n.Fresh {
+			continue
+		}
 		if !n.Fresh || n.Capacity <= 0 || n.Used < 0 || n.Used > n.Capacity {
 			p.Standby = ""
 			return decision{Reason: "observation"}
@@ -183,6 +188,21 @@ func (s *Service) evaluatePolicy(ctx context.Context) error {
 			return err
 		}
 		d := p.choose(nodes, options)
+		if d.Reason == "standby" && p.Automatic {
+			var agent string
+			err = tx.QueryRow(ctx, `SELECT agent_id::text FROM host_connections WHERE id=$1 AND cluster_id=$2 AND capabilities->>'installationRole'='compute' AND NOT EXISTS(SELECT FROM worker_power WHERE cluster_id=$2)`, d.Source, cluster).Scan(&agent)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if err != nil || bmc.CheckWorkerPower(ctx, os.Getenv("BBHYPER_STANDBY_DIR"), cluster, agent) != nil {
+				p.Standby = ""
+				d.Reason = "standby_not_enrolled"
+			}
+		}
+		if d.VM != "" && p.Standby != "" {
+			d = decision{Reason: "wake", Target: p.Standby}
+			p.Standby = ""
+		}
 		if d.VM != "" && p.Automatic {
 			d.Operation = compute.NewID()
 			if err = startEvacuation(ctx, tx, actor, cluster, RolloutApproval{ID: d.Operation, Approved: true, Action: "migrate", Source: d.Source, Target: d.Target, VM: d.VM}); err != nil {

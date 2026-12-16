@@ -147,9 +147,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Kloner fra offline skabelon. Afventer samtidig udrulning og beskyttelsesprøve.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Samtidig fuld og linket klon havde unikke VM-id’er og MAC-adresser, identisk diskindhold og beskyttet grunddisk.",
+      "validationEvidence": [
+        "GitHub Actions 49857471570. Samtidig fuld og linket klon havde unikke VM-id’er og MAC-adresser, identisk diskindhold og beskyttet grunddisk."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet snapshot- og klonfunktion på destinationslageret",
       "acceptanceCriteria": [
@@ -1177,9 +1179,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Ved virtuelt kabelbrud fik active-backup 100/100 svar og LACP 99/100. Begge porte genindtrådte.",
+      "validationEvidence": [
+        "GitHub Actions 49856214212. Ved virtuelt kabelbrud fik active-backup 100/100 svar og LACP 99/100. Begge porte genindtrådte."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "To egnede fysiske interfaces og LACP-kompatibel switch",
       "acceptanceCriteria": [
@@ -1205,8 +1209,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.",
-      "validationEvidence": [],
+      "testStatus": "Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.",
+      "validationEvidence": [
+        "GitHub Actions 49856214212. Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Adskilte interfaces, VLAN eller VRF med dokumenteret routing",
       "acceptanceCriteria": [
@@ -1301,9 +1307,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "BIRD udvekslede tilladte præfikser over to WireGuard-forbindelser. Det uønskede præfiks blev afvist og trafikken skiftede tunnel efter linktab.",
+      "validationEvidence": [
+        "GitHub Actions 49856214212. BIRD udvekslede tilladte præfikser over to WireGuard-forbindelser. Det uønskede præfiks blev afvist og trafikken skiftede tunnel efter linktab."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "FRRouting, kompatible BGP-peers og WireGuard-endpoints",
       "acceptanceCriteria": [
@@ -1471,8 +1479,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
-      "validationEvidence": [],
+      "testStatus": "Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.",
+      "validationEvidence": [
+        "GitHub Actions 49856516126. Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Valid metrics, placeringsregler, migration og valgt schedulertilstand",
       "acceptanceCriteria": [
@@ -1578,9 +1588,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Værtsprofil med godkendt ændringsliste. Afventer systemd-prøve.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "En ændret systemd-tjeneste gav præcis afvigelse, afviste forældet godkendelse og blev genoprettet efter ny godkendelse.",
+      "validationEvidence": [
+        "GitHub Actions 49857471570. En ændret systemd-tjeneste gav præcis afvigelse, afviste forældet godkendelse og blev genoprettet efter ny godkendelse."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Valideret pakke-, kernel-, driver- og konfigurationsinventar",
       "acceptanceCriteria": [
@@ -1733,7 +1745,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
+      "testStatus": "Redfish med varig strømreservation og krav til quorum. Afventer samlet prøve af tre værter.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet Wake-on-LAN eller BMC samt bevaret quorum",
@@ -2022,9 +2034,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Kritisk RAID-alarm gav stop ved utilstrækkelig reserve og efterfølgende gennemført flytning med simuleret agent i PostgreSQL.",
+      "validationEvidence": [
+        "GitHub Actions 49856516126. Kritisk RAID-alarm gav stop ved utilstrækkelig reserve og efterfølgende gennemført flytning med simuleret agent i PostgreSQL."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet helbredstelemetri og egnede migrationsmål",
       "acceptanceCriteria": [
@@ -3079,10 +3093,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Kontrol af krypteret VM-strøm og diskoverførsel gennem separate mTLS-forløb.",
+      "status": "Implemented",
+      "testStatus": "TestLiveRolloutRelay afviste uautoriseret og afbrudt mTLS. TestNativeReplicaPeerTransfer verificerede diskdata mellem to agenter, og QEMU gennemførte liveflytning.",
       "validationEvidence": [
-        "TestLiveRolloutRelay afviste lokalt manglende klientcertifikat ved både kilde og mål, forkert vært og manglende slutkvittering."
+        "TestLiveRolloutRelay afviste lokalt manglende klientcertifikat ved både kilde og mål, forkert vært og manglende slutkvittering.",
+        "GitHub Actions 49854878900. TestLiveRolloutRelay afviste uautoriseret og afbrudt mTLS. TestNativeReplicaPeerTransfer verificerede diskdata mellem to agenter, og QEMU gennemførte liveflytning."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatible migrationsværter med betroede certifikater",

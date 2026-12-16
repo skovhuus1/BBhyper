@@ -453,8 +453,22 @@ func enqueue(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id, kind s
 				return Job{}, false, err
 			}
 		}
+		power, ok := payload.(PowerRequest)
+		shutdown := ok && kind == PowerVM && (power.Action == compute.PowerShutdown || power.Action == compute.PowerForceStop)
 		if err := checkRolloutAdmission(ctx, tx, actor.OrganizationID, hostID, id); err != nil {
-			return Job{}, false, err
+			if shutdown && errors.Is(err, ErrConflict) {
+				var safe bool
+				e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM cluster_rollouts r WHERE r.organization_id=$1 AND r.state='paused' AND r.reason IN ('no_target','guests') AND r.steps->0->>'mode'='maintenance' AND r.steps->0->>'hostId'=$2 AND NOT EXISTS(SELECT FROM cluster_rollout_moves m WHERE m.rollout=r.id AND m.phase<>'confirmed'))`, actor.OrganizationID, hostID).Scan(&safe)
+				if e != nil {
+					return Job{}, false, e
+				}
+				if safe {
+					err = nil
+				}
+			}
+			if err != nil {
+				return Job{}, false, err
+			}
 		}
 	}
 	result, err := tx.Exec(ctx, `INSERT INTO jobs (id,organization_id,actor_id,host_id,kind,request)

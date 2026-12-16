@@ -273,6 +273,9 @@ func saveResources(ctx context.Context, tx pgx.Tx, id string, observed time.Time
 			return err
 		}
 	}
+	if _, err := tx.Exec(ctx, "UPDATE host_connections SET quorum_observation=$2 WHERE id=$1", id, snapshot.QuorumState); err != nil {
+		return err
+	}
 	for kind, available := range map[string]bool{
 		"host": true, "vm": snapshot.Capabilities.QEMU.Available, "container": snapshot.Capabilities.LXC.Available,
 		"storage": snapshot.Capabilities.Storage.Available && !snapshot.StorageInventoryIncomplete,

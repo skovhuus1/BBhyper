@@ -662,9 +662,11 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		return
 	}
 	live = true
+	pinned := "00000000-0000-4000-8000-000000000001"
 	for _, action := range []string{"migrate", "maintenance"} {
 		in := RolloutApproval{ID: compute.NewID(), Action: action, Source: host, Target: peer, VM: vm, Approved: true}
 		if action == "maintenance" {
+			mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm',$2,'{"status":"running"}',now())`, peer, pinned)
 			in.Source = peer
 			in.Target = ""
 			in.VM = ""
@@ -679,6 +681,9 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			advance("completed", "moved", 0)
 			continue
 		}
+		advance("paused", "no_target", 0)
+		mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE external_id=$1`, pinned)
+		must(service.ChangeRollout(ctx, actor, cluster, RolloutApproval{ID: in.ID, Action: "resume", Approved: true}))
 		advance("paused", "maintenance", 0)
 		admission := func() error {
 			return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

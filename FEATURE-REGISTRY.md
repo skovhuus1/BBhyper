@@ -88,12 +88,13 @@ Native systemcontainere med egen lifecycle management.
 
 Full clones, linked clones og masseudrulning.
 
-- Implementering — In development
-- Test — Kloner fra offline skabelon. Afventer samtidig udrulning og beskyttelsesprøve.
+- Implementering — Implemented
+- Test — Samtidig fuld og linket klon havde unikke VM-id’er og MAC-adresser, identisk diskindhold og beskyttet grunddisk.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs
 - Kompatibilitet — Understøttet snapshot- og klonfunktion på destinationslageret
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/5)
+- Verifikationsbevis — GitHub Actions 49857471570. Samtidig fuld og linket klon havde unikke VM-id’er og MAC-adresser, identisk diskindhold og beskyttet grunddisk.
 
 **Acceptkriterier**
 
@@ -707,12 +708,13 @@ Firewall pr. VM, container, host og cluster.
 
 Active-backup og LACP.
 
-- Implementering — In development
-- Test — Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.
+- Implementering — Implemented
+- Test — Ved virtuelt kabelbrud fik active-backup 100/100 svar og LACP 99/100. Begge porte genindtrådte.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — To egnede fysiske interfaces og LACP-kompatibel switch
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/35)
+- Verifikationsbevis — GitHub Actions 49856214212. Ved virtuelt kabelbrud fik active-backup 100/100 svar og LACP 99/100. Begge porte genindtrådte.
 
 **Acceptkriterier**
 
@@ -723,11 +725,12 @@ Active-backup og LACP.
 Separate management-, storage-, migrations- og backupnetværk.
 
 - Implementering — In development
-- Test — Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.
+- Test — Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization
 - Kompatibilitet — Adskilte interfaces, VLAN eller VRF med dokumenteret routing
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/36)
+- Verifikationsbevis — GitHub Actions 49856214212. Fire VLAN med separate net og målt trafik på hver tjenesteadresse i Linux-netværksnavnerum. Tjenester skal bruge den tildelte adresse.
 
 **Acceptkriterier**
 
@@ -779,12 +782,13 @@ Båndbreddebegrænsning og trafikprioritering.
 
 BGP og WireGuard mellem lokationer.
 
-- Implementering — In development
-- Test — Netværksprofil i bbhyper-compute fabric. Afventer forbindelsesprøve i isolerede Linux-netværk.
+- Implementering — Implemented
+- Test — BIRD udvekslede tilladte præfikser over to WireGuard-forbindelser. Det uønskede præfiks blev afvist og trafikken skiftede tunnel efter linktab.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, BGP, WireGuard
 - Kompatibilitet — FRRouting, kompatible BGP-peers og WireGuard-endpoints
 - Rolle — Network Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/39)
+- Verifikationsbevis — GitHub Actions 49856214212. BIRD udvekslede tilladte præfikser over to WireGuard-forbindelser. Det uønskede præfiks blev afvist og trafikken skiftede tunnel efter linktab.
 
 **Acceptkriterier**
 
@@ -880,11 +884,12 @@ Flyt virtuelle diske mellem storage under drift.
 Automatisk ressourceoptimering.
 
 - Implementering — In development
-- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
+- Test — Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Valid metrics, placeringsregler, migration og valgt schedulertilstand
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/44)
+- Verifikationsbevis — GitHub Actions 49856516126. Skæv RAM-belastning gav anbefaling, automatiske beslutninger og stop ved utilstrækkelig reserve. Hysterese og cooldown afprøvet i Go.
 
 **Acceptkriterier**
 
@@ -944,12 +949,13 @@ Evakuer og opdater én node ad gangen.
 
 Versions-, driver- og softwareprofiler.
 
-- Implementering — In development
-- Test — Værtsprofil med godkendt ændringsliste. Afventer systemd-prøve.
+- Implementering — Implemented
+- Test — En ændret systemd-tjeneste gav præcis afvigelse, afviste forældet godkendelse og blev genoprettet efter ny godkendelse.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery
 - Kompatibilitet — Valideret pakke-, kernel-, driver- og konfigurationsinventar
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/47)
+- Verifikationsbevis — GitHub Actions 49857471570. En ændret systemd-tjeneste gav præcis afvigelse, afviste forældet godkendelse og blev genoprettet efter ny godkendelse.
 
 **Acceptkriterier**
 
@@ -1041,7 +1047,7 @@ Automatisk evakuering af egnede VM'er.
 Konsolidering, standby og automatisk opvågning.
 
 - Implementering — In development
-- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
+- Test — Redfish med varig strømreservation og krav til quorum. Afventer samlet prøve af tre værter.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, BMC-or-Wake-on-LAN, quorum
 - Kompatibilitet — Understøttet Wake-on-LAN eller BMC samt bevaret quorum
 - Rolle — Cluster Administrator
@@ -1220,12 +1226,13 @@ Forebyg split-brain og samtidige writes.
 
 Evakuering ved kritiske hardwarealarmer.
 
-- Implementering — In development
-- Test — Klyngepolitik og værtsregler. Afventer driftsprøver. Standby bevarer operativsystem og quorum.
+- Implementering — Implemented
+- Test — Kritisk RAID-alarm gav stop ved utilstrækkelig reserve og efterfølgende gennemført flytning med simuleret agent i PostgreSQL.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, hardware-health-provider
 - Kompatibilitet — Understøttet helbredstelemetri og egnede migrationsmål
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/59)
+- Verifikationsbevis — GitHub Actions 49856516126. Kritisk RAID-alarm gav stop ved utilstrækkelig reserve og efterfølgende gennemført flytning med simuleret agent i PostgreSQL.
 
 **Acceptkriterier**
 
@@ -1855,13 +1862,14 @@ Diskkryptering og central nøglestyring.
 
 Krypteret overførsel af VM-data.
 
-- Implementering — In development
-- Test — Kontrol af krypteret VM-strøm og diskoverførsel gennem separate mTLS-forløb.
+- Implementering — Implemented
+- Test — TestLiveRolloutRelay afviste uautoriseret og afbrudt mTLS. TestNativeReplicaPeerTransfer verificerede diskdata mellem to agenter, og QEMU gennemførte liveflytning.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Kompatible migrationsværter med betroede certifikater
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/91)
 - Verifikationsbevis — TestLiveRolloutRelay afviste lokalt manglende klientcertifikat ved både kilde og mål, forkert vært og manglende slutkvittering.
+- Verifikationsbevis — GitHub Actions 49854878900. TestLiveRolloutRelay afviste uautoriseret og afbrudt mTLS. TestNativeReplicaPeerTransfer verificerede diskdata mellem to agenter, og QEMU gennemførte liveflytning.
 
 **Acceptkriterier**
 

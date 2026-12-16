@@ -477,6 +477,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             {plan && <span className="rollout-state" data-state={plan.state}>{labels[plan.state]}</span>}
           </header>
           {plan && <p role="status">{mode?nodeName(plan.steps[0].hostId):plan.index+"/"+plan.steps.length+" · "+plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
+          {plan?.reason==="no_target" && <p>{t("Tilbage på kilden", "Remaining on source")} · {nodes.find(n=>n.hostId===plan.steps[plan.index]?.hostId)?.guests?.map(g=>g.name).join(", ")}</p>}
           <ol className="rollout-hosts" aria-label={t("Opdateringsrækkefølge","Update order")}>
             {ordered.map((n,i)=>{
               const done=progress && i<plan.index;

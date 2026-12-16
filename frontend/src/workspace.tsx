@@ -1868,6 +1868,12 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
               {array.name} · {array.level} · {t("Manglende diske", "Missing disks")} {array.degraded}
               {Object.entries(array.memberFaults ?? {}).map(([name, fault]) => fault && <strong key={name}> · {t("Fejl", "Fault")} {name}</strong>)}
             </small>)}
+            {live && hardware?.temperatures?.length ? <details>
+              <summary>{t("Temperaturkanaler", "Temperature channels")} · {hardware.temperatures.length}</summary>
+              {hardware.temperatures.map(sensor => <small key={sensor.name}>{sensor.name} {sensor.label} · {sensor.milliCelsius == null ? "—" : locale.format(sensor.milliCelsius / 1000)+" °C"}
+                {sensor.fault ? <strong> · {t("Sensorfejl","Sensor fault")}</strong> : sensor.alarm && <strong> · {t("Temperaturalarm","Temperature alarm")}</strong>}
+              </small>)}
+            </details> : null}
             {live && hardware?.power?.map(sensor => <small key={"power-"+sensor.name}>
               {sensor.name} {sensor.label} · {sensor.microwatts == null ? "—" : locale.format(sensor.microwatts / 1e6)+" W"}
               {sensor.alarm === true && <strong> · {t("Alarm fra strømsensor","Power sensor alarm")}</strong>}

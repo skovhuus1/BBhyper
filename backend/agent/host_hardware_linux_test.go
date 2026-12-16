@@ -104,3 +104,36 @@ func TestLinuxHardwareSensors(t *testing.T) {
 		t.Fatal("unbounded sensor list accepted")
 	}
 }
+
+func TestTemperatureValidityAndIsolation(t *testing.T) {
+	root := t.TempDir()
+	for path, value := range map[string]string{
+		"hwmon0/name": "coretemp", "hwmon0/temp1_input": "61000", "hwmon0/temp1_label": "Package",
+		"hwmon0/temp2_input": "130000", "hwmon0/temp2_fault": "1",
+		"hwmon0/temp3_input": "141000", "hwmon0/temp3_enable": "0",
+		"hwmon1/name": "nvme", "hwmon1/temp1_input": "72000", "hwmon1/temp1_alarm": "1",
+		"hwmon2/name": "unknown", "hwmon2/temp1_input": "90000",
+		"hwmon0/power1_enable": "0", "hwmon0/power1_input": "123",
+	} {
+		filename := filepath.Join(root, "hwmon", path)
+		if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filename, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var hardware HostHardware
+	hardware.readSensors(root)
+	if !hardware.valid() || len(hardware.Temperatures) != 3 || hardware.CPUTemperature == nil || *hardware.CPUTemperature != 61 || len(hardware.Power) != 0 {
+		t.Fatal(hardware)
+	}
+	a, b, c := hardware.Temperatures[0], hardware.Temperatures[1], hardware.Temperatures[2]
+	if a.Label != "Package" || b.Fault == nil || !*b.Fault || b.MilliCelsius != nil || c.Alarm == nil || !*c.Alarm {
+		t.Fatal(hardware)
+	}
+	hardware.Temperatures[1].MilliCelsius = new(int64(129000))
+	if hardware.valid() {
+		t.Fatal("faulty channel with a reading")
+	}
+}

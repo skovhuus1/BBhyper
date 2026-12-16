@@ -18,11 +18,11 @@ func readHostHardware(clock metricClock) *HostHardware {
 			hardware.Model = model
 		}
 	}
-	hardware.CPUTemperature = readCPUTemperature()
+
 	hardware.readSensors("/sys/class")
 	hardware.readReliability("/sys")
 	if hardware.Model == "" && hardware.Serial == "" && hardware.UptimeSeconds == 0 &&
-		hardware.CPUTemperature == nil && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 && len(hardware.Power) == 0 &&
+		hardware.CPUTemperature == nil && len(hardware.Temperatures) == 0 && len(hardware.Fans) == 0 && len(hardware.Mains) == 0 && len(hardware.Power) == 0 &&
 		len(hardware.RAID) == 0 && len(hardware.MemoryErrors) == 0 {
 		return nil
 	}
@@ -109,6 +109,7 @@ func (h *HostHardware) readSensors(root string) {
 			h.Fans = append(h.Fans, fan)
 		}
 	}
+	h.readTemperatures(root)
 	h.readPowerSensors(root)
 	// Mains reports input availability. Batteries and USB devices have other semantics.
 	supplies, _ := filepath.Glob(filepath.Join(root, "power_supply", "*"))
@@ -138,28 +139,53 @@ func readDMI(field string) string {
 	return value
 }
 
-func readCPUTemperature() *float64 {
-	drivers, _ := filepath.Glob("/sys/class/hwmon/hwmon*/name")
-	var highest *float64
-	for _, name := range drivers {
-		switch metricFile(name) {
-		case "coretemp", "k10temp", "zenpower":
-		default:
+func (h *HostHardware) readTemperatures(root string) {
+	drivers, _ := filepath.Glob(filepath.Join(root, "hwmon", "hwmon*", "name"))
+	seen := map[string]bool{}
+	for _, path := range drivers {
+		driver := metricFile(path)
+		cpu := driver == "coretemp" || driver == "k10temp" || driver == "zenpower"
+		// Do not assume unfamiliar ADC readings are millidegrees.
+		if !cpu && driver != "nvme" && driver != "drivetemp" {
 			continue
 		}
-		inputs, _ := filepath.Glob(filepath.Join(filepath.Dir(name), "temp*_input"))
-		for _, path := range inputs {
-			milli, err := strconv.ParseInt(metricFile(path), 10, 64)
-			if err != nil || milli < -50_000 || milli > 150_000 {
+		dir := filepath.Dir(path)
+		device := filepath.Base(dir)
+		if p, err := filepath.EvalSymlinks(filepath.Join(dir, "device")); err == nil {
+			device = filepath.Base(p) + "-" + driver
+		}
+		channels, _ := filepath.Glob(filepath.Join(dir, "temp[0-9]*_*"))
+		for _, file := range channels {
+			channel, _, _ := strings.Cut(filepath.Base(file), "_")
+			if _, err := strconv.ParseUint(strings.TrimPrefix(channel, "temp"), 10, 16); err != nil {
 				continue
 			}
-			value := float64(milli) / 1000
-			if highest == nil || value > *highest {
-				highest = &value
+			name := device + "/" + channel
+			base := filepath.Join(dir, channel)
+			if seen[name] || !validLabel(name, 128) || metricFile(base+"_enable") == "0" {
+				continue
+			}
+			seen[name] = true
+			v := ThermalSensor{Name: name, Label: sensorLabel(base + "_label")}
+			fault := metricFile(base + "_fault")
+			if fault == "1" || fault == "0" {
+				v.Fault = new(fault == "1")
+			}
+			if alarm := metricFile(base + "_alarm"); alarm == "1" || alarm == "0" {
+				v.Alarm = new(alarm == "1")
+			}
+			if milli, err := strconv.ParseInt(metricFile(base+"_input"), 10, 64); (fault == "" || fault == "0") && err == nil && milli >= -50000 && milli <= 150000 {
+				v.MilliCelsius = &milli
+				celsius := float64(milli) / 1000
+				if cpu && (h.CPUTemperature == nil || celsius > *h.CPUTemperature) {
+					h.CPUTemperature = &celsius
+				}
+			}
+			if len(h.Temperatures) < maxHardwareReadings && (v.MilliCelsius != nil || v.Fault != nil || v.Alarm != nil) {
+				h.Temperatures = append(h.Temperatures, v)
 			}
 		}
 	}
-	return highest
 }
 
 func sensorLabel(path string) string {
@@ -189,6 +215,9 @@ func (h *HostHardware) readPowerSensors(root string) {
 			device = filepath.Base(target) + "-" + sensorLabel(filepath.Join(dir, "name"))
 		}
 		base := filepath.Join(dir, channel)
+		if metricFile(base+"_enable") == "0" {
+			continue
+		}
 		reading := PowerSensor{Name: device + "/" + channel, Label: sensorLabel(base + "_label")}
 		switch attr {
 		case "input", "average", "alarm":

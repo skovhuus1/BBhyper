@@ -49,6 +49,14 @@ func hostSignals(host string, snapshot agent.Snapshot, observed time.Time) []har
 		if temp := h.CPUTemperature; temp != nil && (*temp >= 90 || *temp <= 85) {
 			add("host.temperature", "cpu", "CPU", "warning", *temp >= 90)
 		}
+		for _, v := range h.Temperatures {
+			if v.Fault != nil {
+				add("host.thermal-fault", v.Name, v.Name, "warning", *v.Fault)
+			}
+			if v.Alarm != nil && (v.Fault == nil || !*v.Fault) {
+				add("host.thermal-alarm", v.Name, v.Name, "critical", *v.Alarm)
+			}
+		}
 		for _, fan := range h.Fans {
 			add("host.fan", fan.Name, fan.Name, "warning", fan.Fault || fan.Alarm)
 		}

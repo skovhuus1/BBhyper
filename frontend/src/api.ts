@@ -188,6 +188,7 @@ export interface Host {
     hostConsole?: boolean;
     hostHardware?: {
       model?: string; serial?: string; uptimeSeconds?: number; cpuTemperature?: number;
+      temperatures?: {name: string; label?: string; milliCelsius?: number; fault?: boolean; alarm?: boolean}[];
       fans?: { name: string; rpm?: number; alarm?: boolean; fault?: boolean }[];
       mains?: { name: string; online: boolean; model?: string; serial?: string }[];
       power?: { name: string; label?: string; microwatts?: number; alarm?: boolean }[];

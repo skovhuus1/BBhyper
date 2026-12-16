@@ -8,6 +8,8 @@ const alertKinds: Record<string, [string, string]> = {
   "host.certificate-expiry": ["Værtsagentens certifikat udløber snart", "Host agent certificate expiring"],
   "replication.local-delayed": ["Lokal replikering er forsinket", "Local replication delayed"],
   "replication.peer-delayed": ["Replikering mellem værter er forsinket", "Peer replication delayed"],
+  "host.thermal-fault": ["Fejl på temperatursensor", "Temperature sensor fault"],
+  "host.thermal-alarm": ["Temperaturalarm", "Temperature alarm"],
   "host.temperature": ["Høj CPU-temperatur", "High CPU temperature"],
   "host.fan": ["Blæseralarm", "Fan alarm"],
   "host.power-sensor": ["Alarm fra strømsensor", "Power sensor alarm"],

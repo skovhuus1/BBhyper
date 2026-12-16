@@ -173,6 +173,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 			Disks: &agent.DiskInventory{Devices: []agent.Disk{{ID: current, Device: "/dev/sda", Slot: "box / 1", SlotFault: new(true), SMART: new(false)}}},
 			Capabilities: agent.Capabilities{
 				HostHardware: &agent.HostHardware{
+					Temperatures:   []agent.ThermalSensor{{Name: "sensor-a", Fault: new(true)}, {Name: "sensor-b", Alarm: new(true)}},
 					CPUTemperature: new(91.0), Fans: []agent.FanReading{{Name: "fan1", Alarm: true}},
 					Power:        []agent.PowerSensor{{Name: "psu1/power1", Alarm: new(true)}},
 					Mains:        []agent.MainsReading{{Name: "AC0", Online: false}},
@@ -185,13 +186,14 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		observe := func(snapshot agent.Snapshot) {
 			must(pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return observeHardwareAlerts(ctx, tx, host, snapshot) }))
 		}
-		kinds := []string{"disk.smart", "disk.enclosure", "disk.failed", "raid.degraded", "host.temperature", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.power-sensor", "host.fan", "storage.pool-fault"}
+		kinds := []string{"disk.smart", "disk.enclosure", "disk.failed", "raid.degraded", "host.temperature", "host.thermal-alarm", "host.thermal-fault", "host.ecc-corrected", "host.ecc-uncorrected", "host.mains", "host.power-sensor", "host.fan", "storage.pool-fault"}
 		observe(snap)
 		open := active(kinds...)
 		observe(snap)
 		observe(agent.Snapshot{})
 		h := snap.Capabilities.HostHardware
 		h.Power[0].Alarm = nil
+		h.Temperatures = nil
 		h.CPUTemperature = new(87.0)
 		snap.Disks.Devices[0].SlotFault = nil
 		snap.Disks.Devices[0].SMART = nil
@@ -205,6 +207,7 @@ func TestInventoryResourceAlerts(t *testing.T) {
 		if again["host.temperature"].Observations != 2 || again["disk.smart"].Observations != 2 || again["disk.enclosure"].Observations != 2 || again["host.power-sensor"].Observations != 2 {
 			t.Fatal("uncertain observation changed alarm")
 		}
+		h.Temperatures = []agent.ThermalSensor{{Name: "sensor-a", Fault: new(false)}, {Name: "sensor-b", Alarm: new(false)}}
 		h.CPUTemperature = new(85.0)
 		h.Fans[0].Alarm = false
 		h.Fans[0].RPM = new(int64(900))

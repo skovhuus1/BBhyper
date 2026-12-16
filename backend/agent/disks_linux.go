@@ -73,7 +73,8 @@ func readDisks(ctx context.Context) ([]Disk, error) {
 		}
 		disk := Disk{Device: device.Path, Model: diskLabel(device.Model), Serial: diskLabel(device.Serial),
 			WWN: diskLabel(device.WWN), Transport: diskLabel(device.Trans), Path: byPath[device.Path],
-			Slot: enclosureSlot(block), SizeBytes: device.Size, Arrays: raidArrays(device.Children)}
+			SizeBytes: device.Size, Arrays: raidArrays(device.Children)}
+		disk.Slot, disk.SlotFault = enclosureSlot(block)
 		if device.Path == "/dev/"+device.KName {
 			disk.blockSequences = map[string]string{device.KName: metricFile(filepath.Join(block, "diskseq"))}
 		}
@@ -187,18 +188,34 @@ func nvmeController(block string) (device, pciPath string) {
 	return "/dev/" + filepath.Base(parent), "pci-" + filepath.Base(filepath.Dir(filepath.Dir(parent)))
 }
 
-func enclosureSlot(block string) string {
-	entries, _ := filepath.Glob(filepath.Join(block, "device", "enclosure_device:*"))
-	for _, link := range entries {
-		target, err := filepath.EvalSymlinks(link)
-		if err != nil {
-			continue
-		}
-		if slot, err := os.ReadFile(filepath.Join(target, "slot")); err == nil {
-			return diskLabel(filepath.Base(filepath.Dir(target)) + " / " + strings.TrimSpace(string(slot)))
-		}
+func enclosureStatus(dir string) *bool {
+	switch metricFile(filepath.Join(dir, "status")) {
+	case "critical", "non-critical", "unrecoverable":
+		return new(true)
+	case "OK":
+		return new(false)
 	}
-	return ""
+	return nil
+}
+
+func enclosureSlot(block string) (string, *bool) {
+	entries, _ := filepath.Glob(filepath.Join(block, "device", "enclosure_device:*"))
+	if len(entries) != 1 {
+		return "", nil
+	}
+	target, err := filepath.EvalSymlinks(entries[0])
+	if err != nil {
+		return "", nil
+	}
+	slot := metricFile(filepath.Join(target, "slot"))
+	if _, err := strconv.ParseUint(slot, 10, 16); err != nil {
+		return "", nil
+	}
+	name := diskLabel(filepath.Base(filepath.Dir(target)) + " / " + slot)
+	if name == "" {
+		return "", nil
+	}
+	return name, enclosureStatus(target)
 }
 
 func logicalRAIDDevice(block, hctl string) bool {
@@ -329,13 +346,7 @@ func matchEnclosures(root string, disks []Disk) {
 			bySerial[serial] = bay{}
 			continue
 		}
-		b := bay{name: slot}
-		switch metricFile(filepath.Join(dir, "status")) {
-		case "critical", "non-critical", "unrecoverable":
-			b.fault = new(true)
-		case "OK":
-			b.fault = new(false)
-		}
+		b := bay{name: slot, fault: enclosureStatus(dir)}
 		bySerial[serial] = b
 	}
 	for i := range disks {

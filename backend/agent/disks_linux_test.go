@@ -61,3 +61,26 @@ func TestEnclosureSerialMatch(t *testing.T) {
 		t.Fatal(duplicates)
 	}
 }
+
+func TestDirectBayWithoutSerial(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "device")
+	bay := filepath.Join(dir, "enclosure_device:0")
+	if err := os.MkdirAll(bay, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"slot": "7", "status": "critical"} {
+		if err := os.WriteFile(filepath.Join(bay, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slot, fault := enclosureSlot(filepath.Dir(dir))
+	if slot != "device / 7" || fault == nil || !*fault {
+		t.Fatal(slot, fault)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "enclosure_device:1"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if slot, fault := enclosureSlot(filepath.Dir(dir)); slot != "" || fault != nil {
+		t.Fatal("ambiguous slot")
+	}
+}

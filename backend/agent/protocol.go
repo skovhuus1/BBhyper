@@ -31,6 +31,14 @@ type FanReading struct {
 	Alarm bool   `json:"alarm,omitempty"`
 }
 
+type ThermalSensor struct {
+	Name         string `json:"name"`
+	Label        string `json:"label,omitempty"`
+	MilliCelsius *int64 `json:"milliCelsius,omitempty"`
+	Fault        *bool  `json:"fault,omitempty"`
+	Alarm        *bool  `json:"alarm,omitempty"`
+}
+
 type PowerSensor struct {
 	Name       string `json:"name"`
 	Label      string `json:"label,omitempty"`
@@ -61,15 +69,16 @@ type RAIDReading struct {
 }
 
 type HostHardware struct {
-	Power          []PowerSensor  `json:"power,omitempty"`
-	MemoryErrors   []MemoryErrors `json:"memoryErrors,omitempty"`
-	RAID           []RAIDReading  `json:"raid,omitempty"`
-	Fans           []FanReading   `json:"fans,omitempty"`
-	Mains          []MainsReading `json:"mains,omitempty"`
-	Model          string         `json:"model,omitempty"`
-	Serial         string         `json:"serial,omitempty"`
-	UptimeSeconds  int64          `json:"uptimeSeconds,omitempty"`
-	CPUTemperature *float64       `json:"cpuTemperature,omitempty"`
+	Temperatures   []ThermalSensor `json:"temperatures,omitempty"`
+	Power          []PowerSensor   `json:"power,omitempty"`
+	MemoryErrors   []MemoryErrors  `json:"memoryErrors,omitempty"`
+	RAID           []RAIDReading   `json:"raid,omitempty"`
+	Fans           []FanReading    `json:"fans,omitempty"`
+	Mains          []MainsReading  `json:"mains,omitempty"`
+	Model          string          `json:"model,omitempty"`
+	Serial         string          `json:"serial,omitempty"`
+	UptimeSeconds  int64           `json:"uptimeSeconds,omitempty"`
+	CPUTemperature *float64        `json:"cpuTemperature,omitempty"`
 }
 
 func (h HostHardware) valid() bool {
@@ -93,6 +102,17 @@ func (h HostHardware) valid() bool {
 				return false
 			}
 		}
+	}
+	if len(h.Temperatures) > maxHardwareReadings {
+		return false
+	}
+	thermalNames := map[string]bool{}
+	for _, v := range h.Temperatures {
+		if !validLabel(v.Name, 128) || thermalNames[v.Name] || v.Label != "" && !validLabel(v.Label, 128) || v.MilliCelsius == nil && v.Alarm == nil && v.Fault == nil ||
+			v.MilliCelsius != nil && (*v.MilliCelsius < -50000 || *v.MilliCelsius > 150000 || v.Fault != nil && *v.Fault) {
+			return false
+		}
+		thermalNames[v.Name] = true
 	}
 	if len(h.Power) > maxHardwareReadings || len(h.Fans) > maxHardwareReadings || len(h.Mains) > maxHardwareReadings {
 		return false

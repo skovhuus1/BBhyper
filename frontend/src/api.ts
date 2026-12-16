@@ -1194,6 +1194,7 @@ export interface BootUpdateJob extends JobBase {
 }
 
 export interface HostBootUpdate {
+  clusterId?: string;
   cluster?: string;
   restartBlocker?: "reservation" | "guests" | "health" | "observation";
   hostId: string;
@@ -1226,6 +1227,7 @@ export interface UpdateState {
   distributions: UpdateJob[];
   plans: NodeUpdateJob[];
   installations?: NodeUpdateInstallation[];
+  rollouts?: {id:string; clusterId:string; index:number; state:string; reason:string; steps:{hostId:string;version:string}[]}[];
   bootHosts?: HostBootUpdate[];
   bootJobs?: BootUpdateJob[];
 }

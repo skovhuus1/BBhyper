@@ -16,6 +16,7 @@ const manageUpdates = "updates.manage"
 
 func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/updates", s.getUpdates)
+	mux.HandleFunc("POST /api/v1/updates/clusters/{id}/rollout", s.changeRollout)
 	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
 	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
 	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)
@@ -66,15 +67,21 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read boot update jobs", err)
 		return
 	}
+	rollouts, err := s.jobs.Rollouts(r.Context(), user.OrganizationID)
+	if err != nil {
+		s.internalError(w, "read cluster rollouts", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		updatecenter.Status
+		Rollouts      []jobs.Rollout                 `json:"rollouts"`
 		Downloads     []jobs.Job                     `json:"downloads"`
 		Distributions []jobs.Job                     `json:"distributions"`
 		Plans         []jobs.Job                     `json:"plans"`
 		Installations []inventory.UpdateInstallation `json:"installations"`
 		BootHosts     []inventory.HostBootUpdate     `json:"bootHosts"`
 		BootJobs      []jobs.Job                     `json:"bootJobs"`
-	}{s.updates.Status(), downloads, distributions, plans, installations, bootHosts, bootJobs})
+	}{s.updates.Status(), rollouts, downloads, distributions, plans, installations, bootHosts, bootJobs})
 }
 
 func (s *Server) submitBootSchedule(w http.ResponseWriter, r *http.Request) {
@@ -306,4 +313,20 @@ func (s *Server) writeUpdateJob(w http.ResponseWriter, job jobs.Job, err error) 
 	default:
 		writeJSON(w, http.StatusAccepted, job)
 	}
+}
+
+func (s *Server) changeRollout(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	var input jobs.RolloutApproval
+	if !decodeBody(w, r, &input, 32768) {
+		return
+	}
+	if err := s.jobs.ChangeRollout(r.Context(), actor, r.PathValue("id"), input); err != nil {
+		s.writeUpdateJob(w, jobs.Job{}, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"id": input.ID})
 }

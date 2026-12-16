@@ -131,6 +131,22 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
     return () => { active = false; clearTimeout(next); };
   }, []);
 
+  async function rollout(clusterId: string, action: "start" | "resume" | "cancel", id: string) {
+    if (!csrf || busy || !snapshot) return;
+    const nodes = snapshot.bootHosts?.filter(h => h.clusterId === clusterId) ?? [];
+    const sequence = snapshot.rollouts?.find(r => r.id === id);
+    const order = sequence ? sequence.steps.slice(sequence.index).map(s=>nodes.find(h=>h.hostId===s.hostId)?.host ?? s.hostId) : nodes.map(h=>h.host);
+    if (!window.confirm(action === "cancel" ? t("Stop resten af udrulningen? En afsendt genstart kan fortsætte.", "Stop the remaining rollout? A dispatched restart may continue.") :
+      t("Godkend én genstart ad gangen. Aktive gæster sætter forløbet på pause. ", "Approve one restart at a time. Active guests pause the rollout. ") + order.join(" → "))) return;
+    setBusy("rollout"); setActionError(null);
+    try {
+      await api("/updates/clusters/"+clusterId+"/rollout","POST",{id,action,approved:true,
+        hosts:nodes.map(h=>({hostId:h.hostId, revision:h.boot.revision}))},csrf);
+      setSnapshot(await api<UpdateState>("/updates"));
+    } catch (error) {setActionError(error);}
+    finally {setBusy("");}
+  }
+
   async function check() {
     setRelease(undefined);
     setBusy("check");
@@ -410,6 +426,30 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             ] };
           })} />
       </section>}
+      {snapshot && [...new Set([...(snapshot.bootHosts??[]).map(h=>h.clusterId), ...(snapshot.rollouts??[]).map(r=>r.clusterId)])].map(clusterId=>{
+        if(!clusterId) return null;
+        const nodes=(snapshot.bootHosts??[]).filter(h=>h.clusterId===clusterId);
+        const plan=snapshot.rollouts?.find(r=>r.clusterId===clusterId);
+        const active=plan && ["running","paused"].includes(plan.state);
+        const ready=nodes.length>=2 && nodes.every(h=>h.ready && h.canReboot && h.boot.update?.state==="scheduled" && h.boot.update.version===nodes[0].boot.update?.version);
+        if(!plan && !ready) return null;
+        const labels:Record<string,string>={running:t("I gang","Running"),paused:t("På pause","Paused"),completed:t("Fuldført","Completed"),failed:t("Fejlet","Failed"),canceled:t("Annulleret","Canceled"),
+          guests:t("Flyt eller stop aktive gæster","Move or stop active guests"),health:t("Værtsfejl","Host failure"),timeout:t("Tidsgrænsen er nået","Timed out"),
+          rebooting:t("Afventer genstart og versionskontrol","Awaiting reboot and version check"),reservation:t("En genstart er reserveret","A restart is reserved"),
+          observation:t("Kontrollér værtskontakt","Check host contact"),membership:t("Klyngens medlemmer er ændret","Cluster membership changed"),permission:t("Godkendelsen er ikke længere gyldig","Approval expired"),
+          job:t("Kontrollér genstartsopgaven","Check reboot job"),plan:t("Opdateringsplanen er ændret","Update plan changed"),conflict:t("Kontrollér andre opgaver","Check other jobs")};
+        return <section className="surface" key={clusterId}>
+          <header className="section-heading"><h2>{t("Klyngeopdatering","Cluster update")} · {nodes[0]?.cluster??clusterId}</h2></header>
+          {plan && <p role="status">{labels[plan.state]} · {plan.index}/{plan.steps.length} · {plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
+          <ol>{(active ? plan.steps.map(s=>({id:s.hostId,name:nodes.find(n=>n.hostId===s.hostId)?.host??s.hostId})) : nodes.map(n=>({id:n.hostId,name:n.host}))).map((n,i)=>
+            <li key={n.id}>{active && i<plan.index?"✓ ":""}{n.name}{active && i===plan.index?" · "+t("Aktuel","Current"):""}</li>)}</ol>
+          {csrf && <div className="account-actions">
+            {ready && !active && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID())}>{t("Opdatér én vært ad gangen","Update one host at a time")} · {nodes[0].boot.update?.version}</button>}
+            {plan?.state==="paused" && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
+            {active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{t("Stop udrulning","Stop rollout")}</button>}
+          </div>}
+        </section>;
+      })}
       {!!snapshot?.bootHosts?.some(host => host.boot.update) && <section className="surface">
         <header className="section-heading"><h2 id="update-boot-hosts-heading">{t("Værternes opstartopdateringer", "Host boot updates")}</h2></header>
         <UpdateTable labelledBy="update-boot-hosts-heading"
@@ -419,7 +459,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             const update = host.boot.update;
             if (!update) return [];
             const pending = update.state === "scheduled" || update.state === "reboot_failed";
-            const blocked = !!busy || pendingBootHosts.has(host.hostId);
+            const blocked = !!busy || pendingBootHosts.has(host.hostId) || snapshot.rollouts?.some(r=>r.clusterId===host.clusterId && ["running","paused"].includes(r.state));
             const approving = restartApproval?.hostId === host.hostId;
             const reason = host.restartBlocker && {
               reservation: t("En genstart afventer bekræftelse i klyngen.", "A cluster restart awaits confirmation."),

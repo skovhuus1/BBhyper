@@ -40,6 +40,9 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger, kinds ...string) {
 	if len(ready) == 0 {
 		return
 	}
+	if _, ok := ready[BootUpdate]; ok {
+		workers.Go(func() { s.runRollouts(ctx, log) })
+	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {

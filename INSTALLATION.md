@@ -2369,3 +2369,9 @@ Ved login uden global inventaradgang viser panelet kun de tildelte ressourcers t
 Vælg en konto under Brugere og rettigheder, åbn Vis adgang, og vælg Giv VM-styring. Operatørrollen giver læseadgang til den valgte gren og mulighed for at starte, lukke, genstarte, pause, genoptage eller gennemtvinge stop af dens VM’er. Styring på en gren omfatter også VM’er, der senere flyttes ind under den. Vælg en enkelt VM for at afgrænse adgangen til netop den inventarpost. En tidligere tildeling uden særskilt godkendelse af styring giver fortsat kun læseadgang i grenen.
 
 Ressourceadgang viser VM-status og brugerens seneste delegerede opgave. Vælg Opdatér status efter en ændring. Fjern VM-styring fjerner den direkte operatørrolle på det valgte niveau. Adgang fra andre niveauer gælder fortsat. Opgaver, som afventer afsendelse, kontrollerer adgangen igen. En handling, der allerede er sendt til værten, kan ikke trækkes tilbage ved at fjerne rollen.
+
+### Opdater en klynge i rækkefølge
+
+Klargør og planlæg samme version på alle klyngens værter. Vælg Opdatér én vært ad gangen i Opdateringscentret. Bekræft rækkefølgen. Vedligeholdelsesvinduet skal omfatte alle værter i planen. Klyngen skal have mellem 2 og 128 værter. En anden aktiv eller pauset plan i klyngen blokerer en ny plan.
+
+Management gemmer planen og hver operations identitet i PostgreSQL. Efter genstart kontrolleres den installerede version og den tilhørende kvittering. Ukendt tilstand, tab af rettigheder, aktive gæster eller 30 minutter uden fremdrift sætter planen på pause. Flyt eller luk aktive gæster efter den aftalte driftsprocedure inden genoptagelse. Ingen gæster lukkes automatisk. Ved fejl i installationen eller ændring af plan eller klyngemedlemskab skal forløbet undersøges og godkendes på ny. Stop udrulning afbryder de resterende trin. En genstart, der allerede er afsendt, kan stadig gennemføres.

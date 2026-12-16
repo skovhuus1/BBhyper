@@ -479,4 +479,74 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	observe(update.ObserveBootNode(&receipt))
 	blocker(next, "health")
 	reject(next)
+	mustExec(`INSERT INTO role_assignments(user_id,role_id,scope_kind,scope_id) VALUES($1,'super-admin','organization',$2)`, actor.ID, actor.OrganizationID)
+	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now() WHERE cluster_id=$1`, cluster, current)
+	plan := RolloutApproval{ID: compute.NewID(), Action: "start", Approved: true}
+	for _, node := range []string{host, peer} {
+		plan.Hosts = append(plan.Hosts, RolloutTarget{Host: node, Revision: current.Revision})
+	}
+	must(service.ChangeRollout(ctx, actor, cluster, plan))
+	if err := service.ChangeRollout(ctx, actor, cluster, plan); !errors.Is(err, ErrConflict) {
+		t.Fatal("duplicate rollout", err)
+	}
+	advance := func(state, reason string, index int) Rollout {
+		t.Helper()
+		resumed := &Service{db: db}
+		must(resumed.advanceRollout(ctx))
+		list, err := resumed.Rollouts(ctx, actor.OrganizationID)
+		must(err)
+		if len(list) != 1 || list[0].State != state || list[0].Reason != reason || list[0].Index != index {
+			t.Fatalf("expected %s %s %d got %+v", state, reason, index, list)
+		}
+		return list[0]
+	}
+	mustExec(`UPDATE host_resources SET observed_state='{"status":"running"}' WHERE host_id=$1 AND external_id='busy'`, host)
+	advance("paused", "guests", 0)
+	mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id='busy'`, host)
+	plan.Action = "resume"
+	must(service.ChangeRollout(ctx, actor, cluster, plan))
+	rollout := advance("running", "rebooting", 0)
+	advance("running", "rebooting", 0)
+	step := rollout.Steps[0]
+	receipt = *current.Update
+	receipt.State = "rebooting"
+	receipt.OperationID = step.Operation
+	mustExec(`UPDATE jobs SET status='completed',finished_at=now(),result=$2 WHERE id=$1`, step.Operation, receipt)
+	advance("running", "rebooting", 0)
+	receipt.State = "installed"
+	mustExec(`UPDATE host_connections SET boot_update=$2 WHERE id=$1`, host, update.ObserveBootNode(&receipt))
+	advance("running", "rebooting", 0)
+	mustExec(`UPDATE jobs SET cluster_reboot_pending=false WHERE id=$1`, step.Operation)
+	advance("running", "rebooting", 0)
+	mustExec(`UPDATE host_connections SET version=$2 WHERE id=$1`, host, receipt.Version)
+	advance("running", "", 1)
+	advance("running", "rebooting", 1)
+	mustExec(`UPDATE jobs SET status='failed',finished_at=now(),error_code='update_boot_changed' WHERE id=$1`, rollout.Steps[1].Operation)
+	advance("failed", "job", 1)
+	// A fresh approval for an entirely rescheduled cluster must also finish.
+	plan.Action, plan.ID = "start", compute.NewID()
+	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now(),version='0.1.0' WHERE cluster_id=$1`, cluster, current)
+	must(service.ChangeRollout(ctx, actor, cluster, plan))
+	for i := range plan.Hosts {
+		r := advance("running", "rebooting", i)
+		step := r.Steps[i]
+		receipt := *current.Update
+		receipt.OperationID = step.Operation
+		receipt.State = "rebooting"
+		mustExec(`UPDATE jobs SET status='completed',finished_at=now(),result=$2 WHERE id=$1`, step.Operation, receipt)
+		receipt.State = "installed"
+		observed := update.ObserveBootNode(&receipt)
+		tx, err := db.Begin(ctx)
+		must(err)
+		_, err = tx.Exec(ctx, `UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now(),version=$3 WHERE id=$1`, step.Host, observed, receipt.Version)
+		must(err)
+		must(ReconcileObservedBootUpdate(ctx, tx, step.Host, observed))
+		must(tx.Commit(ctx))
+		state := "running"
+		if i == len(plan.Hosts)-1 {
+			state = "completed"
+		}
+		advance(state, "", i+1)
+	}
+	advance("completed", "", len(plan.Hosts))
 }

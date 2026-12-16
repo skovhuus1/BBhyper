@@ -16,6 +16,7 @@ import (
 const BootUpdate = "update.boot"
 
 type BootUpdateRequest struct {
+	RolloutID string `json:"rolloutId,omitempty"`
 	update.BootNodeCommand
 	SourceJobID string `json:"sourceJobId,omitempty"`
 }
@@ -132,7 +133,23 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 		}
 	}
 	if request.Action == "reboot" {
-		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return checkClusterReboot(ctx, tx, job.OrganizationID, job.HostID, job.ID) })
+		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if request.RolloutID != "" {
+				var active bool
+				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cluster_rollouts c JOIN host_connections h ON h.cluster_id=c.cluster_id AND h.organization_id=c.organization_id
+ JOIN users u ON u.id=c.actor_id AND u.organization_id=c.organization_id AND u.disabled_at IS NULL
+ JOIN role_assignments a ON a.user_id=u.id AND a.scope_kind='organization' AND a.scope_id=c.organization_id
+ JOIN role_permissions p ON p.role_id=a.role_id AND p.permission_id='updates.manage'
+ WHERE c.id=$1 AND c.organization_id=$2 AND h.id=$3 AND c.state='running' AND (c.steps->c.position_index)->>'operationId'=$4)`, request.RolloutID, job.OrganizationID, job.HostID, job.ID).Scan(&active)
+				if err != nil {
+					return err
+				}
+				if !active {
+					return ErrConflict
+				}
+			}
+			return checkClusterReboot(ctx, tx, job.OrganizationID, job.HostID, job.ID)
+		})
 		if errors.Is(err, ErrConflict) {
 			return nil, agent.VMError{Code: "update_boot_changed"}
 		}

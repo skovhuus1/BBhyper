@@ -28,12 +28,13 @@ var (
 )
 
 type PowerRequest struct {
-	VMID   string              `json:"vmId"`
-	Action compute.PowerAction `json:"action"`
+	ResourceID string              `json:"resourceId,omitempty"`
+	VMID       string              `json:"vmId"`
+	Action     compute.PowerAction `json:"action"`
 }
 
 func (s *Service) SubmitPower(ctx context.Context, actor auth.User, hostID, id string, input PowerRequest, confirmed bool) (Job, error) {
-	if !agent.ValidID(id) || !agent.ValidID(input.VMID) || (hostID != "" && !agent.ValidID(hostID)) ||
+	if input.ResourceID != "" || !agent.ValidID(id) || !agent.ValidID(input.VMID) || (hostID != "" && !agent.ValidID(hostID)) ||
 		input.Action.Target() == "" || (input.Action.RequiresConfirmation() && !confirmed) {
 		return Job{}, ErrInvalid
 	}
@@ -146,6 +147,16 @@ func locateVM(ctx context.Context, tx pgx.Tx, org, host, vm, capability string) 
 }
 
 func (s *Service) runPower(ctx context.Context, job Job, lease string, input PowerRequest) (agent.VMResult, error) {
+	if input.ResourceID != "" {
+		var permitted bool
+		err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM scoped_vm_power WHERE org=$1 AND user_id=$2 AND resource_id=$3 AND host_id=$4 AND vm_id=$5)`, job.OrganizationID, job.ActorID, input.ResourceID, job.HostID, input.VMID).Scan(&permitted)
+		if err != nil {
+			return agent.VMResult{}, err
+		}
+		if !permitted {
+			return agent.VMResult{}, agent.VMError{Code: "permission_denied"}
+		}
+	}
 	work, cancel := context.WithTimeout(ctx, 48*time.Second)
 	defer cancel()
 	var report func(agent.ShutdownProgress)
@@ -176,4 +187,34 @@ func (s *Service) recordShutdownStage(ctx context.Context, id, lease, stage stri
 		return ErrConflict
 	}
 	return err
+}
+
+// SubmitScopedPower resolves the immutable inventory row before delegating
+// to the same queue and VM lock as an organization-wide power command.
+func (s *Service) SubmitScopedPower(ctx context.Context, actor auth.User, resource, id string, action compute.PowerAction, confirmed bool) (Job, error) {
+	if !agent.ValidID(id) || !agent.ValidID(resource) || action.Target() == "" || action.RequiresConfirmation() && !confirmed {
+		return Job{}, ErrInvalid
+	}
+	var host, vm string
+	err := s.db.QueryRow(ctx, `SELECT host_id::text,vm_id FROM scoped_vm_power WHERE org=$1 AND user_id=$2 AND resource_id=$3`, actor.OrganizationID, actor.ID, resource).Scan(&host, &vm)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	if !agent.ValidID(vm) {
+		return Job{}, ErrPowerUnavailable
+	}
+	return s.submitPreparedVMChange(ctx, actor, host, id, vm, PowerVM, "vmPower", PowerRequest{ResourceID: resource, VMID: vm, Action: action}, func(tx pgx.Tx, target string, _ json.RawMessage) error {
+		var allowed bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM scoped_vm_power WHERE org=$1 AND user_id=$2 AND resource_id=$3 AND host_id=$4 AND vm_id=$5)`, actor.OrganizationID, actor.ID, resource, target, vm).Scan(&allowed)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrNotFound
+		}
+		return nil
+	})
 }

@@ -239,7 +239,7 @@ export default function Accounts({ self, permissions: actorPermissions, csrf, la
                   <button className="secondary" type="button" disabled={busy} onClick={() => changeState(true)}>{t("Aktivér", "Activate")}</button>}
               </>}
             </div>}
-            {selected.active && actorPermissions.includes("inventory.read") && <InventoryAccess key={selected.id} account={selected.id}
+            {selected.active && actorPermissions.includes("inventory.read") && <InventoryAccess delegate={assignableRoles.some(role => role.id === "infrastructure-operator")} key={selected.id} account={selected.id}
               csrf={canEdit && assignableRoles.some(role => role.id === "read-only") ? csrf : undefined} t={t} />}
             <header className="section-heading"><h3>{t("Effektive organisationsrettigheder", "Effective organization permissions")}</h3></header>
             {permissions.length ? <ul className="account-permissions">{permissions.map(permission => <li key={permission}><code>{permission}</code></li>)}</ul> :

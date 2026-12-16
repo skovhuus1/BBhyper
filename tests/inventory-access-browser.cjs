@@ -18,6 +18,10 @@ async function exercise(browser, admin) {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
     const json = body => route.fulfill({ json:body });
+    if (url.pathname === "/api/v1/identity/access/vm-2/power") {
+      changes.push([req.headers()["x-csrf-token"],req.postDataJSON()]);
+      return json({id:"scoped-job",status:"queued"});
+    }
     if (url.pathname === "/api/v1/session") return json({ csrfToken:"fixture", user:{id:"self",username:"operator",permissions} });
     if (url.pathname === "/api/v1/inventory") {
       if (!admin) errors.push("global inventory requested");
@@ -33,7 +37,7 @@ async function exercise(browser, admin) {
         return route.fulfill({status:204});
       }
       const vm={kind:"vm",id:"vm-1",name:"Alpine",direct:[],inherited:["read-only"]};
-      return json(admin?[vm,{kind:"host",id:"host-2",name:direct?"":"North",unavailable:direct,direct:direct?["read-only"]:[],inherited:[]}]:[vm]);
+      return json(admin?[vm,{kind:"host",id:"host-2",name:direct?"":"North",unavailable:direct,direct:direct?["read-only"]:[],inherited:[]}]:[vm,{...vm,id:"vm-2",name:"Debian",status:"stopped",power:true,inherited:["infrastructure-operator"]}]);
     }
     if (url.pathname.startsWith("/api/v1/")) return json([]);
     try {
@@ -54,6 +58,15 @@ async function exercise(browser, admin) {
     await button("Fjern direkte læseadgang").click();
     await button("Giv læseadgang").waitFor();
     assert.deepEqual(changes,[true,false].map(grant=>["fixture",{kind:"host",id:"host-2",role:"read-only",grant}]));
+  }
+  if(!admin){
+    page.once("dialog", dialog=>dialog.accept());
+    await button("Start").click();
+    await page.getByText(/scoped-job/).waitFor();
+    assert.equal(changes.length,1);
+    assert.equal(changes[0][0],"fixture");
+    assert.equal(changes[0][1].action,"start");
+    assert.equal(changes[0][1].confirmed,true);
   }
   await page.getByText("Arvet · read-only",{exact:true}).waitFor();
   await page.getByRole("searchbox",{name:"Søg i ressourcer"}).fill("Alpine");

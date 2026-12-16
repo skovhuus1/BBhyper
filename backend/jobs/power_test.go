@@ -49,7 +49,7 @@ func TestVMPowerQueue(t *testing.T) {
 		hostname,version,kernel,capabilities,status,last_attempt,last_contact)
 		VALUES ($1,$2,gen_random_uuid(),'Power host','https://fixture.invalid','fixture','1','6.12','{"vmPower":true,"vmEdit":true,"vmDelete":true}','reachable',now(),now()) RETURNING id::text`, org, site)
 	vm := compute.NewID()
-	id(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
+	resource := id(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at)
 		VALUES ($1,'vm',$2,'{"status":"stopped","name":"Edited fixture"}',now()) RETURNING id::text`, host, vm)
 	jobID := compute.NewID()
 	change := PowerRequest{VMID: vm, Action: compute.PowerStart}
@@ -101,6 +101,64 @@ func TestVMPowerQueue(t *testing.T) {
 	if second.Status != "completed" {
 		t.Fatalf("a replay requeued a completed job: %+v", second)
 	}
+	// Scoped delegation is explicit. Revoke a grant between queueing and
+	// dispatch and verify that no agent call can escape the revocation.
+	delegated := compute.NewID()
+	_, err = db.Exec(ctx, `INSERT INTO role_assignments(user_id,role_id,scope_kind,scope_id) VALUES($1,'infrastructure-operator','datacenter',$2)`, actor.ID, site)
+	must(err)
+	submitScope := func(user auth.User, op string) (Job, error) {
+		return service.SubmitScopedPower(ctx, user, resource, op, compute.PowerStart, false)
+	}
+	if _, err := submitScope(actor, delegated); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("passive grant enabled control: %v", err)
+	}
+	_, err = db.Exec(ctx, `UPDATE role_assignments SET scope_vm_power=true WHERE user_id=$1 AND scope_id=$2`, actor.ID, site)
+	must(err)
+	if _, err := submitScope(foreign, delegated); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign VM: %v", err)
+	}
+	if _, err := service.SubmitScopedPower(ctx, actor, resource, delegated, compute.PowerForceStop, false); !errors.Is(err, ErrInvalid) {
+		t.Fatal("missing confirmation")
+	}
+	_, err = submitScope(actor, delegated)
+	must(err)
+	_, err = submitScope(actor, delegated)
+	must(err)
+	scoped, token, err := service.claim(ctx, PowerVM)
+	must(err)
+	if scoped.ID != delegated {
+		t.Fatal("unexpected delegated job")
+	}
+	_, err = db.Exec(ctx, `DELETE FROM role_assignments WHERE user_id=$1 AND scope_id=$2`, actor.ID, site)
+	must(err)
+	must(service.execute(ctx, scoped, token))
+	if status := id("SELECT status FROM jobs WHERE id=$1", delegated); status != "failed" {
+		t.Fatalf("revoked operation: %s", status)
+	}
+	if _, err := submitScope(actor, delegated); !errors.Is(err, ErrNotFound) {
+		t.Fatal("replay after revocation", err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO role_assignments(user_id,role_id,scope_kind,scope_id,scope_vm_power) VALUES($1,'infrastructure-operator','vm',$2,true)`, actor.ID, resource)
+	must(err)
+	direct := compute.NewID()
+	_, err = submitScope(actor, direct)
+	must(err)
+	scoped, token, err = service.claim(ctx, PowerVM)
+	must(err)
+	called := false
+	service.powerVM = func(_ context.Context, organization, target, guest string, input agent.PowerInput, _ func(agent.ShutdownProgress)) (agent.VMResult, error) {
+		if organization != org || target != host || guest != vm || input.OperationID != direct || input.Action != compute.PowerStart {
+			t.Fatal("incorrect scoped destination")
+		}
+		called = true
+		return agent.VMResult{ID: vm, State: "running"}, nil
+	}
+	must(service.execute(ctx, scoped, token))
+	if !called || id("SELECT status FROM jobs WHERE id=$1", direct) != "completed" {
+		t.Fatal("direct grant failed")
+	}
+	_, err = db.Exec(ctx, `DELETE FROM role_assignments WHERE user_id=$1 AND scope_id=$2`, actor.ID, resource)
+	must(err)
 	shutdownID := compute.NewID()
 	service.powerVM = func(_ context.Context, _, target, guest string, input agent.PowerInput, report func(agent.ShutdownProgress)) (agent.VMResult, error) {
 		if target != host || guest != vm || input.OperationID != shutdownID || input.Action != compute.PowerShutdown || report == nil {

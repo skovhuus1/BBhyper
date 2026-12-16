@@ -908,7 +908,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             <a href="#workspace" aria-current={view === "audit" ? "page" : undefined}
               onClick={event => { event.preventDefault(); navigate("audit"); }}>{glyph("overview")}{pageLabels.audit}</a>
           </nav>}
-        {!canRead && <InventoryAccess key={user.id} t={t} />}
+        {(!canRead || (!canPowerVM && view === "overview")) && <InventoryAccess controlsOnly={canRead} key={user.id} csrf={csrf} t={t} />}
         {inventoryError !== null && <p role="alert" className="error">{errorText(inventoryError,t)}</p>}
         {sessionError !== null && <p role="alert" className="error">{errorText(sessionError,t)}</p>}
         {failure !== null && <p role="alert" className="error">{errorText(failure,t)}</p>}

@@ -1520,8 +1520,8 @@ Start VM, mens gendannelse fortsætter.
 
 BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
-- Implementering — In development
-- Test — Lokalt lager, eksternt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync og BBHyper-backupnoden er afprøvet. SFTP og Rsync har totrins SSH-test med automatisk hentning af fingeraftryk. USB-prøven brugte et emuleret ext4-drev. En separat gendannelseskonfiguration hentede et punkt fra BBHyper-backupnoden over HTTPS. Kørsel 49759721644 afprøvede krypteret eksport og gendannelse på et særskilt monteret filsystem. Gentagelse, beskadiget fil, afmontering og udskiftning indgik. En krypteret datastrøm til et eksternt båndprogram er tilføjet. Prøve med båndprogram og medie afventer.
+- Implementering — Implemented
+- Test — Lokalt lager, virtuelt USB-drev, SFTP, NFS, SMB, S3, WebDAV, FTPS, Rsync, BBHyper-backupnoden og krypteret eksport er afprøvet. En sekventiel datastrøm kan afleveres til en ekstern medieproces. Fysisk LTO, rotation og båndbiblioteker hører under krav 072 og er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Godkendte BBHyper-, fil-, objekt- og bånddestinationer
 - Rolle — Backup Administrator
@@ -1539,6 +1539,7 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 - Verifikationsbevis — USB-kopi, afmontering og genmontering bestod på en installeret vært. [USB-prøve](https://github.com/skovhuus1/BBhyper/actions/runs/47405431323/job/145294822880).
 - Verifikationsbevis — Backup, verifikation og gendannelse bestod mod ProFTPD og en separat OpenSSH/Rsync-tjeneste. [FTPS](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757808) · [Rsync](https://github.com/skovhuus1/BBhyper/actions/runs/47400055831/job/145275757756).
 - Verifikationsbevis — Den installerede Debian 13-appliance aktiverede BBHypers backuprolle, registrerede en eksport, genstartede modtageren, kopierede et VM-punkt og verificerede det efter hentning til et nyt lokalt mål. Linux-prøven afviste overskrivning og et roteret token og hentede samme arkiv med adskilt gendannelseskonfiguration. [Native appliance](https://github.com/skovhuus1/BBhyper/actions/runs/47418392454/job/145340098301).
+- Verifikationsbevis — Kørsel 49764175894 bestod alle syv jobs med separate protokoltjenester og de virtuelle prøver af afmontering, medieskift, krypterede arkiver og korruption. Kørsel 49801425138, job 153434292100, eksporterede et punkt gennem kommandolinjen til et virtuelt sekventielt medie med dd, afviste et afkortet arkiv ved verifikation og import og gendannede disken med korrekt SHA-256 i et isoleret Debian-miljø uden netværk.
 
 **Acceptkriterier**
 

@@ -384,6 +384,25 @@ func TestLocalAccountDirectory(t *testing.T) {
 	must(err)
 	readAccess(0)
 
+	for _, item := range []struct {
+		kind, id string
+		n        int
+	}{{"datacenter", dc, 7}, {"cluster", cluster, 6}, {"host", host, 5}, {"vm", vm, 1}} {
+		grant := scope(item.kind, item.id, true)
+		grant.Role = "infrastructure-operator"
+		grant.Power = true
+		call("PATCH", accessPath, auditToken, grant, true, 403)
+		call("PATCH", accessPath, adminToken, grant, true, 204)
+		for _, entry := range readAccess(item.n) {
+			if entry.Power != (entry.Kind == "vm") || entry.Delegated != (entry.ID == item.id && entry.Kind == item.kind) {
+				t.Fatal("incorrect effective VM control", entry)
+			}
+		}
+		call("GET", "/api/v1/inventory", scopedCookie, nil, false, 403)
+		*grant.Grant = false
+		call("PATCH", accessPath, adminToken, grant, true, 204)
+		readAccess(0)
+	}
 	// Access CLI over TLS against the same directory and grants.
 	if addr := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); addr != "" {
 		cache := redis.NewClient(&redis.Options{Addr: addr})

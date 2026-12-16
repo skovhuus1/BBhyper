@@ -2363,3 +2363,9 @@ Eksport kræver et rør. Verifikation kræver intet lokalt lager. Import kontrol
 Vælg Administration → Brugere og rettigheder, vælg en aktiv konto og tryk Vis adgang. Søg efter navn, type eller id. En direkte læserolle på en klynge omfatter også dens værter og deres aktuelle ressourcer. Fjernelse af direkte adgang ændrer ikke arvede roller. En konto med organisationsdækkende læseadgang bevarer den adgang. Vælg en organisationsrolle uden inventory.read, hvis kun udvalgte grene skal være synlige.
 
 Ved login uden global inventaradgang viser panelet kun de tildelte ressourcers type, navn, id og læseroller. Samme visning findes på GET /api/v1/identity/access og med `bbhyper-access --inventory`. Den lokale rolle giver ingen adgang til den fulde værtsoversigt eller til handlinger som start, stop og sletning.
+
+### Delegeret VM-styring
+
+Vælg en konto under Brugere og rettigheder, åbn Vis adgang, og vælg Giv VM-styring. Operatørrollen giver læseadgang til den valgte gren og mulighed for at starte, lukke, genstarte, pause, genoptage eller gennemtvinge stop af dens VM’er. Styring på en gren omfatter også VM’er, der senere flyttes ind under den. Vælg en enkelt VM for at afgrænse adgangen til netop den inventarpost. En tidligere tildeling uden særskilt godkendelse af styring giver fortsat kun læseadgang i grenen.
+
+Ressourceadgang viser VM-status og brugerens seneste delegerede opgave. Vælg Opdatér status efter en ændring. Fjern VM-styring fjerner den direkte operatørrolle på det valgte niveau. Adgang fra andre niveauer gælder fortsat. Opgaver, som afventer afsendelse, kontrollerer adgangen igen. En handling, der allerede er sendt til værten, kan ikke trækkes tilbage ved at fjerne rollen.

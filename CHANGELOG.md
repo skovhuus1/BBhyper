@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.164
 
+- Administratorer kan uddelegere VM-styring for et datacenter, en klynge, en vært eller en enkelt VM. Eksisterende læseadgang ændres ikke. Jobkøen kontrollerer rettigheden igen inden afsendelse.
+- Installationsprøven rydder kontrolsumfilen efter genstart. En separat gendannelsesprøve kontrollerer arkivstrømme via kommandolinjen.
+
 - Backup kan sende ét krypteret gendannelsespunkt til et eksternt båndprogram gennem et rør. Tilbagelæsning kan verificeres uden lokalt lager eller importeres med kontrol af ID og manifest.
 
 - Hardwarevisningen adskiller temperaturkanaler for CPU, NVMe og drev, markerer følerfejl og udelader målinger fra deaktiverede kanaler. En direkte kabinetforbindelse kan rapportere slotfejl uden serienummer.

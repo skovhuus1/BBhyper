@@ -9,6 +9,7 @@ import (
 )
 
 func (s *Server) registerVMPower(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/identity/access/{resource}/power", func(w http.ResponseWriter, r *http.Request) { s.submitPower(w, r, "", "") })
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms/{vm}/power", func(w http.ResponseWriter, r *http.Request) {
 		s.submitPower(w, r, r.PathValue("id"), "")
 	})
@@ -21,7 +22,12 @@ func (s *Server) registerVMPower(mux *http.ServeMux) {
 }
 
 func (s *Server) submitPower(w http.ResponseWriter, r *http.Request, host string, action compute.PowerAction) {
-	user, ok := s.authorize(w, r, "vms.power")
+	permission := "vms.power"
+	resource := r.PathValue("resource")
+	if resource != "" {
+		permission = ""
+	}
+	user, ok := s.authorize(w, r, permission)
 	if !ok {
 		return
 	}
@@ -39,7 +45,17 @@ func (s *Server) submitPower(w http.ResponseWriter, r *http.Request, host string
 		writeError(w, http.StatusBadRequest, "invalid_vm_power", "The requested VM action does not match the endpoint.")
 		return
 	}
-	job, err := s.jobs.SubmitPower(r.Context(), user, host, input.ID, jobs.PowerRequest{VMID: r.PathValue("vm"), Action: action}, input.Confirmed)
+	var job jobs.Job
+	var err error
+	if resource != "" {
+		job, err = s.jobs.SubmitScopedPower(r.Context(), user, resource, input.ID, action, input.Confirmed)
+		if err == nil {
+			writeJSON(w, http.StatusAccepted, map[string]string{"id": job.ID, "status": job.Status})
+			return
+		}
+	} else {
+		job, err = s.jobs.SubmitPower(r.Context(), user, host, input.ID, jobs.PowerRequest{VMID: r.PathValue("vm"), Action: action}, input.Confirmed)
+	}
 	switch {
 	case errors.Is(err, jobs.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_vm_power", "Check the requested action, operation ID and confirmation.")

@@ -33,6 +33,7 @@ import (
 )
 
 type Server struct {
+	federated       *federation
 	log             *slog.Logger
 	updates         *updatecenter.Service
 	db              *pgxpool.Pool
@@ -90,6 +91,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/identity/roles/{id}", s.deleteCustomRole)
 	mux.HandleFunc("POST /api/v1/setup", s.bootstrap)
 	mux.HandleFunc("POST /api/v1/login", s.login)
+	mux.HandleFunc("GET /api/v1/oidc/start", s.startFederation)
+	mux.HandleFunc("GET /api/v1/oidc/callback", s.finishFederation)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	s.registerUpdates(mux)
@@ -363,6 +366,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 }
 
 type sessionResponse struct {
+	OIDC             bool       `json:"oidc,omitempty"`
 	InstallerAccount bool       `json:"installerAccount,omitempty"`
 	SetupRequired    bool       `json:"setupRequired"`
 	User             *auth.User `json:"user"`
@@ -386,7 +390,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "check first-run setup", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionResponse{SetupRequired: setupRequired, InstallerAccount: setupRequired && s.auth.UsesInstallerAccount()})
+	writeJSON(w, http.StatusOK, sessionResponse{OIDC: s.federated != nil && !setupRequired, SetupRequired: setupRequired, InstallerAccount: setupRequired && s.auth.UsesInstallerAccount()})
 }
 
 type authenticationInput struct {

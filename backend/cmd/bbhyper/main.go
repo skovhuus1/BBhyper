@@ -188,6 +188,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}()
 	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService,
 		settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies, bmcInstaller, updateService)
+	if err := service.ConfigureOIDC(os.Getenv("BBHYPER_OIDC_FILE")); err != nil {
+		logger.Error("OIDC configuration invalid, federated login unavailable")
+	}
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

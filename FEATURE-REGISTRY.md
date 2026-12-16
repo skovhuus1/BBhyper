@@ -1738,8 +1738,8 @@ Skrivebeskyttet adgang til understøttede backupdiske.
 
 OpenID Connect, TOTP og WebAuthn.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — OIDC med PKCE og eksplicit binding til issuer og subject. TOTP og WebAuthn kræver hver sin signerede ACR fra udbyderen. Prøve med en komplet faktorudbyder mangler.
 - Afhængigheder — database, authorization, audit, secure-credentials, OIDC-provider, 2FA
 - Kompatibilitet — OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser
 - Rolle — Super Administrator

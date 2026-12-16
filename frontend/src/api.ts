@@ -1,4 +1,5 @@
 export interface Session {
+  oidc?: boolean;
   setupRequired: boolean;
   installerAccount?: boolean;
   user: { id?: string; email: string; username?: string; permissions: string[] } | null;

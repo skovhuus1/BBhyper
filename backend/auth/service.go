@@ -161,7 +161,7 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (strin
 	var userID, orgID, hash, dn, subject string
 	err = s.db.QueryRow(ctx, `SELECT id::text, organization_id::text, password_hash,COALESCE(directory_dn,''),COALESCE(directory_subject,'')
 		FROM users WHERE (email = NULLIF($1, '') OR username = NULLIF($2, ''))
-		AND disabled_at IS NULL AND (directory_id IS NULL OR (directory_id=$3 AND directory_until>now()))`, email, username, s.directoryID()).Scan(&userID, &orgID, &hash, &dn, &subject)
+		AND disabled_at IS NULL AND oidc_issuer IS NULL AND (directory_id IS NULL OR (directory_id=$3 AND directory_until>now()))`, email, username, s.directoryID()).Scan(&userID, &orgID, &hash, &dn, &subject)
 	if errors.Is(err, pgx.ErrNoRows) {
 		verifyPassword(password, s.missingUserDigest)
 		return "", ErrCredentials
@@ -176,7 +176,7 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (strin
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var activeUser string
 		if err := tx.QueryRow(ctx, `SELECT id::text FROM users
-			WHERE id = $1 AND disabled_at IS NULL AND password_hash = $2 AND (directory_id IS NULL OR (directory_id=$3 AND directory_dn=$4 AND directory_subject=$5 AND directory_until>now())) FOR SHARE`,
+			WHERE id = $1 AND disabled_at IS NULL AND password_hash = $2 AND oidc_issuer IS NULL AND (directory_id IS NULL OR (directory_id=$3 AND directory_dn=$4 AND directory_subject=$5 AND directory_until>now())) FOR SHARE`,
 			userID, hash, s.directoryID(), dn, subject).Scan(&activeUser); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrCredentials
@@ -240,13 +240,17 @@ func (s *Service) VerifyCSRF(sessionToken, csrfToken string) bool {
 }
 
 func issueSession(ctx context.Context, tx pgx.Tx, userID string) (string, error) {
+	return issueSessionUntil(ctx, tx, userID, time.Now().Add(SessionLifetime))
+}
+
+func issueSessionUntil(ctx context.Context, tx pgx.Tx, userID string, until time.Time) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
 	digest := sha256.Sum256(raw)
 	if _, err := tx.Exec(ctx, "INSERT INTO sessions (token_digest, user_id, expires_at) VALUES ($1, $2, $3)",
-		digest[:], userID, time.Now().Add(SessionLifetime)); err != nil {
+		digest[:], userID, until); err != nil {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(raw), nil
@@ -270,4 +274,24 @@ func normalizedEmail(value string) (string, error) {
 		return "", fmt.Errorf("%w: enter a valid email address", ErrInput)
 	}
 	return email, nil
+}
+
+func (s *Service) FederatedSession(ctx context.Context, issuer, subject, factor string, until time.Time) (string, error) {
+	if issuer == "" || subject == "" || (factor != "totp" && factor != "webauthn") || !time.Now().Before(until) {
+		return "", ErrCredentials
+	}
+	var token string
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var id, org string
+		if err := tx.QueryRow(ctx, `SELECT id::text,organization_id::text FROM users WHERE oidc_issuer=$1 AND oidc_subject=$2 AND disabled_at IS NULL FOR SHARE`, issuer, subject).Scan(&id, &org); err != nil {
+			return ErrCredentials
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_logs(organization_id,actor_id,action,result) VALUES($1,$2,'auth.login','success'),($1,$2,'auth.oidc',$3)`, org, id, factor); err != nil {
+			return err
+		}
+		var err error
+		token, err = issueSessionUntil(ctx, tx, id, until)
+		return err
+	})
+	return token, err
 }

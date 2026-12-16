@@ -218,7 +218,7 @@ func (s *Service) applyDirectory(ctx context.Context, people map[string]*directo
 	cfg := s.directory
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var ready bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM users u JOIN role_assignments a ON a.user_id=u.id WHERE u.organization_id=$1 AND u.directory_id IS NULL AND u.disabled_at IS NULL AND a.role_id='super-admin' AND a.scope_kind='organization')`, cfg.Organization).Scan(&ready); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM users u JOIN role_assignments a ON a.user_id=u.id WHERE u.organization_id=$1 AND u.directory_id IS NULL AND u.oidc_issuer IS NULL AND u.disabled_at IS NULL AND a.role_id='super-admin' AND a.scope_kind='organization')`, cfg.Organization).Scan(&ready); err != nil {
 			return err
 		}
 		if !ready {

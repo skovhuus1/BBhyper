@@ -227,8 +227,9 @@ jobs:
           grep -q 'verified Terraform, Ansible' "$RUNNER_TEMP/access.log"
           grep -q 'verified HTTPS CLI' "$RUNNER_TEMP/access.log"
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y slapd ldap-utils
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ldap-utils
           bash tests/native-directory.sh
+          BBHYPER_TEST_DIRECTORY_DB="$BBHYPER_TEST_BACKUP_DB" go test -count=1 -v ./backend/api -run '^TestFederatedAccess$'
 
   san-multipath:
     runs-on: ubuntu-24.04

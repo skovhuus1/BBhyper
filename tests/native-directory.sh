@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 work=$(mktemp -d)
-trap 'if [[ -n "$pid" ]]; then kill "$pid" || true; wait "$pid" || true; fi; rm -rf "$work"' EXIT
-pid=
+name=bbh-ldap-$$
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 mkdir "$work/db"
 export BBHYPER_TEST_LDAP_CA="$work/ca.pem"
 export BBHYPER_TEST_LDAP_PASSWORD
@@ -51,11 +51,18 @@ objectClass: groupOfNames
 cn: operators
 member: cn=one,dc=example,dc=test
 EOF
-slapadd -f "$work/slapd.conf" -l "$work/users.ldif"
-slapd -f "$work/slapd.conf" -h ldaps://127.0.0.1:1636 -d 0 &
-pid=$!
-for i in {1..50}; do
-  if LDAPTLS_CACERT="$work/ca.pem" ldapwhoami -x -H ldaps://127.0.0.1:1636; then break; fi
-  sleep .2
+docker run -d --name "$name" --network host -v "$work:$work" -e WORK="$work" debian:13-slim bash -euc '
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y --no-install-recommends slapd
+  chown "$(stat -c %u:%g "$WORK")" "$WORK/db"
+  slapadd -f "$WORK/slapd.conf" -l "$WORK/users.ldif"
+  chown -R "$(stat -c %u:%g "$WORK")" "$WORK/db"
+  exec slapd -f "$WORK/slapd.conf" -h ldaps://127.0.0.1:1636 -d 256
+'
+for i in {1..120}; do
+  if LDAPTLS_CACERT="$work/ca.pem" ldapwhoami -x -H ldaps://127.0.0.1:1636 2>/dev/null; then break; fi
+  if [[ $i == 120 || $(docker inspect -f '{{.State.Running}}' "$name") != true ]]; then docker logs "$name"; exit 1; fi
+  sleep 1
 done
 BBHYPER_TEST_DIRECTORY_DB="$BBHYPER_TEST_BACKUP_DB" go test -count=1 -v ./backend/auth -run '^TestDirectory'

@@ -191,6 +191,25 @@ kbd { font-family: "Cascadia Mono", ui-monospace, monospace; }
 .update-summary { display: flex; flex-wrap: wrap; gap: .8rem 2rem; margin: 0; }
 .update-summary dt, .update-job-error { color: var(--muted); font-size: .82rem; }
 .update-summary dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-weight: 650; }
+.rollout-panel { display: grid; min-width: 0; gap: .8rem; overflow-wrap: anywhere; }
+.rollout-panel .section-heading { flex-wrap: wrap; }
+.rollout-panel > :not(.section-heading) { margin-inline: .85rem; min-width: 0; }
+.rollout-panel > :last-child { margin-bottom: .85rem; }
+.rollout-panel > [role=status] { line-height: 1.55; color: var(--muted); }
+.rollout-panel .account-actions button { white-space: normal; }
+.rollout-hosts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .5rem; }
+.rollout-hosts li { display: flex; align-items: center; gap: .65rem; border: 1px solid var(--line); padding: .65rem; border-radius: .45rem; }
+.rollout-hosts li > span { display: grid; flex: none; place-items: center; width: 1.8rem; height: 1.8rem; background: var(--neutral-bg); border-radius: 50%; font-weight: 650; }
+.rollout-hosts small { display: block; color: var(--muted); }
+.rollout-hosts [aria-current=step] { background: var(--selection); border-color: var(--selection-ink); }
+.rollout-hosts [aria-current=step] > span { background: var(--selection-ink); color: var(--selection); }
+.rollout-help { font-size: .88rem; color: var(--muted); }
+.rollout-moves summary { cursor: pointer; font-weight: 650; padding: .35rem 0; }
+.rollout-move { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap: .4rem; align-items: center; border-top: 1px solid var(--line); padding: .65rem 0; font-size: .87rem; }
+.rollout-state, .rollout-method { justify-self: start; padding: .2rem .55rem; background: var(--selection); color: var(--selection-ink); font-size: .8rem; font-weight: 650; border-radius: .4rem; }
+.rollout-state[data-state=paused], .rollout-method[data-live=false] { background: var(--warning-bg); color: var(--warning); }
+.rollout-state[data-state=failed] { background: var(--negative-bg); color: var(--negative); }
+.rollout-state[data-state=completed], .rollout-hosts [data-done=true] > span { color: var(--positive); background: var(--positive-bg); }
 .update-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
 .update-controls label { display: grid; gap: .2rem; min-width: 0; max-width: 100%; }
 .update-controls button { max-width: 100%; white-space: normal; }

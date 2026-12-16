@@ -596,7 +596,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		advance("running", "verifying", i)
 		mustExec(`UPDATE host_resources SET observed_state=CASE WHEN host_id=$1 THEN '{"status":"stopped"}'::jsonb ELSE '{"status":"running"}'::jsonb END,observed_at=clock_timestamp() WHERE external_id=$2`, plan.Hosts[i].Host, vm)
 		confirmed := advance("running", "moved", i)
-		if len(confirmed.Moves) != i+1 || confirmed.Moves[0].VM != vm || confirmed.Moves[0].Live != live || confirmed.Moves[0].Phase != "confirmed" {
+		if len(confirmed.Moves) != i+1 || (!live && confirmed.Moves[0].Reason != "profile") || confirmed.Moves[0].VM != vm || confirmed.Moves[0].Live != live || confirmed.Moves[0].Phase != "confirmed" {
 			t.Fatalf("migration history %+v", confirmed.Moves)
 		}
 		if i == 0 {

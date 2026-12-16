@@ -448,22 +448,39 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
           rebooting:t("Afventer genstart og versionskontrol","Awaiting reboot and version check"),reservation:t("En genstart er reserveret","A restart is reserved"),
           observation:t("Kontrollér værtskontakt","Check host contact"),membership:t("Klyngens medlemmer er ændret","Cluster membership changed"),permission:t("Godkendelsen er ikke længere gyldig","Approval expired"),
           job:t("Kontrollér genstartsopgaven","Check reboot job"),plan:t("Opdateringsplanen er ændret","Update plan changed"),conflict:t("Kontrollér andre opgaver","Check other jobs")};
-        return <section className="surface" key={clusterId}>
-          <header className="section-heading"><h2>{t("Klyngeopdatering","Cluster update")} · {nodes[0]?.cluster??clusterId}</h2></header>
-          {plan && <p role="status">{labels[plan.state]} · {plan.index}/{plan.steps.length} · {plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
-          {!!plan?.moves?.length && <details open={transferring}>
+        const progress=plan && (active || !ready);
+        const ordered=progress ? plan.steps.map(s=>({id:s.hostId,name:nodeName(s.hostId)})) : nodes.map(n=>({id:n.hostId,name:n.host}));
+        return <section className="surface rollout-panel" key={clusterId}>
+          <header className="section-heading">
+            <h2>{t("Klyngeopdatering","Cluster update")} · {nodes[0]?.cluster??clusterId}</h2>
+            {plan && <span className="rollout-state" data-state={plan.state}>{labels[plan.state]}</span>}
+          </header>
+          {plan && <p role="status">{plan.index}/{plan.steps.length} · {plan.steps[0]?.version} {plan.reason && " · "+labels[plan.reason]}</p>}
+          <ol className="rollout-hosts" aria-label={t("Opdateringsrækkefølge","Update order")}>
+            {ordered.map((n,i)=>{
+              const done=progress && i<plan.index;
+              const current=active && i===plan.index;
+              return <li key={n.id} data-done={!!done} aria-current={current?"step":undefined}>
+                <span>{done?"✓":i+1}</span><div><strong>{n.name}</strong>
+                <small>{done?t("Opdateret","Updated"):current?t("Aktuel","Current"):progress?t("Afventer","Waiting"):t("Planlagt","Scheduled")}</small></div>
+              </li>;
+            })}
+          </ol>
+          {!!plan?.moves?.length && <details className="rollout-moves" open={transferring}>
             <summary>{t("VM-flytninger","VM migrations")} · {plan.moves.length}</summary>
-            {plan.moves.map(m=><p key={m.from+m.vm}>
-              <strong>{m.live?t("Liveflytning","Live migration"):t("Normal flytning med nedetid","Cold migration with downtime")}</strong> · {labels[m.phase]}<br/>
-              {nodeName(m.from)} → {nodeName(m.to)} · <code>{m.vm}</code>
-            </p>)}
+            {plan.moves.map(m=><div className="rollout-move" key={m.from+m.vm}>
+              <div><strong title={m.vm}>{m.name||m.vm}</strong>
+                {m.reason && <small className="update-job-error">{m.reason==="profile"?t("CPU eller QEMU er ikke livekompatibel","CPU or QEMU is not live-compatible"):t("VM-profilen kræver genstart","VM profile requires restart")}</small>}</div>
+              <span>{nodeName(m.from)} → {nodeName(m.to)}</span>
+              <span className="rollout-method" data-live={m.live}>{m.live?t("Liveflytning","Live migration"):t("Normal flytning med nedetid","Cold migration with downtime")}</span>
+              <span>{labels[m.phase]}</span>
+            </div>)}
           </details>}
-          <ol>{(active ? plan.steps.map(s=>({id:s.hostId,name:nodes.find(n=>n.hostId===s.hostId)?.host??s.hostId})) : nodes.map(n=>({id:n.hostId,name:n.host}))).map((n,i)=>
-            <li key={n.id}>{active && i<plan.index?"✓ ":""}{n.name}{active && i===plan.index?" · "+t("Aktuel","Current"):""}</li>)}</ol>
+          {ready && !active && <p className="rollout-help">{t("Automatisk flytning foretrækker liveflytning. Ved forskellige profiler genstartes VM’en på målet med nedetid.","Automatic migration prefers live migration. Different profiles require downtime to restart the VM on the destination.")}</p>}
           {csrf && <div className="account-actions">
-            {ready && !active && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID())}>{t("Opdatér én vært ad gangen","Update one host at a time")} · {nodes[0].boot.update?.version}</button>}
-            {ready && !active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID(),true)}>{t("Flyt VM’er automatisk og opdatér","Move VMs automatically and update")}</button>}
-            {plan?.state==="paused" && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
+            {ready && !active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID())}>{t("Opdatér én vært ad gangen","Update one host at a time")} · {nodes[0].boot.update?.version}</button>}
+            {ready && !active && <button className="primary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID(),true)}>{t("Flyt VM’er automatisk og opdatér","Move VMs automatically and update")}</button>}
+            {plan?.state==="paused" && <button className="primary" disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
             {active && !transferring && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{t("Stop udrulning","Stop rollout")}</button>}
           </div>}
         </section>;

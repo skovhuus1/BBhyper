@@ -22,11 +22,13 @@ type RolloutStep struct {
 	Version   string `json:"version"`
 }
 type RolloutMoveProgress struct {
-	VM    string `json:"vm"`
-	From  string `json:"from"`
-	To    string `json:"to"`
-	Phase string `json:"phase"`
-	Live  bool   `json:"live"`
+	Reason string `json:"reason,omitempty"`
+	Name   string `json:"name,omitempty"`
+	VM     string `json:"vm"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Phase  string `json:"phase"`
+	Live   bool   `json:"live"`
 }
 type Rollout struct {
 	Moves    []RolloutMoveProgress `json:"moves,omitempty"`
@@ -45,7 +47,19 @@ func (r *Rollout) fields() []any {
 	return []any{&r.ID, &r.Cluster, &r.State, &r.Reason, &r.Index, &r.Steps, &r.Evacuate}
 }
 func (s *Service) Rollouts(ctx context.Context, org string) ([]Rollout, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+rolloutColumns+`,(SELECT jsonb_agg(jsonb_build_object('vm',m.vm,'from',m.source_host,'to',m.target_host,'phase',m.phase,'live',COALESCE(m.command->>'live','false')='true') ORDER BY m.changed_at DESC) FROM cluster_rollout_moves m WHERE m.rollout=r.id)
+	rows, err := s.db.Query(ctx, `SELECT `+rolloutColumns+`,
+ (SELECT jsonb_agg(jsonb_build_object(
+   'vm',m.vm,'name',COALESCE(v.observed_state->>'name',''),
+   'from',m.source_host,'to',m.target_host,'phase',m.phase,
+   'live',COALESCE(m.command->>'live','false')='true',
+   'reason',CASE
+     WHEN m.command->>'live'='true' OR NOT (m.command ? 'automatic') THEN ''
+     WHEN m.command ? 'profile' THEN 'profile'
+     ELSE 'layout' END) ORDER BY m.changed_at DESC)
+  FROM cluster_rollout_moves m
+  LEFT JOIN host_connections h ON h.id=m.source_host AND h.organization_id=r.organization_id
+  LEFT JOIN host_resources v ON v.host_id=h.id AND v.kind='vm' AND v.external_id=m.vm::text
+  WHERE m.rollout=r.id)
  FROM (SELECT DISTINCT ON (cluster_id) * FROM cluster_rollouts WHERE organization_id=$1 ORDER BY cluster_id,created_at DESC) r`, org)
 	if err != nil {
 		return nil, err

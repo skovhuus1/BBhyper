@@ -29,7 +29,7 @@ async function exercise(browser,width) {
  submitted.push([req.headers()["x-csrf-token"],x]);
  plan={id:x.id,clusterId:"cluster",evacuate:true,index:0,state:x.action==="start"?"paused":"running",reason:x.action==="start"?"move_failed":"verifying",
  steps:hosts.map(h=>({hostId:h.hostId,version:h.boot.update.version,automatic:true})),
- moves:[{vm:"linux-a",from:"host-0",to:"host-1",live:true,phase:"confirmed"},{vm:"linux-b",from:"host-0",to:"host-1",live:false,phase:"verify"}]};
+ moves:[{vm:"linux-a",name:"Debian 13",from:"host-0",to:"host-1",live:true,phase:"confirmed"},{vm:"linux-b",name:"Ubuntu 24.04",reason:"profile",from:"host-0",to:"host-1",live:false,phase:"verify"}]};
  return json({});
  }
  }
@@ -42,8 +42,14 @@ async function exercise(browser,width) {
  await page.locator("summary").filter({hasText:/^Drift/}).click();
  await page.locator("button.nav-item").filter({hasText:"Opdateringer"}).click();
  await button("Flyt VM’er automatisk og opdatér").click();
- await page.getByText("linux-b",{exact:true}).waitFor();
+ await page.getByText("Ubuntu 24.04",{exact:true}).waitFor();
  assert.equal(await button("Stop udrulning").count(),0);
+ const panel=page.locator(".rollout-panel");
+ assert.equal(await panel.locator('[aria-current="step"] strong').innerText(),"Nord");
+ assert.equal(await panel.locator(".rollout-move").count(),2);
+ assert.match(await panel.innerText(),/CPU eller QEMU/);
+ assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=window.innerWidth+1));
+ if(process.env.BBHYPER_ROLLOUT_PREVIEW)await panel.screenshot({path:resolve(process.env.BBHYPER_ROLLOUT_PREVIEW,"rollout-"+width+".png")});
  assert.match(await page.locator("body").innerText(),/Normal flytning med nedetid/);
  assert.match(await page.locator("body").innerText(),/Liveflytning/);
  await button("Genoptag").click();

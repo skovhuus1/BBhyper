@@ -5,7 +5,15 @@ mkdir "$out"
 root="$out/root"
 mkdir -p "$root"/{dev,bin,etc,lib/modules,proc,sys,tmp,run,usr/bin,usr/sbin}
 cp /bin/busybox "$root/bin"
-for file in /usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm; do
+mode=${2:-hardware}
+files=()
+modules=(nvme)
+case "$mode" in
+ hardware) files=(/usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm); modules+=(raid1); package=backend/agent;;
+ ha) package=cluster-engine;;
+ *) exit 2;;
+esac
+for file in "${files[@]}"; do
     cp "$file" "$root$file"
     ldd "$file" | awk '/=> \// {print $3} $1 ~ /^\// {print $1}' | while read -r lib; do
         cp --parents -L "$lib" "$root"
@@ -13,7 +21,7 @@ for file in /usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm; do
 done
 sudo cp "/boot/vmlinuz-$(uname -r)" "$out/kernel"
 sudo chmod 644 "$out/kernel"
-for mod in nvme raid1; do modprobe --show-depends "$mod"; done > "$out/modules"
+for mod in "${modules[@]}"; do modprobe --show-depends "$mod"; done > "$out/modules"
 awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r source; do
     name=$(basename "$source")
     file="/lib/modules/${name%%.ko*}.ko"
@@ -27,5 +35,5 @@ awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r sour
 done
 cp tests/virtual-hosts/init "$root/init"
 chmod 755 "$root/init"
-CGO_ENABLED=0 go test -c -o "$root/probe" ./backend/agent
+CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
 (cd "$root"; find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/initrd"

@@ -797,6 +797,25 @@ func fixtureRecordOffset(seq uint64) int64 { return fixtureWriteOffset + int64(s
 // The child can only use the parent's already verified test volume and
 // acknowledgement pipe. No path or device lookup is accepted here.
 func TestHAWriterChild(t *testing.T) {
+	if os.Getenv("BBHYPER_TEST_HA_WRITER_CHILD") == "guest" {
+		for file, want := range map[string]string{
+			"/sys/class/dmi/id/product_serial": "BBHLAB-HA",
+			"/sys/class/nvme/nvme0/serial":     "BBHLAB-ZVOL",
+			"/sys/block/nvme0n1/size":          "2097152",
+		} {
+			raw, err := os.ReadFile(file)
+			if err != nil || strings.TrimSpace(string(raw)) != want {
+				t.Fatal("not the disposable HA disk", file, err)
+			}
+		}
+		disk, err := os.OpenFile("/dev/nvme0n1", os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer disk.Close()
+		writeFixtureRecords(t, disk, nil)
+		return
+	}
 	if os.Getenv("BBHYPER_TEST_HA_WRITER_CHILD") != "yes" || os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
 		t.Skip("spawned by the automatic failover fixture")
 	}
@@ -811,6 +830,10 @@ func TestHAWriterChild(t *testing.T) {
 	if err := storage.CheckVMVolumeDevice(disk, 1<<30); err != nil {
 		t.Fatal(err)
 	}
+	writeFixtureRecords(t, disk, ack)
+}
+
+func writeFixtureRecords(t *testing.T, disk, ack *os.File) {
 	var record [4096]byte
 	for seq := uint64(1); ; seq++ {
 		for i := 0; i < len(record); i += 8 {
@@ -822,7 +845,9 @@ func TestHAWriterChild(t *testing.T) {
 		if err := disk.Sync(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ack.Write(record[:8]); err != nil {
+		if ack == nil {
+			fmt.Printf("BBH_SYNCED %d DONE\n", seq)
+		} else if _, err := ack.Write(record[:8]); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -832,6 +857,9 @@ func TestHAWriterChild(t *testing.T) {
 func startFixtureWriter(t *testing.T, ctx context.Context, disk *os.File) func() (uint64, error) {
 	t.Helper()
 	defer disk.Close()
+	if lab := os.Getenv("BBHYPER_TEST_HA_SOURCE"); lab != "" {
+		return startVirtualWriter(t, ctx, disk, lab)
+	}
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

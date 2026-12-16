@@ -8,6 +8,14 @@ mount -t devtmpfs dev /dev
 mkdir -p /dev/md /run/mdadm /dev/pts
 mount -t devpts devpts /dev/pts
 . /modules
+if [ "$(cat /sys/class/dmi/id/product_serial)" = BBHLAB-HA ]; then
+    for i in $(seq 1 50); do
+        [ -b /dev/nvme0n1 ] && break
+        sleep 0.1
+    done
+    export BBHYPER_TEST_HA_WRITER_CHILD=guest BBHYPER_TEST_ZFS_FAILOVER=1
+    exec /probe -test.run '^TestHAWriterChild$' -test.v
+fi
 for i in $(seq 1 50); do
     if [ -b /dev/nvme0n1 ] && [ -b /dev/nvme1n1 ]; then break; fi
     sleep 0.1

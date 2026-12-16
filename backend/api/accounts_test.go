@@ -403,6 +403,34 @@ func TestLocalAccountDirectory(t *testing.T) {
 		call("PATCH", accessPath, adminToken, grant, true, 204)
 		readAccess(0)
 	}
+	// All built-in roles are projected at every supported scope. Roles
+	// without inventory.read may not be granted through this interface.
+	var standard []string
+	must(db.QueryRow(ctx, "SELECT ARRAY(SELECT id FROM roles WHERE organization_id IS NULL ORDER BY id)").Scan(&standard))
+	for _, role := range standard {
+		var visible bool
+		must(db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM role_permissions WHERE role_id=$1 AND permission_id='inventory.read')", role).Scan(&visible))
+		for _, kind := range []string{"datacenter", "cluster", "host", "vm", "container", "storage", "backup-server"} {
+			var resource string
+			must(db.QueryRow(ctx, "SELECT id::text FROM inventory_scopes WHERE org=$1 AND kind=$2", org, kind).Scan(&resource))
+			grant := scope(kind, resource, true)
+			grant.Role = role
+			if !visible {
+				call("PATCH", accessPath, adminToken, grant, true, 403)
+				continue
+			}
+			call("PATCH", accessPath, adminToken, grant, true, 204)
+			count := map[string]int{"datacenter": 7, "cluster": 6, "host": 5}[kind]
+			for _, entry := range readAccess(max(1, count)) {
+				if entry.Power || entry.Delegated || !slices.Contains(append(entry.Direct, entry.Inherited...), role) {
+					t.Fatalf("incorrect role projection %s %s", kind, role)
+				}
+			}
+			*grant.Grant = false
+			call("PATCH", accessPath, adminToken, grant, true, 204)
+			readAccess(0)
+		}
+	}
 	// Access CLI over TLS against the same directory and grants.
 	if addr := os.Getenv("BBHYPER_TEST_RECOVERY_REDIS"); addr != "" {
 		cache := redis.NewClient(&redis.Options{Addr: addr})
@@ -423,8 +451,25 @@ func TestLocalAccountDirectory(t *testing.T) {
 		ts := httptest.NewUnstartedServer(nil)
 		api.origin = "https://" + ts.Listener.Addr().String()
 		ts.Config.Handler = api.Handler()
+		if dist := os.Getenv("BBHYPER_TEST_ACCESS_WEB"); dist != "" {
+			mux := http.NewServeMux()
+			mux.Handle("/api/", ts.Config.Handler)
+			mux.Handle("/", http.FileServer(http.Dir(dist)))
+			ts.Config.Handler = mux
+		}
 		ts.StartTLS()
 		defer ts.Close()
+		if os.Getenv("BBHYPER_TEST_ACCESS_WEB") != "" {
+			data, err := json.Marshal(map[string]string{"origin": ts.URL, "user": scopedCookie, "admin": adminToken, "foreign": foreignToken, "account": scoped, "dc": dc, "other": otherDC})
+			must(err)
+			cmd := exec.CommandContext(ctx, "node", "../../tests/access-live.cjs")
+			cmd.Stdin = bytes.NewReader(data)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("live inventory browser: %v %.260s", err, out)
+			}
+			clear(data)
+			t.Log("verified live desktop and mobile isolation with PostgreSQL and HTTPS")
+		}
 		must(os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0600))
 		checkCLI := func(name, id, organization, role, search string, want int) {
 			t.Helper()
@@ -485,6 +530,37 @@ func TestLocalAccountDirectory(t *testing.T) {
 			checkCLI(name, id, org, role, "", 0)
 			if role == "read-only" {
 				checkCLI(name, id, org, role, localName, -1)
+			}
+		}
+		// Inspect a real scoped session with no organization role through
+		// the CLI as well, both before and after revocation.
+		scopedName := localName + "-branch"
+		scopedID := createCLI(scopedName, adminToken)
+		_, err = db.Exec(ctx, "DELETE FROM role_assignments WHERE user_id=$1", scopedID)
+		must(err)
+		branch := scope("datacenter", dc, true)
+		branch.Role = "infrastructure-operator"
+		branch.Power = true
+		for _, enable := range []bool{true, false} {
+			*branch.Grant = enable
+			call("PATCH", directory+"/"+scopedID+"/access", adminToken, branch, true, 204)
+			cmd := exec.CommandContext(ctx, bin, "--server", ts.URL, "--user", scopedName, "--inventory")
+			cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
+			cmd.Stdin = bytes.NewBufferString(password + "\n")
+			data, err := cmd.Output()
+			must(err)
+			var response struct {
+				User      auth.User
+				Inventory []auth.InventoryAccess
+			}
+			must(json.Unmarshal(data, &response))
+			if len(response.User.Permissions) != 0 || enable && len(response.Inventory) != 7 || !enable && len(response.Inventory) != 0 {
+				t.Fatal("CLI scoped inventory or global permission mismatch")
+			}
+			for _, row := range response.Inventory {
+				if row.ID == otherDC || row.Power != (row.Kind == "vm") || row.Delegated != (row.Kind == "datacenter") {
+					t.Fatal("CLI scope isolation", row)
+				}
 			}
 		}
 		t.Logf("verified HTTPS CLI, sign-out and isolation for %d standard roles", len(roles))

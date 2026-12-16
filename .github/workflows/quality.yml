@@ -131,6 +131,48 @@ jobs:
           node --test tests/*.test.mjs
           npm run build
 
+  access-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+          POSTGRES_DB: access_test
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U fixture -d access_test" --health-interval 2s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379/tcp
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér roller i Chrome, HTTPS-API og CLI med samme database
+        env:
+          BBHYPER_TEST_BACKUP_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/access_test?sslmode=disable
+          BBHYPER_TEST_RECOVERY_REDIS: 127.0.0.1:${{ job.services.redis.ports['6379'] }}
+        run: |
+          set -euo pipefail
+          (cd frontend && npm ci && node node_modules/vite/bin/vite.js build)
+          npm install --prefix "$RUNNER_TEMP/access" --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
+          export NODE_PATH="$RUNNER_TEMP/access/node_modules"
+          export BBHYPER_CHROME="$(command -v google-chrome)"
+          export BBHYPER_TEST_ACCESS_WEB="$PWD/frontend/dist"
+          test -x "$BBHYPER_CHROME"
+          node tests/inventory-access-browser.cjs
+          go test -v -count=1 -timeout 4m ./backend/api -run '^TestLocalAccountDirectory$' | tee "$RUNNER_TEMP/access.log"
+          grep -q 'verified live desktop and mobile isolation' "$RUNNER_TEMP/access.log"
+          grep -q 'verified HTTPS CLI' "$RUNNER_TEMP/access.log"
+
   san-multipath:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

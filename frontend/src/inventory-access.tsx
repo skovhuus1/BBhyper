@@ -66,11 +66,10 @@ export function InventoryAccess({ account, csrf, t, delegate, controlsOnly }: { 
         {open ? t("Luk", "Close") : t("Vis adgang", "Show access")}</button>}
     </header>
     {open && <div>
-      {!account && <button className="secondary" type="button" disabled={busy} onClick={()=>setVersion(v=>v+1)}>{t("Opdatér status","Refresh status")}</button>}
       {account && csrf && <p>{t("Adgang gælder også underliggende ressourcer. Fjernelse af en direkte rolle ændrer ikke organisationens roller.",
         "Access includes child resources. Removing a direct role leaves organization roles unchanged.")}</p>}
       <div className="account-actions"><input type="search" aria-label={t("Søg i ressourcer", "Search resources")} placeholder={t("Navn, type eller ID", "Name, type or ID")} value={query} onChange={e => setQuery(e.target.value)}/>
-        <button type="button" className="secondary" disabled={busy} onClick={() => setVersion(v => v+1)}>{t("Opdatér","Refresh")}</button></div>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setVersion(v => v+1)}>{account?t("Opdatér","Refresh"):t("Opdatér status","Refresh status")}</button></div>
       {failure !== null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       {notice && <p role="status">{notice}</p>}
       {!items && failure === null && <p role="status">{t("Henter adgang…","Loading access…")}</p>}

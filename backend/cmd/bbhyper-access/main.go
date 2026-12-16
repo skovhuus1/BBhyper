@@ -99,6 +99,10 @@ func run(origin, user, search string, scopes bool) (err error) {
 	result := map[string]any{"user": session.User}
 	if scopes {
 		var items []struct {
+			Power     bool     `json:"power,omitempty"`
+			Delegated bool     `json:"delegated,omitempty"`
+			Status    string   `json:"status,omitempty"`
+			LastPower string   `json:"lastPower,omitempty"`
 			Kind      string   `json:"kind"`
 			ID        string   `json:"id"`
 			Name      string   `json:"name"`

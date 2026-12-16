@@ -123,14 +123,21 @@ async function check(browser, language, width, internetSharing = false) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    let scopedBackup = false;
     let activeBackupMount = false;
     const mountedPath = "/run/bbhyper-backup-mount-01234567-aaaa-bbbb-cccc-89abcdef0123/disk";
     await context.route(origin + "/**", async route => {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
+      if (scopedBackup && pathname === "/api/v1/backup-namespaces") return reply([
+        { hostId: "host", repositoryId: "team", userId: "fixture-admin", name: "Team A", level: "reader" },
+      ]);
+      if (scopedBackup && pathname === repositoryPath + "/team/points") return reply({ points: [
+        { id: "team-point", vmName: "Team A backup", readable: true, virtualBytes: 2**30 },
+      ]});
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read", "network.portgroups.manage", "notifications.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
           ...(diskTransferSource ? ["vms.storage.move"] : []),
           ...(canDeleteDataDisk ? ["vms.delete.disk"] : []),
@@ -817,6 +824,14 @@ async function check(browser, language, width, internetSharing = false) {
       assert.equal(wizardRequest.networkVlan, primary.vlan);
       assert.equal(wizardRequest.networkGeneration, primary.generation);
       console.log("BBHYPER_ROUTER_LAN_BROWSER_OK", language, width);
+      scopedBackup = true;
+      await page.reload();
+      const scopedNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
+      await openNavigation(scopedNav.getByRole("button", { name: t("Backup og gendannelse", "Backup and recovery"), exact: true }), t("Drift", "Operations"));
+      await page.getByText("Team A backup", {exact:true}).waitFor();
+      assert.equal(await page.getByRole("button", {name:"Lab backup",exact:true}).count(),0);
+      assert.equal(await page.getByRole("option", {name:/Team A/}).count(),1);
+      console.log("BBHYPER_BACKUP_NAMESPACE_BROWSER_OK", language,width);
       assert.deepEqual(errors, []);
       console.log("BBHYPER_NAT_BROWSER_OK", language, width);
       return;

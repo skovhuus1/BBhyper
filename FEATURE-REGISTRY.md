@@ -1636,11 +1636,12 @@ Afhængigheder mellem backup, verificering og kopiering.
 Midlertidigt hurtigt storage til reduceret backupbelastning.
 
 - Implementering — In development
-- Test — Valgfrit separat arbejdsområde til livebackup. Sammenligning af skriveforsinkelse og oprydning efter afbrudt proces afventer QEMU-prøve.
+- Test — QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — QEMU blockjob- og storageunderstøttelse til fleecing
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/76)
+- Verifikationsbevis — GitHub Actions 49875698725. QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.
 
 **Acceptkriterier**
 
@@ -1684,8 +1685,8 @@ Styr samtidighed, båndbredde og I/O.
 
 Adskilte områder, brugere og retention policies.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Panelet viste kun det tildelte backupmål i Chrome på dansk desktop og engelsk mobil. Prøver af adgang på tværs af mål og opbevaringsregler afventer PostgreSQL.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Repository med namespaces, separerede credentials og adgangskontrol
 - Rolle — Backup Administrator
@@ -1781,12 +1782,13 @@ VM-oprettelse med ressourcekvoter.
 
 REST API, CLI, Terraform og Ansible.
 
-- Implementering — In development
-- Test — Providerens skema er testet lokalt. Samme VM-lagerpolitik via HTTPS, CLI, Terraform og Ansible afventer samlet prøve med PostgreSQL og rollekontrol.
+- Implementering — Implemented
+- Test — Terraform oprettede og arkiverede en VM-lagerpolitik. CLI, Ansible og Terraform ændrede samme UUID via HTTPS. Genkørsler gav ingen ekstra revisioner. PostgreSQL bekræftede fem loggede ændringer og afvist adgang for en læser.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Understøttede API-versioner, CLI og gængse Terraform- og Ansible-runtimeversioner
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/85)
+- Verifikationsbevis — GitHub Actions 49876958305. Terraform oprettede og arkiverede en VM-lagerpolitik. CLI, Ansible og Terraform ændrede samme UUID via HTTPS. Genkørsler gav ingen ekstra revisioner. PostgreSQL bekræftede fem loggede ændringer og afvist adgang for en læser.
 
 **Acceptkriterier**
 

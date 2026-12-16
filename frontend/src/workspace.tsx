@@ -43,6 +43,7 @@ const NodePreflight = lazy(() => import("./node-preflight"));
 const NodeBMCInspection = lazy(() => import("./node-bmc-inspection"));
 const PXERegistration = lazy(() => import("./managed-host-profile").then(module => ({ default: module.PXERegistrationPanel })));
 const PhysicalDisks = lazy(() => import("./physical-disks"));
+const NamespaceBackups = lazy(() => import("./backups").then(module => ({ default: module.NamespaceBackups })));
 const Backups = lazy(() => import("./backups"));
 const VMSnapshotWorkspace = lazy(() => import("./backups").then(module => ({ default: module.VMSnapshotWorkspace })));
 const LocalAccounts = lazy(() => import("./local-accounts"));
@@ -170,6 +171,17 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const canReadAudit = user.permissions.includes("audit.read");
   const recoveryCSRF = canReadRecoveryDisks && canCreateVM && canReadJobs ? csrf : undefined;
   const canReadBackups = user.permissions.includes("backups.read");
+  const [hasNamespaces, setHasNamespaces] = useState(false);
+  useEffect(() => {
+    if (canReadBackups) return;
+    let active = true;
+    const load = () => void api<unknown[]>("/backup-namespaces").then(rows => {
+      if (active) setHasNamespaces(Array.isArray(rows) && rows.length > 0);
+    }, () => { if (active) setHasNamespaces(false); });
+    load();
+    const timer = setInterval(load, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [canReadBackups, user.id]);
   const [vmSearch, setVMSearch] = useState("");
   const [vmState, setVMState] = useState("");
   const [vmHostFilter, setVMHostFilter] = useState("");
@@ -848,10 +860,10 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             {(canImport || canDeleteISO) && <button className="nav-item" aria-current={activeView === "media" ? "page" : undefined} onClick={() => navigate("media")}>{glyph("storage")}{t("Installationsmedier", "Installation media")}</button>}
             {canRead && <button className="nav-item" aria-current={activeView === "quorum" ? "page" : undefined} onClick={() => navigate("quorum")}>{glyph("cluster")}{t("Klyngequorum", "Cluster quorum")}</button>}
           </WorkspaceGroup>}
-          {(canReadBackups || canOpenRecovery || canReadAlerts || canManageMetricTokens || canManageUpdates) &&
+          {(canReadBackups || hasNamespaces || canOpenRecovery || canReadAlerts || canManageMetricTokens || canManageUpdates) &&
             <WorkspaceGroup title={t("Drift", "Operations")} icon="bolt"
               active={["backups", "recovery", "alerts", "metrics", "updates"].includes(activeView) ? activeView : undefined}>
-              {canReadBackups && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
+              {(canReadBackups || hasNamespaces) && <button className="nav-item" aria-current={activeView === "backups" ? "page" : undefined} onClick={() => navigate("backups")}>{glyph("backup-datastore")}{t("Backup og gendannelse", "Backup and recovery")}</button>}
               {canOpenRecovery && <button className="nav-item" aria-current={activeView === "recovery" ? "page" : undefined} onClick={() => navigate("recovery")}>{glyph("list")}{t("Gendannelsescenter", "Recovery Center")}</button>}
               {canReadAlerts && <button className="nav-item" aria-current={activeView === "alerts" ? "page" : undefined} onClick={() => navigate("alerts")}>{glyph("alert")}{t("Alarmer", "Alerts")}</button>}
               {canManageMetricTokens && <button className="nav-item" aria-current={activeView === "metrics" ? "page" : undefined} onClick={() => navigate("metrics")}>{glyph("overview")}{t("Målingseksport", "Metrics export")}</button>}
@@ -1085,8 +1097,11 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </Suspense> :
           view === "media" && (canImport || canDeleteISO) ? <MediaImports hosts={inventory.hosts.filter(host => host.status === "reachable")}
             initialHost={scopeHost?.id ?? ""} canImport={canImport} canDelete={canDeleteISO} csrf={csrf} t={t} onQueued={showJob} /> :
+          view === "backups" && !canReadBackups && hasNamespaces ? <Suspense fallback={null}>
+            <NamespaceBackups language={language} csrf={csrf} t={t} />
+          </Suspense> :
           view === "backups" && canReadBackups ? <Suspense fallback={<p className="empty" role="status">{t("Henter backup…", "Loading backups…")}</p>}>
-            <Backups language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")}
+            <Backups manageScopes={user.permissions.includes("roles.manage") && user.permissions.includes("backups.retention") && canReadAccounts} language={language} t={t} csrf={csrf} canVerify={user.permissions.includes("backups.verify")}
               canCreate={user.permissions.includes("backups.create")} canRestore={user.permissions.includes("backups.restore")}
               canCheck={user.permissions.includes("backups.test")} canCopy={user.permissions.includes("backups.copy")}
               canRetain={user.permissions.includes("backups.retention")}

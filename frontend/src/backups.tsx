@@ -86,9 +86,9 @@ function Pagination({ offset, next, onOffset, t }: {
   </div>;
 }
 
-export default function Backups({ t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, canManageRepositories, openJob, openDiskImport }: {
+export default function Backups({ manageScopes, t, language, csrf, canVerify, canCreate, canRestore, canCheck, canCopy, canRetain, canManageRepositories, openJob, openDiskImport }: {
   t: Translate; language: Language; csrf?: string; canVerify: boolean; canCreate: boolean; canRestore: boolean; canCheck: boolean; canCopy: boolean;
-  canRetain: boolean;
+  manageScopes: boolean; canRetain: boolean;
   canManageRepositories: boolean;
   openJob?: (id: string) => void;
   openDiskImport?: (host: string, disk: string) => void;
@@ -190,6 +190,7 @@ export default function Backups({ t, language, csrf, canVerify, canCreate, canRe
         </div>}
       </section>
     </>}
+    {repo && host && !repo.kind && manageScopes && csrf && <NamespaceEditor key={host.id + repo.id} host={host.id} repo={repo.id} csrf={csrf} t={t} />}
     {repo && host && !repo.kind && <BackupCreation key={repoURL + "/" + repo.id} path={repoURL + "/" + repo.id + "/creations"}
       sourcePath={"/hosts/" + host.id + "/backup-source-vms"} revision={revision} canCreate={canCreate} csrf={csrf}
       onPoint={id => { setPointOffset(0); setPointId(id); setReportOffset(0); setPointsRevision(value => value + 1); }}
@@ -2414,4 +2415,86 @@ function BackupCreation({ path, sourcePath, revision, date, csrf, canCreate, onP
       </tr>)}</tbody>
     </table></div>}
   </section>;
+}
+
+
+type Namespace = {hostId: string; repositoryId: string; userId: string; name: string; level: "reader" | "retention"};
+
+function NamespaceEditor({host, repo, csrf, t}: {host: string; repo: string; csrf: string; t: Translate}) {
+  const [revision, refresh] = useState(0);
+  const [expanded, expand] = useState(false);
+  const [query, search] = useState("");
+  const [working, setWorking] = useState(false);
+  const [failure, fail] = useState<unknown>();
+  const members = useBackupRead<Namespace[]>(expanded ? "/backup-namespaces" : "", revision);
+  const directory = useBackupRead<{accounts: {id:string; username?:string; email?:string; active:boolean}[]}>(
+    expanded ? "/identity/users?search=" + encodeURIComponent(query.trim()) + "&offset=0" : "", revision);
+  const grants = Array.isArray(members?.data) ? members.data.filter(m => m.hostId === host && m.repositoryId === repo) : [];
+  async function save(userId:string, level:string) {
+    setWorking(true); fail(undefined);
+    try {
+      await api("/backup-namespaces", "PUT", {hostId:host, repositoryId:repo, userId, level}, csrf);
+      refresh(n=>n+1);
+    } catch (e) { fail(e); }
+    finally { setWorking(false); }
+  }
+  const problem = failure ?? members?.failure ?? directory?.failure;
+  return <details className="panel" onToggle={e=>expand(e.currentTarget.open)}>
+    <summary>{t("Adgang til dette backupmål", "Access to this repository")}</summary>
+    <p>{t("Opbevaring giver ret til at slette udløbne punkter. Organisationsroller gælder fortsat.", "Retention can delete expired points. Organization roles still apply.")}</p>
+    <label>{t("Søg efter konto", "Find account")}<input type="search" value={query} maxLength={160} onChange={e=>search(e.target.value)}/></label>
+    {problem != null && <p role="alert">{errorText(problem,t)}</p>}
+    {members?.data && directory?.data?.accounts?.map(a=>{
+      const level = grants.find(g=>g.userId===a.id)?.level ?? "none";
+      return <form className="filters" key={a.id+level} onSubmit={e=>{e.preventDefault(); void save(a.id,String(new FormData(e.currentTarget).get("level")));}}>
+        <label>{a.username || a.email || a.id}
+          <select name="level" defaultValue={level} disabled={working}>
+            <option value="none">{t("Ingen direkte adgang","No direct access")}</option>
+            <option value="reader" disabled={!a.active}>{t("Læs katalog","Read catalog")}</option>
+            <option value="retention" disabled={!a.active}>{t("Læs og styr opbevaring","Read and manage retention")}</option>
+          </select>
+        </label>
+        <button type="submit" className="secondary" disabled={working}>{t("Gem adgang","Save access")}</button>
+      </form>;
+    })}
+  </details>;
+}
+
+export function NamespaceBackups({language,csrf,t}:{language:Language;csrf?:string;t:Translate}) {
+  const [revision,refresh] = useState(0);
+  const [selection,select] = useState("");
+  const [offset,setOffset] = useState(0);
+  const memberships = useBackupRead<Namespace[]>("/backup-namespaces",revision);
+  const rows = Array.isArray(memberships?.data) ? memberships.data : [];
+  const key = (n: Namespace)=>n.hostId+"/"+n.repositoryId;
+  const item = rows.find(n=>key(n)===selection) ?? rows[0];
+  const base = item ? "/hosts/"+item.hostId+"/backup-repositories/"+item.repositoryId : "";
+  const points = useBackupRead<Catalog>(base ? base+"/points?offset="+offset : "",revision);
+  const date = new Intl.DateTimeFormat(language==="da"?"da-DK":"en-GB",{dateStyle:"medium",timeStyle:"short"});
+  const size = (n?:number)=>n===undefined?"—":(n/2**30).toFixed(1)+" GiB";
+  const issue = memberships?.failure ?? points?.failure;
+  const reload = ()=>{setOffset(0);refresh(n=>n+1);};
+  return <>
+    <section className="panel">
+      <h2>{t("Mine backupområder","My backup namespaces")}</h2>
+      <div className="filters">
+        <label>{t("Backupmål","Repository")}
+          <select value={item ? key(item) : ""} onChange={e=>{select(e.target.value);setOffset(0);}}>
+            {rows.map(n=><option key={key(n)} value={key(n)}>{n.name} · {n.hostId.slice(0,8)} / {n.repositoryId.slice(0,8)}</option>)}
+          </select>
+        </label>
+        <button type="button" className="secondary" onClick={reload}>{t("Opdatér","Refresh")}</button>
+      </div>
+      {issue != null && <p role="alert">{errorText(issue,t)}</p>}
+      {points?.data && <div className="table-wrap"><table className="resource-table">
+        <thead><tr><th>VM</th><th>{t("Oprettet","Created")}</th><th>{t("Størrelse","Size")}</th></tr></thead>
+        <tbody>{points.data.points?.map(p=><tr key={p.id}><th scope="row">{p.vmName ?? p.vmId ?? p.id}</th>
+          <td>{p.createdAt ? date.format(new Date(p.createdAt)) : "—"}</td><td>{size(p.virtualBytes)}</td></tr>)}</tbody>
+      </table></div>}
+      {points?.data?.points?.length===0 && <p>{t("Ingen gendannelsespunkter","No recovery points")}</p>}
+      <Pagination offset={offset} next={points?.data?.nextOffset} onOffset={setOffset} t={t}/>
+    </section>
+    {item?.level==="retention" && points?.data && <BackupRetention key={base} path={base+"/retention"} available csrf={csrf}
+      date={date} size={size} t={t} onCatalogChanged={reload}/>}
+  </>;
 }

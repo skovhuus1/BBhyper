@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Server) getBackupRetentionPolicies(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, jobs.RetainBackupsPermission)
+	user, ok := s.authorizeNamespace(w, r, jobs.RetainBackupsPermission)
 	if !ok {
 		return
 	}
@@ -22,7 +22,7 @@ func (s *Server) getBackupRetentionPolicies(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) saveBackupRetentionPolicy(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, jobs.RetainBackupsPermission)
+	user, ok := s.authorizeNamespace(w, r, jobs.RetainBackupsPermission)
 	if !ok {
 		return
 	}

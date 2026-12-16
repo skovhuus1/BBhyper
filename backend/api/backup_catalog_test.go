@@ -515,6 +515,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 					{ID: nfsRepositoryID, Name: "NFS copy", Kind: "nfs", FormatVersion: backup.Version, Available: true},
 				}}, nil
 			}
+			if query.RepositoryID == copyRepositoryID && query.Offset == 25 && query.Limit == 25 {
+				return backup.Catalog{RepositoryID: copyRepositoryID, Points: []backup.PointSummary{}}, nil
+			}
 			if query.RepositoryID == repositoryID && query.Offset == 25 && query.Limit == 25 {
 				return backup.Catalog{RepositoryID: repositoryID, Points: []backup.PointSummary{}}, nil
 			}
@@ -815,6 +818,59 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		"expectedPlanId": strings.Repeat("0", 64)}, true, http.StatusConflict)
 	retentionRun := backup.RetentionRun{PlanID: preview.PlanID, AsOf: preview.AsOf, Policy: retentionPolicy}
 	applyRetention := map[string]any{"id": retentionJobID, "operation": "apply", "run": retentionRun}
+	t.Run("backup namespaces", func(t *testing.T) {
+		a, tokenA := user(organization, "read-only")
+		b, tokenB := user(organization, "read-only")
+		const grants = "/api/v1/backup-namespaces"
+		first := namespaceMember{Name: "Local repository", Host: host, Repository: repositoryID, User: a.ID, Level: "retention"}
+		second := namespaceMember{Name: "SMB copy", Host: host, Repository: copyRepositoryID, User: b.ID, Level: "retention"}
+		mutate("PUT", grants, tokenA, first, true, 403)
+		mutate("PUT", grants, setupSession, first, false, 403)
+		mutate("PUT", grants, setupSession, first, true, 204)
+		mutate("PUT", grants, setupSession, second, true, 204)
+		for _, pair := range []struct {
+			token, own, other string
+			keep              int
+			member            namespaceMember
+		}{
+			{tokenA, repositoryID, copyRepositoryID, 3, first},
+			{tokenB, copyRepositoryID, repositoryID, 7, second},
+		} {
+			var memberships []namespaceMember
+			must(json.Unmarshal(read(grants, pair.token, 200), &memberships))
+			if len(memberships) != 1 || memberships[0] != pair.member {
+				t.Fatal("unscoped membership list")
+			}
+			own, other := catalogURL+"/"+pair.own, catalogURL+"/"+pair.other
+			read(catalogURL, pair.token, 403)
+			read(own+"/points?offset=25", pair.token, 200)
+			read(other+"/points?offset=25", pair.token, 403)
+			read(other+"/retention/jobs", pair.token, 403)
+			read(other+"/retention/policies", pair.token, 403)
+			postPath(other+"/retention/jobs", pair.token, applyRetention, true, 403)
+			plan := jobs.BackupRetentionPolicyInput{Cron: "0 2 * * *", Policy: backup.RetentionPolicy{KeepLast: uint16(pair.keep)}}
+			mutate("PUT", other+"/retention/policies", pair.token, plan, true, 403)
+			mutate("PUT", own+"/retention/policies", pair.token, plan, true, 200)
+			var plans []jobs.BackupRetentionPolicy
+			must(json.Unmarshal(read(own+"/retention/policies", pair.token, 200), &plans))
+			found := false
+			for _, p := range plans {
+				if p.Policy == plan.Policy {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("namespace policy missing")
+			}
+		}
+		first.Level = "reader"
+		mutate("PUT", grants, setupSession, first, true, 204)
+		read(catalogURL+"/"+repositoryID+"/points?offset=25", tokenA, 200)
+		postPath(retentionURL+"/jobs", tokenA, applyRetention, true, 403)
+		first.Level = "none"
+		mutate("PUT", grants, setupSession, first, true, 204)
+		read(catalogURL+"/"+repositoryID+"/points?offset=25", tokenA, 403)
+	})
 	postPath(retentionURL+"/jobs", backupSession, applyRetention, false, http.StatusForbidden)
 	postPath(retentionURL+"/jobs", readOnlySession, applyRetention, true, http.StatusForbidden)
 	postPath(retentionURL+"/jobs", otherSession, applyRetention, true, http.StatusNotFound)

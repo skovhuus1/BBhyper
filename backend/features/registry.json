@@ -2683,8 +2683,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Valgfrit separat arbejdsområde til livebackup. Sammenligning af skriveforsinkelse og oprydning efter afbrudt proces afventer QEMU-prøve.",
-      "validationEvidence": [],
+      "testStatus": "QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.",
+      "validationEvidence": [
+        "GitHub Actions 49875698725. QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "QEMU blockjob- og storageunderstøttelse til fleecing",
       "acceptanceCriteria": [
@@ -2770,8 +2772,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Panelet viste kun det tildelte backupmål i Chrome på dansk desktop og engelsk mobil. Prøver af adgang på tværs af mål og opbevaringsregler afventer PostgreSQL.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Repository med namespaces, separerede credentials og adgangskontrol",
@@ -2944,9 +2946,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Providerens skema er testet lokalt. Samme VM-lagerpolitik via HTTPS, CLI, Terraform og Ansible afventer samlet prøve med PostgreSQL og rollekontrol.",
-      "validationEvidence": [],
+      "status": "Implemented",
+      "testStatus": "Terraform oprettede og arkiverede en VM-lagerpolitik. CLI, Ansible og Terraform ændrede samme UUID via HTTPS. Genkørsler gav ingen ekstra revisioner. PostgreSQL bekræftede fem loggede ændringer og afvist adgang for en læser.",
+      "validationEvidence": [
+        "GitHub Actions 49876958305. Terraform oprettede og arkiverede en VM-lagerpolitik. CLI, Ansible og Terraform ændrede samme UUID via HTTPS. Genkørsler gav ingen ekstra revisioner. PostgreSQL bekræftede fem loggede ændringer og afvist adgang for en læser."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttede API-versioner, CLI og gængse Terraform- og Ansible-runtimeversioner",
       "acceptanceCriteria": [

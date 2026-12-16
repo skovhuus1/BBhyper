@@ -126,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/metrics/tokens/{id}/revoke", s.revokeMetricToken)
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("GET /api/v1/backup-hosts", s.getBackupHosts)
+	mux.HandleFunc("GET /api/v1/backup-namespaces", s.namespaceMembers)
+	mux.HandleFunc("PUT /api/v1/backup-namespaces", s.namespaceMembers)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories", s.getBackupCatalog)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3/test", s.testS3Connection)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3", s.registerS3Repository)

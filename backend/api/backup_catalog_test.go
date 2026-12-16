@@ -631,6 +631,77 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Helper()
 		mutate(http.MethodPost, path, token, input, withCSRF, status)
 	}
+	t.Run("self service with pinned media and concurrent quota", func(t *testing.T) {
+		member, login := user(organization, "read-only")
+		const path = "/api/v1/self-service"
+		adminPath := path + "/" + member.ID
+		size := jobs.VMQuota{CPU: 2, Memory: 2048, Disk: 20}
+		tpl := jobs.ApprovedVM{ID: compute.NewID(), Host: host, Title: "Lab Linux", VMQuota: size,
+			Image: compute.ExternalISO{Store: "library", Path: "Lab.iso", Revision: manifestDigest}, VLAN: 1, Generation: destinationGeneration}
+		approval := jobs.Approval{Quota: size, Templates: []jobs.ApprovedVM{tpl}}
+		mutate("PUT", adminPath, login, approval, true, 403)
+		mutate("PUT", adminPath, setupSession, approval, true, 200)
+		mutate("PUT", adminPath, setupSession, approval, true, 409)
+		var profile jobs.SelfServiceProfile
+		must(json.Unmarshal(read(path, login, 200), &profile))
+		if profile.Revision == "" || len(profile.Templates) != 1 || profile.Templates[0] != tpl {
+			t.Fatal("incorrect approved template")
+		}
+		input := jobs.SelfServiceRequest{ID: compute.NewID(), Revision: profile.Revision, Template: tpl.ID, Name: "Lab 1"}
+		postPath(path, login, input, false, 403)
+		postPath(path, otherSession, input, true, 403)
+		postPath("/api/v1/hosts/"+host+"/vms", login, input, true, 403)
+		for _, field := range []string{"networkVlan", "image", "vcpus", "hostId"} {
+			postPath(path, login, map[string]any{"id": input.ID, "templateId": tpl.ID, "name": input.Name, "revision": input.Revision, field: "override"}, true, 400)
+		}
+		changed := input
+		changed.Template = compute.NewID()
+		postPath(path, login, changed, true, 403)
+		replies := make(chan jobs.SelfServiceRequest, 2)
+		statuses := make(chan int, 2)
+		for range 2 {
+			req := input
+			req.ID = compute.NewID()
+			raw, e := json.Marshal(req)
+			must(e)
+			request := httptest.NewRequest("POST", path, bytes.NewReader(raw))
+			request.AddCookie(&http.Cookie{Name: s.cookieName(), Value: login})
+			request.Header.Set("Origin", s.origin)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", authentication.CSRFToken(login))
+			go func() {
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, request)
+				if res.Code == 202 {
+					replies <- req
+				}
+				statuses <- res.Code
+			}()
+		}
+		a, b := <-statuses, <-statuses
+		if min(a, b) != 202 || max(a, b) != 409 {
+			t.Fatalf("concurrent quota statuses %d %d", a, b)
+		}
+		accepted := <-replies
+		postPath(path, login, accepted, true, 202)
+		mutate("GET", "/api/v1/hosts/"+host+"/vms/"+accepted.ID+"/serial-console", login, nil, false, 403)
+		var saved agent.VMRequest
+		must(db.QueryRow(ctx, "SELECT request FROM jobs WHERE id=$1 AND actor_id=$2 AND kind='vm.create'", accepted.ID, member.ID).Scan(&saved))
+		if saved.ExternalISO != tpl.Image || saved.NetworkGeneration != tpl.Generation || saved.NetworkVLAN != 1 || saved.VCPUs != 2 || saved.MemoryMiB != 2048 || saved.DiskGiB != 20 {
+			t.Fatal("unapproved configuration")
+		}
+		must(json.Unmarshal(read(path, login, 200), &profile))
+		if profile.Used != size || len(profile.VMs) != 1 {
+			t.Fatal("wrong resource reservation")
+		}
+		approval.Revision = profile.Revision
+		approval.Templates = []jobs.ApprovedVM{}
+		mutate("PUT", adminPath, setupSession, approval, true, 200)
+		postPath(path, login, input, true, 403)
+		// The isolated test has no VM worker. Avoid handing this fixture to other tests.
+		_, err := db.Exec(ctx, "UPDATE jobs SET status='failed',finished_at=now(),error_code='vm_start_failed' WHERE id=$1", accepted.ID)
+		must(err)
+	})
 	analysisURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-analysis"
 	postPath(analysisURL, backupSession, recoveryAnalysis, false, http.StatusForbidden)
 	postPath(analysisURL, readOnlySession, recoveryAnalysis, true, http.StatusForbidden)

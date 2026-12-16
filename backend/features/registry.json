@@ -2773,8 +2773,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Panelet viste kun det tildelte backupmål i Chrome på dansk desktop og engelsk mobil. Prøver af adgang på tværs af mål og opbevaringsregler afventer PostgreSQL.",
-      "validationEvidence": [],
+      "testStatus": "Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.",
+      "validationEvidence": [
+        "GitHub Actions 49878638097. Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Repository med namespaces, separerede credentials og adgangskontrol",
       "acceptanceCriteria": [
@@ -2919,8 +2921,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Chrome på 390 og 1440 px bestod bestilling fra godkendt skabelon og visning af opbrugt kvote. Samtidige bestillinger og afvisning af feltændringer afventer databaseprøven.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter",

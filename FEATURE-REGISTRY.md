@@ -1686,11 +1686,12 @@ Styr samtidighed, båndbredde og I/O.
 Adskilte områder, brugere og retention policies.
 
 - Implementering — In development
-- Test — Panelet viste kun det tildelte backupmål i Chrome på dansk desktop og engelsk mobil. Prøver af adgang på tværs af mål og opbevaringsregler afventer PostgreSQL.
+- Test — Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Repository med namespaces, separerede credentials og adgangskontrol
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/79)
+- Verifikationsbevis — GitHub Actions 49878638097. Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.
 
 **Acceptkriterier**
 
@@ -1767,8 +1768,8 @@ Granulære adgangsrettigheder.
 
 VM-oprettelse med ressourcekvoter.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Chrome på 390 og 1440 px bestod bestilling fra godkendt skabelon og visning af opbrugt kvote. Samtidige bestillinger og afvisning af feltændringer afventer databaseprøven.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter
 - Rolle — Super Administrator

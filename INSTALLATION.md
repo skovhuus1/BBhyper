@@ -2434,3 +2434,11 @@ Brug et separat lokalt backupmål for hvert område. En administrator med `roles
 Direkte adgang gælder én kombination af organisation, vært og backupmål. En bruger uden global backupadgang ser sine områder under **Mine backupområder**. En overordnet organisationsrolle gælder fortsat, så brug en rolle uden globale backuprettigheder til afgrænsede brugere. Fjernelse af direkte adgang standser fremtidige planlagte kørsler for brugeren, hvis ingen anden ret gælder. Allerede godkendte job kan fortsætte.
 
 `GET /api/v1/backup-namespaces` viser tildelinger. Administratoren kan bruge `PUT` med `hostId`, `repositoryId`, `userId` og `level`. Angiv `reader`, `retention` eller `none`. Tildelinger giver ingen rettigheder til VM-konsol, gendannelse eller registrering af nye backupmål.
+
+### Selvbetjening af virtuelle maskiner
+
+Åbn en aktiv konto under lokale brugere og vælg **Selvbetjening og VM-kvoter**. Administratoren skal have både `roles.manage` og `vms.create`. Angiv en samlet kvote for vCPU, MiB RAM og GiB systemdisk. Vælg vært, ISO fra biblioteket, størrelse og netværk. Kontrollér valget af utagget LAN eller frakoblet netkort før godkendelse.
+
+På oversigten kan brugere uden `vms.create` bestille fra deres godkendte skabeloner. Brugeren vælger kun navn og skabelon. Værten kontrollerer ISO-revision og portgruppe ved bestilling. Godkendelsen giver ingen ekstra konsolrettigheder. Andre roller gælder fortsat, så undlad at tildele almindelige oprettelsesrettigheder til konti, der skal være kvotebegrænsede.
+
+Bestillingen reserverer ressourcer med det samme. En genprøvning med samme bestillings-id tæller kun én gang. En fjernet godkendelse blokerer nye bestillinger. Tidligere bestillinger beholder deres reservation indtil bekræftet sletning af VM og disk, også ved en uafklaret startfejl. Kvoten måler bestilte ressourcer og omfatter ikke senere administratorændringer.

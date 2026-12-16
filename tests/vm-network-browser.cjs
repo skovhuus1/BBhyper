@@ -123,6 +123,7 @@ async function check(browser, language, width, internetSharing = false) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    let order;
     let scopedBackup = false;
     let activeBackupMount = false;
     const mountedPath = "/run/bbhyper-backup-mount-01234567-aaaa-bbbb-cccc-89abcdef0123/disk";
@@ -130,6 +131,16 @@ async function check(browser, language, width, internetSharing = false) {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
+      if (pathname === "/api/v1/self-service") {
+        if (!scopedBackup) return reply({templates:[],vms:[]});
+        if (request.method() === "POST") {
+          order = request.postDataJSON();
+          return reply({...order,status:"queued"},202);
+        }
+        const quota = {vcpus:2,memoryMiB:2048,diskGiB:20};
+        return reply({revision:"approved",templates:[{...quota,id:"linux",title:"Linux"}],quota,
+          used:order ? quota : {vcpus:0,memoryMiB:0,diskGiB:0},vms:order ? [{...order,status:"queued"}] : []});
+      }
       if (scopedBackup && pathname === "/api/v1/backup-namespaces") return reply([
         { hostId: "host", repositoryId: "team", userId: "fixture-admin", name: "Team A", level: "reader" },
       ]);
@@ -825,7 +836,14 @@ async function check(browser, language, width, internetSharing = false) {
       assert.equal(wizardRequest.networkGeneration, primary.generation);
       console.log("BBHYPER_ROUTER_LAN_BROWSER_OK", language, width);
       scopedBackup = true;
+      canCreateRecovery = false;
       await page.reload();
+      const service = page.getByRole("region",{name:t("Selvbetjening","Self-service")});
+      await service.getByRole("textbox").fill("Lab01");
+      await service.getByRole("button").click();
+      await service.getByRole("status").waitFor();
+      if (!order.id || order.name !== "Lab01" || order.templateId !== "linux" || order.revision !== "approved" ||
+          Object.keys(order).length !== 4 || !(await service.getByRole("button").isDisabled())) throw Error("self-service order or quota");
       const scopedNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
       await openNavigation(scopedNav.getByRole("button", { name: t("Backup og gendannelse", "Backup and recovery"), exact: true }), t("Drift", "Operations"));
       await page.getByText("Team A backup", {exact:true}).waitFor();

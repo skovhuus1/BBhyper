@@ -237,42 +237,46 @@ func (j *Job) destinations() []any {
 }
 
 func (s *Service) SubmitVM(ctx context.Context, actor auth.User, hostID, id string, request agent.VMRequest) (Job, error) {
+	var job Job
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		return submitVMInTx(ctx, tx, actor, hostID, id, request, &job)
+	})
+	return job, err
+}
+
+func submitVMInTx(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, id string, request agent.VMRequest, job *Job) error {
 	request.Name = strings.TrimSpace(request.Name)
 	if !agent.ValidID(hostID) || request.ISOSHA256 != "" || request.ISOTemporary || request.ISOCacheID != "" ||
 		request.UbuntuProfile != nil || request.StoragePlacement != nil || !request.Valid(id) {
-		return Job{}, ErrInvalid
+		return ErrInvalid
 	}
-	var job Job
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
+	if err := requireHost(ctx, tx, actor.OrganizationID, hostID); err != nil {
+		return err
+	}
+	if request.ISO != "" || request.ExternalISO.Valid() {
+		if err := LockMediaSubmissions(ctx, tx, hostID); err != nil {
 			return err
 		}
-		if request.ISO != "" || request.ExternalISO.Valid() {
-			if err := LockMediaSubmissions(ctx, tx, hostID); err != nil {
-				return err
-			}
-		}
-		if err := bindVMPortGroup(ctx, tx, hostID, id, CreateVM, &request); err != nil {
-			return err
-		}
-		if err := bindVMStoragePolicy(ctx, tx, actor, hostID, id, CreateVM, &request); err != nil {
-			return err
-		}
-		var created bool
-		var err error
-		job, created, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
-		if err != nil || !created {
-			return err
-		}
-		if err := requireVMPlacement(ctx, tx, hostID, request); err != nil {
-			return err
-		}
-		if err := requireISOStore(ctx, tx, hostID, request.ISOStorageID); err != nil {
-			return err
-		}
-		return CheckExternalISOVisible(ctx, tx, actor.OrganizationID, hostID, request.ExternalISO)
-	})
-	return job, err
+	}
+	if err := bindVMPortGroup(ctx, tx, hostID, id, CreateVM, &request); err != nil {
+		return err
+	}
+	if err := bindVMStoragePolicy(ctx, tx, actor, hostID, id, CreateVM, &request); err != nil {
+		return err
+	}
+	var created bool
+	var err error
+	*job, created, err = enqueue(ctx, tx, actor, hostID, id, CreateVM, request)
+	if err != nil || !created {
+		return err
+	}
+	if err := requireVMPlacement(ctx, tx, hostID, request); err != nil {
+		return err
+	}
+	if err := requireISOStore(ctx, tx, hostID, request.ISOStorageID); err != nil {
+		return err
+	}
+	return CheckExternalISOVisible(ctx, tx, actor.OrganizationID, hostID, request.ExternalISO)
 }
 
 func requireVMPlacement(ctx context.Context, tx pgx.Tx, host string, request agent.VMRequest) error {

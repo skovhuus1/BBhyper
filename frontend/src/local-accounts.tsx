@@ -1,3 +1,5 @@
+import { TemplateAdmin } from "./self-service";
+import type { Host } from "./api";
 import { InventoryAccess } from "./inventory-access";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
@@ -12,8 +14,8 @@ const pageSize = 25;
 const directoryPath = "/identity/users";
 const rolesPath = "/identity/roles";
 
-export default function Accounts({ self, permissions: actorPermissions, csrf, language, t }: {
-  self?: string; permissions: string[]; csrf?: string; language: Language; t: Translate;
+export default function Accounts({ hosts, self, permissions: actorPermissions, csrf, language, t }: {
+  hosts: Host[]; self?: string; permissions: string[]; csrf?: string; language: Language; t: Translate;
 }) {
   const [view, setView] = useState<"users" | "roles">("users");
   const [search, setSearch] = useState("");
@@ -239,6 +241,8 @@ export default function Accounts({ self, permissions: actorPermissions, csrf, la
                   <button className="secondary" type="button" disabled={busy} onClick={() => changeState(true)}>{t("Aktivér", "Activate")}</button>}
               </>}
             </div>}
+            {canEdit && selected.active && csrf && actorPermissions.includes("vms.create") && actorPermissions.includes("roles.manage") &&
+              <TemplateAdmin key={selected.id} account={selected.id} hosts={hosts} csrf={csrf} t={t} />}
             {selected.active && actorPermissions.includes("inventory.read") && <InventoryAccess delegate={assignableRoles.some(role => role.id === "infrastructure-operator")} key={selected.id} account={selected.id}
               csrf={canEdit && assignableRoles.some(role => role.id === "read-only") ? csrf : undefined} t={t} />}
             <header className="section-heading"><h3>{t("Effektive organisationsrettigheder", "Effective organization permissions")}</h3></header>

@@ -527,6 +527,8 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	// A fresh approval for an entirely rescheduled cluster must also finish.
 	plan.Action, plan.ID = "start", compute.NewID()
 	plan.Evacuate = true
+	plan.Automatic = true
+	live := true
 	vm := compute.NewID()
 	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'vm',$3,'{"status":"running"}',now()),($2,'vm',$3,'{"status":"stopped"}',now())`, host, peer, vm)
 	var lastMove compute.RolloutMove
@@ -536,6 +538,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			t.Fatal("unexpected move", c)
 		}
 		if c.Phase == "prepare" {
+			c.Profile = strings.Repeat("3", 64)
 			c.Phase = "release"
 			c.Move.ID = c.Operation
 			c.Move.Previous.VM = c.VM
@@ -551,6 +554,11 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		} else if c.Move != lastMove.Move {
 			t.Fatal("changed operation after retry")
 		}
+		if c.Phase == "inspect" {
+			c.Live = live
+		} else if c.Live != live {
+			t.Fatal("wrong transfer mode")
+		}
 		if c.Phase == "release" && lost {
 			lost = false
 			return compute.RolloutMove{}, context.DeadlineExceeded
@@ -560,7 +568,12 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now(),version='0.1.0' WHERE cluster_id=$1`, cluster, current)
 	must(service.ChangeRollout(ctx, actor, cluster, plan))
 	for i := range plan.Hosts {
-		advance("running", "releasing", i)
+		if i == 0 {
+			advance("running", "migrating", i)
+		} else {
+			live = false
+			advance("running", "releasing", i)
+		}
 		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 			_, _, err := enqueue(ctx, tx, actor, plan.Hosts[i].Host, compute.NewID(), PowerVM, PowerRequest{VMID: vm, Action: compute.PowerStart})
 			return err

@@ -13,6 +13,7 @@ import (
 )
 
 type RolloutStep struct {
+	Automatic bool   `json:"automatic,omitempty"`
 	Host      string `json:"hostId"`
 	Revision  string `json:"revision"`
 	Plan      string `json:"planId"`
@@ -52,11 +53,12 @@ type RolloutTarget struct {
 	Revision string `json:"revision"`
 }
 type RolloutApproval struct {
-	Evacuate bool            `json:"evacuate"`
-	ID       string          `json:"id"`
-	Action   string          `json:"action"`
-	Approved bool            `json:"approved"`
-	Hosts    []RolloutTarget `json:"hosts"`
+	Automatic bool            `json:"automatic,omitempty"`
+	Evacuate  bool            `json:"evacuate"`
+	ID        string          `json:"id"`
+	Action    string          `json:"action"`
+	Approved  bool            `json:"approved"`
+	Hosts     []RolloutTarget `json:"hosts"`
 }
 
 func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster string, input RolloutApproval) error {
@@ -108,7 +110,7 @@ func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster st
 			if !o.Valid() || o.Revision != h.Revision || u == nil || u.State != "scheduled" || len(steps) > 0 && steps[0].Version != u.Version {
 				return ErrConflict
 			}
-			steps = append(steps, RolloutStep{Host: h.Host, Revision: h.Revision, Plan: u.PlanID, Version: u.Version, Boot: u.ScheduledBoot, Operation: compute.NewID()})
+			steps = append(steps, RolloutStep{Automatic: input.Automatic, Host: h.Host, Revision: h.Revision, Plan: u.PlanID, Version: u.Version, Boot: u.ScheduledBoot, Operation: compute.NewID()})
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO cluster_rollouts(id,organization_id,cluster_id,actor_id,steps,evacuate) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, input.ID, actor.OrganizationID, cluster, actor.ID, steps, input.Evacuate)
 		if err != nil {
@@ -129,7 +131,7 @@ func (s *Service) runRollouts(ctx context.Context, log *slog.Logger) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			work, stop := context.WithTimeout(ctx, 75*time.Second)
+			work, stop := context.WithTimeout(ctx, 10*time.Minute)
 			if err := s.advanceRollout(work); err != nil && ctx.Err() == nil {
 				log.Error("cluster rollout", "error", err)
 			}

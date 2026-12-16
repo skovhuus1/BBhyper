@@ -17,10 +17,11 @@ func nodeRolloutHandler(agentID string) http.HandlerFunc {
 		var input compute.RolloutMove
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		d.DisallowUnknownFields()
-		if r.Header.Get("Content-Type") != "application/json" || d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF || !input.Valid() || input.Operation != r.PathValue("id") || (input.Phase == "release" || input.Phase == "inspect") && agentID != input.Source || (input.Phase == "activate" || input.Phase == "verify" || input.Phase == "prepare") && agentID != input.Target {
+		if r.Header.Get("Content-Type") != "application/json" || d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF || !input.Valid() || input.Operation != r.PathValue("id") || (input.Phase == "release" || input.Phase == "inspect") && agentID != input.Source || input.Phase == "stream" || input.Received || (input.Phase == "standby" || input.Phase == "activate" || input.Phase == "verify" || input.Phase == "prepare") && agentID != input.Target {
 			writeVM(w, 400, VMError{"invalid_update_request"})
 			return
 		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(65 * time.Second))
 		data, _ := json.Marshal(input)
 		ctx, stop := context.WithTimeout(r.Context(), 60*time.Second)
 		defer stop()

@@ -2,8 +2,12 @@
 
 package compute
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 func ControlRolloutMove(context.Context, RolloutMove) (RolloutMove, error) {
 	return RolloutMove{}, ErrFailoverState
 }
+func StreamRollout(context.Context, RolloutMove, io.Reader, io.Writer) error { return ErrFailoverState }

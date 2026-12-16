@@ -56,9 +56,14 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 		cmd.Operation = compute.NewID()
 		cmd.Source = agent
 		cmd.Phase = "prepare"
+		cmd.Automatic = r.Steps[r.Index].Automatic
 		cmd.VM.ClusterID = r.Cluster
 		cmd.VM.ID = vm
-		// Prefer nodes that already finished their update.
+		// Prefer a live-compatible node over every cold option. Preserve the
+		// plan order among equals, preferring already updated members.
+		var chosen compute.RolloutMove
+		var destination string
+		var fallback string
 		for _, step := range r.Steps {
 			if step.Host == source {
 				continue
@@ -80,9 +85,43 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 			if err != nil || !probe.Matches(reply) {
 				continue
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO cluster_rollout_moves(operation,rollout,position_index,source_host,target_host,vm,command,phase) VALUES($1,$2,$3,$4,$5,$6,$7,'release')`, cmd.Operation, r.ID, r.Index, source, step.Host, vm, out)
+			if !reply.Live && cmd.Automatic {
+				if fallback == "" {
+					fallback = step.Host
+				}
+				continue
+			}
+			out.Live = reply.Live
+			chosen, destination = out, step.Host
+			break
+		}
+		if destination == "" && fallback != "" {
+			// Probing another candidate may change the shared disk challenge.
+			// Reissue and validate it for the selected cold destination.
+			err = tx.QueryRow(ctx, `SELECT agent_id::text FROM host_connections WHERE id=$1 AND organization_id=$2 AND cluster_id=$3`, fallback, actor.OrganizationID, r.Cluster).Scan(&cmd.Target)
 			if err != nil {
 				return true, err
+			}
+			out, err := s.controlRolloutMove(ctx, actor.OrganizationID, fallback, cmd)
+			if err != nil || !cmd.Matches(out) {
+				return true, set("paused", "no_target")
+			}
+			probe := out
+			probe.Phase = "inspect"
+			reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
+			if err != nil || !probe.Matches(reply) {
+				return true, set("paused", "no_target")
+			}
+			out.Live = reply.Live
+			chosen, destination = out, fallback
+		}
+		if destination != "" {
+			_, err = tx.Exec(ctx, `INSERT INTO cluster_rollout_moves(operation,rollout,position_index,source_host,target_host,vm,command,phase) VALUES($1,$2,$3,$4,$5,$6,$7,'release')`, cmd.Operation, r.ID, r.Index, source, destination, vm, chosen)
+			if err != nil {
+				return true, err
+			}
+			if chosen.Live {
+				return true, set("running", "migrating")
 			}
 			return true, set("running", "releasing")
 		}

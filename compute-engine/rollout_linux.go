@@ -80,7 +80,7 @@ func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error)
 		err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 			return r.execute(ctx, local, false)
 		})
-		if err != nil || r.Phase != "activate" {
+		if err != nil || r.Phase != "activate" && r.Phase != "standby" {
 			return err
 		}
 		// The systemd network-up and run helpers take shared locks during startup.
@@ -143,6 +143,12 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 			return err
 		}
 		d.Ownership = owner.Claim
+		if d.Incoming.Live {
+			return ErrFailoverState
+		}
+		if r.Automatic {
+			r.Profile = liveProfile(d)
+		}
 		r.Revision = rolloutRevision(d)
 		r.Move = cluster.Handoff{ID: r.Operation, Previous: owner.Claim, Destination: local}
 		r.Phase = "release"
@@ -160,10 +166,14 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		return ErrFailoverStorage
 	}
 	completed := owner.Pending == nil && owner.Fenced != nil && owner.Fenced.Handoff == m && owner.Fenced.Evidence == r.evidence() && owner.Claim.Owner == m.Destination
+	if r.Phase == "standby" {
+		return r.standby(ctx, d, local, state, completed, start)
+	}
 	if r.Phase == "inspect" {
 		if local != m.Previous.Owner || current != m.Previous || state != "running" {
 			return ErrFailoverDefinition
 		}
+		r.Live = r.Automatic && r.Profile != "" && liveProfile(d) == r.Profile && liveRuntime(ctx, d)
 		return CheckVMOwnership(ctx, d)
 	}
 	if r.Phase == "release" {
@@ -176,7 +186,13 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		if owner.Claim != current || owner.Pending != nil && *owner.Pending != m {
 			return cluster.ErrOwnershipConflict
 		}
-		if state == "running" {
+		if r.Live {
+			if state != "stopped" {
+				if err = finishLiveSource(ctx, id, state); err != nil {
+					return err
+				}
+			}
+		} else if state == "running" {
 			if err = CheckVMOwnership(ctx, d); err != nil {
 				return err
 			}
@@ -199,6 +215,9 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	}
 	if current == owner.Claim && state == "running" {
 		return nil
+	}
+	if r.Live && r.Phase == "activate" {
+		return r.activateIncoming(ctx, d, owner.Claim, current, state, start)
 	}
 	if state != "stopped" || r.Phase == "verify" {
 		return ErrPowerState
@@ -225,6 +244,7 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 }
 
 func rolloutRevision(d Definition) string {
+	d.Incoming = RolloutMove{}
 	d.RolloutDisk, d.RolloutOperation = "", ""
 	return d.Revision()
 }

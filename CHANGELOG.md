@@ -4,7 +4,7 @@
 
 - Når StorCLI64 allerede er installeret på værten, kan panelet vise RAID-tilstand og kabinetpladser fra controlleren. En bekræftet degradering eller frakobling udløser en alarm. Ved manglende data bevares eksisterende alarmer.
 
-- Klyngeopdatering kan efter særskilt valg flytte egnede VM’er med nedetid. Begge værter skal have matchende definitioner, klyngeejerskab og samme delte QCOW2 med udvidede attributter og fillåse. Flytningen gemmes før nedlukning. Udrulningen afventer bekræftet opstart på målet og nye observationer fra begge værter.
+- Klyngeopdatering kan efter særskilt valg flytte egnede VM’er live mellem kompatible værter via de krypterede agentforbindelser. Ved forskellige CPU- eller QEMU-profiler vælges en normal flytning med nedetid. En påbegyndt liveflytning fortsætter aldrig automatisk som en kold flytning. Begge værter skal have matchende definitioner, klyngeejerskab og samme delte QCOW2 med udvidede attributter og fillåse. Flytningen gemmes før nedlukning. Udrulningen afventer bekræftet opstart på målet og nye observationer fra begge værter.
 
 - Strømforsyninger kan vise tilstedeværelse og fejl uafhængigt af netstrøm. En manglende måling lukker ikke en eksisterende alarm. Ved diskskift kontrolleres enhedens sekvens igen efter SMART-aflæsning. RAID-medlemmer med serienummer får en identitet, der skelner udskiftninger på samme controllerplads.
 

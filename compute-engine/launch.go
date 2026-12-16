@@ -69,7 +69,7 @@ func Start(ctx context.Context, id string) error {
 	defer ticker.Stop()
 	for {
 		state, err := State(startup, SocketPath(id))
-		if err == nil && (state.Running || state.State == "paused") {
+		if err == nil && (state.Running || state.State == "paused" || state.State == "inmigrate") {
 			return nil
 		}
 		if err := exec.CommandContext(startup, "/usr/bin/systemctl", "is-failed", "--quiet", unit).Run(); err == nil {
@@ -233,7 +233,7 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err := prepareLaunchFirmware(state, d); err != nil {
 		return err
 	}
-	if d.ImportedDisk == (ImportedDisk{}) && native == nil && d.RolloutDisk == "" {
+	if d.ImportedDisk == (ImportedDisk{}) && native == nil && d.RolloutDisk == "" && !d.Incoming.Live {
 		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 			return err
 		}
@@ -346,6 +346,9 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 		"-device", "usb-kbd,bus=consoleusb.0",
 		"-device", "usb-tablet,bus=consoleusb.0",
 		"-blockdev", diskJSON, "-device", diskDevice + ",bootindex=" + bootIndexes[BootDisk],
+	}
+	if d.Incoming.Live {
+		args = append(args, "-S", "-incoming", "defer")
 	}
 	args = d.MemoryHotplug.launchDIMMs(args)
 	if d.NestedVirtualization {

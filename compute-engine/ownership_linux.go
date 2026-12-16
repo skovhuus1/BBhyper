@@ -156,8 +156,10 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 	if !d.Clustered() {
 		return authorizeVMStartupCapacity(ctx, d, directory)
 	}
-	if err := checkRolloutDisk(d); err != nil {
-		return err
+	if !d.Incoming.Live {
+		if err := checkRolloutDisk(d); err != nil {
+			return err
+		}
 	}
 	permit, err := vmOwnershipPermit(d, directory)
 	if err != nil {
@@ -167,7 +169,13 @@ func AuthorizeVMStartup(ctx context.Context, d Definition, directory string) err
 	if err := os.Remove(filename); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := CheckVMOwnership(ctx, d); err != nil {
+	if d.Incoming.Live {
+		// This invocation is restricted to -S -incoming defer. No resume is
+		// authorized until the definition has been adopted by the new owner.
+		if err := validateIncoming(ctx, d); err != nil {
+			return err
+		}
+	} else if err := CheckVMOwnership(ctx, d); err != nil {
 		return err
 	}
 	if err := authorizeVMStartupCapacity(ctx, d, directory); err != nil {

@@ -1228,7 +1228,7 @@ export interface UpdateState {
   distributions: UpdateJob[];
   plans: NodeUpdateJob[];
   installations?: NodeUpdateInstallation[];
-  rollouts?: {evacuate?:boolean; id:string; clusterId:string; index:number; state:string; reason:string; steps:{hostId:string;version:string}[]}[];
+  rollouts?: {evacuate?:boolean; id:string; clusterId:string; index:number; state:string; reason:string; steps:{automatic?:boolean;hostId:string;version:string}[]}[];
   bootHosts?: HostBootUpdate[];
   bootJobs?: BootUpdateJob[];
 }

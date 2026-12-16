@@ -136,13 +136,15 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
     const nodes = snapshot.bootHosts?.filter(h => h.clusterId === clusterId) ?? [];
     const sequence = snapshot.rollouts?.find(r => r.id === id);
     const evacuate=sequence?.evacuate ?? move;
+    const automatic=sequence ? !!sequence.steps[0]?.automatic : move;
     const order = sequence ? sequence.steps.slice(sequence.index).map(s=>nodes.find(h=>h.hostId===s.hostId)?.host ?? s.hostId) : nodes.map(h=>h.host);
     if (!window.confirm(action === "cancel" ? t("Stop resten af udrulningen? En afsendt genstart kan fortsætte.", "Stop the remaining rollout? A dispatched restart may continue.") :
+      automatic ? t("Flyt kompatible VM’er live. Ved forskellige CPU- eller QEMU-profiler lukkes VM’en ned og startes på målet med nedetid. Ubekræftet lager eller netværk stopper opdateringen. Godkend rækkefølgen. ","Live migrate compatible VMs. Different CPU or QEMU profiles require shutdown and restart with downtime. Unverified storage or networking pauses the update. Approve this order. ")+order.join(" → ") :
       evacuate ? t("Egnede VM’er lukkes ned og startes på en anden vært. Det afbryder driften. Kræver delt QCOW2-disk, samme VM-konfiguration og klyngeejerskab. Godkend flytning og genstart i denne rækkefølge. ","Eligible VMs shut down and restart on another host, causing downtime. Requires shared QCOW2, matching VM configuration and cluster ownership. Approve migration and reboot in this order. ")+order.join(" → ") :
       t("Godkend én genstart ad gangen. Aktive gæster sætter forløbet på pause. ", "Approve one restart at a time. Active guests pause the rollout. ") + order.join(" → "))) return;
     setBusy("rollout"); setActionError(null);
     try {
-      await api("/updates/clusters/"+clusterId+"/rollout","POST",{id,action,approved:true,evacuate,
+      await api("/updates/clusters/"+clusterId+"/rollout","POST",{id,action,approved:true,evacuate,automatic,
         hosts:nodes.map(h=>({hostId:h.hostId, revision:h.boot.revision}))},csrf);
       setSnapshot(await api<UpdateState>("/updates"));
     } catch (error) {setActionError(error);}
@@ -436,7 +438,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
         const ready=nodes.length>=2 && nodes.every(h=>h.ready && h.canReboot && h.boot.update?.state==="scheduled" && h.boot.update.version===nodes[0].boot.update?.version);
         if(!plan && !ready) return null;
         const labels:Record<string,string>={running:t("I gang","Running"),paused:t("På pause","Paused"),completed:t("Fuldført","Completed"),failed:t("Fejlet","Failed"),canceled:t("Annulleret","Canceled"),
-          releasing:t("Afventer frigivelse af VM-disken","Waiting for disk release"),activating:t("Starter VM på målserveren","Starting VM on destination"),verifying:t("Kontrollerer VM på begge værter","Checking VM on both hosts"),moved:t("Flytning bekræftet","Move confirmed"),
+          migrating:t("Liveflytning af VM","Live migration"),releasing:t("Normal flytning med nedetid","Cold migration with downtime"),activating:t("Starter VM på målserveren","Starting VM on destination"),verifying:t("Kontrollerer VM på begge værter","Checking VM on both hosts"),moved:t("Flytning bekræftet","Move confirmed"),
           no_target:t("Ingen klargjort vært med ledig kapacitet og en tilsvarende VM","No prepared host with free capacity and a matching VM"),move_failed:t("Flytning ubekræftet. Kontrollér begge værter, og genoptag samme flytning.","Unconfirmed move. Check both hosts and resume the same move."),
           guests:t("Flyt eller stop aktive gæster","Move or stop active guests"),health:t("Værtsfejl","Host failure"),timeout:t("Tidsgrænsen er nået","Timed out"),
           rebooting:t("Afventer genstart og versionskontrol","Awaiting reboot and version check"),reservation:t("En genstart er reserveret","A restart is reserved"),
@@ -449,7 +451,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             <li key={n.id}>{active && i<plan.index?"✓ ":""}{n.name}{active && i===plan.index?" · "+t("Aktuel","Current"):""}</li>)}</ol>
           {csrf && <div className="account-actions">
             {ready && !active && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID())}>{t("Opdatér én vært ad gangen","Update one host at a time")} · {nodes[0].boot.update?.version}</button>}
-            {ready && !active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID(),true)}>{t("Flyt VM’er med nedetid og opdatér","Move VMs with downtime and update")}</button>}
+            {ready && !active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"start",crypto.randomUUID(),true)}>{t("Flyt VM’er automatisk og opdatér","Move VMs automatically and update")}</button>}
             {plan?.state==="paused" && <button disabled={!!busy} onClick={()=>void rollout(clusterId,"resume",plan.id)}>{t("Genoptag","Resume")}</button>}
             {active && <button className="secondary" disabled={!!busy} onClick={()=>void rollout(clusterId,"cancel",plan.id)}>{t("Stop udrulning","Stop rollout")}</button>}
           </div>}

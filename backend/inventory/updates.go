@@ -80,5 +80,47 @@ func (s *Service) ControlRolloutMove(ctx context.Context, org, host string, inpu
 		return compute.RolloutMove{}, err
 	}
 	defer client.Close()
+	if input.Live && input.Phase == "release" {
+		if id != input.Source {
+			return compute.RolloutMove{}, agent.ErrProtocol
+		}
+		var peer string
+		err := s.db.QueryRow(ctx, `SELECT id::text FROM host_connections WHERE organization_id=$1 AND cluster_id=$2 AND agent_id=$3`, org, input.VM.ClusterID, input.Target).Scan(&peer)
+		if err != nil {
+			return compute.RolloutMove{}, err
+		}
+		target, expected, err := s.connectAgent(ctx, s.db, org, peer)
+		if err != nil {
+			return compute.RolloutMove{}, err
+		}
+		defer target.Close()
+		if expected != input.Target {
+			return compute.RolloutMove{}, agent.ErrProtocol
+		}
+		stage := input
+		stage.Phase = "standby"
+		ready, err := target.ControlRolloutMove(ctx, expected, stage)
+		if err != nil {
+			return compute.RolloutMove{}, err
+		}
+		if !ready.Received {
+			stream := input
+			stream.Phase = "stream"
+			if err = client.RelayRollout(ctx, target, stream); err != nil {
+				return compute.RolloutMove{}, err
+			}
+		}
+		receipt, err := client.ControlRolloutMove(ctx, id, input)
+		if err != nil {
+			return compute.RolloutMove{}, err
+		}
+		// Resume as soon as the quorum receipt arrives, without waiting for
+		// the next scheduler tick. Activation is idempotent on a lost reply.
+		stage.Phase = "activate"
+		if _, err = target.ControlRolloutMove(ctx, expected, stage); err != nil {
+			return compute.RolloutMove{}, err
+		}
+		return receipt, nil
+	}
 	return client.ControlRolloutMove(ctx, id, input)
 }

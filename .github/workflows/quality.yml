@@ -382,6 +382,8 @@ jobs:
             host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-checkpoint@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-checkpoint@.timer
           )
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload

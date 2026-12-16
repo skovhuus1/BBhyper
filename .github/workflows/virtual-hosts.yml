@@ -59,8 +59,8 @@ jobs:
               -nodefaults -display none -serial stdio -no-reboot -smbios type=1,serial=BBHLAB-SEALED \
               -fw_cfg "name=opt/bbh-ci/keys,file=$lab/keys" -drive "file=$lab/state,if=virtio,format=raw" \
               -kernel "$lab/kernel" -initrd "$lab/initrd" -append "console=ttyS0 quiet panic=1 $phase" | tee "$lab/$phase.log"
+            if [[ $phase == create ]]; then grep -q BBH_SEALED_ROTATED "$lab/create.log"; fi
           done
-          grep -q BBH_SEALED_ROTATED "$lab/create.log"
           grep -q BBHYPER_SEALED_REBOOT_OK "$lab/restore.log"
   checkpoint-handoff:
     runs-on: ubuntu-24.04
@@ -88,6 +88,8 @@ jobs:
             host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-checkpoint@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-checkpoint@.timer
           )
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload

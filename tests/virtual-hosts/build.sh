@@ -24,6 +24,10 @@ case "$mode" in
     while IFS= read -r lib; do files+=("$lib"); done < <(find /usr/lib/python3.12/lib-dynload -name '*.so')
     cp /etc/mke2fs.conf "$root/etc/"
     cp /etc/ssl/openssl.cnf "$root/etc/ssl/"
+    ln -s /etc/ssl "$root/usr/lib/ssl"
+    printf 'root:x:0:0:root:/root:/bin/sh\n' > "$root/etc/passwd"
+    printf 'root:x:0:\n' > "$root/etc/group"
+    ln -s /proc/mounts "$root/etc/mtab"
     cp "$3" "$root/usr/lib/bbhyper/bbhyper-compute"
     # Run the identical two-stage fixture as the appliance image test.
     sed -n '/^encrypted_reboot() {$/,/^PY$/p' tests/installed-appliance.sh | sed '1,4d;$d' > "$root/sealed.py"

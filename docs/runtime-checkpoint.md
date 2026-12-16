@@ -10,6 +10,22 @@ bbhyper-compute runtime-checkpoint watch "$vm" "$serie" 60s
 
 Processen gemmer straks og venter derefter 60 sekunder efter hver gennemført skrivning. Den stopper ved fejl. Brug `rotate` uden interval til et enkelt skift. Den senest bekræftede plads bevares, mens næste plads skrives. Brug et separat UUID til et manuelt punkt med `save`.
 
+## Fast plan på værten
+
+Med gæsten kørende kan root aktivere den medfølgende systemd-timer. Den bruger VM-id som serie-id. Vælg enten denne timer eller `watch` til samme serie. Kontroller altid, at der er taget et punkt, før du bruger serien til gendannelse.
+
+```sh
+serie="$vm"
+systemctl start "bbhyper-checkpoint@$vm.service"
+systemctl enable --now "bbhyper-checkpoint@$vm.timer"
+systemctl list-timers "bbhyper-checkpoint@$vm.timer"
+journalctl -u "bbhyper-checkpoint@$vm.service" -n 20
+```
+
+Timeren forsøger første gang efter 15 sekunder og derefter ét minut efter hvert afsluttet job. Ved stop eller værtsopdatering springes optagelsen over. Ved fejl bevares sidste publicerede kontrolpunkt. Stop med `systemctl disable --now "bbhyper-checkpoint@$vm.timer"`, og afvent et eventuelt igangværende job. Planen er lokal og skal aktiveres på den nye ejer efter flytning.
+
+## Gendannelse
+
 Efter et nedbrud skal den tidligere skriver isoleres, ejerskabet bekræftes i kvorummet, og den korrekte disk og VM-definition være på plads hos den nye ejer. Hold almindelig autostart slået fra. Med tjenesten stoppet køres følgende på den autoriserede ejer.
 
 ```sh

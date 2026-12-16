@@ -1,0 +1,18 @@
+[Unit]
+Description=BBHyper execution checkpoint for VM %i
+ConditionPathExists=/etc/bbhyper/vms/%i.json
+ConditionPathExists=/run/bbhyper-guest-%i/qmp.sock
+ConditionPathExists=!/etc/bbhyper/checkpoint-start/%i
+ConditionPathExists=!/run/bbh-update-reboot
+After=bbhyper-vm@%i.service
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=25min
+ExecStart=/usr/lib/bbhyper/bbhyper-compute runtime-checkpoint rotate %i %i
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

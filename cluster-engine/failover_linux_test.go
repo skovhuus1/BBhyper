@@ -1166,14 +1166,19 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	}
 	t.Log("BBHYPER_FAILBACK_WRITER_OK")
 	{
-		checkpoint := fixtureID(78)
+		checkpoint := vm.ID
 		if _, err := os.Lstat("/etc/bbhyper/checkpoint-start/" + vm.ID); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("existing checkpoint gate")
 		}
 		t.Cleanup(func() { _ = os.Remove("/etc/bbhyper/checkpoint-start/" + vm.ID) })
+		periodic := "bbhyper-checkpoint@" + vm.ID
+		run("systemctl", "start", periodic+".timer")
+		t.Cleanup(func() { _ = exec.Command("systemctl", "stop", periodic+".timer").Run() })
+		run("systemctl", "is-active", periodic+".timer")
 		for range 3 {
-			run(compute, "runtime-checkpoint", "rotate", vm.ID, checkpoint)
+			run("systemctl", "start", periodic+".service")
 		}
+		run("systemctl", "stop", periodic+".timer")
 		run("systemctl", "kill", "--signal=SIGKILL", unit)
 		for {
 			state := strings.TrimSpace(string(run("systemctl", "show", unit, "-p", "ActiveState", "--value")))

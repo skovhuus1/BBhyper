@@ -13,6 +13,7 @@ case "$(cat /sys/class/dmi/id/product_serial)" in
  BBHLAB-SEALED)
     umask 077
     export PATH=/usr/sbin:/usr/bin:/bin
+    ln -s /proc/self/fd /dev/fd
     ip link set lo up
     mount -t ext4 /dev/vda /var/lib/bbhyper
     work=/var/lib/bbhyper

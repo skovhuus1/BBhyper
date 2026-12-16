@@ -161,8 +161,24 @@ func run(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]string{"storageId": selected})
 	case "runtime-checkpoint":
-		if len(args) != 4 || args[1] != "save" && args[1] != "restore" && args[1] != "forget" {
-			return errors.New("usage: runtime-checkpoint save|restore|forget VM_UUID CHECKPOINT_UUID")
+		if len(args) == 5 && args[1] == "watch" {
+			step, e := time.ParseDuration(args[4])
+			if e != nil || step < time.Second || step > 24*time.Hour {
+				return errors.New("checkpoint interval must be 1s to 24h")
+			}
+			for {
+				if e = compute.RuntimeCheckpoint(ctx, args[2], args[3], "rotate"); e != nil {
+					return e
+				}
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-time.After(step):
+				}
+			}
+		}
+		if len(args) != 4 || args[1] != "save" && args[1] != "rotate" && args[1] != "restore" && args[1] != "forget" && args[1] != "takeover" && args[1] != "cancel" {
+			return errors.New("usage: runtime-checkpoint save|rotate|restore|forget|takeover|cancel|watch VM_UUID CHECKPOINT_UUID [INTERVAL]")
 		}
 		return compute.RuntimeCheckpoint(ctx, args[2], args[3], args[1])
 	case "rollout-move", "replica-release":

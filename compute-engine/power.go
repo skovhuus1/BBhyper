@@ -150,6 +150,9 @@ func changePowerWithNotice(ctx context.Context, id string, action PowerAction, r
 		return state, nil
 	}
 	if action == PowerStart || action == PowerResume || action == PowerReboot {
+		if armed, e := checkpointPending(id); e != nil || armed {
+			return "", ErrFailoverState
+		}
 		definition, err := Load(DefinitionsDir, id)
 		if err != nil {
 			return "", err

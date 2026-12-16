@@ -975,11 +975,12 @@ Versions-, driver- og softwareprofiler.
 Live migration mellem kompatible clusters.
 
 - Implementering — In development
-- Test — Liveflytning via administrations-API med eksplicit portmapping, to klyngers legitimationsoplysninger og ét autoritativt hjemmekvorum. Afprøvning med to virtuelle kvorummer udestår.
+- Test — Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, compatible-clusters
 - Kompatibilitet — To klynger med kompatible CPU’er, lager og tilladte netværk
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/48)
+- Verifikationsbevis — GitHub Actions 49927826406. Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.
 
 **Acceptkriterier**
 
@@ -1117,7 +1118,7 @@ N+1- og N+2-kapacitetsreservation.
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
 - Implementering — In development
-- Test — Manuelle QEMU-kontrolpunkter af CPU, RAM, enheder og QCOW2 med eksklusiv skriveret. Fejlprøve måler tab efter seneste kontrolpunkt. Kontinuerlig synkronisering og automatisk overtagelse udestår.
+- Test — Roterende QEMU-kontrolpunkter og kontrolleret overtagelse med kvorum, skrivelås og spærring af almindelig opstart. Fejlprøve af tilstandstab og netværk udestår.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator
@@ -1588,13 +1589,14 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 Mediesæt, rotation og langtidsarkivering.
 
 - Implementering — In development
-- Test — BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.
+- Test — Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/73)
 - Verifikationsbevis — GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
 - Verifikationsbevis — GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49929669478. Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.
 
 **Acceptkriterier**
 

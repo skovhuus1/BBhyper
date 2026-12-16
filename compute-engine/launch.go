@@ -34,8 +34,25 @@ const mirrorSpareDiskPath = "/dev/fdset/4"
 
 // Start runs the definition in its own systemd service and waits for QMP.
 func Start(ctx context.Context, id string) error {
+	return startVMService(ctx, id, false)
+}
+
+func checkpointGate(id string) string { return "/etc/bbhyper/checkpoint-start/" + id }
+
+func checkpointPending(id string) (bool, error) {
+	_, err := os.Lstat(checkpointGate(id))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func startVMService(ctx context.Context, id string, recovery bool) error {
 	if !ValidID(id) {
 		return errors.New("invalid VM identifier")
+	}
+	if armed, e := checkpointPending(id); e != nil || armed != recovery {
+		return ErrFailoverState
 	}
 	unit := "bbhyper-vm@" + id + ".service"
 	timeout := 30 * time.Second
@@ -69,7 +86,10 @@ func Start(ctx context.Context, id string) error {
 	defer ticker.Stop()
 	for {
 		state, err := State(startup, SocketPath(id))
-		if err == nil && (state.Running || state.State == "paused" || state.State == "inmigrate") {
+		if err == nil && recovery && !state.Running && state.State == "prelaunch" {
+			return nil
+		}
+		if err == nil && !recovery && (state.Running || state.State == "paused" || state.State == "inmigrate") {
 			return nil
 		}
 		if err := exec.CommandContext(startup, "/usr/bin/systemctl", "is-failed", "--quiet", unit).Run(); err == nil {
@@ -240,7 +260,14 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 			return err
 		}
 	}
-	if d.ImportedDisk == (ImportedDisk{}) && native == nil && d.RolloutDisk == "" && !d.Incoming.Live {
+	armed, err := checkpointPending(d.ID)
+	if err != nil {
+		return err
+	}
+	if armed && (!d.Clustered() || d.Incoming.Live || d.Reservation.CPUs != "" || d.MemoryBalloon.TargetMiB != 0 || d.DiskLimits != (DiskLimits{}) || native != nil) {
+		return ErrFailoverDefinition
+	}
+	if !armed && d.ImportedDisk == (ImportedDisk{}) && native == nil && d.RolloutDisk == "" && !d.Incoming.Live {
 		if err := provisionDisk(ctx, disk, d.DiskGiB); err != nil {
 			return err
 		}
@@ -256,6 +283,9 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	args, err := qemuArguments(d, disk, socket, iso, acceleration)
 	if err != nil {
 		return err
+	}
+	if armed {
+		args = append(args, "-S")
 	}
 	extra, err := pciArguments(d, pciDirectory, os.Getenv("BBHYPER_VFIO_GROUP"))
 	if err != nil {

@@ -294,3 +294,17 @@ func TestNativeRuntimeCheckpoint(t *testing.T) {
 		t.Fatal("expired checkpoint still present")
 	}
 }
+
+func TestCheckpointRecoveryIntent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gate", "vm")
+	for _, step := range []struct {
+		tag, action string
+		ok          bool
+	}{
+		{"A", "load-armed", false}, {"A", "arm", true}, {"A", "arm", true}, {"B", "arm", false}, {"B", "cancel", false}, {"A", "load-armed", true}, {"A", "cancel", true}, {"A", "load-armed", false},
+	} {
+		if e := checkpointIntent(path, step.tag, step.action); (e == nil) != step.ok {
+			t.Fatal(step, e)
+		}
+	}
+}

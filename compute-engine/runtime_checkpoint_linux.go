@@ -5,10 +5,68 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"os"
+	"path/filepath"
 	"time"
 	"virtualization-platform/cluster-engine"
 )
+
+// A persistent intent keeps even a restarted supervisor paused. Do not hold
+// the definition lock during systemd start: network-up needs it as well.
+func checkpointTakeover(ctx context.Context, vm, operation string) error {
+	if err := RuntimeCheckpoint(ctx, vm, operation, "arm"); err != nil {
+		return err
+	}
+	if err := startVMService(ctx, vm, true); err != nil {
+		return err
+	}
+	return RuntimeCheckpoint(ctx, vm, operation, "load-armed")
+}
+
+func checkpointIntent(path, tag, action string) error {
+	if action == "arm" {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return err
+		}
+		f, err := os.CreateTemp(filepath.Dir(path), ".intent-")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		_, e := f.WriteString(tag)
+		if err = errors.Join(e, f.Sync(), f.Close()); err != nil {
+			return err
+		}
+		err = os.Link(f.Name(), path)
+		if err == nil {
+			return syncCheckpointDir(path)
+		}
+		if !os.IsExist(err) {
+			return err
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != tag {
+		return ErrFailoverState
+	}
+	if action == "cancel" {
+		if err = os.Remove(path); err != nil {
+			return err
+		}
+		return syncCheckpointDir(path)
+	}
+	return nil
+}
+
+func syncCheckpointDir(path string) error {
+	dir, e := os.Open(filepath.Dir(path))
+	if e != nil {
+		return e
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
 
 // This is an explicit, point-in-time checkpoint. A restore always leaves
 // CPUs paused pending an independent owner check and administrator resume.
@@ -16,12 +74,15 @@ func RuntimeCheckpoint(ctx context.Context, vm, operation, action string) error 
 	if !ValidID(vm) || !ValidID(operation) || os.Geteuid() != 0 {
 		return ErrFailoverDefinition
 	}
+	if action == "takeover" {
+		return checkpointTakeover(ctx, vm, operation)
+	}
 	return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 		d, e := Load(DefinitionsDir, vm)
 		if e != nil {
 			return e
 		}
-		if !d.Clustered() || d.ZFSVolume.Valid() || d.SystemDiskStorageID != "" || d.Incoming.Live || d.DataDisks != (VMDataDisks{}) || d.LinkedTemplate != "" || d.GuestFirmware.NeedsHostSupport() || d.AttachedISO() != (ISOAttachment{}) || HasPCIReservation(vm) {
+		if d.Reservation.CPUs != "" || !d.Clustered() || d.ZFSVolume.Valid() || d.SystemDiskStorageID != "" || d.Incoming.Live || d.DataDisks != (VMDataDisks{}) || d.LinkedTemplate != "" || d.GuestFirmware.NeedsHostSupport() || d.AttachedISO() != (ISOAttachment{}) || HasPCIReservation(vm) {
 			return ErrFailoverDefinition
 		}
 		if e = CheckVMOwnership(ctx, d); e != nil {
@@ -34,9 +95,6 @@ func RuntimeCheckpoint(ctx context.Context, vm, operation, action string) error 
 			return e
 		}
 		socket := SocketPath(vm)
-		if e = claimLiveWriter(ctx, socket, SystemDiskPath(vm), vm); e != nil {
-			return e
-		}
 		profile := liveProfile(d)
 		if profile == "" {
 			return ErrFailoverDefinition
@@ -48,11 +106,98 @@ func RuntimeCheckpoint(ctx context.Context, vm, operation, action string) error 
 		home.Ownership = cluster.Claim{}
 		home.RolloutDisk, home.RolloutOperation = "", ""
 		tag := fmt.Sprintf("bbh-ft-%x", sha256.Sum256([]byte(home.Revision()+profile+operation)))
-		if e = runtimeCheckpoint(ctx, socket, tag, action); e != nil {
+		path := checkpointGate(vm)
+		if action == "arm" || action == "cancel" {
+			state, err := PowerState(ctx, vm)
+			if err != nil || state != "stopped" && state != "failed" {
+				return ErrFailoverState
+			}
+			return checkpointIntent(path, tag, action)
+		}
+		armed, e := checkpointPending(vm)
+		if e != nil || armed != (action == "load-armed") {
+			return ErrFailoverState
+		}
+		if armed {
+			if e = checkpointIntent(path, tag, action); e != nil {
+				return e
+			}
+			action = "restore"
+		}
+		if e = claimLiveWriter(ctx, socket, SystemDiskPath(vm), vm); e != nil {
 			return e
 		}
-		return CheckVMOwnership(ctx, d)
+		if e = runPublishedCheckpoint(ctx, d, socket, tag, action); e != nil {
+			return e
+		}
+		if e = CheckVMOwnership(ctx, d); e != nil {
+			return e
+		}
+		if armed {
+			return checkpointIntent(path, tag, "cancel")
+		}
+		return nil
 	})
+}
+
+// Commit the new slot only after QEMU confirms the complete snapshot.
+// A crash while replacing the inactive slot cannot publish it as current.
+func runPublishedCheckpoint(ctx context.Context, d Definition, socket, tag, action string) error {
+	fd, e := unix.Open(SystemDiskPath(d.ID), unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if e != nil {
+		return e
+	}
+	file := os.NewFile(uintptr(fd), "checkpoint")
+	defer file.Close()
+	attr := "trusted.bbhyper.ft." + tag[7:]
+	var slot [1]byte
+	n, e := unix.Fgetxattr(fd, attr, slot[:])
+	published := e == nil
+	if published && (n != 1 || slot[0] > 1) || !published && !errors.Is(e, unix.ENODATA) {
+		return ErrFailoverStorage
+	}
+	if !published && action != "rotate" {
+		return runtimeCheckpoint(ctx, socket, tag, action)
+	}
+	name := func(i byte) string { return fmt.Sprintf("bbh-ft-%x", sha256.Sum256(append([]byte(tag), i))) }
+	switch action {
+	case "restore":
+		return runtimeCheckpoint(ctx, socket, name(slot[0]), "restore")
+	case "rotate":
+		if !published {
+			if e = runtimeCheckpoint(ctx, socket, tag, "unused"); e != nil {
+				return e
+			}
+		}
+		next := slot[0] ^ 1
+		if e = runtimeCheckpoint(ctx, socket, name(next), "prune"); e != nil {
+			return e
+		}
+		if e = runtimeCheckpoint(ctx, socket, name(next), "save"); e != nil {
+			return e
+		}
+		if e = file.Sync(); e != nil {
+			return e
+		}
+		if e = CheckVMOwnership(ctx, d); e != nil {
+			return e
+		}
+		if e = unix.Fsetxattr(fd, attr, []byte{next}, 0); e != nil {
+			return e
+		}
+	case "forget":
+		for _, i := range []byte{slot[0] ^ 1, slot[0]} {
+			if e = runtimeCheckpoint(ctx, socket, name(i), "prune"); e != nil {
+				return e
+			}
+		}
+		if e = unix.Fremovexattr(fd, attr); e != nil {
+			return e
+		}
+	default:
+		return ErrFailoverState
+	}
+	return file.Sync()
 }
 
 func runtimeCheckpoint(ctx context.Context, socket, tag, action string) error {
@@ -83,6 +228,11 @@ func runtimeCheckpoint(ctx context.Context, socket, tag, action string) error {
 	snap := findGuestFilesystemSnapshot(disk, tag)
 	var command string
 	switch action {
+	case "unused":
+		if snap.ID != "" || !state.Running {
+			return ErrFailoverState
+		}
+		return nil
 	case "save":
 		if !state.Running || snap.ID != "" {
 			return ErrFailoverState
@@ -93,7 +243,10 @@ func runtimeCheckpoint(ctx context.Context, socket, tag, action string) error {
 			return ErrFailoverState
 		}
 		command = "loadvm "
-	case "forget":
+	case "prune", "forget":
+		if snap.ID == "" && action == "prune" {
+			return nil
+		}
 		if snap.ID == "" {
 			return ErrFailoverState
 		}
@@ -109,7 +262,7 @@ func runtimeCheckpoint(ctx context.Context, socket, tag, action string) error {
 		return errors.New("QEMU rejected the execution checkpoint")
 	}
 	disk, e = qmpSystemDisk(m)
-	if e != nil || (findGuestFilesystemSnapshot(disk, tag).ID != "") != (action != "forget") {
+	if e != nil || (findGuestFilesystemSnapshot(disk, tag).ID != "") != (action != "forget" && action != "prune") {
 		return ErrFailoverStorage
 	}
 	var after Status

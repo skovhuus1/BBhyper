@@ -1633,8 +1633,10 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Liveflytning via administrations-API med eksplicit portmapping, to klyngers legitimationsoplysninger og ét autoritativt hjemmekvorum. Afprøvning med to virtuelle kvorummer udestår.",
-      "validationEvidence": [],
+      "testStatus": "Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.",
+      "validationEvidence": [
+        "GitHub Actions 49927826406. Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "To klynger med kompatible CPU’er, lager og tilladte netværk",
       "acceptanceCriteria": [
@@ -1861,7 +1863,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Manuelle QEMU-kontrolpunkter af CPU, RAM, enheder og QCOW2 med eksklusiv skriveret. Fejlprøve måler tab efter seneste kontrolpunkt. Kontinuerlig synkronisering og automatisk overtagelse udestår.",
+      "testStatus": "Roterende QEMU-kontrolpunkter og kontrolleret overtagelse med kvorum, skrivelås og spærring af almindelig opstart. Fejlprøve af tilstandstab og netværk udestår.",
       "validationEvidence": [],
       "deliveryTrack": "R&D",
       "compatibility": "Teknisk valideret understøttelse af aktiv tilstand og entydig primær",
@@ -2599,10 +2601,11 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.",
+      "testStatus": "Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.",
       "validationEvidence": [
         "GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.",
-        "GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet."
+        "GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.",
+        "GitHub Actions 49929669478. Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibelt LTO-drev eller tape library",

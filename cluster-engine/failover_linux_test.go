@@ -932,6 +932,19 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		_ = os.Remove(definition)
 	})
 	machine := map[string]any{"version": 3, "id": vm.ID, "name": "Rolling update", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "ownership": previous}
+	homeGeneration := network.GroupRevision("builtin:1")
+	localGeneration := network.GroupRevision("federation-28")
+	if federated {
+		if err := os.MkdirAll(network.GroupsDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		local := network.PortGroup{VLAN: 28, Name: "Federated LAN", Generation: localGeneration}
+		if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: local, Revision: localGeneration}, false); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(network.GroupsDir, "28.json")) })
+		machine["networkVlan"], machine["networkGeneration"] = 1, homeGeneration
+	}
 	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	if err := os.Chmod(definition, 0644); err != nil {
 		t.Fatal(err)
@@ -1007,12 +1020,17 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		if e = os.WriteFile(path, quorumFixtureJSON(t, cfg), 0600); e != nil {
 			t.Fatal(e)
 		}
-		mapping := map[string]any{"HomeCluster": vm.ClusterID, "LocalCluster": residentID, "VM": vm.ID, "Node": target.NodeID, "Ports": []any{}}
+		mapping := map[string]any{"HomeCluster": vm.ClusterID, "LocalCluster": residentID, "VM": vm.ID, "Node": target.NodeID, "Ports": []any{map[string]any{"Slot": 0, "Home": 1, "Local": 28, "HomeGeneration": homeGeneration, "LocalGeneration": localGeneration}}}
 		if e = os.WriteFile(filepath.Join(home, "mapping.json"), quorumFixtureJSON(t, mapping), 0600); e != nil {
 			t.Fatal(e)
 		}
 		t.Cleanup(func() { _ = os.RemoveAll(delegated) })
 		switchCluster = func(dest bool) {
+			machine["networkVlan"], machine["networkGeneration"] = 1, homeGeneration
+			if dest {
+				machine["networkVlan"], machine["networkGeneration"] = 28, localGeneration
+			}
+			writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 			if dest {
 				run("mv", home, delegated)
 				run("cp", "-a", other, home)
@@ -1027,6 +1045,11 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		input["destinationCluster"] = fixtureID(94)
 		invoke("prepare", true)
 		input["destinationCluster"] = residentID
+		machine["networkGeneration"] = homeGeneration
+		writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+		invoke("prepare", true)
+		machine["networkGeneration"] = localGeneration
+		writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	}
 	invoke("prepare", false)
 	switchCluster(false)
@@ -1040,6 +1063,11 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	}
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)
+	if federated {
+		if err := network.EnsureLiveVMPortLocked(ctx, vm.ID, network.VMPort{VLAN: 1, Generation: homeGeneration}, false); err != nil {
+			t.Fatal("source TAP", err)
+		}
+	}
 	proof := input["challenge"]
 	input["challenge"] = strings.Repeat("0", 64)
 	invoke("inspect", true)
@@ -1131,4 +1159,22 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		t.Fatal("invalid primary after failback", final, e)
 	}
 	t.Log("BBHYPER_FAILBACK_WRITER_OK")
+	{
+		checkpoint := fixtureID(78)
+		if _, err := os.Lstat("/etc/bbhyper/checkpoint-start/" + vm.ID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("existing checkpoint gate")
+		}
+		t.Cleanup(func() { _ = os.Remove("/etc/bbhyper/checkpoint-start/" + vm.ID) })
+		for range 3 {
+			run(compute, "runtime-checkpoint", "rotate", vm.ID, checkpoint)
+		}
+		run("systemctl", "stop", unit)
+		run(compute, "runtime-checkpoint", "takeover", vm.ID, checkpoint)
+		run(compute, "resume", vm.ID)
+		run(compute, "runtime-checkpoint", "forget", vm.ID, checkpoint)
+		if e := store.Authorize(ctx, final.Claim); e != nil {
+			t.Fatal(e)
+		}
+		t.Log("BBHYPER_CHECKPOINT_TAKEOVER_OK")
+	}
 }

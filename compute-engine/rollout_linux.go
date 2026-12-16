@@ -138,6 +138,9 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		if local.NodeID != r.Target || owner.Pending != nil || owner.Claim.Owner.NodeID != r.Source || state != "stopped" {
 			return ErrFailoverDefinition
 		}
+		if d.ModernCPU && !VMModernCPUAvailable() {
+			return ErrModernCPUUnavailable
+		}
 		if err = d.checkNestedVirtualization(); err != nil {
 			return err
 		}
@@ -145,6 +148,18 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 			return err
 		}
 		d.Ownership = owner.Claim
+		if err = withVMAdmissionLock(ctx, func() error {
+			policy, units, err := readVMAdmissionPolicy(ctx)
+			if err != nil || policy.Budget.GuestLimit == (cluster.HAResources{}) {
+				return err
+			}
+			candidate := d
+			candidate.Ownership.Generation++
+			candidate.Ownership.Owner = local
+			return checkVMLaunchBudget(candidate, policy, units, vmAdmissionDirectory, DefinitionsDir)
+		}); err != nil {
+			return err
+		}
 		if d.Incoming.Live {
 			return ErrFailoverState
 		}

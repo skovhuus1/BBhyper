@@ -36,6 +36,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 	if os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
 		t.Skip("requires a disposable systemd host with etcd, BBHyper, OpenZFS and QEMU")
 	}
+	t.Run("incoming live update", func(t *testing.T) { testNativeVMFailover(t, "incoming") })
 	t.Run("rolling update", func(t *testing.T) { testNativeVMFailover(t, "rollout") })
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
@@ -87,7 +88,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	if ha || quorumRecovery {
 		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
 	}
-	if mode == "rollout" {
+	if mode == "rollout" || mode == "incoming" {
 		source.BootID = destination.BootID
 	}
 	previous, err := store.Bootstrap(ctx, vm, source)
@@ -110,8 +111,8 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		clear(value)
 	}
 
-	if mode == "rollout" {
-		testRolloutHandoff(t, ctx, compute, store, previous, destination, run)
+	if mode == "rollout" || mode == "incoming" {
+		testRolloutHandoff(t, ctx, compute, store, previous, destination, run, mode == "incoming")
 		return
 	}
 	files := t.TempDir()
@@ -882,7 +883,7 @@ func startFixtureWriter(t *testing.T, ctx context.Context, disk *os.File) func()
 
 // Model two node identities on one disposable runner. Both use the same
 // file, real QEMU service, local etcd quorum, and production compute binary.
-func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte) {
+func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte, incoming bool) {
 	vm := previous.VM
 	unit := "bbhyper-vm@" + vm.ID + ".service"
 	definition := "/etc/bbhyper/vms/" + vm.ID + ".json"
@@ -933,6 +934,9 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 			t.Fatal(err)
 		}
 	}
+	if incoming {
+		input["automatic"] = true
+	}
 	invoke("prepare", false)
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)
@@ -941,6 +945,26 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	invoke("inspect", true)
 	input["challenge"] = proof
 	invoke("inspect", false)
+	if incoming {
+		if input["live"] != true {
+			t.Fatal("matching runtime did not qualify for live transfer")
+		}
+		run("systemctl", "stop", unit)
+		identity(target)
+		binary := os.Getenv("BBHYPER_TEST_INCOMING_BINARY")
+		if !filepath.IsAbs(binary) {
+			t.Fatal("missing disposable incoming test binary")
+		}
+		cmd := exec.CommandContext(ctx, binary, "-test.run", "^TestNativeIncomingRollout$", "-test.v", "-test.timeout", "55s")
+		cmd.Dir = "../compute-engine"
+		cmd.Env = append(os.Environ(), "BBHYPER_TEST_INCOMING_ROLLOUT="+string(quorumFixtureJSON(t, input)))
+		out, err := cmd.CombinedOutput()
+		t.Log(string(out))
+		if err != nil || !strings.Contains(string(out), "BBHYPER_LIVE_QUORUM_OK") {
+			t.Fatal("live target", err)
+		}
+		return
+	}
 	// Recover the durable intent after the source has already stopped.
 	run("systemctl", "stop", unit)
 	invoke("release", false)

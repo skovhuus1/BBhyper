@@ -1,0 +1,149 @@
+package compute
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"virtualization-platform/cluster-engine"
+)
+
+// The systemd unit belongs to the destination. The source runs the same
+// machine under a separate monitor on this runner, so observe its actual
+// process exit instead of inspecting the destination's service name.
+type exitedRolloutSource struct {
+	rolloutFence
+	exited bool
+}
+
+func (f exitedRolloutSource) Fence(_ context.Context, m cluster.Handoff) (cluster.FenceProof, error) {
+	if !f.exited || m != f.r.Move {
+		return cluster.FenceProof{}, ErrPowerState
+	}
+	if err := lockRolloutWriter(f.disk, true); err != nil {
+		return cluster.FenceProof{}, err
+	}
+	if err := f.disk.Sync(); err != nil {
+		return cluster.FenceProof{}, err
+	}
+	if proof, err := rolloutChallenge(f.disk, m.ID, m.Previous.Generation+1, false); err != nil || proof != f.r.Challenge {
+		return cluster.FenceProof{}, ErrFailoverStorage
+	}
+	return cluster.FenceProof{Handoff: m, Evidence: f.r.evidence()}, nil
+}
+
+func TestNativeIncomingRollout(t *testing.T) {
+	raw := os.Getenv("BBHYPER_TEST_INCOMING_ROLLOUT")
+	if raw == "" || os.Getenv("BBHYPER_TEST_ZFS_FAILOVER") != "1" {
+		t.Skip("requires disposable quorum and VM service fixture")
+	}
+	var r RolloutMove
+	if json.Unmarshal([]byte(raw), &r) != nil || !r.Valid() || !r.Live || r.VM.ID != "00000000-0000-4000-8000-000000000072" {
+		t.Fatal("unexpected fixture")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 42*time.Second)
+	defer cancel()
+	vm, err := Load(DefinitionsDir, r.VM.ID)
+	if err != nil || vm.Ownership != r.Move.Previous || vm.Name != "Rolling update" || rolloutRevision(vm) != r.Revision {
+		t.Fatal("fixture changed", err)
+	}
+	dir, err := os.MkdirTemp("/tmp", "bbh-src-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	source := filepath.Join(dir, "source.sock")
+	disk := SystemDiskPath(vm.ID)
+	accel := "tcg"
+	if dev, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err == nil {
+		_ = dev.Close()
+		accel = "kvm"
+	}
+	args, err := qemuArguments(vm, disk, source, "", accel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := startQEMU(ctx, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cancel()
+		if cmd.ProcessState == nil {
+			_ = cmd.Wait()
+		}
+	}()
+	for {
+		if state, err := State(ctx, source); err == nil && state.Running {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	call := func(phase string) RolloutMove {
+		t.Helper()
+		q := r
+		q.Phase = phase
+		result, err := ControlRolloutMove(ctx, q)
+		if err != nil || !q.Matches(result) {
+			t.Fatalf("phase %s: %v", phase, err)
+		}
+		return result
+	}
+	if call("standby").Received {
+		t.Fatal("no state has been sent yet")
+	}
+	if err = claimLiveWriter(ctx, source, disk, vm.ID); err != nil {
+		t.Fatal(err)
+	}
+	pipe, writer := io.Pipe()
+	defer pipe.Close()
+	done := make(chan error, 1)
+	go func() {
+		stream := r
+		stream.Phase = "stream"
+		err := StreamRollout(ctx, stream, pipe, nil)
+		_ = pipe.CloseWithError(err)
+		done <- err
+	}()
+	err = copyMigration(ctx, source, nil, writer)
+	_ = writer.CloseWithError(err)
+	if incoming := <-done; incoming != nil || err != nil {
+		t.Fatalf("live stream: %v / %v", err, incoming)
+	}
+	if !call("standby").Received {
+		t.Fatal("missing paused destination receipt")
+	}
+	if _, err = ChangePower(ctx, vm.ID, PowerResume); err == nil {
+		t.Fatal("resumed before quorum handoff")
+	}
+	if err = withMonitor(ctx, source, func(m *qmp) error { return m.call("quit", nil) }); err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(disk, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = cluster.TransferForUpdate(ctx, ownershipDirectory, r.Move.Previous.Owner, r.Move, exitedRolloutSource{rolloutFence{r, file}, cmd.ProcessState.Exited()})
+	_ = file.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("activate")
+	call("activate")
+	call("verify")
+	current, err := Load(DefinitionsDir, vm.ID)
+	if err != nil || current.Incoming.Live || current.Ownership.Owner != r.Move.Destination || current.RolloutDisk != r.Challenge {
+		t.Fatal("missing destination ownership", err)
+	}
+	t.Log("BBHYPER_LIVE_QUORUM_OK")
+}

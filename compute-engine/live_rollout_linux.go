@@ -16,7 +16,7 @@ import (
 // Only identical host CPU profiles and QEMU builds with a fixed virtual
 // machine layout qualify for automatic live migration.
 func liveProfile(d Definition) string {
-	if d.NestedVirtualization || d.MemoryHotplug.CapacityMiB != 0 || d.CPUHotplugCapacity != 0 || d.NetworkHotplug || d.CloudInit != (CloudInit{}) {
+	if d.DiskLimits != (DiskLimits{}) || d.MemoryBalloon.TargetMiB != 0 || d.NestedVirtualization || d.MemoryHotplug.CapacityMiB != 0 || d.CPUHotplugCapacity != 0 || d.NetworkHotplug || d.CloudInit != (CloudInit{}) {
 		return ""
 	}
 	cpu, err := os.ReadFile("/proc/cpuinfo")

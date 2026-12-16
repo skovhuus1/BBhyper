@@ -119,6 +119,9 @@ func runWithVMSettings(ctx context.Context, args []string, socket string, disk s
 	guest, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
 	configureBeforeBoot := vm.DiskLimits != (DiskLimits{}) || vm.MemoryBalloon.TargetMiB != 0
+	if configureBeforeBoot && vm.Incoming.Live {
+		return ErrFailoverState
+	}
 	if configureBeforeBoot {
 		args = append(args, "-S")
 	}

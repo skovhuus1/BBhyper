@@ -1,0 +1,206 @@
+"""Root-only native BBHyper data services. No user-supplied shell commands."""
+import argparse, contextlib, datetime, fcntl, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
+from pathlib import Path
+
+BASE = Path("/var/lib/bbhyper/data-services")
+CLI = "/usr/lib/bbhyper/bbhyper-compute"
+CHUNK = 256 * 1024
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+def name(s):
+    require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", s), "invalid name")
+    return s
+
+def syncdir(path):
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def save(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        try:
+            json.dump(data, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(f.name, path)
+            syncdir(path.parent)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+def read(path):
+    return json.loads(path.read_text())
+
+@contextlib.contextmanager
+def lock(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        yield
+
+class Budget:
+    """Atomic per-repository and per-job pacing across processes on one proxy."""
+    def __init__(self, repo, job, limits):
+        self.repo, self.job = name(repo), name(job)
+        self.limits = limits
+        for key in ("jobs", "bytes", "ops", "job_bytes", "job_ops"):
+            require(type(limits[key]) is int and limits[key] > 0, "positive limits required")
+        require(limits["jobs"] <= 256, "too many slots")
+        self.directory = BASE / "limits" / repo
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.local = 0
+
+    @contextlib.contextmanager
+    def acquire(self):
+        with lock(self.directory / ("job-" + self.job)), contextlib.ExitStack() as stack:
+            for n in range(self.limits["jobs"]):
+                try:
+                    stack.enter_context(lock(self.directory / str(n)))
+                    break
+                except BlockingIOError:
+                    continue
+            else:
+                raise ValueError("repository busy")
+            with contextlib.closing(sqlite3.connect(self.directory / "budget.db", isolation_level=None)) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY, due REAL, boot TEXT)")
+                self.db = db
+                self.boot = Path("/proc/sys/kernel/random/boot_id").read_text()
+                yield self
+
+    def pace(self, size):
+        limits = self.limits
+        while True:
+            self.db.execute("BEGIN IMMEDIATE")
+            now = time.monotonic()
+            row = self.db.execute("SELECT due FROM budget WHERE id=1 AND boot=?", (self.boot,)).fetchone()
+            start = max(now, self.local, row[0] if row else 0)
+            if start <= now:
+                due = now + max(size / limits["bytes"], 1 / limits["ops"])
+                self.local = now + max(size / limits["job_bytes"], 1 / limits["job_ops"])
+                self.db.execute("INSERT OR REPLACE INTO budget VALUES(1,?,?)", (due, self.boot))
+                self.db.execute("COMMIT")
+                return
+            self.db.execute("COMMIT")
+            time.sleep(start-now)
+
+def media_paths(config):
+    paths = {}
+    for label, item in config["volumes"].items():
+        root = Path(item)
+        require(root.is_mount() and root.resolve() == root, "volume not mounted")
+        require((root / ".bbhyper-label").read_text().strip() == name(label), "wrong volume")
+        paths[label] = root
+    require(paths, "no volumes")
+    return paths
+
+def checksum(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def archive(config, point, digest, source, budget):
+    paths = media_paths(config)
+    capacity = config["volume_bytes"]
+    require(type(capacity) is int and capacity >= CHUNK, "invalid volume capacity")
+    labels = list(paths)
+    catalog = BASE / "catalog" / name(config["name"])
+    record = catalog / (point + ".json")
+    with lock(catalog / ".lock"):
+        require(not record.exists(), "point already archived")
+        cursor = catalog / "next"
+        start = read(cursor) if cursor.exists() else 0
+        stamp = str(uuid.uuid4())
+        save(catalog / "pending",dict(point=point,set=stamp))
+        parts = []
+        while True:
+            data = source.read(CHUNK)
+            if not data:
+                break
+            require(len(parts)<len(labels), "media set full")
+            label = labels[(start + len(parts)) % len(labels)]
+            path = paths[label] / (stamp + ".bbh")
+            size = 0
+            sha = hashlib.sha256()
+            with path.open("xb") as f:
+                while data:
+                    budget.pace(len(data))
+                    f.write(data)
+                    sha.update(data)
+                    size += len(data)
+                    if size == capacity:
+                        break
+                    data = source.read(min(CHUNK, capacity-size))
+                f.flush()
+                os.fsync(f.fileno())
+            syncdir(path.parent)
+            require(checksum(path) == sha.hexdigest(), "archive readback failed")
+            parts.append(dict(label=label, size=size, sha256=sha.hexdigest()))
+        require(parts, "empty stream")
+        return dict(point=point, digest=digest, volumes=parts, set=stamp,
+                    created=int(time.time()), next=(start+len(parts)) % len(labels))
+
+def replay(config, entry, output, budget):
+    paths = media_paths(config)
+    for part in entry["volumes"]:
+        path = paths[part["label"]] / (str(uuid.UUID(entry["set"])) + ".bbh")
+        require(not path.is_symlink() and path.stat().st_size == part["size"] and checksum(path) == part["sha256"], "damaged volume")
+    for part in entry["volumes"]:
+        with (paths[part["label"]] / (entry["set"] + ".bbh")).open("rb") as f:
+            while data := f.read(CHUNK):
+                budget.pace(len(data))
+                output.write(data)
+
+def tape(config, action, point, digest):
+    point = str(uuid.UUID(point))
+    require(re.fullmatch("[a-f0-9]{64}", digest), "invalid manifest digest")
+    repo = name(config["name"])
+    catalog = BASE / "catalog" / repo
+    record = catalog / (point+".json")
+    opts = ["--id",point,"--identity",config["identity"],"--expect-manifest",digest]
+    with Budget(repo,point,config["limits"]).acquire() as budget, lock(catalog / ".operation"):
+        pending=catalog / "pending"
+        if pending.exists():
+            old=read(pending)
+            saved=catalog / (str(uuid.UUID(old["point"]))+".json")
+            if not saved.exists():
+                for root in media_paths(config).values():
+                    (root / (str(uuid.UUID(old["set"]))+".bbh")).unlink(missing_ok=True)
+            else:
+                save(catalog / "next",read(saved)["next"])
+            pending.unlink()
+        if action == "archive":
+            with subprocess.Popen([CLI,"backup","stream-export","--repository",config["repository"],*opts], stdout=subprocess.PIPE) as proc:
+                entry = archive(config,point,digest,proc.stdout,budget)
+                require(proc.wait()==0, "export failed")
+        else:
+            entry = read(record)
+            require(entry["point"]==point and entry["digest"]==digest, "catalog mismatch")
+        args = ["stream-import","--repository",config["restore"]] if action=="restore" else ["stream-verify"]
+        with subprocess.Popen([CLI,"backup",*args,*opts], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as proc:
+            replay(config,entry,proc.stdin,budget)
+            proc.stdin.close()
+            require(proc.wait()==0,"archive verification failed")
+        if action=="archive":
+            save(record,entry)
+            save(catalog / "next",entry["next"])
+            pending.unlink()
+        return entry
+
+def main():
+    require(os.geteuid()==0, "root required")
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(prog="bbhyper-compute data")
+    parser.add_argument("action",choices=["archive","verify","restore"])
+    parser.add_argument("profile")
+    parser.add_argument("point")
+    parser.add_argument("digest")
+    args=parser.parse_args()
+    config=read(Path("/etc/bbhyper/data") / (name(args.profile)+".json"))
+    print(json.dumps(tape(config,args.action,args.point,args.digest)))
+
+if __name__=="__main__":
+    main()

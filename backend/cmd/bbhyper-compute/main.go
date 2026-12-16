@@ -24,6 +24,9 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+//go:embed data_services.py
+var dataServices string
+
 //go:embed profile.py
 var hostProfile string
 
@@ -57,8 +60,12 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
-	if args[0] == "host-profile" && len(args) <= 3 {
-		cmd := exec.CommandContext(ctx, "/usr/bin/python3", append([]string{"-I", "-c", hostProfile}, args[1:]...)...)
+	if args[0] == "data" || args[0] == "host-profile" && len(args) <= 3 {
+		program := hostProfile
+		if args[0] == "data" {
+			program = dataServices
+		}
+		cmd := exec.CommandContext(ctx, "/usr/bin/python3", append([]string{"-I", "-c", program}, args[1:]...)...)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

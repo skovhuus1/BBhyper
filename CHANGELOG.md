@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.165
 
+- Værtskonsollen kan fordele en krypteret backupstrøm over mærkede arkivmedier og begrænse samtidighed, overførsel og I/O på den lokale proxy.
+
+
 - På værten opretter bbhyper-compute template create UUID /sti/til/klargjort.raw en skrivebeskyttet skabelon af en offline, generaliseret rå disk i hele GiB. Fjern maskin-id og nøgler i gæsten før klargøring. Brug template deploy UUID med et JSON-array på standardinput, fx [{"name":"web1","linked":true,"vcpus":2,"memoryMiB":1024,"vlan":1}]. Op til 128 VM’er, fire samtidige kopier, individuelle UUID’er og afledte MAC-adresser. template remove UUID afviser aktive afhængigheder.
 - bbhyper-compute host-profile FIL sammenligner en versionsprofil som {"revision":1,"modules":{"kvm":"loaded"},"services":{"nginx.service":"active"}} med værten. Kontrollér changes, og tilføj værdien fra approval som sidste argument for at rette og genkontrollere. Uden argumenter kontrolleres seneste anvendte profil. Pakker kræver en tilgængelig præcis version. Kerneafvigelser kræver signeret opdatering.
 - bbhyper-compute guest-health VM-UUID FIL overvåger en gæst med QEMU Guest Agent. Eksempel på FIL er {"interval":30,"failures":3,"check":{"timeoutSeconds":5,"application":"/usr/bin/true"},"onHeartbeat":"bbh-health-agent.service","onApplication":"bbh-health-app.service"}. Brug egen applikationskontrol og lokale reaktionsenheder. Udelad en enhed for kun at logge hændelsen. Kør overvågningen som en systemd-tjeneste.

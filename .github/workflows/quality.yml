@@ -9,6 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  data-services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B tests/data_services_test.py -v
   go-quality:
     runs-on: ubuntu-24.04
     container: golang:1.27.5-bookworm

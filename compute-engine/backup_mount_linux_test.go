@@ -79,6 +79,13 @@ func checkNativeBackupMount(t *testing.T, compute, repo string, point *backup.Po
 	if err := os.WriteFile(filepath.Join(receipt.Mountpoint, "host-write"), want, 0600); !errors.Is(err, syscall.EROFS) {
 		t.Fatalf("mount did not refuse a guest write: %v", err)
 	}
+	if fileHandle, err := os.OpenFile(filepath.Join(receipt.Mountpoint, file), os.O_WRONLY, 0); err == nil {
+		fileHandle.Close()
+		t.Fatal("existing mounted file could be opened for writing")
+	} else if !errors.Is(err, syscall.EROFS) {
+		t.Fatalf("unexpected write error: %v", err)
+	}
+	t.Log("verified live mount read, existing file protection and create denial")
 	if link != "" {
 		if _, err := os.ReadFile(filepath.Join(receipt.Mountpoint, link)); !errors.Is(err, syscall.ELOOP) {
 			t.Fatalf("mount allowed symlink traversal: %v", err)

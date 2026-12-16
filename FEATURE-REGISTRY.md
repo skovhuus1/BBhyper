@@ -1581,8 +1581,8 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 Mediesæt, rotation og langtidsarkivering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Medierotation og arkivkontrol afventer virtuel prøve og fysisk medieprøve.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
@@ -1664,8 +1664,8 @@ Separate offline recovery keys.
 
 Styr samtidighed, båndbredde og I/O.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Procesdelt begrænsning for arkivjob afventer belastningsprøve.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
 - Rolle — Backup Administrator
@@ -1710,8 +1710,8 @@ RPO, backupstatus, replikering og restore-test pr. VM.
 
 Skrivebeskyttet adgang til understøttede backupdiske.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Ny prøve af skrivebeskyttelse på eksisterende filer afventer Linux-kørsel.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Kompatibel backupdisk og understøttet filsystem
 - Rolle — Backup Administrator

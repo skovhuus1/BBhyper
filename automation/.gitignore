@@ -1,0 +1,6 @@
+/.terraform/
+/providers/
+/bbhyper-automation
+*.tfstate*
+*.tfvars
+__pycache__/

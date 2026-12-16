@@ -1781,8 +1781,8 @@ VM-oprettelse med ressourcekvoter.
 
 REST API, CLI, Terraform og Ansible.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Providerens skema er testet lokalt. Samme VM-lagerpolitik via HTTPS, CLI, Terraform og Ansible afventer samlet prøve med PostgreSQL og rollekontrol.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Understøttede API-versioner, CLI og gængse Terraform- og Ansible-runtimeversioner
 - Rolle — Super Administrator

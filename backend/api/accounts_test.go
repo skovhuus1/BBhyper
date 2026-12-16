@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/migrations"
 )
 
@@ -447,7 +448,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 			return account.ID
 		}
 		localID, otherID := createCLI(localName, adminToken), createCLI(otherName, foreignToken)
-		api := &Server{auth: authentication, db: db, log: log, secure: true, redis: cache}
+		api := &Server{auth: authentication, db: db, log: log, secure: true, redis: cache, jobs: jobs.New(db, nil, nil, nil, nil, nil, nil, nil)}
 		ts := httptest.NewUnstartedServer(nil)
 		api.origin = "https://" + ts.Listener.Addr().String()
 		ts.Config.Handler = api.Handler()
@@ -562,6 +563,28 @@ func TestLocalAccountDirectory(t *testing.T) {
 					t.Fatal("CLI scope isolation", row)
 				}
 			}
+		}
+		if os.Getenv("BBHYPER_TEST_AUTOMATION") == "1" {
+			name := localName + "-policy"
+			id := createCLI(name, adminToken)
+			_, err := db.Exec(ctx, "UPDATE role_assignments SET role_id='super-admin' WHERE user_id=$1", id)
+			must(err)
+			cmd := exec.CommandContext(ctx, "bash", "../../tests/automation.sh", ts.URL, name, localName, id)
+			cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
+			cmd.Stdin = bytes.NewBufferString(password + "\n")
+			out, err := cmd.CombinedOutput()
+			if bytes.Contains(out, []byte(password)) || bytes.Contains(out, []byte("csrfToken")) {
+				t.Fatal("sensitive automation output")
+			}
+			if err != nil || !bytes.Contains(out, []byte("BBHYPER_AUTOMATION_OK")) {
+				t.Fatalf("automation: %v %s", err, out[max(0, len(out)-1800):])
+			}
+			var writes int
+			must(db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE actor_id=$1 AND action LIKE 'storage.policy.%' AND result='applied'", id).Scan(&writes))
+			if writes != 5 {
+				t.Fatalf("expected five audited policy changes, got %d", writes)
+			}
+			t.Log("verified Terraform, Ansible, CLI and RBAC against live HTTPS API")
 		}
 		t.Logf("verified HTTPS CLI, sign-out and isolation for %d standard roles", len(roles))
 	}

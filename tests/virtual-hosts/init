@@ -1,5 +1,6 @@
 #!/bin/busybox sh
 set -eu
+[ "$$" = 1 ] || exit 1
 /bin/busybox --install -s /bin
 export PATH=/bin:/usr/sbin:/usr/bin
 mount -t proc proc /proc
@@ -15,8 +16,8 @@ case "$(cat /sys/class/dmi/id/product_serial)" in
     ip link set eth0 up
     ip address add "192.0.2.$addr/24" dev eth0
     export BBHYPER_ROLLOUT_VERSION=$(bbh-agent -version)
-    stty -echo
-    /probe -test.v -test.run '^TestVirtualRolloutNode$' -test.timeout 4m
+    stty -echo < /dev/ttyS0
+    /probe -test.v -test.run '^TestVirtualRolloutNode$' -test.timeout 4m < /dev/ttyS0
     poweroff -f
     ;;
 esac

@@ -17,6 +17,9 @@ case "$mode" in
     package=compute-engine
     mkdir -p "$root/usr/share" "$out/share"
     cp -a /usr/share/qemu /usr/share/seabios "$root/usr/share/"
+    for lib in /usr/lib/*/qemu/accel-tcg-x86_64.so; do
+        if [[ -f $lib ]]; then cp --parents -L "$lib" "$root"; fi
+    done
     as --32 -o "$out/boot.o" compute-engine/testdata/live-disk-guest.s
     ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$out/boot.raw" "$out/boot.o"
     truncate -s 32M "$out/boot.raw"

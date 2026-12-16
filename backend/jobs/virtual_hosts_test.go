@@ -16,14 +16,15 @@ import (
 // Optional integration boundary for TestUpdateDeliveryQueue. PostgreSQL and
 // the production scheduler decide when to evacuate and reboot each kernel.
 type rolloutLabNode struct {
-	t      *testing.T
-	ctx    context.Context
-	dir    string
-	index  int
-	bootID string
-	cmd    *exec.Cmd
-	input  io.WriteCloser
-	output *bufio.Scanner
+	t       *testing.T
+	ctx     context.Context
+	dir     string
+	index   int
+	bootID  string
+	profile string
+	cmd     *exec.Cmd
+	input   io.WriteCloser
+	output  *bufio.Scanner
 }
 
 func (n *rolloutLabNode) await(prefix string) string {
@@ -53,9 +54,13 @@ func (n *rolloutLabNode) start(version string) {
 		n.t.Fatal("bad lab version or duplicate boot")
 	}
 	name := fmt.Sprintf("BBHLAB-R%d", n.index)
+	cpu := "qemu64"
+	if version == "0.2.0" {
+		cpu = "host"
+	}
 	wire := fmt.Sprintf("socket,id=link,udp=127.0.0.1:%d,localaddr=127.0.0.1:%d", 38500+3-n.index, 38500+n.index)
 	n.cmd = exec.CommandContext(n.ctx, "qemu-system-x86_64", "-machine", "pc,accel=kvm", "-m", "1152", "-nodefaults", "-display", "none", "-no-reboot", "-serial", "stdio",
-		"-kernel", filepath.Join(n.dir, "kernel"), "-initrd", filepath.Join(n.dir, "initrd-"+version), "-append", "console=ttyS0 quiet panic=1",
+		"-cpu", cpu, "-kernel", filepath.Join(n.dir, "kernel"), "-initrd", filepath.Join(n.dir, "initrd-"+version), "-append", "console=ttyS0 quiet panic=1",
 		"-smbios", "type=1,serial="+name, "-netdev", wire, "-device", fmt.Sprintf("virtio-net-pci,netdev=link,mac=52:54:00:78:00:%02d", n.index),
 		"-drive", "file="+filepath.Join(n.dir, "share", "vm.img")+",format=raw,if=none,id=data,cache=none", "-device", "virtio-blk-pci,drive=data,share-rw=on,serial=BBH-SHARED")
 	n.cmd.Stderr = os.Stderr
@@ -72,10 +77,11 @@ func (n *rolloutLabNode) start(version string) {
 		n.t.Fatal(err)
 	}
 	fields := strings.Fields(n.await("READY"))
-	if len(fields) != 4 || fields[1] != name || fields[2] != version || len(fields[3]) != 36 || fields[3] == n.bootID {
+	if len(fields) != 5 || len(fields[4]) != 64 || fields[1] != name || fields[2] != version || len(fields[3]) != 36 || fields[3] == n.bootID {
 		n.t.Fatal("wrong boot", fields)
 	}
 	n.bootID = fields[3]
+	n.profile = fields[4]
 	n.t.Log("verified agent and kernel", fields)
 }
 func (n *rolloutLabNode) close() {
@@ -148,6 +154,10 @@ func (l *virtualRolloutLab) reboot(index int, version string) {
 	}
 	node.action("empty")
 	peer.action("load")
+	if _, err := fmt.Fprintln(peer.input, "during"); err != nil {
+		node.t.Fatal(err)
+	}
+	peer.await("writing")
 	node.action("reboot")
 	for node.output.Scan() {
 	}
@@ -158,6 +168,10 @@ func (l *virtualRolloutLab) reboot(index int, version string) {
 	started := time.Now()
 	node.start(version)
 	node.action("empty")
+	if _, err := fmt.Fprintln(peer.input, "finish"); err != nil {
+		node.t.Fatal(err)
+	}
+	peer.await("during")
 	peer.action("load")
 	node.t.Log("BBH_VERIFIED_REBOOT", index, time.Since(started))
 	if index == 1 {

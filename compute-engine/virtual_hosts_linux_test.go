@@ -81,7 +81,7 @@ func TestVirtualRolloutNode(t *testing.T) {
 			running = true
 		}
 	}
-	fmt.Println("LAB READY", node, os.Getenv("BBHYPER_ROLLOUT_VERSION"), read("/proc/sys/kernel/random/boot_id"))
+	fmt.Println("LAB READY", node, os.Getenv("BBHYPER_ROLLOUT_VERSION"), read("/proc/sys/kernel/random/boot_id"), liveProfile(Definition{}))
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		action := strings.TrimSpace(in.Text())
@@ -116,6 +116,45 @@ func TestVirtualRolloutNode(t *testing.T) {
 			running = true
 		case "stop":
 			stop()
+		case "pause", "unpause":
+			op := "pause"
+			if action == "unpause" {
+				op = "resume"
+			}
+			check(Apply(ctx, socket, op))
+			state, err := State(ctx, socket)
+			check(err)
+			if state.Running != (action == "unpause") {
+				t.Fatal("unexpected power state", state)
+			}
+			running = state.Running
+		case "during":
+			if !running {
+				t.Fatal("no workload during reboot")
+			}
+			finished := make(chan bool, 1)
+			go func() { finished <- in.Scan() && strings.TrimSpace(in.Text()) == "finish" }()
+			fmt.Println("LAB writing")
+			writes := 0
+		work:
+			for {
+				select {
+				case ok := <-finished:
+					if !ok || writes < 10 {
+						t.Fatal("insufficient confirmed writes across reboot", writes)
+					}
+					fmt.Println("verified writes during reboot", writes)
+					break work
+				default:
+					v := byte(writes%64 + 1)
+					check(serial.SetDeadline(time.Now().Add(4 * time.Second)))
+					_, err := serial.Write([]byte{v})
+					check(err)
+					expect(v)
+					writes++
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
 		case "load":
 			if !running {
 				t.Fatal("no running guest")

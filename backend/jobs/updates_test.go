@@ -553,6 +553,11 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			c.Move.Previous.Generation = 1
 			c.Move.Destination.NodeID = c.Target
 			c.Move.Destination.BootID = compute.NewID()
+			if lab != nil {
+				c.Move.Previous.Owner.BootID = lab.nodes[position].bootID
+				c.Move.Destination.BootID = lab.nodes[1-position].bootID
+				c.Profile = lab.nodes[1-position].profile
+			}
 			c.Revision = strings.Repeat("a", 64)
 			c.Challenge = strings.Repeat("b", 64)
 			lastMove = c
@@ -562,6 +567,12 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		}
 		if c.Phase == "inspect" {
 			c.Live = live
+			if lab != nil {
+				c.Live = c.Profile == lab.nodes[position].profile
+				if c.Live != live {
+					t.Fatal("unexpected host CPU profile match")
+				}
+			}
 		} else if c.Live != live {
 			t.Fatal("wrong transfer mode")
 		}
@@ -610,8 +621,16 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 			t.Fatalf("migration history %+v", confirmed.Moves)
 		}
 		if i == 0 {
-			mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id=$2`, peer, vm)
+			if lab != nil {
+				lab.nodes[1].action("pause")
+				mustExec(`UPDATE host_resources SET observed_state='{"status":"paused"}' WHERE host_id=$1 AND external_id=$2`, peer, vm)
+			} else {
+				mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}' WHERE host_id=$1 AND external_id=$2`, peer, vm)
+			}
 			advance("paused", "guest_health", i)
+			if lab != nil {
+				lab.nodes[1].action("unpause")
+			}
 			mustExec(`UPDATE host_resources SET observed_state='{"status":"running"}' WHERE host_id=$1 AND external_id=$2`, peer, vm)
 			must(service.ChangeRollout(ctx, actor, cluster, plan))
 		}

@@ -12,6 +12,19 @@ jobs:
   hardware:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: local-ci-fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,6 +38,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends busybox-static cpio zstd qemu-system-x86 mdadm smartmontools
           bash tests/virtual-hosts/build.sh "$RUNNER_TEMP/lab"
       - name: Afprøv NVMe, SMART, diskaktivitet og RAID-fejl på separate værter
+        env:
+          BBHYPER_VIRTUAL_METRICS_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
         run: |
           python3 tests/virtual-hosts/hardware.py "$RUNNER_TEMP/lab"
           BBHYPER_VIRTUAL_READINGS="$RUNNER_TEMP/lab" go test -count=1 -v ./backend/inventory -run '^TestVirtualHostAlerts$'

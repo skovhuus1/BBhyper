@@ -934,10 +934,16 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 			t.Fatal(err)
 		}
 	}
-	if incoming {
-		input["automatic"] = true
-	}
+	input["automatic"] = true
 	invoke("prepare", false)
+	if !incoming {
+		// A different CPU/QEMU digest must select the ordinary handoff,
+		// which still checks storage and ownership on both nodes.
+		if profile, ok := input["profile"].(string); !ok || len(profile) != 64 {
+			t.Fatal("missing destination profile")
+		}
+		input["profile"] = strings.Repeat("3", 64)
+	}
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)
 	proof := input["challenge"]
@@ -964,6 +970,9 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 			t.Fatal("live target", err)
 		}
 		return
+	}
+	if input["live"] == true || input["automatic"] != true {
+		t.Fatal("incompatible destination did not select a normal move")
 	}
 	// Recover the durable intent after the source has already stopped.
 	run("systemctl", "stop", unit)

@@ -177,8 +177,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Katalog, URL, manuel sti, browser, upload og valgt separat lager er afprøvet. Den installerede prøve af alle downloadkilder på samme separate lager afventer.",
+      "status": "Implemented",
+      "testStatus": "Katalog, URL, upload, kildevært, browser og manuel sti er afprøvet. Separat lager, genstart og oprydning er verificeret på en installeret virtuel vært.",
       "validationEvidence": [
         "Isoleret agent hentede Alpine Virtual 3.24.4, verificerede offentlig SHA256 for 70.254.592 bytes og genbrugte ISO'en i en ny importanmodning.",
         "TestNativeManagedISODatastore på Gamer-PC’en importerede en separat ext4-testdisk. En HTTPS-testdownload og en permanent upload lå begge på den valgte disk. QEMU startede fra den midlertidige ISO. Efter frakobling fjernede cacheoprydningen den midlertidige fil, og den permanente upload beholdt sine bytes og var synlig i ISO-biblioteket.",
@@ -211,7 +211,8 @@
         "En isoleret Debian 13-vært kørte den almindelige agent over mTLS. Sletning bevarede et ISO tilkoblet en VM, en udskiftet fil og en ekstern fil. Den valgte ledige ISO-revision blev fjernet, og gentagelsen bekræftede, at filen allerede var væk.",
         "Chrome skjulte og gendannede to eksterne henvisninger gennem management, en isoleret PGlite-database og to TLS-testagenter. Nye VM-opgaver, direkte stier og fælles lager respekterede skjulningen. Et allerede ventende VM-job blev gennemført, og en ny filrevision samt den anden værts katalog var tilgængelige.",
         "Databaseprøven bekræftede, at en ny managementinstans læste den lagrede skjulning, og kunne gendanne henvisningen med frakoblet TLS-testagent.",
-        "GitHub Actions 49800995064, job 153445976863, bestod installation på alle fire roller efter rettelsen af oprydning af lagerkvitteringen. Den installerede VM gennemførte cachebeskyttelse, genstart og oprydning."
+        "GitHub Actions 49800995064, job 153445976863, bestod installation på alle fire roller efter rettelsen af oprydning af lagerkvitteringen. Den installerede VM gennemførte cachebeskyttelse, genstart og oprydning.",
+        "GitHub Actions 49808038495, job 153471719973, gennemførte installation med separat virtio-disk, vedvarende upload, kontrol af valgt ISO efter genstart, opstartsorden og beskyttelse af aktiv cache. TestInstalledSelectedISOSources anvender URL, katalog og kildevært med lokale prøvedata på CiStore."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Godkendt kilde, understøttet ISO-format og autoriseret destinationslager",
@@ -1538,7 +1539,8 @@
         "På Debian 13 med PostgreSQL 17 afsluttede et sent inventarsvar et opdateringsjob markeret til gendannelse. Prøven verificerede værts- og planmatch, en aktiv joblås og præcis én afslutningspost ved gentagelse.",
         "Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox. Release-kontrollen genbrugte den tidligere updater på Debian 13 og skelnede mellem de to layouts.",
         "Linux-prøven bevarede SHA-256 for et brugerinstalleret TLS-certifikat og privat nøgle ved ændret IP, genbrugte nøglen ved manglende certifikat og afviste et uoverensstemmende nøglepar. En disponibel opdateringstest fjernede den brugte nodecache og en ældre transaktion, mens nyere klargøring og den aktuelle gendannelsestransaktion blev bevaret.",
-        "GitHub Actions 49810162725, job 153464795976, testede to QEMU-processer på samme QCOW2, 210 ms mellem gæstens bekræftede skrivninger på hver side og korrekt diskindhold. En separat prøve med systemd og tre etcd-stemmer skiftede mellem to nodeidentiteter på én runner. Job 153473263392 afprøvede dansk mobil og desktop i Chrome med simuleret API. TestLiveRolloutRelay bestod lokalt med to mTLS-testagenter og afviste både manglende slutkvittering og forkert mål."
+        "GitHub Actions 49810162725, job 153464795976, testede to QEMU-processer på samme QCOW2, 210 ms mellem gæstens bekræftede skrivninger på hver side og korrekt diskindhold. En separat prøve med systemd og tre etcd-stemmer skiftede mellem to nodeidentiteter på én runner. Job 153473263392 afprøvede dansk mobil og desktop i Chrome med simuleret API. TestLiveRolloutRelay bestod lokalt med to mTLS-testagenter og afviste både manglende slutkvittering og forkert mål.",
+        "GitHub Actions 49814699992, job 153480741916, gennemførte QEMU-prøven med konkurrerende skrivelåse, normal overdragelse og TestNativeIncomingRollout med systemd og tre etcd-stemmer. Den modtagende VM måtte først fortsætte efter ejerskiftet. To værtsidentiteter delte én runner."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve",
@@ -1623,8 +1625,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Offlineinstallation, SSH, PXE og tilmelding af quorumvært er afprøvet virtuelt. BMC-styring er prøvet med simuleret Redfish og rigtig registreringskode. Samlet tilmelding fra installeret compute-vært med BMC-medie afventer.",
+      "status": "Implemented",
+      "testStatus": "Installation og tilmelding er afprøvet i virtuelle miljøer. SSH, PXE og Redfish er testet i separate forløb med simuleret BMC.",
       "validationEvidence": [
         "GitHub-kørsel 47522400829 på BB brugte dev.129-installatørens kernel og initramfs med den ændrede finish-hook og release-CLI i en disponibel QEMU-gæst med TPM CRB. Installeren gemte den godkendte profil uden kodeprompt. Ved utilgængelig management gemte den genoptagelsestilstanden til root, og første nye forsøg hentede profilen og fortsatte til IPv4-kontrollen.",
         "GitHub-kørsel 47521445487 på den selvhostede runner BB afprøvede TPM-godkendelsen med to uafhængige swtpm-instanser og PostgreSQL 17. Management afviste forkert certifikat, værtsidentitet, ISO-version, anden TPM og dobbeltgodkendelse. Den anden TPM kunne heller ikke åbne den indfangede profil. Efter mTLS-registrering returnerede management den samme kvittering ved genforsøg og fjernede den midlertidige profil.",
@@ -1659,7 +1661,8 @@
         "En isoleret Debian 13-VM aktiverede en signeret pakke med watchdog. Efter SIGSTOP registrerede systemd timeout og genstartede agenten. Den præsenterede samme nodeidentitet over mTLS, og værten beholdt sit boot-id.",
         "Installationsprøven af dev.82 fandt 0700 på rodmappen, /etc, /usr og /usr/lib. Systemds journal på installationsdisken viste, at Redis og PostgreSQL manglede adgang til deres systemstier.",
         "QEMU med dev.86 og et separat installer-initramfs viste BBHypers spørgsmål om netværk og konto samt diskvalget med den tomme systemdisks enhedsnavn og størrelse. En separat Debian 13-VM viste BBHyper-menuen med sin lokale IPv4-adresse.",
-        "GitHub Actions 49760356023 gennemførte PXE med BIOS og UEFI. Kørsel 49806596438 bestod den udvidede prøve af registrering med virtuel Redfish, certificeret agent og afvisning af genbrug."
+        "GitHub Actions 49760356023 gennemførte PXE med BIOS og UEFI. Kørsel 49806596438 bestod den udvidede prøve af registrering med virtuel Redfish, certificeret agent og afvisning af genbrug.",
+        "GitHub Actions 49808038495, job 153471719973, installerede alle fire roller offline. Den installerede compute-vært gennemførte BBHYPER_COMPUTE_MEDIA_ENROLLMENT_OK med virtuel registreringsdisk, isoleret netværk, mTLS og kontrol af fjernede bootstrap-data. Suppleret af PXE på BIOS og UEFI i 49760356023 og Redfish-simulering i 49806596438."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Kompatibel Debian Stable eller tom server med PXE eller BMC",

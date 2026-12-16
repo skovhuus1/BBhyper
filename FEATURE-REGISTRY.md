@@ -103,8 +103,8 @@ Full clones, linked clones og masseudrulning.
 
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
-- Implementering — In development
-- Test — Katalog, URL, manuel sti, browser, upload og valgt separat lager er afprøvet. Den installerede prøve af alle downloadkilder på samme separate lager afventer.
+- Implementering — Implemented
+- Test — Katalog, URL, upload, kildevært, browser og manuel sti er afprøvet. Separat lager, genstart og oprydning er verificeret på en installeret virtuel vært.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
@@ -141,6 +141,7 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — Chrome skjulte og gendannede to eksterne henvisninger gennem management, en isoleret PGlite-database og to TLS-testagenter. Nye VM-opgaver, direkte stier og fælles lager respekterede skjulningen. Et allerede ventende VM-job blev gennemført, og en ny filrevision samt den anden værts katalog var tilgængelige.
 - Verifikationsbevis — Databaseprøven bekræftede, at en ny managementinstans læste den lagrede skjulning, og kunne gendanne henvisningen med frakoblet TLS-testagent.
 - Verifikationsbevis — GitHub Actions 49800995064, job 153445976863, bestod installation på alle fire roller efter rettelsen af oprydning af lagerkvitteringen. Den installerede VM gennemførte cachebeskyttelse, genstart og oprydning.
+- Verifikationsbevis — GitHub Actions 49808038495, job 153471719973, gennemførte installation med separat virtio-disk, vedvarende upload, kontrol af valgt ISO efter genstart, opstartsorden og beskyttelse af aktiv cache. TestInstalledSelectedISOSources anvender URL, katalog og kildevært med lokale prøvedata på CiStore.
 
 **Acceptkriterier**
 
@@ -925,6 +926,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox. Release-kontrollen genbrugte den tidligere updater på Debian 13 og skelnede mellem de to layouts.
 - Verifikationsbevis — Linux-prøven bevarede SHA-256 for et brugerinstalleret TLS-certifikat og privat nøgle ved ændret IP, genbrugte nøglen ved manglende certifikat og afviste et uoverensstemmende nøglepar. En disponibel opdateringstest fjernede den brugte nodecache og en ældre transaktion, mens nyere klargøring og den aktuelle gendannelsestransaktion blev bevaret.
 - Verifikationsbevis — GitHub Actions 49810162725, job 153464795976, testede to QEMU-processer på samme QCOW2, 210 ms mellem gæstens bekræftede skrivninger på hver side og korrekt diskindhold. En separat prøve med systemd og tre etcd-stemmer skiftede mellem to nodeidentiteter på én runner. Job 153473263392 afprøvede dansk mobil og desktop i Chrome med simuleret API. TestLiveRolloutRelay bestod lokalt med to mTLS-testagenter og afviste både manglende slutkvittering og forkert mål.
+- Verifikationsbevis — GitHub Actions 49814699992, job 153480741916, gennemførte QEMU-prøven med konkurrerende skrivelåse, normal overdragelse og TestNativeIncomingRollout med systemd og tre etcd-stemmer. Den modtagende VM måtte først fortsætte efter ejerskiftet. To værtsidentiteter delte én runner.
 
 **Acceptkriterier**
 
@@ -964,8 +966,8 @@ Live migration mellem kompatible clusters.
 
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
-- Implementering — In development
-- Test — Offlineinstallation, SSH, PXE og tilmelding af quorumvært er afprøvet virtuelt. BMC-styring er prøvet med simuleret Redfish og rigtig registreringskode. Samlet tilmelding fra installeret compute-vært med BMC-medie afventer.
+- Implementering — Implemented
+- Test — Installation og tilmelding er afprøvet i virtuelle miljøer. SSH, PXE og Redfish er testet i separate forløb med simuleret BMC.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -1004,6 +1006,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — Installationsprøven af dev.82 fandt 0700 på rodmappen, /etc, /usr og /usr/lib. Systemds journal på installationsdisken viste, at Redis og PostgreSQL manglede adgang til deres systemstier.
 - Verifikationsbevis — QEMU med dev.86 og et separat installer-initramfs viste BBHypers spørgsmål om netværk og konto samt diskvalget med den tomme systemdisks enhedsnavn og størrelse. En separat Debian 13-VM viste BBHyper-menuen med sin lokale IPv4-adresse.
 - Verifikationsbevis — GitHub Actions 49760356023 gennemførte PXE med BIOS og UEFI. Kørsel 49806596438 bestod den udvidede prøve af registrering med virtuel Redfish, certificeret agent og afvisning af genbrug.
+- Verifikationsbevis — GitHub Actions 49808038495, job 153471719973, installerede alle fire roller offline. Den installerede compute-vært gennemførte BBHYPER_COMPUTE_MEDIA_ENROLLMENT_OK med virtuel registreringsdisk, isoleret netværk, mTLS og kontrol af fjernede bootstrap-data. Suppleret af PXE på BIOS og UEFI i 49760356023 og Redfish-simulering i 49806596438.
 
 **Acceptkriterier**
 

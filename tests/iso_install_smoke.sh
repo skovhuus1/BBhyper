@@ -478,6 +478,9 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
                 grep -F 'BBHYPER_GRAPHICAL_CONSOLE_OK' "$work/installed.log"
                 grep -F 'BBHYPER_VM_GRACEFUL_SHUTDOWN_OK' "$work/installed.log"
                 grep -F 'BBHYPER_VM_DEPENDENCY_ORDER_OK' "$work/installed.log"
+                if [[ -n $cache_probe && -n ${storage_fixture[*]} ]]; then
+                    grep -F 'BBHYPER_SELECTED_ISO_SOURCES_OK' "$work/installed.log"
+                fi
             fi
         fi
         if [[ -n $cache_probe ]]; then

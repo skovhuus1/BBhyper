@@ -80,12 +80,46 @@ func TestNativeMountedVMDiskMoves(t *testing.T) {
 	source, destination := mountStore("source"), mountStore("destination")
 	vm := Definition{Version: Version, ID: id, Name: "Mounted disk move", VCPUs: 1, MemoryMiB: 192, DiskGiB: 1,
 		DataDiskController: true, SystemDiskStorageID: source}
-	if err := ProvisionMountedSystemDisk(ctx, vm); err != nil {
-		t.Fatal(err)
+	if os.Getenv("BBHYPER_TEST_MOVE_IMPORTED") == "1" {
+		path := filepath.Join(scratch, "source.qcow2")
+		run("qemu-img", "create", "-f", "qcow2", path, "1G")
+		run("qemu-io", "-f", "qcow2", "-c", "write -P 42 32M 64k", path)
+		checksum := run("sha256sum", path)
+		absent := vm
+		absent.SystemDiskStorageID = NewID()
+		if _, err := importLocalVM(ctx, absent, path, "qcow2", DefinitionsDir, "/var/lib", t.TempDir()); err == nil {
+			t.Fatal("unavailable import target accepted")
+		}
+		var err error
+		vm, err = importLocalVM(ctx, vm, path, "qcow2", DefinitionsDir, "/var/lib", t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if vm.ImportedDisk.Request == "" || vm.SystemDiskStorageID != source || checksum != run("sha256sum", path) {
+			t.Fatal("invalid import receipt, target or source")
+		}
+		if err := VerifyMountedSystemDisk(ctx, vm); err != nil {
+			t.Fatal(err)
+		}
+		for _, receipt := range []string{"", strings.Repeat("b", 64)} {
+			bad := vm
+			bad.ImportedDisk.Request = receipt
+			if receipt == "" {
+				bad.ImportedDisk = ImportedDisk{}
+			}
+			if err := VerifyMountedSystemDisk(ctx, bad); err == nil {
+				t.Fatal("missing or wrong receipt accepted")
+			}
+		}
+	} else {
+		if err := ProvisionMountedSystemDisk(ctx, vm); err != nil {
+			t.Fatal(err)
+		}
+		if err := Save(DefinitionsDir, vm); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := Save(DefinitionsDir, vm); err != nil {
-		t.Fatal(err)
-	}
+	imported := vm.ImportedDisk
 	unit := "bbhyper-vm@" + id + ".service"
 	t.Cleanup(func() {
 		_ = exec.Command("systemctl", "stop", unit).Run()
@@ -206,6 +240,17 @@ func TestNativeMountedVMDiskMoves(t *testing.T) {
 				t.Fatalf("the saved disk placement or SCSI slot changed unexpectedly: %+v, %v", current, err)
 			}
 			vm = current
+			if imported.Request != "" {
+				if vm.ImportedDisk != imported {
+					t.Fatal("disk move changed the import receipt")
+				}
+				if err := VerifyMountedSystemDisk(ctx, vm); err != nil {
+					t.Fatal(err)
+				}
+				if !live {
+					run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 42 32M 64k", diskPath(""))
+				}
+			}
 			if _, err := os.Stat(oldPath); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("the source image was not released: %s: %v", oldPath, err)
 			}

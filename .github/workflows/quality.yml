@@ -154,7 +154,7 @@ jobs:
 
   zfs-inventory:
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 22
     services:
       postgres:
         image: postgres:17-alpine
@@ -215,6 +215,8 @@ jobs:
         run: bash tests/runner-bubblewrap.sh
       - name: Kontrollér import med tre QCOW2-lag og frakoblede kilder
         run: sudo env BBHYPER_TEST_DISK_IMPORT=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeQCOWChain$' -test.timeout 2m
+      - name: Genstart gæster fra VMDK, QCOW2, VHDX og XVA uden kildediskene
+        run: sudo env BBHYPER_TEST_VM_EXPORT=1 "$RUNNER_TEMP/compute-native.test" -test.v -test.run '^TestNativeImportFormats$' -test.timeout 3m
       - name: Afprøv gendannelse og diskflytning på monteret lager
         run: |
           sudo modprobe loop
@@ -222,6 +224,8 @@ jobs:
           cd compute-engine
           sudo env BBHYPER_TEST_MOUNTED_DATA_DISKS=1 BBHYPER_TEST_ZFS_VM=1 "$RUNNER_TEMP/compute-native.test" \
             -test.v -test.run '^TestNative(RestoreVMWithMountedDataDisks|MountedReplacementRecoversAfterDefinition|MountedVMDiskMoves|LocalVMDataDiskTransfer|SystemDiskMovesBetweenFormats)$' -test.timeout 6m
+          sudo env BBHYPER_TEST_MOUNTED_DATA_DISKS=1 BBHYPER_TEST_MOVE_IMPORTED=1 "$RUNNER_TEMP/compute-native.test" \
+            -test.v -test.run '^TestNativeMountedVMDiskMoves$' -test.timeout 6m
       - name: Gendan blokbaseret backup til OpenZFS med begrænset lokal plads
         run: |
           disks=$(mktemp -d "$RUNNER_TEMP/restore-zfs.XXXXXXXX")

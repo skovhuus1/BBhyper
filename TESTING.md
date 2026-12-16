@@ -825,3 +825,9 @@ Ubuntu-prøven i `ubuntu-autoinstall.yml` bruger en lokal OVS-portgruppe uden fy
 - `TestLocalAccountDirectory` bruger en separat PostgreSQL-database i `BBHYPER_TEST_BACKUP_DB`. Med `BBHYPER_TEST_RECOVERY_REDIS` aktiveres også HTTPS-prøven med den kompilerede bbhyper-access, en særskilt konto pr. standardrolle, to organisationer og kontrol af sessioner efter afvisninger og normale opslag.
 - `TestNativeQCOWChain` kræver `BBHYPER_TEST_DISK_IMPORT=1`, QEMU og Bubblewrap. Prøven skriver tre kendte datamønstre, afviser manglende eller forkerte lag, sammenligner indholdet og genlæser resultatet efter frakobling af alle kilder.
 - `TestNativeHAFencingGate` bruger tre midlertidige etcd-medlemmer. Den afprøver også en kilde, der vender tilbage under isolering, og seks samtidige genforsøg med ufuldstændig bekræftelse. Det er en prøve af ejerskabsprotokollen. Fysisk isolering af udstyr kræver separat validering.
+
+### Import og placering
+
+- TestNativeImportFormats bruger syntetiske, bootbare VMDK-, VHDX-, QCOW2- og XVA-filer. Den sammenligner læsbart indhold, kildehash, CPU, RAM og netkortmodel og starter hver disk to gange uden kilden i QEMU. Det er en formatprøve. Producenternes API’er indgår ikke.
+- TestNativeMountedVMDiskMoves køres både med nyoprettet disk og med en importeret QCOW2-disk. Sidstnævnte forløb kontrollerer frakoblet mål, kvittering, data og placering mellem virtuelle ext4-lagre.
+- tests/inventory-access-browser.cjs afprøver dansk desktop og mobil i en isoleret Chromium-session med simuleret API. Angiv BBHYPER_CHROME og installér playwright-core til testkørslen.

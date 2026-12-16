@@ -2,6 +2,8 @@
 
 ## 0.1.0-dev.164
 
+- Diskoversigten bruger samme identitet, når serienummeret for en disk med kendt placering først bliver tilgængeligt via SMART. Temperaturfølernes separate grænsealarmer bevares hver for sig, så en normal maksimumværdi ikke lukker en kritisk alarm.
+
 - Når StorCLI64 allerede er installeret på værten, kan panelet vise RAID-tilstand og kabinetpladser fra controlleren. En bekræftet degradering eller frakobling udløser en alarm. Ved manglende data bevares eksisterende alarmer.
 
 - Klyngeopdatering kan efter særskilt valg flytte egnede VM’er live mellem kompatible værter via de krypterede agentforbindelser. Ved forskellige CPU- eller QEMU-profiler vælges en normal flytning med nedetid. En påbegyndt liveflytning fortsætter aldrig automatisk som en kold flytning. Begge værter skal have matchende definitioner, klyngeejerskab og samme delte QCOW2 med udvidede attributter og fillåse. Flytningen gemmes før nedlukning. Udrulningen afventer bekræftet opstart på målet og nye observationer fra begge værter.

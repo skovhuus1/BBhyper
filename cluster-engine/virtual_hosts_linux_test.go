@@ -26,7 +26,9 @@ func startVirtualWriter(t *testing.T, ctx context.Context, disk *os.File, lab st
 	}
 	cmd := exec.CommandContext(ctx, "qemu-system-x86_64", "-machine", "pc,accel=kvm", "-m", "512", "-nodefaults", "-display", "none", "-no-reboot", "-serial", "stdio",
 		"-kernel", filepath.Join(lab, "kernel"), "-initrd", filepath.Join(lab, "initrd"), "-append", "console=ttyS0 quiet panic=1",
-		"-smbios", "type=1,serial=BBHLAB-HA", "-add-fd", "fd=3,set=1", "-drive", "file=/dev/fdset/1,if=none,id=data,format=raw,cache=none", "-device", "nvme,drive=data,serial=BBHLAB-ZVOL")
+		"-smbios", "type=1,serial=BBHLAB-HA", "-add-fd", "fd=3,set=1",
+		"-blockdev", `{"driver":"raw","node-name":"data","read-only":false,"file":{"driver":"host_device","filename":"/dev/fdset/1"}}`,
+		"-device", "nvme,drive=data,serial=BBHLAB-ZVOL")
 	cmd.ExtraFiles = []*os.File{disk}
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()

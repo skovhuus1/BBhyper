@@ -54,7 +54,7 @@ func (n *rolloutLabNode) start(version string) {
 		n.t.Fatal("bad lab version or duplicate boot")
 	}
 	name := fmt.Sprintf("BBHLAB-R%d", n.index)
-	cpu := "qemu64"
+	cpu := "qemu64,-svm"
 	if version == "0.2.0" {
 		cpu = "host"
 	}

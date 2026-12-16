@@ -1,0 +1,47 @@
+#!/bin/busybox sh
+set -eu
+/bin/busybox --install -s /bin
+export PATH=/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/md /run/mdadm /dev/pts
+mount -t devpts devpts /dev/pts
+. /modules
+for i in $(seq 1 50); do
+    if [ -b /dev/nvme0n1 ] && [ -b /dev/nvme1n1 ]; then break; fi
+    sleep 0.1
+done
+cat /proc/sys/kernel/random/boot_id
+export BBHYPER_VIRTUAL_NODE=$(cat /sys/class/dmi/id/product_serial)
+case "$BBHYPER_VIRTUAL_NODE" in BBHLAB-A|BBHLAB-B) ;; *) exit 1;; esac
+mdadm --create /dev/md0 --metadata=1.2 --level=1 --raid-devices=2 --run /dev/nvme0n1 /dev/nvme1n1
+mdadm --wait /dev/md0 || test "$(cat /sys/block/md0/md/sync_action)" = idle
+/probe -test.v -test.run '^TestVirtualHostHardware$' >/run/report 2>&1 &
+pid=$!
+wait_for() {
+    until grep -q "BBH_READY_$1" /run/report; do
+        if ! kill -0 "$pid" 2>/dev/null; then cat /run/report; exit 1; fi
+        sleep 0.1
+    done
+}
+wait_for before
+dd if=/dev/zero of=/dev/md0 bs=1M count=4 conv=fsync
+echo go >/run/before
+wait_for after
+if [ "$BBHYPER_VIRTUAL_NODE" = BBHLAB-A ]; then
+    mdadm /dev/md0 --fail /dev/nvme1n1
+    sleep 1
+fi
+echo go >/run/after
+wait_for recovered
+if [ "$BBHYPER_VIRTUAL_NODE" = BBHLAB-A ]; then
+    mdadm /dev/md0 --remove /dev/nvme1n1
+    mdadm /dev/md0 --add /dev/nvme1n1
+    mdadm --wait /dev/md0 || test "$(cat /sys/block/md0/md/sync_action)" = idle
+fi
+echo go >/run/recovered
+wait "$pid" || { cat /run/report; exit 1; }
+cat /run/report
+echo BBH_HARDWARE_DONE
+poweroff -f

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=$1
+mkdir "$out"
+root="$out/root"
+mkdir -p "$root"/{dev,bin,etc,lib/modules,proc,sys,tmp,run,usr/bin,usr/sbin}
+cp /bin/busybox "$root/bin"
+for file in /usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm; do
+    cp "$file" "$root$file"
+    ldd "$file" | awk '/=> \// {print $3} $1 ~ /^\// {print $1}' | while read -r lib; do
+        cp --parents -L "$lib" "$root"
+    done
+done
+sudo cp "/boot/vmlinuz-$(uname -r)" "$out/kernel"
+sudo chmod 644 "$out/kernel"
+for mod in nvme raid1; do modprobe --show-depends "$mod"; done > "$out/modules"
+awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r source; do
+    name=$(basename "$source")
+    file="/lib/modules/${name%%.ko*}.ko"
+    case "$source" in
+      *.zst) zstd -qdc "$source" > "$root$file";;
+      *.xz) xz -dc "$source" > "$root$file";;
+      *.gz) gzip -dc "$source" > "$root$file";;
+      *) cp "$source" "$root$file";;
+    esac
+    echo "insmod $file" >> "$root/modules"
+done
+cp tests/virtual-hosts/init "$root/init"
+chmod 755 "$root/init"
+CGO_ENABLED=0 go test -c -o "$root/probe" ./backend/agent
+(cd "$root"; find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/initrd"

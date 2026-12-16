@@ -1,0 +1,30 @@
+name: Separate virtuelle BBHyper-værter
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/virtual-hosts.yml'
+      - 'tests/virtual-hosts/**'
+      - '**/virtual_hosts_linux_test.go'
+permissions:
+  contents: read
+jobs:
+  hardware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Byg måleagent og to isolerede Linux-værter
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get install -y --no-install-recommends busybox-static cpio zstd qemu-system-x86 mdadm smartmontools
+          bash tests/virtual-hosts/build.sh "$RUNNER_TEMP/lab"
+      - name: Afprøv NVMe, SMART, diskaktivitet og RAID-fejl på separate værter
+        run: |
+          python3 tests/virtual-hosts/hardware.py "$RUNNER_TEMP/lab"
+          BBHYPER_VIRTUAL_READINGS="$RUNNER_TEMP/lab" go test -count=1 -v ./backend/inventory -run '^TestVirtualHostAlerts$'

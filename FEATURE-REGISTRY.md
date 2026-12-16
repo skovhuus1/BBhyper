@@ -542,7 +542,7 @@ Begræns IOPS og throughput pr. disk.
 Model, serienummer, placering og SMART-status.
 
 - Implementering — In development
-- Test — SATA, NVMe, MD, SMART, kabinetdata og skift af diskidentitet er afprøvet med virtuelle diske og testdata. Sammenligning med fysisk inventar for RAID og individuelle diske afventer.
+- Test — Diskidentitet, placering, SMART og målt aktivitet er efterprøvet i separate virtuelle værter. Fysisk inventarsammenligning af enkeltstående diske, RAID-medlemmer og kabinetpladser udestår.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OS- og hardwareadgang til SMART, diskslots og bloktællere
 - Rolle — Storage Administrator
@@ -554,6 +554,7 @@ Model, serienummer, placering og SMART-status.
 - Verifikationsbevis — KVM-prøven viste, at det registrerede ext4-lager og VM-lagervælgeren rapporterede samme placerings-id før og efter genmontering. PostgreSQL bevarede den kendte placering under afmontering, men afviste at overføre den til et nyt montagenavn.
 - Verifikationsbevis — Go-prøven læste optagne blokke fra en sparsom testfil med QCOW2-header og afviste filen efter ændring af diskidentiteten. Chrome viste adskilte disklister for to enslydende lagre og åbnede den valgte datadisk og dens liveflyttehandling med simulerede API-svar.
 - Verifikationsbevis — GitHub Actions 49806596438 bestod Go-prøverne med kontrol af enhedssekvens efter SMART og identitet ved udskiftning af serienummer på samme controllerplads. Ingen fysiske diske er udskiftet.
+- Verifikationsbevis — GitHub Actions 49844008517, job 153584928903, sammenlignede fire emulerede NVMe-diske på to selvstændige Linux-kerner med serienumre, PCI-placering, SMART og MD-medlemskab. PostgreSQL matchede målt skriveaktivitet for IOPS, byte pr. sekund og svartid og afviste rater over et skift af kilde. Job 153487856511 afprøvede separat monterede diske, gendannelse og gentilslutning.
 
 **Acceptkriterier**
 
@@ -902,8 +903,8 @@ Affinity og anti-affinity.
 
 Evakuer og opdater én node ad gangen.
 
-- Implementering — In development
-- Test — Plan, pause, versionskontrol og genoptagelse er afprøvet i PostgreSQL. For egnede VM’er på delt QCOW2 findes liveflytning og normal flytning med nedetid. Fuld opdatering mellem separate installerede værter med aktiv belastning afventer.
+- Implementering — Implemented
+- Test — Virtuelt afprøvet med to separate Linux-kerner, PostgreSQL og en indlejret QEMU-gæst under skrivebelastning. Testadapteren styrer kontrolkald og installationskvitteringer. Signeret installation, mTLS og quorum afprøves separat.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -927,6 +928,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — Linux-prøven bevarede SHA-256 for et brugerinstalleret TLS-certifikat og privat nøgle ved ændret IP, genbrugte nøglen ved manglende certifikat og afviste et uoverensstemmende nøglepar. En disponibel opdateringstest fjernede den brugte nodecache og en ældre transaktion, mens nyere klargøring og den aktuelle gendannelsestransaktion blev bevaret.
 - Verifikationsbevis — GitHub Actions 49810162725, job 153464795976, testede to QEMU-processer på samme QCOW2, 210 ms mellem gæstens bekræftede skrivninger på hver side og korrekt diskindhold. En separat prøve med systemd og tre etcd-stemmer skiftede mellem to nodeidentiteter på én runner. Job 153473263392 afprøvede dansk mobil og desktop i Chrome med simuleret API. TestLiveRolloutRelay bestod lokalt med to mTLS-testagenter og afviste både manglende slutkvittering og forkert mål.
 - Verifikationsbevis — GitHub Actions 49814699992, job 153480741916, gennemførte QEMU-prøven med konkurrerende skrivelåse, normal overdragelse og TestNativeIncomingRollout med systemd og tre etcd-stemmer. Den modtagende VM måtte først fortsætte efter ejerskiftet. To værtsidentiteter delte én runner.
+- Verifikationsbevis — GitHub Actions 49844008517, job 153584929230, bekræftede fire forskellige boot-id’er, versionsskift på begge værter, liveflytning ved ens profil og normal flytning efter ændret CPU-profil. VM’en kvitterede for 105 og 107 skrivninger under de respektive genstarter. Mistet svar og en pauseret gæst stoppede fremdrift indtil genoptagelse. Testen kontrollerede til sidst QCOW2 og gæstens sidste byte.
 
 **Acceptkriterier**
 
@@ -2018,14 +2020,15 @@ Diagnostikpakker med fjernelse af følsomme oplysninger.
 
 RAID, diske, temperatur, strømforsyninger og sensorer.
 
-- Implementering — In development
-- Test — Linux-sensorer, strømforsyninger, EDAC, MD og valgfri StorCLI64-overvågning er implementeret. Kontrollerede fejl og sammenligning med fysisk udstyr afventer.
+- Implementering — Implemented
+- Test — Virtuelt afprøvet med to Linux-kerner, NVMe, MD og simuleret strømforsyning. Kontrollerede fejl på fysisk RAID, strømforsyninger og sensorer er ikke produktionsvalideret.
 - Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
 - Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/100)
 - Verifikationsbevis — Agenten læser DMI, Linux-oppetid og tilgængelige CPU-sensorer. Værtsoversigten er afprøvet i Chromium med et testinventar for de felter. Fysisk sensorvalidering afventer.
 - Verifikationsbevis — GitHub Actions 49809755991, job 153463359731, bestod Go-prøver med testdata for grupper og kabinetpladser, ufuldstændig controllerstatus, degradering, strømforsyninger og alarm ved frakobling. Prøverne anvendte ingen fysisk RAID-controller.
+- Verifikationsbevis — GitHub Actions 49844008517, job 153584928903, verificerede NVMe-temperaturer mod sysfs på begge værter, kritisk alarm for md0 og medlemmet nvme1n1 ved fejl på A samt særskilte alarmer ved simuleret tab af strøm og forsyning på B. Alarmerne blev ophævet efter genopbygning og genetablering. Strømdata kom fra en prøvemappe. StorCLI og særskilte temperaturgrænser afprøves med testdata.
 
 **Acceptkriterier**
 

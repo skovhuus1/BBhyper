@@ -701,6 +701,21 @@ func TestNativeMountedVMDiskMoves(t *testing.T) {
 
 	diskBefore := vm.DataDisks[0]
 	before := strings.Fields(run("sha256sum", diskPath(assigned.ID)))[0]
+	if vm.SystemDiskStorageID != source || diskBefore.StorageID != destination {
+		t.Fatal("expected separate system and data stores")
+	}
+	bootChecksum := run("sha256sum", diskPath(""))
+	run("umount", mounts[source])
+	bootErr := Start(ctx, id)
+	state, stateErr := PowerState(ctx, id)
+	run("mount", "-o", "loop", filepath.Join(scratch, "source.img"), mounts[source])
+	if !errors.Is(bootErr, ErrMountedSystemDisk) || stateErr != nil || state != "stopped" {
+		t.Fatalf("missing system store: start=%v state=%s err=%v", bootErr, state, stateErr)
+	}
+	if err := VerifyMountedSystemDisk(ctx, vm); err != nil || bootChecksum != run("sha256sum", diskPath("")) || before != strings.Fields(run("sha256sum", diskPath(assigned.ID)))[0] {
+		t.Fatalf("disk contents or placement changed after rejected startup: %v", err)
+	}
+	t.Log("BBH_MISSING_SYSTEM_STORE_REJECTED")
 	changeConnection := func(connected bool) error {
 		return WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
 			runtime, err := PowerState(ctx, id)

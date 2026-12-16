@@ -46,6 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B tests/data_services_test.py -v
+      - run: python3 -B tests/pci_test.py -v
   go-quality:
     runs-on: ubuntu-24.04
     container: golang:1.27.5-bookworm

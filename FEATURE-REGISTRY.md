@@ -346,8 +346,8 @@ CPU-profiler til migration mellem kompatible processorer.
 
 GPU-passthrough og vGPU på understøttet hardware.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Tilføjet reservation, startkontrol, QEMU-tilslutning og frigivelse for dedikeret VFIO-GPU og eksisterende medieret GPU. Afventer arbejdsbelastning med understøttet hardware.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
@@ -378,8 +378,8 @@ Virtualisering inde i virtuelle maskiner.
 
 Direkte adgang til understøttede virtuelle PCI-funktioner.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Oprettelse på en ubrugt SR-IOV-PF og separat VFIO-tildeling er tilføjet. Trafik og isolation på reelle VF’er er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, IOMMU
 - Kompatibilitet — SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere
 - Rolle — Infrastructure Operator
@@ -474,11 +474,12 @@ Distribueret storage med redundans.
 NFS, SMB, iSCSI og Fibre Channel.
 
 - Implementering — In development
-- Test — Registrering og panel for allerede monteret NFS, SMB, iSCSI og Fibre Channel. Linux-kontroller af transport og montering er tilføjet. Eksterne SAN-forbindelser er endnu ikke verificeret.
+- Test — På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/24)
+- Verifikationsbevis — GitHub Actions 49922139383. På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
 
 **Acceptkriterier**
 

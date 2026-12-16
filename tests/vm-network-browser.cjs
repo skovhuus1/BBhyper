@@ -834,12 +834,11 @@ async function check(browser, language, width, internetSharing = false) {
       await wizard.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
       await openWizard();
       assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
-      await next.press("Enter");
-      // Wait until the scheduled step focus has scrolled the new heading into view.
-      await wizard.locator("h3:focus").waitFor();
+      await next.click();
+      await wizard.locator("h3:focus").filter({hasText:t("Gennemgang","Review")}).waitFor();
       await Promise.all([
         page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/vms")),
-        wizard.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).click(),
+        wizard.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).press("Enter"),
       ]);
       assert.equal(wizardRequest.networkVlan, primary.vlan);
       assert.equal(wizardRequest.networkGeneration, primary.generation);

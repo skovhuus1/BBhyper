@@ -2488,3 +2488,16 @@ bbhyper-compute storage-link forget kontor
 ```
 
 Registrering og kontrol opretter en tilfældig prøvefil på 4 KiB, synkroniserer, læser og fjerner den igen. En manglende montering eller forkert kildetype afvises før skrivning. Under Lager vises op til 32 registreringer. Den løbende kontrol læser kapacitet og kildeidentitet. En afbrudt kontrol kan vise utilgængelig status efter 30 sekunder. `forget` fjerner kun registreringen. Brug den eksisterende NFS- eller SMB-guide til at oprette et backupområde med egne loginoplysninger.
+
+### Dedikeret PCI-enhed til en VM
+
+På en separat Linux-vært med IOMMU kan en administrator reservere én isoleret funktion til en stoppet VM uden klyngeejerskab. Funktionen skal være alene i sin IOMMU-gruppe. Brug en dedikeret GPU bundet til `vfio-pci`, en eksisterende medieret GPU med `vfio-pci`-API eller en dedikeret netværks-VF. Værtens opstartsgrafik afvises. Gæsten skal have den korrekte driver og eventuel leverandørlicens. Direkte netværksfunktioner går uden om den virtuelle switch. Konfigurér derfor trafikadskillelse på PF og den fysiske switch.
+
+```sh
+bbhyper-compute pci create-vfs "$PF_BDF" 2
+bbhyper-compute pci attach "$VM_UUID" vf "$VF_BDF"
+bbhyper-compute pci show "$VM_UUID"
+bbhyper-compute pci detach "$VM_UUID"
+```
+
+`create-vfs` er kun for en dedikeret PF uden eksisterende VF’er. Hvis en driver afviser oprettelsen, kontrollér de faktisk oprettede funktioner før en ny handling. Ved GPU vælges `gpu` og PCI-adressen. Ved medieret GPU vælges `vgpu` og enhedens UUID. Ingen automatisk ændring af værtens eksisterende drivertildeling. Start kontrollerer gruppen og identiteten igen. Driftsadgangen fjernes efter stop. Reservationen gælder til `detach` og forhindrer sletning af VM’en. Opret de samme virtuelle funktioner på værten før VM-start efter genstart. Hardwareprøver udestår.

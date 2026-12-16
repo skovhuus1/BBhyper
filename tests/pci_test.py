@@ -1,0 +1,78 @@
+import json, tempfile,sys,unittest,uuid
+from pathlib import Path
+from unittest.mock import patch
+from types import SimpleNamespace
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"backend/cmd/bbhyper-compute"))
+import pci
+
+class Assignment(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root=Path(tmp.name)
+        for key in ["BASE","DEV","UNITS","PCI","MDEV","GROUPS","VMS","RUNTIME"]:
+            directory=root/key
+            directory.mkdir()
+            setattr(pci,key,directory)
+        (pci.DEV/"bbhyper-vfio").mkdir()
+        self.pf=pci.PCI/"0000:01:00.0"
+        self.pf.mkdir()
+        (self.pf/"vendor").write_text("0x1234")
+        (self.pf/"device").write_text("0x0001")
+        (root/"vfio-pci").mkdir()
+        self.driver=root/"vfio-pci"
+
+    def group(self,device,n):
+        group=pci.GROUPS/str(n)
+        (group/"devices").mkdir(parents=True)
+        (device/"iommu_group").symlink_to(group)
+        (group/"devices"/device.name).symlink_to(device)
+        return group
+
+    @patch("pci.subprocess.run")
+    @patch("pci.subprocess.check_output",return_value="inactive")
+    def test_isolated_vfs(self,query,run):
+        records=[]
+        for i in [1,2]:
+            vf=pci.PCI/("0000:01:00."+str(i))
+            vf.mkdir()
+            (vf/"class").write_text("0x020000")
+            (vf/"physfn").symlink_to(self.pf)
+            (vf/"driver").symlink_to(self.driver)
+            (self.pf/("virtfn"+str(i-1))).symlink_to(vf)
+            self.group(vf,i)
+            vm=str(uuid.uuid4())
+            (pci.VMS/(vm+".json")).write_text(json.dumps({"id":vm}))
+            args=SimpleNamespace(vm=vm,kind="vf",device=vf.name,action="attach")
+            pci.handle(args)
+            records.append(args)
+            self.assertIn(f"DeviceAllow=/dev/vfio/{i} rw",pci.settings(vm,pci.identify("vf",vf.name)))
+        first,second=records
+        second.action="detach"
+        pci.handle(second)
+        second.action="attach";second.device=first.device
+        with self.assertRaises(ValueError): pci.handle(second)
+        first.action="detach";pci.handle(first)
+        pci.handle(second)
+        (pci.GROUPS/"1/devices/extra").touch()
+        with self.assertRaises(ValueError): pci.identify("vf",first.device)
+        query.return_value="active"
+        second.action="detach"
+        with self.assertRaises(ValueError): pci.handle(second)
+
+    def test_display(self):
+        (self.pf/"class").write_text("0x030000")
+        (self.pf/"driver").symlink_to(self.driver)
+        self.group(self.pf,5)
+        self.assertEqual(pci.identify("gpu",self.pf.name)["group"],5)
+        (self.pf/"boot_vga").write_text("1")
+        with self.assertRaises(ValueError): pci.identify("gpu",self.pf.name)
+        device=self.pf/str(uuid.uuid4())
+        device.mkdir()
+        (pci.MDEV/device.name).symlink_to(device)
+        (device/"mdev_type").mkdir()
+        (device/"mdev_type/device_api").write_text("vfio-pci")
+        self.group(device,6)
+        self.assertEqual(pci.identify("vgpu",device.name)["group"],6)
+
+if __name__=="__main__":unittest.main()

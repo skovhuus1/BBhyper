@@ -274,6 +274,9 @@ func rolloutRevision(d Definition) string {
 }
 
 func checkRolloutDisk(d Definition) error {
+	if HasPCIReservation(d.ID) {
+		return errPCIReservation
+	}
 	if d.RolloutDisk == "" {
 		return nil
 	}

@@ -137,6 +137,7 @@ func TestNativeSMBRepositorySetup(t *testing.T) {
 	if result, err := TestSMBConnection(ctx, wrong); result.Ready || !errors.Is(err, ErrSMBConnection) {
 		t.Fatalf("bad credentials passed while the correct connection was mounted: result %+v, error %v", result, err)
 	}
+	testMountedPlatformMetadataOnHost(t, id, filepath.Dir(marker))
 	checkLink := verifyStorageLink(t, "smb", id)
 	if output, err := unmountBackupFixture(ctx, mount); err != nil {
 		t.Fatalf("could not unmount the test repository: %v: %s", err, output)
@@ -145,5 +146,4 @@ func TestNativeSMBRepositorySetup(t *testing.T) {
 	RefreshManagedBackupMounts(ctx)
 	assertMount()
 	checkLink(true)
-	testMountedPlatformMetadataOnHost(t, id, filepath.Dir(marker))
 }

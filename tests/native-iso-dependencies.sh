@@ -30,7 +30,13 @@ deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.u
 deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main restricted universe multiverse
 LIST
     sources_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=false)
-    fetch_packages "${sources_options[@]}"
+    # A mirror may be replacing its indexes between InRelease and Packages.
+    # Retry the complete signed index set without relaxing verification.
+    for delay in 10 30 60; do
+        if fetch_packages "${sources_options[@]}"; then break; fi
+        if [[ $delay == 60 ]]; then exit 1; fi
+        sleep "$delay"
+    done
 fi
 
 sudo env DEBIAN_FRONTEND=noninteractive apt-get "${sources_options[@]}" install \

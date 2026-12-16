@@ -133,6 +133,7 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 		}
 	}
 	assertMount()
+	testMountedPlatformMetadataOnHost(t, id, serverDir)
 	checkLink := verifyStorageLink(t, "nfs", id)
 	if output, err := unmountBackupFixture(ctx, mount); err != nil {
 		t.Fatalf("could not unmount the test repository: %v: %s", err, output)
@@ -141,7 +142,6 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 	RefreshManagedBackupMounts(ctx)
 	assertMount()
 	checkLink(true)
-	testMountedPlatformMetadataOnHost(t, id, serverDir)
 }
 
 func unmountBackupFixture(ctx context.Context, mount string) ([]byte, error) {

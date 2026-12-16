@@ -257,6 +257,11 @@ func launch(ctx context.Context, d Definition, state, runtime, media, accelerati
 	if err != nil {
 		return err
 	}
+	extra, err := pciArguments(d, pciDirectory, os.Getenv("BBHYPER_VFIO_GROUP"))
+	if err != nil {
+		return err
+	}
+	args = append(args, extra...)
 	if native != nil {
 		files = append(files, native)
 	}

@@ -46,6 +46,10 @@ jobs:
         run: |
           python3 tests/virtual-hosts/hardware.py "$RUNNER_TEMP/lab"
           BBHYPER_VIRTUAL_READINGS="$RUNNER_TEMP/lab" go test -count=1 -v ./backend/inventory -run '^TestVirtualHostAlerts$'
+      - name: Mål NUMA, CPU-binding og systemd-grænser
+        run: |
+          go test -c ./compute-engine -o "$RUNNER_TEMP/limits.test"
+          sudo env BBHYPER_TEST_CPU_POLICY=1 "$RUNNER_TEMP/limits.test" -test.v -test.run '^Test(NativeReservation|ReservationBudget|NativeSystemdVMCPUPolicy|MigrationCPUProfile)$'
   rollout:
     runs-on: ubuntu-24.04
     timeout-minutes: 18

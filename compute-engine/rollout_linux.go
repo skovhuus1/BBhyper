@@ -138,8 +138,10 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		if local.NodeID != r.Target || owner.Pending != nil || owner.Claim.Owner.NodeID != r.Source || state != "stopped" {
 			return ErrFailoverDefinition
 		}
-		if d.ModernCPU && !VMModernCPUAvailable() {
-			return ErrModernCPUUnavailable
+		if d.ModernCPU {
+			if err := requireModernCPU(); err != nil {
+				return err
+			}
 		}
 		if err = d.checkNestedVirtualization(); err != nil {
 			return err

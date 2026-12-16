@@ -168,8 +168,10 @@ func Run(ctx context.Context, d Definition) error {
 	if err := d.checkNestedVirtualization(); err != nil {
 		return err
 	}
-	if d.ModernCPU && !VMModernCPUAvailable() {
-		return ErrModernCPUUnavailable
+	if d.ModernCPU {
+		if err := requireModernCPU(); err != nil {
+			return err
+		}
 	}
 	if d.UbuntuAutoinstall && d.FinishedInstallation == (ISOAttachment{}) {
 		if err := d.Validate(); err != nil {
@@ -441,7 +443,7 @@ func qemuArguments(d Definition, disk, socket, iso, acceleration string) ([]stri
 	} else if d.SystemDiskStorageID != "" {
 		args = append(args, "-add-fd", "fd="+strconv.Itoa(nextFD)+",set="+strconv.Itoa(zfsSystemDiskFDSet)+",opaque="+d.systemDiskIdentity())
 	}
-	return args, nil
+	return numaArguments(args, d)
 }
 
 func fileBlock(name, driver, path string, readOnly, discard bool) (string, error) {

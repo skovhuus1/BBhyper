@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev.165
 
+- På en stoppet lokal VM læser bbhyper-compute reservation VM-UUID JSON fra standardinput, fx {"cpus":"2,3","nodes":"0","memoryMinMiB":512,"memoryLowMiB":768,"memoryMaxMiB":1536} ved 1024 MiB gæste-RAM. Brug {} til nulstilling. Vælg én CPU pr. vCPU. NUMA-noder deler CPU og RAM ligeligt. CPU-numre er unikke mellem reservationer, øvrige processer kan stadig bruge kernerne. RAM-minima må højst udgøre 90 procent af værts-RAM. CPU-vægt og loft vælges i VM-indstillingerne.
+- På kompatible værter af samme processorfamilie kan administratoren vælge qemu64-v1 i /etc/bbhyper/migration-cpu. Begge ender skal have samme profil, accelerator og QEMU-binær. Uden fælles profil kræver liveflytning fortsat ens processorer.
+
 - PostgreSQL samler ændringer af værtsstatus og jobhændelser i node_history med agent-id og UTC-tid. Sæt BBHYPER_SYSLOG_TCP til en betroet lokal relæadresse som 127.0.0.1:601 på managementtjenesten. TCP bruger RFC 5424 med længdepræfiks uden TLS. Køen genforsøges efter 30 sekunder. Modtageren kan fjerne dubletter på sequence. Historikken bevares også uden relæ.
 - Administratorer kan i PostgreSQL bruge SELECT * FROM capacity_projection(organisations_uuid, klynge_uuid, 60, ARRAY[1024,2048]::bigint[], 1, 1) til en RAM-prognose en time frem med to ekstra VM’er, ét udfald og én yderligere reservevært. De største værter fratrækkes først. Mindst ti samtidige femminutters vinduer kræves. De seneste 20 procent bruges til at måle fejl før genberegning på hele serien. Intervallet viser største observerede testfejl, uden garanti for fremtidig belastning.
 

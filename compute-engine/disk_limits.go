@@ -118,7 +118,7 @@ func setLiveDiskLimits(ctx context.Context, socket string, disk systemDiskLocati
 func runWithVMSettings(ctx context.Context, args []string, socket string, disk systemDiskLocation, vm Definition, files ...*os.File) error {
 	guest, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
-	configureBeforeBoot := vm.DiskLimits != (DiskLimits{}) || vm.MemoryBalloon.TargetMiB != 0
+	configureBeforeBoot := vm.Reservation.CPUs != "" || vm.DiskLimits != (DiskLimits{}) || vm.MemoryBalloon.TargetMiB != 0
 	if configureBeforeBoot && vm.Incoming.Live {
 		return ErrFailoverState
 	}
@@ -166,6 +166,9 @@ func runWithVMSettings(ctx context.Context, args []string, socket string, disk s
 }
 
 func applyVMSettingsBeforeBoot(ctx context.Context, socket string, disk systemDiskLocation, vm Definition) error {
+	if err := pinThreads(ctx, socket, vm.Reservation); err != nil {
+		return err
+	}
 	if target := vm.MemoryBalloon.TargetMiB; target != 0 {
 		if err := requestMemoryTarget(ctx, socket, target); err != nil {
 			return err

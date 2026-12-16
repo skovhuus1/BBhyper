@@ -2,6 +2,7 @@ package compute
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"slices"
@@ -18,12 +19,42 @@ func VMModernCPUAvailable() bool {
 	if err != nil {
 		return false
 	}
-	for line := range strings.SplitSeq(string(cpu), "\n") {
-		key, value, found := strings.Cut(line, ":")
-		if found && strings.TrimSpace(key) == "flags" {
-			flags := strings.Fields(value)
-			return slices.Contains(flags, "sse4_2") && slices.Contains(flags, "popcnt")
-		}
+	return checkCPUFeatures(string(cpu), true) == nil
+}
+
+// Check every online processor, including slower members of mixed CPU sets.
+func checkCPUFeatures(cpu string, modern bool) error {
+	required := []string{"lm", "sse2", "cx8", "cmov", "fxsr"}
+	if modern {
+		required = append(required, "sse4_2", "popcnt")
 	}
-	return false
+	count := 0
+	for line := range strings.SplitSeq(cpu, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || strings.TrimSpace(key) != "flags" {
+			continue
+		}
+		flags := strings.Fields(value)
+		for _, feature := range required {
+			if !slices.Contains(flags, feature) {
+				return fmt.Errorf("CPU %d missing %s", count, feature)
+			}
+		}
+		count++
+	}
+	if count == 0 {
+		return errors.New("no online CPU flags")
+	}
+	return nil
+}
+
+func requireModernCPU() error {
+	cpu, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return err
+	}
+	if err = checkCPUFeatures(string(cpu), true); err != nil {
+		return fmt.Errorf("%w: %v", ErrModernCPUUnavailable, err)
+	}
+	return nil
 }

@@ -55,6 +55,9 @@ func (n *rolloutLabNode) start(version string) {
 	}
 	name := fmt.Sprintf("BBHLAB-R%d", n.index)
 	cpu := "qemu64,-svm"
+	if n.index == 2 {
+		cpu += ",+popcnt"
+	}
 	if version == "0.2.0" {
 		cpu = "host"
 	}

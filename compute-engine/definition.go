@@ -35,6 +35,7 @@ const (
 )
 
 type Definition struct {
+	Reservation               Reservation                 `json:"reservation,omitzero"`
 	CloudInit                 CloudInit                   `json:"cloudInit,omitzero"`
 	Version                   int                         `json:"version"`
 	ID                        string                      `json:"id"`

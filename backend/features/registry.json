@@ -418,8 +418,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "Reservér CPU og RAM fra værtskonsollen. Afventer måling af grænser.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "QEMU, cgroups v2 og scheduler med admission control",
@@ -513,8 +513,8 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
+      "status": "In development",
+      "testStatus": "NUMA-binding og vCPU-affinitet verificeres ved opstart. Afventer QEMU-prøve.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "NUMA-vært med passende CPU-topologi og QEMU-understøttelse",
@@ -540,9 +540,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "Not implemented",
-      "testStatus": "Not tested",
-      "validationEvidence": [],
+      "status": "In development",
+      "testStatus": "Fælles qemu64-v1 profil. Afventer flytning med forskellige CPU-flag.",
+      "validationEvidence": [
+        "TestMigrationCPUProfile afviste CPU 1 uden popcnt i lokal Go-prøve."
+      ],
       "deliveryTrack": "Product",
       "compatibility": "Værter med kompatibel CPU-model, microcode og gæstemaskintype",
       "acceptanceCriteria": [

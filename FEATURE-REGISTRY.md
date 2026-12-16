@@ -256,8 +256,8 @@ Netværksinstallation og konfigurerbar bootrækkefølge.
 
 CPU- og RAM-reservationer, prioritering og grænser.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Reservér CPU og RAM fra værtskonsollen. Afventer måling af grænser.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — QEMU, cgroups v2 og scheduler med admission control
 - Rolle — Infrastructure Operator
@@ -311,8 +311,8 @@ Dynamisk hukommelsesstyring.
 
 CPU-affinitet og NUMA-konfiguration.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — NUMA-binding og vCPU-affinitet verificeres ved opstart. Afventer QEMU-prøve.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — NUMA-vært med passende CPU-topologi og QEMU-understøttelse
 - Rolle — Infrastructure Operator
@@ -326,12 +326,13 @@ CPU-affinitet og NUMA-konfiguration.
 
 CPU-profiler til migration mellem kompatible processorer.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Fælles qemu64-v1 profil. Afventer flytning med forskellige CPU-flag.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization
 - Kompatibilitet — Værter med kompatibel CPU-model, microcode og gæstemaskintype
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/16)
+- Verifikationsbevis — TestMigrationCPUProfile afviste CPU 1 uden popcnt i lokal Go-prøve.
 
 **Acceptkriterier**
 

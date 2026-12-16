@@ -13,8 +13,8 @@ import (
 	"virtualization-platform/cluster-engine"
 )
 
-// Only identical host CPU profiles and QEMU builds with a fixed virtual
-// machine layout qualify for automatic live migration.
+// Matching QEMU builds and a fixed layout are mandatory. By default also
+// require identical physical CPUs. A shared baseline is opt-in on both hosts.
 func liveProfile(d Definition) string {
 	if d.DiskLimits != (DiskLimits{}) || d.MemoryBalloon.TargetMiB != 0 || d.NestedVirtualization || d.MemoryHotplug.CapacityMiB != 0 || d.CPUHotplugCapacity != 0 || d.NetworkHotplug || d.CloudInit != (CloudInit{}) {
 		return ""
@@ -29,7 +29,18 @@ func liveProfile(d Definition) string {
 		values[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 	hash := sha256.New()
-	for _, key := range []string{"vendor_id", "cpu family", "model", "stepping", "flags"} {
+	keys := []string{"vendor_id", "cpu family", "model", "stepping", "flags"}
+	profile, readErr := os.ReadFile("/etc/bbhyper/migration-cpu")
+	if readErr == nil {
+		if strings.TrimSpace(string(profile)) != "qemu64-v1" || checkCPUFeatures(string(cpu), d.ModernCPU) != nil {
+			return ""
+		}
+		fmt.Fprintln(hash, "qemu64-v1", d.ModernCPU)
+		keys = []string{"vendor_id", "cpu family"}
+	} else if !os.IsNotExist(readErr) {
+		return ""
+	}
+	for _, key := range keys {
 		if values[key] == "" {
 			return ""
 		}

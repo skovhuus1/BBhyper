@@ -16,6 +16,10 @@ case "$(cat /sys/class/dmi/id/product_serial)" in
     ip link set eth0 up
     ip address add "192.0.2.$addr/24" dev eth0
     export BBHYPER_ROLLOUT_VERSION=$(bbh-agent -version)
+    if [ "$BBHYPER_ROLLOUT_VERSION" = 0.1.0 ]; then
+        mkdir -p /etc/bbhyper
+        echo qemu64-v1 > /etc/bbhyper/migration-cpu
+    fi
     stty -echo < /dev/ttyS0
     /probe -test.v -test.run '^TestVirtualRolloutNode$' -test.timeout 4m < /dev/ttyS0
     poweroff -f

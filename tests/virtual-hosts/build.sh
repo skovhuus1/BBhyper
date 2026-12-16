@@ -33,6 +33,8 @@ for file in "${files[@]}"; do
 done
 sudo cp "/boot/vmlinuz-$(uname -r)" "$out/kernel"
 sudo chmod 644 "$out/kernel"
+# Some runner kernels build every requested driver in.
+: > "$root/modules"
 for mod in "${modules[@]}"; do modprobe --show-depends "$mod"; done > "$out/modules"
 awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r source; do
     name=$(basename "$source")

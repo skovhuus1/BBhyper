@@ -319,11 +319,16 @@ func applySMARTReport(data []byte, disk *Disk) {
 		disk.Model = product
 	}
 	if serial := diskLabel(report.Serial); serial != "" {
+		wasMissing := disk.Serial == ""
 		disk.Serial = serial
 		// A controller index identifies a probe position, not the physical
 		// member. A replacement must not acknowledge the old drive's incident.
 		if disk.Controller != "" {
 			disk.ID = diskKey(disk.Controller, serial)
+		} else if wasMissing && disk.WWN == "" && disk.Path != "" {
+			// lsblk may run before udev has supplied the serial. Use
+			// the same identity as a later complete kernel inventory.
+			disk.ID = diskKey("block", disk.Path+"\x00"+serial)
 		}
 	}
 	if disk.SizeBytes == 0 {

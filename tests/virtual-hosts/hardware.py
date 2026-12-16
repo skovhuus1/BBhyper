@@ -26,7 +26,7 @@ def boot(host):
     for line in log.splitlines():
         if line.startswith("BBH_READING "):
             _, phase, data = line.split(" ", 2)
-            assert phase in ("before", "after", "recovered")
+            assert phase in ("before", "after", "recovered", "baseline", "loaded")
             (lab / f"{host}-{phase}.json").write_text(json.dumps(json.loads(data)))
 
 

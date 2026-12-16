@@ -143,3 +143,37 @@ func TestTemperatureValidityAndIsolation(t *testing.T) {
 		t.Fatal("faulty channel with a reading")
 	}
 }
+
+func TestIndependentThermalLimits(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "hwmon", "hwmon4")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put := func(attr, value string) {
+		if err := os.WriteFile(filepath.Join(dir, attr), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("name", "nvme")
+	put("temp1_input", "58000")
+	put("temp1_max_alarm", "0")
+	put("temp1_crit_alarm", "1")
+	var h HostHardware
+	h.readSensors(root)
+	if !h.valid() || len(h.Temperatures) != 3 || h.Temperatures[1].Name != "hwmon4/temp1/crit" || !*h.Temperatures[1].Alarm || *h.Temperatures[2].Alarm {
+		t.Fatal(h)
+	}
+	put("temp1_crit_alarm", "unavailable")
+	h = HostHardware{}
+	h.readSensors(root)
+	if len(h.Temperatures) != 2 || h.Temperatures[1].Name != "hwmon4/temp1/max" {
+		t.Fatal(h)
+	}
+	put("temp1_fault", "1")
+	h = HostHardware{}
+	h.readSensors(root)
+	if len(h.Temperatures) != 1 || h.Temperatures[0].MilliCelsius != nil {
+		t.Fatal(h)
+	}
+}

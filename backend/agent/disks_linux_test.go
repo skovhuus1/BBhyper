@@ -111,3 +111,18 @@ func TestDiskReplacementDuringScan(t *testing.T) {
 		t.Fatal("RAID identity did not follow replacement")
 	}
 }
+
+func TestLateSMARTIdentity(t *testing.T) {
+	for _, serial := range []string{"diskA", "diskB"} {
+		d := Disk{Path: "pci-0000:03:00.0", ID: "temporary"}
+		applySMARTReport([]byte(`{"serial_number":"`+serial+`"}`), &d)
+		if d.ID != diskKey("block", d.Path+"\x00"+serial) {
+			t.Fatal(d)
+		}
+		d = Disk{Path: "slot", WWN: "known", ID: "stable"}
+		applySMARTReport([]byte(`{"serial_number":"`+serial+`"}`), &d)
+		if d.ID != "stable" {
+			t.Fatal(d)
+		}
+	}
+}

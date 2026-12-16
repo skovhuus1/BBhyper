@@ -152,6 +152,7 @@ func readDMI(field string) string {
 }
 
 func (h *HostHardware) readTemperatures(root string) {
+	var limits []ThermalSensor
 	drivers, _ := filepath.Glob(filepath.Join(root, "hwmon", "hwmon*", "name"))
 	seen := map[string]bool{}
 	for _, path := range drivers {
@@ -186,6 +187,20 @@ func (h *HostHardware) readTemperatures(root string) {
 			if alarm := metricFile(base + "_alarm"); alarm == "1" || alarm == "0" {
 				v.Alarm = new(alarm == "1")
 			}
+			// Limit alarms have independent lifetimes. An absent critical
+			// alarm must not be resolved by a normal maximum reading.
+			if fault == "0" || fault == "" {
+				for _, limit := range []string{"emergency", "crit", "lcrit", "max", "min"} {
+					key := name + "/" + limit
+					if !validLabel(key, 128) || len(limits) >= maxHardwareReadings {
+						continue
+					}
+					state := metricFile(base + "_" + limit + "_alarm")
+					if state == "0" || state == "1" {
+						limits = append(limits, ThermalSensor{Name: key, Label: v.Label, Alarm: new(state == "1")})
+					}
+				}
+			}
 			if milli, err := strconv.ParseInt(metricFile(base+"_input"), 10, 64); (fault == "" || fault == "0") && err == nil && milli >= -50000 && milli <= 150000 {
 				v.MilliCelsius = &milli
 				celsius := float64(milli) / 1000
@@ -197,6 +212,12 @@ func (h *HostHardware) readTemperatures(root string) {
 				h.Temperatures = append(h.Temperatures, v)
 			}
 		}
+	}
+	for _, v := range limits {
+		if len(h.Temperatures) >= maxHardwareReadings {
+			break
+		}
+		h.Temperatures = append(h.Temperatures, v)
 	}
 }
 

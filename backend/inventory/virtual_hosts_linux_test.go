@@ -25,7 +25,14 @@ func TestVirtualHostAlerts(t *testing.T) {
 			snap.Capabilities.HostHardware = &hw
 			want := host == "BBHLAB-A" && phase == "after"
 			seen := 0
+			inputs := 0
 			for _, s := range hostSignals(host, snap, time.Now()) {
+				if (s.Kind == "host.mains" || s.Kind == "host.supply-missing") && s.Label == "fixture-input" {
+					inputs++
+					if s.Active != (host == "BBHLAB-B" && phase == "after") || s.Severity != "critical" {
+						t.Fatalf("input %s %s %+v", host, phase, s)
+					}
+				}
 				if s.Kind == "raid.degraded" {
 					seen++
 					if s.Active != want || s.Severity != "critical" {
@@ -33,7 +40,7 @@ func TestVirtualHostAlerts(t *testing.T) {
 					}
 				}
 			}
-			if seen != 1 {
+			if seen != 1 || inputs != 2 {
 				t.Fatal("missing RAID signal", host, phase)
 			}
 			t.Log(host, phase, "degraded", want)

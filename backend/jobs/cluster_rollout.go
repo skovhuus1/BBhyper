@@ -76,6 +76,11 @@ func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster st
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if input.Action == "cancel" || input.Action == "resume" {
+			// Wait for an in-flight handoff before checking its durable phase
+			// in the following READ COMMITTED statement.
+			if _, err := tx.Exec(ctx, `SELECT id FROM cluster_rollouts WHERE id=$1 AND cluster_id=$2 AND organization_id=$3 FOR UPDATE`, input.ID, cluster, actor.OrganizationID); err != nil {
+				return err
+			}
 			from, to := "paused", "running"
 			if input.Action == "cancel" {
 				to = "canceled"
@@ -92,6 +97,9 @@ func (s *Service) ChangeRollout(ctx context.Context, actor auth.User, cluster st
 		}
 		if input.Action != "start" || len(input.Hosts) < 2 || len(input.Hosts) > 128 {
 			return ErrInvalid
+		}
+		if _, err := tx.Exec(ctx, `SELECT id FROM host_clusters WHERE id=$1 AND organization_id=$2 FOR UPDATE`, cluster, actor.OrganizationID); err != nil {
+			return err
 		}
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM host_connections WHERE organization_id=$1 AND cluster_id=$2`, actor.OrganizationID, cluster).Scan(&n); err != nil {
@@ -166,8 +174,8 @@ func (s *Service) advanceRollout(ctx context.Context) error {
 			return err
 		}
 		set := func(state, reason string) error {
-			_, err := tx.Exec(ctx, `UPDATE cluster_rollouts SET state=$2,reason=$3,position_index=$4,checked_at=clock_timestamp(),
- changed_at=CASE WHEN state<>$2 OR position_index<>$4 OR (reason<>$3 AND $3 IN ('rebooting','activating','verifying','moved','releasing')) THEN now() ELSE changed_at END WHERE id=$1`, r.ID, state, reason, r.Index)
+			_, err := tx.Exec(ctx, `UPDATE cluster_rollouts SET state=CASE WHEN $2='failed' AND EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=$1 AND m.phase<>'confirmed') THEN 'paused' ELSE $2 END,reason=$3,position_index=$4,checked_at=clock_timestamp(),
+ changed_at=CASE WHEN state<>$2 OR position_index<>$4 OR (reason<>$3 AND $3 IN ('rebooting','activating','verifying','moved','releasing','migrating')) THEN now() ELSE changed_at END WHERE id=$1`, r.ID, state, reason, r.Index)
 			return err
 		}
 		if expired {

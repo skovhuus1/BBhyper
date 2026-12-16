@@ -583,6 +583,7 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		}
 		if i == 0 {
 			advance("paused", "move_failed", i)
+			reject(peer)
 			plan.Action = "cancel"
 			if !errors.Is(service.ChangeRollout(ctx, actor, cluster, plan), ErrConflict) {
 				t.Fatal("abandoned an unconfirmed release")

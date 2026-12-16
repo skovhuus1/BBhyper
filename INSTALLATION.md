@@ -267,6 +267,15 @@ printf '%s  %s\n' f3139f7f4758f8e2104447975448569814e356ca52bbf83d5ca96efa8c0d47
 
 Genstart managementservicen og værtsagenten efter vellykket installation. Hvis kontrollen fejler, skal du stoppe og verificere filens oprindelse.
 
+## Klyngeopdatering med automatisk flytning
+
+Planlæg den samme signerede version på alle værter i klyngen. Under **Drift → Opdateringer** viser panelet rækkefølgen. **Opdatér én vært ad gangen** går på pause, hvis der er aktive gæster. **Flyt VM’er automatisk og opdatér** beder om godkendelse af både liveflytning og normal flytning med nedetid. Flytning kræver både opdateringsadgang og ret til VM-styring for organisationen.
+
+- Begge værter skal være tilmeldt samme quorum og have en matchende VM-definition. Målet skal have tilstrækkelig hukommelse, CPU og samme netværksgrupper med samme generation. Systemdisken skal være den samme delte QCOW2-fil med understøttelse af udvidede attributter i `trusted` og OFD-låse mellem værterne. En kopi af disken er utilstrækkelig.
+- BBHyper foretrækker et mål med samme CPU-profil, virtualiseringsform og QEMU-binærfil. Ved liveflytning går gæstens tilstand gennem managementtjenestens to mTLS-forbindelser. Ved forskellig profil eller en VM med eksempelvis CPU-hotplug vælges normal flytning med kontrolleret nedlukning. Gæsten skal kunne lukke ned via gæsteagent eller ACPI.
+- Lokal firmwaretilstand, tilsluttet installationsmedie, nedlukningsbeskyttelse, ZFS-volumener og aktive containere kan blokere opdateringen. Der sker ingen automatisk tvangsslukning. En allerede påbegyndt liveflytning skifter aldrig automatisk til en kold flytning.
+- I **VM-flytninger** vises kilde, mål, metode og status. Ved et mistet svar skal du kontrollere begge værter og bruge **Genoptag** på den samme plan. En igangværende overdragelse spærrer for annullering. Før genstart og næste vært kontrolleres VM-status igen. Efter genstart kræves den planlagte version og en installationskvittering fra den rigtige vært.
+
 ## Find og hent opdateringer fra webpanelet
 
 Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgler i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Management bruger som standard `skovhuus1/BBhyper`. Ved et andet repository installerer administratoren de relevante offentlige Ed25519-nøgler som `.pem`-filer i samme mappe. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.

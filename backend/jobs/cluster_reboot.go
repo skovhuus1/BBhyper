@@ -21,7 +21,10 @@ func checkClusterReboot(ctx context.Context, tx pgx.Tx, org, host, operation str
 		return err
 	}
 	var blocked bool
-	err = tx.QueryRow(ctx, `SELECT cluster_reboot_blocker($1,$2,$3,$4) IS NOT NULL`, cluster, org, host, operation).Scan(&blocked)
+	err = tx.QueryRow(ctx, `SELECT cluster_reboot_blocker($1,$2,$3,$4) IS NOT NULL OR EXISTS(
+ SELECT 1 FROM cluster_rollouts r WHERE r.cluster_id=$1 AND r.organization_id=$2 AND r.state IN ('running','paused')
+ AND (r.state<>'running' OR (r.steps->r.position_index)->>'operationId' IS DISTINCT FROM $4::uuid::text
+ OR EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=r.id AND m.phase<>'confirmed')))`, cluster, org, host, operation).Scan(&blocked)
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,7 @@ package compute
 
 import "virtualization-platform/cluster-engine"
 
-// RolloutMove is a single cooperative cold handoff. No command supplies a
+// RolloutMove binds a cold or live handoff to both boot identities. No command supplies a
 // filename, a VM definition or a quorum endpoint.
 type RolloutMove struct {
 	Automatic bool            `json:"automatic,omitempty"`

@@ -104,7 +104,7 @@ Full clones, linked clones og masseudrulning.
 Automatisk download fra officielle kilder, batch-download, manuel filsti, upload, storage browser og automatisk oprydning.
 
 - Implementering — In development
-- Test — Signeret katalog, offentlig og godkendt privat HTTPS-import, cacheidentitet, VM- og opgavereferencer samt bevaring er afprøvet. Lagerbrowser, manuel filsti og eksternt medie er afprøvet efter offlineinstallation på en KVM-vært. Chrome afprøvede uploadkø, valg fra fælles lager eller direkte kopiering, multivalg og bekræftet sletning. Linux-prøver afprøvede TLS, genoptagelse, oprydning af destinationens kopi og afgrænset sletning af permanente medier.
+- Test — Katalog, URL, manuel sti, browser, upload og valgt separat lager er afprøvet. Den installerede prøve af alle downloadkilder på samme separate lager afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, authorization, jobs, content-sources, verified-downloads
 - Kompatibilitet — Godkendt kilde, understøttet ISO-format og autoriseret destinationslager
 - Rolle — Infrastructure Operator
@@ -140,6 +140,7 @@ Automatisk download fra officielle kilder, batch-download, manuel filsti, upload
 - Verifikationsbevis — En isoleret Debian 13-vært kørte den almindelige agent over mTLS. Sletning bevarede et ISO tilkoblet en VM, en udskiftet fil og en ekstern fil. Den valgte ledige ISO-revision blev fjernet, og gentagelsen bekræftede, at filen allerede var væk.
 - Verifikationsbevis — Chrome skjulte og gendannede to eksterne henvisninger gennem management, en isoleret PGlite-database og to TLS-testagenter. Nye VM-opgaver, direkte stier og fælles lager respekterede skjulningen. Et allerede ventende VM-job blev gennemført, og en ny filrevision samt den anden værts katalog var tilgængelige.
 - Verifikationsbevis — Databaseprøven bekræftede, at en ny managementinstans læste den lagrede skjulning, og kunne gendanne henvisningen med frakoblet TLS-testagent.
+- Verifikationsbevis — GitHub Actions 49800995064, job 153445976863, bestod installation på alle fire roller efter rettelsen af oprydning af lagerkvitteringen. Den installerede VM gennemførte cachebeskyttelse, genstart og oprydning.
 
 **Acceptkriterier**
 
@@ -540,7 +541,7 @@ Begræns IOPS og throughput pr. disk.
 Model, serienummer, placering og SMART-status.
 
 - Implementering — In development
-- Test — SATA, NVMe, Linux RAID1 og ukendt SMART er afprøvet i QEMU. Kabinetdata fra Linux SES kan knyttes til SMART-medlemmer via et entydigt SCSI VPD-serienummer. Sammenligning af fysiske slots og drev bag hardware-RAID med fysisk inventar afventer.
+- Test — SATA, NVMe, MD, SMART, kabinetdata og skift af diskidentitet er afprøvet med virtuelle diske og testdata. Sammenligning med fysisk inventar for RAID og individuelle diske afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — OS- og hardwareadgang til SMART, diskslots og bloktællere
 - Rolle — Storage Administrator
@@ -551,6 +552,7 @@ Model, serienummer, placering og SMART-status.
 - Verifikationsbevis — En disponibel KVM-vært på Gamer-PC’en importerede en ext4-partition og rapporterede både partition og fysisk disk. Agenten registrerede direkte læsning og skrivning på partitionen, viste lageret som utilgængeligt efter afmontering og skiftede måleseriens identitet efter genmontering.
 - Verifikationsbevis — KVM-prøven viste, at det registrerede ext4-lager og VM-lagervælgeren rapporterede samme placerings-id før og efter genmontering. PostgreSQL bevarede den kendte placering under afmontering, men afviste at overføre den til et nyt montagenavn.
 - Verifikationsbevis — Go-prøven læste optagne blokke fra en sparsom testfil med QCOW2-header og afviste filen efter ændring af diskidentiteten. Chrome viste adskilte disklister for to enslydende lagre og åbnede den valgte datadisk og dens liveflyttehandling med simulerede API-svar.
+- Verifikationsbevis — GitHub Actions 49806596438 bestod Go-prøverne med kontrol af enhedssekvens efter SMART og identitet ved udskiftning af serienummer på samme controllerplads. Ingen fysiske diske er udskiftet.
 
 **Acceptkriterier**
 
@@ -900,7 +902,7 @@ Affinity og anti-affinity.
 Evakuer og opdater én node ad gangen.
 
 - Implementering — In development
-- Test — Distribution, klargøring, gendannelse, planlægning, annullering og styret genstart med signeret installation og kvittering er afprøvet på én Debian 13-node. En aktiv QEMU-gæst blokerede styret genstart. Kø, genforsøg og udførelse kontrollerer nu gæster og status for øvrige klyngemedlemmer under en fælles lås. Kørsel 49656382137 bestod Go-testene med samtidige genstarter, aktive gæster, en utilgængelig vært og afvisning af tomme og uvedkommende kvitteringer. Automatisk evakuering og fuld klyngeudrulning afventer.
+- Test — Plan, pause, versionskontrol og genoptagelse er afprøvet i PostgreSQL. For egnede VM’er på delt QCOW2 findes liveflytning og normal flytning med nedetid. Fuld opdatering mellem separate installerede værter med aktiv belastning afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, update-engine, inventory, jobs, capability-discovery, maintenance-engine, backup-verification
 - Kompatibilitet — Flere kompatible noder, signeret pakke og tilstrækkelig HA-reserve
 - Rolle — Cluster Administrator
@@ -922,6 +924,7 @@ Evakuer og opdater én node ad gangen.
 - Verifikationsbevis — På Debian 13 med PostgreSQL 17 afsluttede et sent inventarsvar et opdateringsjob markeret til gendannelse. Prøven verificerede værts- og planmatch, en aktiv joblås og præcis én afslutningspost ved gentagelse.
 - Verifikationsbevis — Opdateringsmotoren fra den signerede 0.1.0-dev.83 afviste en pakke, der medtog nye VM-overførselsenheder direkte. Den planlagde, klargjorde og installerede en signeret pakke med det eksisterende layout på en disponibel systemrod. Den installerede agent klargjorde import- og eksporttjenesterne fra den tidligere agenttjenestes sandbox. Release-kontrollen genbrugte den tidligere updater på Debian 13 og skelnede mellem de to layouts.
 - Verifikationsbevis — Linux-prøven bevarede SHA-256 for et brugerinstalleret TLS-certifikat og privat nøgle ved ændret IP, genbrugte nøglen ved manglende certifikat og afviste et uoverensstemmende nøglepar. En disponibel opdateringstest fjernede den brugte nodecache og en ældre transaktion, mens nyere klargøring og den aktuelle gendannelsestransaktion blev bevaret.
+- Verifikationsbevis — GitHub Actions 49810162725, job 153464795976, testede to QEMU-processer på samme QCOW2, 210 ms mellem gæstens bekræftede skrivninger på hver side og korrekt diskindhold. En separat prøve med systemd og tre etcd-stemmer skiftede mellem to nodeidentiteter på én runner. Job 153473263392 afprøvede dansk mobil og desktop i Chrome med simuleret API. TestLiveRolloutRelay bestod lokalt med to mTLS-testagenter og afviste både manglende slutkvittering og forkert mål.
 
 **Acceptkriterier**
 
@@ -962,7 +965,7 @@ Live migration mellem kompatible clusters.
 Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 
 - Implementering — In development
-- Test — ISO-installation, PXE med BIOS og UEFI, offline SSH-installation, godkendt GRUB-genstart, genoptaget mTLS-registrering og watchdog er afprøvet i QEMU. BMC kan bruge en godkendt skrivebeskyttet registreringsdisk, og automatisk PXE-registrering er implementeret med TPM 2.0. Alt-i-én, virtualiseringsværten og backupværten er afprøvet på installerede QEMU-værter. Guiden har nu også valg til en quorumvært. GitHub Actions 49639708669 bekræftede quorumværtens første opstart, genstart, flertal og gemt stemme samt styret tilslutning i det virtuelle miljø. Kørsel 49760356023 gennemførte BIOS- og UEFI-installation med signeret dev.163, engangskode og mTLS efter genstart af agenten. BMC og registrering er prøvet med simuleret Redfish og agent. Den samlede installation fra virtuel BMC afventer.
+- Test — Offlineinstallation, SSH, PXE og tilmelding af quorumvært er afprøvet virtuelt. BMC-styring er prøvet med simuleret Redfish og rigtig registreringskode. Samlet tilmelding fra installeret compute-vært med BMC-medie afventer.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, bare-metal-installer
 - Kompatibilitet — Kompatibel Debian Stable eller tom server med PXE eller BMC
 - Rolle — Datacenter Administrator
@@ -1000,6 +1003,7 @@ Automatisk installation gennem SSH, PXE og kompatibelt BMC.
 - Verifikationsbevis — En isoleret Debian 13-VM aktiverede en signeret pakke med watchdog. Efter SIGSTOP registrerede systemd timeout og genstartede agenten. Den præsenterede samme nodeidentitet over mTLS, og værten beholdt sit boot-id.
 - Verifikationsbevis — Installationsprøven af dev.82 fandt 0700 på rodmappen, /etc, /usr og /usr/lib. Systemds journal på installationsdisken viste, at Redis og PostgreSQL manglede adgang til deres systemstier.
 - Verifikationsbevis — QEMU med dev.86 og et separat installer-initramfs viste BBHypers spørgsmål om netværk og konto samt diskvalget med den tomme systemdisks enhedsnavn og størrelse. En separat Debian 13-VM viste BBHyper-menuen med sin lokale IPv4-adresse.
+- Verifikationsbevis — GitHub Actions 49760356023 gennemførte PXE med BIOS og UEFI. Kørsel 49806596438 bestod den udvidede prøve af registrering med virtuel Redfish, certificeret agent og afvisning af genbrug.
 
 **Acceptkriterier**
 
@@ -1040,7 +1044,7 @@ Konsolidering, standby og automatisk opvågning.
 Automatisk sikker genstart ved hostnedbrud.
 
 - Implementering — In development
-- Test — Heartbeat, politik, udfald, parathed og kapacitet indgår i quorumets reservation af en HA-destination. Værtstimeren kan gennemføre en på forhånd godkendt overtagelse uden managementserveren. Destinationsagenten tjekker tilsluttede gæsteagenter efter opstart og journalfører resultatet. Management indlæser journalen efter et udfald. Fysisk BMC-fencing og overtagelse under belastning afventer.
+- Test — Automatisk overtagelse under synkron skrivebelastning er afprøvet med en afbrudt skriveproces og simuleret Redfish. Fysisk værtsudfald og BMC-isolering afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery
 - Kompatibilitet — Quorum, verificerbar fencing, redundant lager og kompatibel destination
 - Rolle — Datacenter Administrator
@@ -1054,6 +1058,7 @@ Automatisk sikker genstart ved hostnedbrud.
 - Verifikationsbevis — TestInventoryHAFailoverEvents og TestNotificationLifecycle bekræftede PostgreSQL 17-import, originalt tidsstempel, én alarm og én levering ved genforsøg, organisationsisolering og historik ved kvittering.
 - Verifikationsbevis — TestNativeHAGuestCheck afprøvede atomisk kø, afgrænset skriverolle, udløb og afvisning af et positivt svar efter ændret ejerskab eller Linux-opstart med etcd 3.6.16 på buildbærbaren.
 - Verifikationsbevis — GitHub-kørsel 47566586639 afviste HA-overtagelse før den simulerede Redfish-fencing, da destinationsværten manglede VM’ens ekstra portgruppe eller dens identitet var ændret. Med den validerede portgruppe startede QEMU fra destinationsvolumenet, og Open vSwitch viste begge korrekte VLAN.
+- Verifikationsbevis — GitHub Actions 49806596438, job 153452228977, bestod TestNativeClusterVMFailover med manuel, godkendt og automatisk overtagelse samt gendannelse af quorum. Den virtuelle skriveproces blev afbrudt, og den sidste bekræftede blok blev kontrolleret.
 
 **Acceptkriterier**
 
@@ -2011,12 +2016,13 @@ Diagnostikpakker med fjernelse af følsomme oplysninger.
 RAID, diske, temperatur, strømforsyninger og sensorer.
 
 - Implementering — In development
-- Test — Linux-telemetri omfatter CPU, blæsere, netstrøm, effektmålinger, individuelle sensoralarmer, EDAC-hukommelsesfejl og Linux MD-medlemmer. Fysiske tests og ekstern RAID-controller afventer.
+- Test — Linux-sensorer, strømforsyninger, EDAC, MD og valgfri StorCLI64-overvågning er implementeret. Kontrollerede fejl og sammenligning med fysisk udstyr afventer.
 - Afhængigheder — inventory, authorization, monitoring, Redfish-or-IPMI-or-iDRAC
 - Kompatibilitet — Kompatibelt BMC, SMART, NVMe og controlleradgang
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/100)
 - Verifikationsbevis — Agenten læser DMI, Linux-oppetid og tilgængelige CPU-sensorer. Værtsoversigten er afprøvet i Chromium med et testinventar for de felter. Fysisk sensorvalidering afventer.
+- Verifikationsbevis — GitHub Actions 49809755991, job 153463359731, bestod Go-prøver med testdata for grupper og kabinetpladser, ufuldstændig controllerstatus, degradering, strømforsyninger og alarm ved frakobling. Prøverne anvendte ingen fysisk RAID-controller.
 
 **Acceptkriterier**
 

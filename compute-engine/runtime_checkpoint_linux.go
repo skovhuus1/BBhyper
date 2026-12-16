@@ -66,6 +66,9 @@ func runtimeCheckpoint(ctx context.Context, socket, tag, action string) error {
 		return e
 	}
 	defer closeMonitor()
+	if e = m.call("qmp_capabilities", nil); e != nil {
+		return e
+	}
 	if e = ensureNoBlockJobs(m); e != nil {
 		return e
 	}

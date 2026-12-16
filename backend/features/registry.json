@@ -579,7 +579,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Tilføjet reservation, startkontrol, QEMU-tilslutning og frigivelse for dedikeret VFIO-GPU og eksisterende medieret GPU. Afventer arbejdsbelastning med understøttet hardware.",
+      "testStatus": "VFIO og mdev kontrollerer enhed og IOMMU-gruppe ved tildeling og start. Prøve med emuleret grafikkort er tilføjet. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet IOMMU, GPU, driver og eventuel vGPU-licens",
@@ -637,7 +637,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Oprettelse på en ubrugt SR-IOV-PF og separat VFIO-tildeling er tilføjet. Trafik og isolation på reelle VF’er er ikke afprøvet.",
+      "testStatus": "Oprettelse, kontrol, reservation og fjernelse af VF-grupper med identitetskontrol. Test med to indlejrede QEMU-gæster og emuleret SR-IOV afventer.",
       "validationEvidence": [],
       "deliveryTrack": "Product",
       "compatibility": "SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere",
@@ -2876,10 +2876,11 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.",
+      "status": "Implemented",
+      "testStatus": "OIDC med delegeret TOTP og WebAuthn bestod i Chrome med virtuel autentifikator, PostgreSQL og Redis. Afvist genbrug, tabt faktor, ugyldig signatur og udløbet session blev kontrolleret.",
       "validationEvidence": [
-        "GitHub Actions 49924790836. OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår."
+        "GitHub Actions 49924790836. OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.",
+        "GitHub Actions 49930156125. OIDC med delegeret TOTP og WebAuthn bestod i Chrome med virtuel autentifikator, PostgreSQL og Redis. Afvist genbrug, tabt faktor, ugyldig signatur og udløbet session blev kontrolleret."
       ],
       "deliveryTrack": "Product",
       "compatibility": "OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser",

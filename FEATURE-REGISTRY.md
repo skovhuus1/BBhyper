@@ -347,7 +347,7 @@ CPU-profiler til migration mellem kompatible processorer.
 GPU-passthrough og vGPU på understøttet hardware.
 
 - Implementering — In development
-- Test — Tilføjet reservation, startkontrol, QEMU-tilslutning og frigivelse for dedikeret VFIO-GPU og eksisterende medieret GPU. Afventer arbejdsbelastning med understøttet hardware.
+- Test — VFIO og mdev kontrollerer enhed og IOMMU-gruppe ved tildeling og start. Prøve med emuleret grafikkort er tilføjet. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
@@ -379,7 +379,7 @@ Virtualisering inde i virtuelle maskiner.
 Direkte adgang til understøttede virtuelle PCI-funktioner.
 
 - Implementering — In development
-- Test — Oprettelse på en ubrugt SR-IOV-PF og separat VFIO-tildeling er tilføjet. Trafik og isolation på reelle VF’er er ikke afprøvet.
+- Test — Oprettelse, kontrol, reservation og fjernelse af VF-grupper med identitetskontrol. Test med to indlejrede QEMU-gæster og emuleret SR-IOV afventer.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, IOMMU
 - Kompatibilitet — SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere
 - Rolle — Infrastructure Operator
@@ -1743,13 +1743,14 @@ Skrivebeskyttet adgang til understøttede backupdiske.
 
 OpenID Connect, TOTP og WebAuthn.
 
-- Implementering — In development
-- Test — OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.
+- Implementering — Implemented
+- Test — OIDC med delegeret TOTP og WebAuthn bestod i Chrome med virtuel autentifikator, PostgreSQL og Redis. Afvist genbrug, tabt faktor, ugyldig signatur og udløbet session blev kontrolleret.
 - Afhængigheder — database, authorization, audit, secure-credentials, OIDC-provider, 2FA
 - Kompatibilitet — OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/82)
 - Verifikationsbevis — GitHub Actions 49924790836. OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.
+- Verifikationsbevis — GitHub Actions 49930156125. OIDC med delegeret TOTP og WebAuthn bestod i Chrome med virtuel autentifikator, PostgreSQL og Redis. Afvist genbrug, tabt faktor, ugyldig signatur og udløbet session blev kontrolleret.
 
 **Acceptkriterier**
 

@@ -177,7 +177,16 @@ def create_vfs(address,count):
     require(re.fullmatch(BDF,address) and 1<=count<=64,"invalid PF or VF count")
     path=PCI/address
     require(read(path/"class").startswith("0x02") and not (path/"physfn").exists(),"network PF required")
-    require(int(read(path/"sriov_totalvfs"))>=count and read(path/"sriov_numvfs")=="0","PF capacity or existing VFs")
+    batch=BASE/"vfs"/address
+    if read(path/"sriov_numvfs")!="0":
+        records=verified_vfs(address)
+        require(len(records)==count,"different VF count")
+        return records
+    require(int(read(path/"sriov_totalvfs"))>=count,"PF capacity")
+    if batch.exists():
+        previous=json.loads(batch.read_text())
+        require(len(previous)==count and all(r["parent"]==address and r["vendor"]==read(path/"vendor") and
+                r["model"]==read(path/"device") for r in previous),"changed PF batch")
     require((path/"iommu_group").exists(),"IOMMU is required")
     reservations=[]
     for item in BASE.glob("*.json"):
@@ -188,7 +197,8 @@ def create_vfs(address,count):
     autoprobe=path/"sriov_drivers_autoprobe"
     old=read(autoprobe)
     require(old in ("0","1"),"unknown VF probe mode")
-    subprocess.run(["modprobe","vfio-pci"],check=True)
+    if not (PCI.parent/"drivers/vfio-pci").is_dir():
+        subprocess.run(["modprobe","vfio-pci"],check=True)
     autoprobe.write_text("0")
     created=[]
     installed=False
@@ -202,6 +212,7 @@ def create_vfs(address,count):
             (PCI.parent/"drivers_probe").write_text(vf.name)
             created.append(identify("vf",vf.name))
         require(all(r in created for r in reservations),"a reserved VF has changed identity")
+        save(batch,json.dumps(created,sort_keys=True))
     except Exception:
         # Only undo the new batch, never an externally created or rebound VF.
         if installed and read(path/"sriov_numvfs")==str(count):
@@ -214,10 +225,33 @@ def create_vfs(address,count):
         autoprobe.write_text(old)
     return created
 
+def verified_vfs(address):
+    require(re.fullmatch(BDF,address),"invalid PF")
+    records=json.loads((BASE/"vfs"/address).read_text())
+    path=PCI/address
+    require(1<=len(records)<=64 and read(path/"sriov_numvfs")==str(len(records)),"changed VF count")
+    for i,record in enumerate(records):
+        vf=(path/f"virtfn{i}").resolve(strict=True)
+        require(record["parent"]==address and record["subtype"]==f"virtfn{i}" and
+                identify("vf",vf.name)==record,"changed VF")
+    return records
+
+def remove_vfs(address):
+    require(re.fullmatch(BDF,address),"invalid PF")
+    batch=BASE/"vfs"/address
+    path=PCI/address
+    for item in BASE.glob("*.json"):
+        require(json.loads(item.read_text())["parent"]!=address,"detach all reservations first")
+    if read(path/"sriov_numvfs")!="0":
+        verified_vfs(address)
+        (path/"sriov_numvfs").write_text("0")
+        require(read(path/"sriov_numvfs")=="0","VFs still present")
+    batch.unlink(missing_ok=True)
+
 def main():
     require(os.geteuid()==0,"root required")
     parser=argparse.ArgumentParser(prog="bbhyper-compute pci")
-    parser.add_argument("action",choices=["attach","detach","show","grant","release","create-vfs","create-vgpu","remove-vgpu"])
+    parser.add_argument("action",choices=["attach","detach","show","grant","release","create-vfs","remove-vfs","create-vgpu","remove-vgpu"])
     parser.add_argument("vm")
     parser.add_argument("kind",nargs="?")
     parser.add_argument("device",nargs="?")
@@ -231,6 +265,8 @@ def main():
             print(json.dumps(create_vgpu(args.vm,args.kind,args.device)))
         elif args.action=="remove-vgpu":
             remove_vgpu(args.vm)
+        elif args.action=="remove-vfs":
+            remove_vfs(args.vm)
         elif args.action=="create-vfs":
             print(json.dumps(create_vfs(args.vm,int(args.kind))))
         else:

@@ -74,6 +74,30 @@ class Assignment(unittest.TestCase):
         self.assertEqual(pci.read(self.pf/"sriov_numvfs"),"0")
         self.assertEqual(pci.read(self.pf/"sriov_drivers_autoprobe"),"1")
 
+    def test_remove_vfs_requires_matching_unreserved_batch(self):
+        (self.pf/"sriov_numvfs").write_text("1")
+        vf=pci.PCI/"0000:01:00.1"
+        vf.mkdir()
+        (vf/"class").write_text("0x020000")
+        (vf/"driver").symlink_to(self.driver)
+        (vf/"physfn").symlink_to(self.pf)
+        (self.pf/"virtfn0").symlink_to(vf)
+        self.group(vf,2)
+        with self.assertRaises(FileNotFoundError): pci.remove_vfs(self.pf.name)
+        record=pci.identify("vf",vf.name)
+        (pci.BASE/"vfs").mkdir()
+        (pci.BASE/"vfs"/self.pf.name).write_text(json.dumps([record]))
+        reservation=pci.BASE/"guest.json"
+        reservation.write_text(json.dumps(record))
+        with self.assertRaises(ValueError): pci.remove_vfs(self.pf.name)
+        reservation.unlink()
+        (self.pf/"device").write_text("0xffff")
+        with self.assertRaises(ValueError): pci.remove_vfs(self.pf.name)
+        self.assertEqual(pci.read(self.pf/"sriov_numvfs"),"1")
+        (self.pf/"device").write_text("0x0001")
+        pci.remove_vfs(self.pf.name)
+        self.assertEqual(pci.read(self.pf/"sriov_numvfs"),"0")
+
     def test_display(self):
         (self.pf/"class").write_text("0x030000")
         (self.pf/"driver").symlink_to(self.driver)

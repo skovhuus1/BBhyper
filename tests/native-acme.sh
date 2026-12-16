@@ -9,9 +9,10 @@ if [[ $0 != /fixture.sh ]]; then
     grep -Fq '"Sum": "h1:3fqfs8+5lUooQSqZtXtYB4Jd+TPsQXBPaS8TBXOSzpY="' "$work/info"
     CGO_ENABLED=0 GOBIN="$work" go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.7.0
     CGO_ENABLED=0 go build -o "$work/bbhyper-compute" ./backend/cmd/bbhyper-compute
+    CGO_ENABLED=0 go test -c -o "$work/panel.test" ./backend/api
     docker build -t bbh-acme-test - <<'DOCKER'
 FROM debian:13-slim
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx certbot openssl curl ca-certificates
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx certbot openssl curl ca-certificates systemd postgresql
 DOCKER
     docker run --rm --network none --add-host panel.example.test:127.0.0.1 \
       -v "$work:/bin-test:ro" -v "$(go env GOMODCACHE)/$module/test:/test:ro" \
@@ -28,10 +29,15 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
   -subj /CN=127.0.0.1 -keyout /var/lib/bbhyper/credentials/tls.key -out /var/lib/bbhyper/credentials/tls.crt
 cat >/usr/local/bin/systemctl <<'SH'
 #!/bin/bash
-[[ $* == "reload bbh-web.service" ]] || exit 1
+case "$*" in
+    "daemon-reload"|"enable --now bbh-acme.timer") exit 0 ;;
+    "reload bbh-web.service") ;;
+    *) exit 1 ;;
+esac
 exec nginx -c /etc/bbhyper/nginx.conf -s reload
 SH
 chmod +x /usr/local/bin/systemctl
+pg_ctlcluster --skip-systemctl-redirect 17 main start
 # The compute command intentionally runs with a system-only PATH.
 ln -sf /usr/local/bin/systemctl /usr/bin/systemctl
 nginx -c /etc/bbhyper/nginx.conf
@@ -45,31 +51,26 @@ echo panel.example.test >/etc/bbhyper/acme-domain
 echo '{"directory":"https://localhost:14000/dir","email":"ops@example.org","agree_tos":true}' >/etc/bbhyper/acme.json
 root=/var/lib/bbhyper/web-acme
 renew(){ /bin-test/bbhyper-compute web-acme renew; }
-renew
+install -D /bin-test/bbhyper-compute /usr/lib/bbhyper/bbhyper-compute
+/bin-test/bbhyper-compute web-acme enable
+systemd-analyze verify /etc/systemd/system/bbh-acme.{service,timer}
+calendar=$(sed -n 's/^OnCalendar=//p' /etc/systemd/system/bbh-acme.timer)
+systemd-analyze calendar "$calendar" --iterations=2
+grep -Fxq 'ExecStart=/usr/lib/bbhyper/bbhyper-compute web-acme renew' /etc/systemd/system/bbh-acme.service
 first=$(readlink "$root/current")
 cp "$first/cert.pem" /first.crt
 # Keep an authenticated HTTP request in flight across the graceful reload.
-python3 - <<'PY' &
-from http.server import BaseHTTPRequestHandler,HTTPServer
-import pathlib,time
-class Request(BaseHTTPRequestHandler):
-    def do_GET(self):
-        assert self.headers["Cookie"]=="session=fixture"
-        pathlib.Path("/started").touch()
-        for _ in range(500):
-            if pathlib.Path("/finish").exists(): break
-            time.sleep(.1)
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"session preserved")
-HTTPServer(("127.0.0.1",8080), Request).serve_forever()
-PY
+install -m 0755 /bin-test/panel.test /tmp/panel.test
+runuser -u postgres -- env BBHYPER_TEST_ACME_CONTAINER=1 BBHYPER_TEST_BACKUP_DB='postgres:///postgres?host=/var/run/postgresql' /tmp/panel.test -test.v -test.run '^TestLocalAccountDirectory$' -test.timeout 4m &
+panel=$!
+for i in {1..300}; do test ! -f /tmp/session-ready || break; sleep .1; done
+test -f /tmp/session-ready
 curl --retry 5 --retry-connrefused -fsS -b session=fixture https://panel.example.test/health/test >/response &
 request=$!
-for i in {1..100}; do test ! -f /started || break; sleep .1; done
-test -f /started
+for i in {1..100}; do test ! -f /tmp/request-started || break; sleep .1; done
+test -f /tmp/request-started
 sed -i '1i renew_before_expiry = 120 days' "$root/config/renewal/panel.example.test.conf"
-renew
+/usr/lib/bbhyper/bbhyper-compute web-acme renew
 touch /finish
 wait "$request"
 grep -q 'session preserved' /response
@@ -92,4 +93,6 @@ test "$second" = "$(readlink "$root/current")"
 curl -fsS -b session=fixture https://panel.example.test/health/test | grep -q 'session preserved'
 openssl s_client -connect 127.0.0.1:443 -noservername </dev/null 2>/dev/null | openssl x509 -out /ip.crt
 cmp /ip.crt /var/lib/bbhyper/credentials/tls.crt
+touch /complete
+wait "$panel"
 echo BBHYPER_ACME_RENEWAL_OK

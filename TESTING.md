@@ -851,3 +851,7 @@ I `guest-network.yml` kontrollerer `tests/native-nat.sh` DHCP, DNS, HTTPS og uæ
 ### Selvbetjening og backup-proxy på installeret node
 
 KVM-prøven opretter en læsebruger, godkender én ekstern ISO, starter gæsten fra brugerens bestilling og kontrollerer kvoten efter sletning af både gæst og disk. Prøven kræver `BBHYPER_SELF_SERVICE_BOOT_DELETE_OK`. Under den lokale kopiering stopper prøven agenten efter kvitteret overdragelse. Efter forbindelsen vender tilbage skal controllerens resultat matche den lokale kvittering, og kopien skal verificeres.
+
+### Certifikat og aktiv panelsession
+
+`tests/native-acme.sh` kører den lokale ACME-udsteder, Nginx og en isoleret PostgreSQL-database. BBHypers sessionshandler skal returnere samme bruger og CSRF-værdi gennem nye TLS-forbindelser før og efter fornyelse og efter en afvist udskiftning. En separat langvarig HTTP-anmodning skal overleve genindlæsningen. Systemd kontrollerer servicefilen og de næste to tidspunkter. Testen kalder fornyelseskommandoen direkte i containeren.

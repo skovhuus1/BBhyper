@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,6 +75,61 @@ func TestLocalAccountDirectory(t *testing.T) {
 	}
 	org := organization()
 	admin, adminToken := user(org, "super-admin")
+	if os.Getenv("BBHYPER_TEST_ACME_CONTAINER") == "1" {
+		server.secure = true
+		server.origin = "https://panel.example.test"
+		listener, err := net.Listen("tcp", "127.0.0.1:8080")
+		must(err)
+		defer listener.Close()
+		proxy := http.NewServeMux()
+		proxy.Handle("/api/", server.Handler())
+		proxy.HandleFunc("/health/test", func(w http.ResponseWriter, r *http.Request) {
+			if err := os.WriteFile("/tmp/request-started", nil, 0600); err != nil {
+				http.Error(w, "fixture", 500)
+				return
+			}
+			for i := 0; i < 500; i++ {
+				if _, err := os.Stat("/finish"); err == nil {
+					io.WriteString(w, "session preserved")
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			http.Error(w, "timeout", 504)
+		})
+		api := http.Server{Handler: proxy, ReadHeaderTimeout: 5 * time.Second}
+		defer api.Close()
+		go api.Serve(listener)
+		client := http.Client{Timeout: time.Second * 15, Transport: &http.Transport{DisableKeepAlives: true}}
+		check := func() {
+			req, err := http.NewRequestWithContext(ctx, "GET", server.origin+"/api/v1/session", nil)
+			must(err)
+			req.AddCookie(&http.Cookie{Name: server.cookieName(), Value: adminToken})
+			resp, err := client.Do(req)
+			must(err)
+			defer resp.Body.Close()
+			var result sessionResponse
+			must(json.NewDecoder(resp.Body).Decode(&result))
+			if resp.StatusCode != 200 || result.User == nil || result.User.ID != admin || result.CSRFToken != authentication.CSRFToken(adminToken) {
+				t.Fatal("panel session lost after TLS replacement")
+			}
+		}
+		check()
+		must(os.WriteFile("/tmp/session-ready", nil, 0600))
+		for _, marker := range []string{"/finish", "/complete"} {
+			for i := 0; i < 1800; i++ {
+				if _, err := os.Stat(marker); err == nil {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			_, err = os.Stat(marker)
+			must(err)
+			check()
+		}
+		t.Log("verified PostgreSQL panel session across certificate renewal and rollback")
+		return
+	}
 	auditor, auditToken := user(org, "auditor")
 	_, readOnlyToken := user(org, "read-only")
 	foreignOrg := organization()

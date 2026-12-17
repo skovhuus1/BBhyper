@@ -452,3 +452,9 @@ Vælg en frisk Linux-disk med NoCloud-understøttelse i QCOW2- eller RAW-format.
 ### Automatisering af lagerpolitikker
 
 Se [CLI, Terraform og Ansible](automation/README.md) for håndtering af VM-lagerpolitikker med BBHypers HTTPS-API. Værktøjerne bruger samme rettigheder og versionskontrol som panelet.
+
+### Følg en snapshotgendannelse
+
+Åbn **Opgaver → Alle igangværende inkl. kø**. Tallet i menuen tæller åbne opgaver, også mens en vært arbejder mellem to forespørgsler. Find den nye VM ved navn. Under **Find på siden** står navn og handling over tidspunktet. Kopiering og sammenligning har hver sin procent fra qemu-img. Ved klargøring og registrering viser panelet aktivitet uden at gætte på resttiden. Kun en bekræftet gendannelse har slutstatus Fuldført. På ældre værter kan målingen mangle. Et spørgsmålstegn ved menuen betyder at status ikke kunne hentes.
+
+API-kaldet `GET /api/v1/jobs/running-count` beholder `running` og giver også `active` for organisationens opgaver med status queued, running eller retrying. Brug `GET /api/v1/jobs?view=history&status=active` for at finde dem på tværs af historikken. Ved snapshotgendannelse er `progress.stage` det sidst modtagne trin og `progress.percent` gælder kun dette trin.

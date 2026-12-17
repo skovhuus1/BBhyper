@@ -7,7 +7,11 @@ export function taskTiming(job: Job, now = Date.now()) {
   const active = job.status === "running" || job.status === "retrying" || job.status === "queued";
   let percent: number | undefined;
   if (job.status === "completed") percent = 100;
-  else if (job.kind === "storage.zfs.scrub" && job.result?.progress != null && job.result.progress < 100) {
+  else if (job.kind === "vm.filesystem.restore" && active && job.status !== "retrying" &&
+    (job.progress?.stage === "copy" || job.progress?.stage === "verify") && job.progress.percent != null) {
+    // 100% within one stage is not overall completion.
+    percent = job.progress.percent;
+  } else if (job.kind === "storage.zfs.scrub" && job.result?.progress != null && job.result.progress < 100) {
     percent = job.result.progress;
   } else if (transfer?.total && transfer.bytes >= 0 && transfer.bytes < transfer.total) {
     // All bytes transferred does not confirm verification or VM installation.

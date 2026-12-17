@@ -40,6 +40,7 @@ type diskImportOrigin struct {
 }
 
 type openDiskImport struct {
+	snapshotProgress   func(SnapshotRestoreProgress)
 	file               *os.File
 	info               unix.Stat_t
 	format, driver     string
@@ -157,7 +158,7 @@ func convertOpenDiskAt(ctx context.Context, source openDiskImport, capacity uint
 		}
 	}
 	files = append(files, temp)
-	if _, err := source.sandbox.image(ctx, files, "convert", "-f", source.driver, "-O", "qcow2", source.argument, importTarget); err != nil {
+	if err := source.runImageOperation(ctx, files, "copy", "convert", "-f", source.driver, "-O", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
 	outputSandbox := diskToolSandbox{credential: credential}
@@ -168,7 +169,7 @@ func convertOpenDiskAt(ctx context.Context, source openDiskImport, capacity uint
 	if output.VirtualSize != input.VirtualSize {
 		return DiskConversion{}, errors.New("converted disk capacity does not match the source")
 	}
-	if _, err := source.sandbox.image(ctx, files, "compare", "-f", source.driver, "-F", "qcow2", source.argument, importTarget); err != nil {
+	if err := source.runImageOperation(ctx, files, "verify", "compare", "-f", source.driver, "-F", "qcow2", source.argument, importTarget); err != nil {
 		return DiskConversion{}, err
 	}
 	if credential != nil {

@@ -311,12 +311,16 @@ func (s *Service) maintainLease(work context.Context, stop context.CancelFunc, i
 }
 
 func (s *Service) jobProgress(ctx context.Context, id, lease string, progress *media.Progress) error {
-	query, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	var payload any
 	if progress != nil {
 		payload = *progress
 	}
+	return s.saveProgress(ctx, id, lease, payload)
+}
+
+func (s *Service) saveProgress(ctx context.Context, id, lease string, payload any) error {
+	query, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	change, err := s.db.Exec(query, `UPDATE jobs SET progress=COALESCE($3::jsonb,progress),lease_until=now()+interval '60 seconds'
 		WHERE id=$1 AND lease_token=$2 AND status='running'`, id, lease, payload)
 	if err == nil && change.RowsAffected() != 1 {

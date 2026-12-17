@@ -295,29 +295,34 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     if (!canReadJobs) return;
     let active = true;
     let reading = false;
+    let refreshRequested = false;
     let next: ReturnType<typeof setTimeout>;
     async function read() {
-      if (reading || document.hidden) return;
+      if (document.hidden) return;
+      if (reading) { refreshRequested = true; return; }
+      refreshRequested = false;
       reading = true;
       try {
-        const result = await api<{running: number}>("/jobs/running-count");
-        if (active) setRunningJobs(result.running);
+        const result = await api<{running: number; active?: number}>("/jobs/running-count");
+        if (active) setRunningJobs(result.active ?? result.running);
       } catch {
-        if (active) setRunningJobs(0);
+        if (active) setRunningJobs(-1);
       } finally {
         reading = false;
-        if (active && !document.hidden) next = setTimeout(read, 2000);
+        if (active && !document.hidden) next = setTimeout(read, refreshRequested ? 0 : 2000);
       }
     }
     function onVisibilityChange() {
       clearTimeout(next);
       void read();
     }
+    window.addEventListener("bbhyper:job-change", onVisibilityChange);
     document.addEventListener("visibilitychange", onVisibilityChange);
     void read();
     return () => {
       active = false;
       clearTimeout(next);
+      window.removeEventListener("bbhyper:job-change", onVisibilityChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [canReadJobs]);
@@ -415,6 +420,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setShowForm(false);
     setShowVM(false);
     setShowContainer(false);
+    window.dispatchEvent(new Event("bbhyper:job-change"));
     setJobID(id);
   }
 
@@ -868,7 +874,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             }}>
             {glyph("list")}{canReadJobs && canReadAudit ? t("Opgaver og hændelser", "Jobs and events") :
               canReadJobs ? pageLabels.jobs : pageLabels.audit}
-            {canReadJobs && <span className="nav-job-count" aria-live="polite">{runningJobs > 0 ? `(${runningJobs})` : ""}</span>}
+            {canReadJobs && <span className="nav-job-count" title={runningJobs < 0 ? t("Kunne ikke hente antal", "Count unavailable") : t("Igangværende og i kø","Active and queued")} aria-live="polite">{runningJobs < 0 ? "(?)" : runningJobs > 0 ? `(${runningJobs})` : ""}</span>}
           </button>}
           {(canRead || canReadDisks || canImport || canDeleteISO) && <WorkspaceGroup title={t("Infrastruktur", "Infrastructure")} icon="cluster"
             active={activeView === "overview" && kind === "container" ? "containers" :

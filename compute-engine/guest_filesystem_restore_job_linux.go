@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -24,10 +25,17 @@ func DispatchFilesystemSnapshotRestore(ctx context.Context, id string, input Fil
 	if id != input.VMID || !input.Valid() {
 		return FilesystemSnapshotRestoreStatus{}, ErrBackupJobConflict
 	}
-	return dispatchBackupJob(ctx, filesystemRestoreJobs, filesystemRestoreUnit, id, input, FilesystemSnapshotRestoreStatus{State: "pending"},
+	status, err := dispatchBackupJob(ctx, filesystemRestoreJobs, filesystemRestoreUnit, id, input, FilesystemSnapshotRestoreStatus{State: "pending"},
 		func(status FilesystemSnapshotRestoreStatus) bool {
 			return status.State != "pending" && status.Valid(input)
 		})
+	if err == nil && status.State == "pending" {
+		var p SnapshotRestoreProgress
+		if readPrivateJobRecord(filepath.Join(filesystemRestoreJobs, id), "progress.json", &p) == nil && p.Valid() {
+			status.Progress = &p
+		}
+	}
+	return status, err
 }
 
 func RunFilesystemSnapshotRestore(ctx context.Context, id string) error {
@@ -36,7 +44,12 @@ func RunFilesystemSnapshotRestore(ctx context.Context, id string) error {
 	}, func(input FilesystemSnapshotRestoreRequest, status FilesystemSnapshotRestoreStatus) bool {
 		return status.State != "pending" && status.Valid(input)
 	}, func(input FilesystemSnapshotRestoreRequest) (FilesystemSnapshotRestoreStatus, error) {
-		vm, err := RestoreGuestFilesystemVM(ctx, input)
+		report := func(p SnapshotRestoreProgress) {
+			// Telemetry is best effort. Only result.json confirms publication.
+			_ = savePrivateJobRecord(filepath.Join(filesystemRestoreJobs, id), "progress.json", p, true)
+		}
+		report(SnapshotRestoreProgress{Stage: "prepare"})
+		vm, err := restoreGuestFilesystemVM(ctx, input, report)
 		if err != nil {
 			if ctx.Err() != nil {
 				return FilesystemSnapshotRestoreStatus{}, ctx.Err()

@@ -9,10 +9,12 @@ function sections(root:HTMLElement){
     if(!node.getClientRects().length||node.closest("[hidden],[aria-hidden=true],.studio-index,pre")||
        node.querySelector("input,textarea,select,[data-secret]"))continue;
     const row=node.matches("td,th");
-    const title=node.innerText.trim().replace(/\s+/g," ").slice(0,120);
+    const raw=node.innerText.trim().replace(/\s+/g," ").slice(0,120);
+    const label=row ? node.parentElement?.dataset.indexLabel : undefined;
+    const title=label||raw;
     if(!title)continue;
     if(!row)section=title;
-    entries.push({node,title,section:row?section:""});
+    entries.push({node,title,section:row?[section,label?raw:""].filter(Boolean).join(" · "):""});
   }
   return entries;
 }
@@ -47,9 +49,9 @@ export function StudioIndex({t}:{t:Translate}){
       <div><strong>{label}</strong><button className="secondary" type="button" onClick={()=>modal.current?.close()}>{t("Luk","Close")}</button></div>
       <input type="search" aria-label={label} value={query} placeholder={t("Søg i afsnit og viste rækker","Search sections and visible rows")} onChange={e=>filter(e.target.value)}
         onKeyDown={e=>{if(e.key==="Enter"&&matches.length){e.preventDefault();jump(matches[0].node)}}}/>
-      <section>
+      <section aria-label={t("Søgeresultater","Search results")}>
         {matches.map(({node,title,section},i)=><button type="button" className="secondary" key={i} onClick={()=>jump(node)}>
-          {title}{section&&<small>{section}</small>}
+          <span>{title}</span>{section&&<small>{section}</small>}
         </button>)}
         {!matches.length&&<p role="status">{t("Ingen resultater","No results")}</p>}
       </section>

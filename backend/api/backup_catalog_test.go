@@ -340,7 +340,8 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 			case 1:
 				return compute.FilesystemSnapshotRestoreStatus{}, errors.New("test agent response interrupted")
 			case 2:
-				return compute.FilesystemSnapshotRestoreStatus{State: "pending"}, nil
+				percent := 42
+				return compute.FilesystemSnapshotRestoreStatus{State: "pending", Progress: &compute.SnapshotRestoreProgress{Stage: "copy", Percent: &percent}}, nil
 			default:
 				return compute.FilesystemSnapshotRestoreStatus{State: "completed", Receipt: &compute.FilesystemSnapshotRestoreReceipt{
 					FilesystemSnapshotRestoreRequest: input, VirtualBytes: 1 << 30,
@@ -1889,13 +1890,28 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		changed.Name += " changed"
 		mutate(http.MethodPost, restoreURL, backupSession, changed, true, http.StatusConflict)
 		deadline = time.Now().Add(20 * time.Second)
+		observedRestore := false
 		for {
 			var history []jobs.Job
 			must(json.Unmarshal(read(restoreURL, backupSession, http.StatusOK), &history))
+			if len(history) == 1 && history[0].Status == "queued" && history[0].Progress != nil && !observedRestore {
+				p := history[0].Progress.SnapshotRestoreProgress
+				if p == nil || p.Stage != "copy" || p.Percent == nil || *p.Percent != 42 {
+					t.Fatalf("restore stage lost: %+v", p)
+				}
+				count, err := jobService.Counts(ctx, organization)
+				must(err)
+				active, err := jobService.History(ctx, organization, "", "active")
+				must(err)
+				if count.Active < 1 || len(active.Jobs) == 0 || active.Jobs[0].ID != restoreInput.ID {
+					t.Fatalf("missing active restore between polls: %+v %+v", count, active)
+				}
+				observedRestore = true
+			}
 			if len(history) == 1 && history[0].Status == "completed" {
 				var receipt compute.FilesystemSnapshotRestoreReceipt
 				must(json.Unmarshal(history[0].Result, &receipt))
-				if receipt.VMID != restoreJob.ID || receipt.GenerationID != generation || receipt.SourceVMID != runningVMID || snapshotRestoreCalls.Load() != 3 {
+				if !observedRestore || receipt.VMID != restoreJob.ID || receipt.GenerationID != generation || receipt.SourceVMID != runningVMID || snapshotRestoreCalls.Load() != 3 {
 					t.Fatalf("restore did not reconcile the bound receipt: %+v, %d calls", receipt, snapshotRestoreCalls.Load())
 				}
 				break

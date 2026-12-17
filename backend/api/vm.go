@@ -249,12 +249,10 @@ func (s *Server) runningJobCount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	count, err := s.jobs.CountRunning(r.Context(), user.OrganizationID)
+	count, err := s.jobs.Counts(r.Context(), user.OrganizationID)
 	if err != nil {
 		s.internalError(w, "count running jobs", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		Running int64 `json:"running"`
-	}{Running: count})
+	writeJSON(w, http.StatusOK, count)
 }

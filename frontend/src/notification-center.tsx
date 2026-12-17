@@ -64,6 +64,15 @@ export function NotificationCenter({ csrf, t, language, openAlerts }: {
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
+  useEffect(() => {
+    function refreshInbox() {
+      activeRequest.current?.abort();
+      setRefresh(value => value + 1);
+    }
+    window.addEventListener("bbhyper:alert-ack", refreshInbox);
+    return () => window.removeEventListener("bbhyper:alert-ack", refreshInbox);
+  }, []);
+
   function close() {
     setOpen(false);
     trigger.current?.focus();
@@ -76,6 +85,7 @@ export function NotificationCenter({ csrf, t, language, openAlerts }: {
     setActionError(null);
     try {
       await api("/alerts/" + alert.id + "/ack", "POST", undefined, csrf);
+      window.dispatchEvent(new CustomEvent("bbhyper:alert-ack", { detail: alert.id }));
       activeRequest.current?.abort();
       setInbox(current => !current?.alerts.some(item => item.id === alert.id) ? current : {
         alerts: current.alerts.filter(item => item.id !== alert.id),
@@ -84,7 +94,6 @@ export function NotificationCenter({ csrf, t, language, openAlerts }: {
       });
       setAcknowledged(alertTitle(alert, t));
       if (root.current?.contains(document.activeElement)) heading.current?.focus();
-      setRefresh(value => value + 1);
     } catch (error) {
       setActionError(error);
     } finally {

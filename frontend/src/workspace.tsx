@@ -931,7 +931,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           <Dashboard hosts={hosts} resources={scoped} loaded={data !== null} scopeName={scopeName} siteCount={siteCount}
             clusterCount={clusterCount} lastContact={mostRecent} canReadMetrics={canReadMetrics} actions={quickActions}
             t={t} language={language} onFilter={setKind} onDocker={canDocker ? ()=>navigate("docker",scope) : undefined} onHost={host => chooseScope({ kind: "host", id: host.id }, roots.get(host.id)?.id)}
-            selectedHost={scopeHost} datacenterOverview={view === "datacenters" || scope.kind === "datacenter"} recentJobs={canReadJobs && <RecentJobs hosts={hosts}
+            selectedHost={scopeHost} datacenterOverview={view === "datacenters" || scope.kind === "datacenter"} recentJobs={canReadJobs && <RecentJobs csrf={canReadAlerts && user.permissions.includes("notifications.ack") ? csrf : undefined} hosts={hosts}
               global={scope.kind === "all"} language={language} t={t} onSelect={showJob} onAll={() => navigate("jobs")} />}
             onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}
             renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf}>
@@ -1065,7 +1065,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 network: () => navigate("network", {kind: "host", id: hostDetail.id}) }}
               onFilter={filter => { navigate("overview", {kind: "host", id: hostDetail.id}); setKind(filter); }}
               onHost={host => chooseScope({kind: "host", id: host.id}, roots.get(host.id)?.id)}
-              recentJobs={canReadJobs && <RecentJobs hosts={[hostDetail]} global={false} language={language} t={t} onSelect={showJob}
+              recentJobs={canReadJobs && <RecentJobs csrf={canReadAlerts && user.permissions.includes("notifications.ack") ? csrf : undefined} hosts={[hostDetail]} global={false} language={language} t={t} onSelect={showJob}
                 onAll={() => navigate("jobs", {kind: "host", id: hostDetail.id})} />}
               onHostMenu={openHostMenu} onVM={openVM} onVMMenu={openVMMenu}
               renderStatus={value => <Status value={value} t={t} />} statusOf={statusOf} />}
@@ -1083,7 +1083,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             language={language} canManage={canManagePortGroups} canManageGateway={canManage} onInventoryChanged={refreshInventory}
             canMirror={user.permissions.includes("network.mirrors.manage")}
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob}
-            recentJobs={canReadJobs && <RecentJobs hosts={hosts} global={scope.kind === "all"} kindPrefix="network." language={language} t={t}
+            recentJobs={canReadJobs && <RecentJobs csrf={canReadAlerts && user.permissions.includes("notifications.ack") ? csrf : undefined} hosts={hosts} global={scope.kind === "all"} kindPrefix="network." language={language} t={t}
               onSelect={showJob} onAll={() => navigate("jobs", scope)} />} /> :
           view === "storage" && canRead ? <Storage hosts={hosts} resources={scoped} loaded={data !== null}
             language={language} t={t} csrf={canManageZFS && canReadJobs ? csrf : undefined}

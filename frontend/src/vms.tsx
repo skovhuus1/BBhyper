@@ -1188,19 +1188,46 @@ function TaskProgress({ percent, pending, t }: { percent: number | undefined; pe
   </span>;
 }
 
-export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPrefix }: {
+export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, kindPrefix }: {
   hosts: Host[]; global: boolean; language: Language; t: Translate; onSelect: (id: string) => void; onAll: () => void;
-  kindPrefix?: string;
+  kindPrefix?: string; csrf?: string;
 }) {
-  const [rows, setRows] = useState<Job[]>();
+  type ReviewJob = Job & { reviewAlertId?: string };
+  const [rows, setRows] = useState<ReviewJob[]>();
+  const [saving, setSaving] = useState("");
+  const [ackFailed, setAckFailed] = useState(false);
+  const generation = useRef(0);
+  async function acknowledge(job: ReviewJob) {
+    if (!csrf || saving || !job.reviewAlertId) return;
+    setSaving(job.id);
+    setAckFailed(false);
+    try {
+      await api("/alerts/" + job.reviewAlertId + "/ack", "POST", undefined, csrf);
+      window.dispatchEvent(new CustomEvent("bbhyper:alert-ack", { detail: job.reviewAlertId }));
+    } catch {
+      setAckFailed(true);
+    } finally {
+      setSaving("");
+    }
+  }
+  useEffect(() => {
+    function acknowledged(event: Event) {
+      const id = (event as CustomEvent<string>).detail;
+      generation.current++;
+      setRows(old => old?.map(row => row.reviewAlertId === id ? { ...row, reviewAlertId: undefined } : row));
+    }
+    window.addEventListener("bbhyper:alert-ack", acknowledged);
+    return () => window.removeEventListener("bbhyper:alert-ack", acknowledged);
+  }, []);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const jobs = await api<Job[]>("/jobs", "GET", undefined, undefined, { signal: controller.signal });
-        if (!controller.signal.aborted) {
+        const version = generation.current;
+        const jobs = await api<ReviewJob[]>("/jobs?view=dashboard", "GET", undefined, undefined, { signal: controller.signal });
+        if (!controller.signal.aborted && version === generation.current) {
           setRows(jobs);
           setUnavailable(false);
         }
@@ -1217,7 +1244,7 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
   const [attentionOnly, setAttentionOnly] = useState(false);
   const inScope = rows?.filter(job => (global || hostNames.has(job.hostId) || (job.kind === "vm.replica.network-check" &&
     job.request.destinationHosts?.some(host => hostNames.has(host)))) && (!kindPrefix || job.kind.startsWith(kindPrefix)));
-  const attention = inScope?.filter(job => job.status === "failed" || job.status === "recovery_required");
+  const attention = inScope?.filter(job => job.reviewAlertId);
   const recent = attentionOnly ? attention : inScope?.slice(0, 4);
   const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "short", timeStyle: "short" });
   return <section className="surface dash-panel dashboard-jobs">
@@ -1227,6 +1254,8 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
         {attentionOnly ? t("Vis seneste", "Show recent") : t("Kræver kontrol", "Needs review") + " (" + attention?.length + ")"}
       </button>}
       <button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
+    {ackFailed && <p role="alert">{t("Kunne ikke kvittere. Kontrollér opgaven igen.", "Could not acknowledge. Check the job again.")}</p>}
+    {attentionOnly && csrf && !!attention?.length && <p>{t("Kvittering fjerner alarmen fra organisationens kontrolliste. Fejlen og historikken bevares.", "Acknowledging removes the alert from the organization’s review list. Its failure and history are retained.")}</p>}
     {unavailable && <p className="empty" role="status">{t("Opgaver kunne ikke opdateres.", "Jobs could not be refreshed.")}</p>}
     {recent?.length ? <div className="table-wrap">
       <table>
@@ -1237,8 +1266,12 @@ export function RecentJobs({ hosts, global, language, t, onSelect, onAll, kindPr
           const { percent, duration, pending } = taskTiming(job);
           const target = "name" in job.request && typeof job.request.name === "string" && job.request.name.trim() ?
             job.request.name : hostNames.get(job.hostId);
-          return <tr key={job.id} data-attention={["recovery_required", "failed"].includes(job.status) || undefined}>
-            <td><button className="dash-row-name" type="button" onClick={() => onSelect(job.id)}>{jobLabel(job, t)}</button></td>
+          return <tr key={job.id} data-attention={Boolean(job.reviewAlertId) || undefined}>
+            <td><button className="dash-row-name" type="button" onClick={() => onSelect(job.id)}>{jobLabel(job, t)}</button>
+              {attentionOnly && csrf && job.reviewAlertId && <button className="secondary" type="button" disabled={!!saving}
+                aria-label={t("Kvittér for ", "Acknowledge ") + jobLabel(job, t) + " · " + job.id}
+                onClick={() => void acknowledge(job)}>{saving === job.id ? t("Kvitterer…", "Acknowledging…") : t("Kvittér", "Acknowledge")}</button>}
+            </td>
             <td>{target ?? "—"}</td>
             <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
             <td><TaskProgress percent={percent} pending={pending} t={t} /></td>

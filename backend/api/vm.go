@@ -199,6 +199,15 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("view") == "dashboard" {
+		data, err := s.jobs.Dashboard(r.Context(), user.OrganizationID)
+		if err != nil {
+			s.internalError(w, "load job reviews", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, data)
+		return
+	}
 	if q := r.URL.Query(); q.Get("view") == "history" {
 		page, err := s.jobs.History(r.Context(), user.OrganizationID, q.Get("before"), q.Get("status"))
 		switch {

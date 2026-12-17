@@ -99,6 +99,7 @@ export default function Notifications({ csrf, hosts, resources, language, t, can
     setActionError(null);
     try {
       await api(path, "POST", input, csrf);
+      if (path.endsWith("/ack")) window.dispatchEvent(new CustomEvent("bbhyper:alert-ack", { detail: path.split("/")[2] }));
       setVersion(current => current + 1);
       return true;
     } catch (error) {

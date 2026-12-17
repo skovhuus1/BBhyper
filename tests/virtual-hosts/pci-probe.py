@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import resource
 import uuid
 import pci
 
@@ -13,6 +14,23 @@ subprocess.run(["ip", "link", "set", "eth0", "up"], check=True)
 display = next(p for p in pci.PCI.iterdir() if pci.read(p/"class").startswith("0x03"))
 (display/"driver_override").write_text("vfio-pci")
 (pci.PCI.parent/"drivers_probe").write_text(display.name)
+
+
+def denies(group, uid):
+    pid = os.fork()
+    if pid == 0:
+        os.setgroups([])
+        os.setgid(uid)
+        os.setuid(uid)
+        try:
+            fd = os.open(group, os.O_RDWR)
+        except PermissionError:
+            os._exit(0)
+        except OSError:
+            os._exit(2)
+        os.close(fd)
+        os._exit(1)
+    assert os.waitpid(pid, 0)[1] == 0, "VFIO group readable by a different or expired guest"
 
 
 def guest(record, mode, owner):
@@ -38,7 +56,14 @@ def guest(record, mode, owner):
             "-device", "vfio-pci,host="+record["device"]]
     if record["kind"]=="vgpu":
         args[-1]="vfio-pci,sysfsdev="+str(pci.MDEV/record["device"])
-    return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), vm
+    # Match the per-service BindPaths device and LimitMEMLOCK settings.
+    # No systemd is running inside this disposable initramfs.
+    group = pci.DEV/"vfio"/str(record["group"])
+    subprocess.run(["mount", "-o", "bind", node, group], check=True)
+    denies(group, 60002 if owner == 60003 else 60003)
+    resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+    return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            user=owner, group=owner, extra_groups=[]), vm
 
 
 def finish(work, marker):
@@ -48,7 +73,14 @@ def finish(work, marker):
     assert proc.returncode == 0 and marker in log
     os.environ["RUNTIME_DIRECTORY"] = str(pci.RUNTIME/("bbhyper-guest-"+vm))
     from types import SimpleNamespace
+    record = json.loads((pci.BASE/(vm+".json")).read_text())
+    group = pci.DEV/"vfio"/str(record["group"])
+    owner = group.stat().st_uid
+    assert owner != 0
+    subprocess.run(["umount", group], check=True)
     pci.handle(SimpleNamespace(action="release", vm=vm))
+    denies(group, owner)
+    print("BBH_VFIO_UNPRIVILEGED_RELEASE_OK", record["kind"])
     assert not (pci.DEV/"bbhyper-vfio"/vm).exists()
 
 

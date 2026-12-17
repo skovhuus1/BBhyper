@@ -63,6 +63,7 @@ else
   pack host igb vfio-pci
 fi
 image child
+chmod 644 "$lab/child.cpio.gz"
 root=$lab/host
 cp "$lab/kernel" "$lab/child.cpio.gz" backend/cmd/bbhyper-compute/pci.py tests/virtual-hosts/pci-probe.py "$root/"
 mkdir -p "$root/usr/share" "$root/usr/lib"

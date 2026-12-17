@@ -347,7 +347,7 @@ CPU-profiler til migration mellem kompatible processorer.
 GPU-passthrough og vGPU på understøttet hardware.
 
 - Implementering — In development
-- Test — Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.
+- Test — Bochs og Linux mdpy bestod gæstens framebuffer-test. Yderligere kontrol af VFIO med adskilte bruger-id’er er tilføjet. Kravets fysiske GPU og leverandørprofiler er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
@@ -1894,14 +1894,15 @@ Automatisk TLS-certifikatfornyelse.
 
 Diskkryptering og central nøglestyring.
 
-- Implementering — In development
-- Test — Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.
+- Implementering — Implemented
+- Test — To Linux-opstarter i KVM med samme LUKS2-disk. QCOW2 fik 1 MiB testdata. Efter nøgleskift og ny opstart blev adgang uden udbyder afvist, og alle testdata blev verificeret med den roterede nøgle.
 - Afhængigheder — database, authorization, audit, secure-credentials, key-provider
 - Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/90)
 - Verifikationsbevis — GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.
 - Verifikationsbevis — GitHub Actions 49935166717. Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.
+- Verifikationsbevis — GitHub Actions 49937353311. To Linux-opstarter i KVM med samme LUKS2-disk. QCOW2 fik 1 MiB testdata. Efter nøgleskift og ny opstart blev adgang uden udbyder afvist, og alle testdata blev verificeret med den roterede nøgle.
 
 **Acceptkriterier**
 

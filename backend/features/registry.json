@@ -579,7 +579,7 @@
       },
       "supportedVersions": [],
       "status": "In development",
-      "testStatus": "Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.",
+      "testStatus": "Bochs og Linux mdpy bestod gæstens framebuffer-test. Yderligere kontrol af VFIO med adskilte bruger-id’er er tilføjet. Kravets fysiske GPU og leverandørprofiler er ikke afprøvet.",
       "validationEvidence": [
         "GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.",
         "GitHub Actions 49933411915. Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet."
@@ -3137,11 +3137,12 @@
         "providerPrivilegesVerified": false
       },
       "supportedVersions": [],
-      "status": "In development",
-      "testStatus": "Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.",
+      "status": "Implemented",
+      "testStatus": "To Linux-opstarter i KVM med samme LUKS2-disk. QCOW2 fik 1 MiB testdata. Efter nøgleskift og ny opstart blev adgang uden udbyder afvist, og alle testdata blev verificeret med den roterede nøgle.",
       "validationEvidence": [
         "GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.",
-        "GitHub Actions 49935166717. Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer."
+        "GitHub Actions 49935166717. Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.",
+        "GitHub Actions 49937353311. To Linux-opstarter i KVM med samme LUKS2-disk. QCOW2 fik 1 MiB testdata. Efter nøgleskift og ny opstart blev adgang uden udbyder afvist, og alle testdata blev verificeret med den roterede nøgle."
       ],
       "deliveryTrack": "Product",
       "compatibility": "Understøttet krypteret lager og separat nøgleudbyder",

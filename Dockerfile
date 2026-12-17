@@ -55,6 +55,7 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+COPY INSTALLATION.md /INSTALLATION.md
 RUN npm run build
 
 FROM scratch AS appliance-artifacts

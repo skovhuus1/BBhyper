@@ -244,6 +244,7 @@ jobs:
           node tests/quick-update-browser.cjs
           node tests/host-pairing-browser.cjs
           node tests/task-progress-browser.cjs
+          node tests/handbook-browser.cjs
           node tests/vm-network-browser.cjs --lan --iso-eject
           node tests/vm-network-browser.cjs --lan --switch-map --extra-map
           go test -v -count=1 -timeout 6m ./backend/api -run '^TestLocalAccountDirectory$' | tee "$RUNNER_TEMP/access.log"

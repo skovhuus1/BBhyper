@@ -354,6 +354,7 @@ while (( SECONDS - installed_wait_started < installed_timeout )); do
     if [[ $snapshot_plans == 1 && -z $browser_pid ]] && grep -Fq 'BBHYPER_INSTALLED_SNAPSHOT_PLAN_RESTORE_OK' "$work/installed.log" 2>/dev/null; then
         grep -F BBHYPER_INSTALLED_SNAPSHOT_PLAN_INTERVALS_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_SNAPSHOT_PLAN_RETENTION_OK "$work/installed.log"
+        grep -F BBHYPER_INSTALLED_SNAPSHOT_IN_PLACE_OK "$work/installed.log"
         grep -F BBHYPER_INSTALLED_SNAPSHOT_PLAN_RESTORE_OK "$work/installed.log"
         exit 0
     fi

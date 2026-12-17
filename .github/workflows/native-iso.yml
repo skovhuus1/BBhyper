@@ -197,7 +197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [native-installation, native-iso-probes, native-raid]
+        job: [native-installation, native-iso-probes, native-raid, native-snapshots]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -304,6 +304,25 @@ jobs:
             bash tests/native-iso-installed-checks.sh .bbhyper-build/image/BBHyper-amd64.iso \
             .bbhyper-build/appliance/bbhyper-media.test .bbhyper-build/appliance/bbhyper-console.test \
             .bbhyper-build/console-guest-debian.iso "$minio" .bbhyper-build/installed-hotplug.iso
+      - name: Gendan et snapshot til ny og eksisterende VM på en isoleret installation
+        if: matrix.job == 'native-snapshots'
+        run: |
+          set -euo pipefail
+          mkdir -p .bbhyper-build/snapshot-test
+          docker run --rm --privileged \
+            --mount "type=bind,src=$PWD/tests/build-restore-check-guest.sh,dst=/build.sh,readonly" \
+            --mount "type=bind,src=$PWD/.bbhyper-build/snapshot-test,dst=/out" \
+            --env DEBIAN_FRONTEND=noninteractive --env BBHYPER_TEST_GUEST_FILESYSTEM=1 \
+            --env BBHYPER_TEST_GUEST_FILESYSTEM_FIRMWARE=1 debian:13-slim bash -euc '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends linux-image-amd64 busybox-static cpio kmod \
+                grub-pc-bin grub-efi-amd64-bin mtools dosfstools qemu-guest-agent tpm2-tools \
+                xorriso xz-utils zstd >/tmp/packages 2>&1 || { tail -60 /tmp/packages; exit 1; }
+              bash /build.sh /out/guest.iso
+            '
+          sudo env BBHYPER_TEST_INSTALLED_FILESYSTEM_GUEST="$PWD/.bbhyper-build/snapshot-test/guest.iso" \
+            BBHYPER_TEST_INSTALLED_FILESYSTEM_FIRMWARE=1 BBHYPER_TEST_INSTALLED_SNAPSHOT_PLANS=1 \
+            bash tests/iso_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso
       - name: Start RAID 1 fra hvert systemmedlem
         if: matrix.job == 'native-raid'
         run: sudo bash tests/iso_raid_install_smoke.sh .bbhyper-build/image/BBHyper-amd64.iso both

@@ -860,3 +860,9 @@ KVM-prøven opretter en læsebruger, godkender én ekstern ISO, starter gæsten 
 ### Certifikat og aktiv panelsession
 
 `tests/native-acme.sh` kører den lokale ACME-udsteder, Nginx og en isoleret PostgreSQL-database. BBHypers sessionshandler skal returnere samme bruger og CSRF-værdi gennem nye TLS-forbindelser før og efter fornyelse og efter en afvist udskiftning. En separat langvarig HTTP-anmodning skal overleve genindlæsningen. Systemd kontrollerer servicefilen og de næste to tidspunkter. Testen kalder fornyelseskommandoen direkte i containeren.
+
+### Opslag, fremdrift og snapshotmål
+
+Med en bygget frontend og samme Chrome-miljø som panelprøverne køres `node tests/handbook-browser.cjs`, `node tests/task-progress-browser.cjs` og `node tests/vm-network-browser.cjs`. Første prøve sammenholder de redigerede opslag med alle id’er i kravregisteret og bruger den rigtige webpakke. De to andre kontrollerer bl.a. sideindeks, status mellem målinger, bekræftelse af overskrivning og afsendelse af begge destinationer mod simulerede API-svar.
+
+Jobbet `native-snapshots` starter et disponibelt installationsimage og en UEFI-gæst med virtuel TPM. Prøven kræver bevaret VM-identitet, begge interne snapshotgenerationer, korrekt indhold i gendannet fil, EFI- og TPM-data og idempotent genindsendelse. Se efter `BBHYPER_INSTALLED_SNAPSHOT_IN_PLACE_OK` i kørslen.

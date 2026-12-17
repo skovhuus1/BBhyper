@@ -1,0 +1,104 @@
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const { chromium }=require("playwright-core");
+const esbuild=require(path.resolve("frontend/node_modules/esbuild"));
+const app=esbuild.buildSync({stdin:{loader:"tsx",resolveDir:path.resolve("frontend/src"),contents:`
+import {createRoot} from "react-dom/client";
+import {useState} from "react";
+import {QuickUpdate} from "./quick-update";
+function Test(){
+ const [state,refresh]=useState(window.initial),[busy,setBusy]=useState("");
+ return <QuickUpdate state={state} refresh={refresh} busy={busy} setBusy={setBusy} canPower={true}
+   hosts={[{id:"a",capabilities:{vmPower:true}}]} csrf="fixture"
+   release={{id:"pkg",manifest:{version:"v2",channel:"development"}}} t={(da,en)=>da}/>;
+}
+createRoot(document.querySelector("main")).render(<Test/>);`},jsx:"automatic",bundle:true,write:false,outfile:"out.js"});
+const asset=ext=>app.outputFiles.find(f=>f.path.endsWith(ext)).text;
+async function test(browser,scenario){
+ const page=await browser.newPage({viewport:{width:scenario==="single"?390:1280,height:800}});
+ page.setDefaultTimeout(5000);
+ const errors=[],calls=[];
+ page.on("pageerror",err=>errors.push(err.message));
+ const scheduled={planId:"plan",version:"v2",state:"scheduled"};
+ const host={hostId:"a",host:"Alpha",canReboot:true,ready:true,boot:{revision:"one",update:scenario==="prepare"?null:scheduled},
+ guests:[{id:"1",name:"test"}]};
+ const state={bootHosts:[host],downloads:[],distributions:[],bootJobs:[],plans:[],ready:true,distributionReady:true};
+ if(["mixed","failed","protected"].includes(scenario)){
+   host.clusterId="cluster";host.restartBlocker="guests";
+   host.guests.push({id:"2",name:"VM2"},{id:"3",name:"VM3"});
+   for(const id of ["b","c","offline","outside"])state.bootHosts.push({hostId:id,host:id,clusterId:id==="outside"?"other":"cluster",ready:id!=="offline",boot:{revision:"rev",update:null}});
+ }
+ await page.route("**/*",route=>{
+   const req=route.request(),url=new URL(req.url());
+   if(url.pathname==="/")return route.fulfill({contentType:"text/html",body:"<style>"+asset(".css")+"</style><main></main><script>window.initial="+JSON.stringify(state)+";"+asset(".js")+"</script>"});
+   const p=url.pathname.replace("/api/v1",""),data=req.postDataJSON();
+   const send=json=>route.fulfill({json});
+   if(p==="/updates"){
+     if(scenario==="changed")host.guests.push({id:"unexpected",name:"new"});
+     return send(state);
+   }
+   if(p==="/inventory")return send({resources:host.guests.map(g=>({kind:"vm",status:"running",hostId:"a",externalId:g.id,protection:{shutdown:scenario==="protected" && g.id==="3"}}))});
+   if(p.startsWith("/jobs/"))return send({id:p.split("/")[2],status:scenario==="cancel"?"running":scenario==="shutdown-failed"?"failed":"completed"});
+   calls.push([p,data]);
+   const j={id:data.jobId,status:"completed",hostId:"a",request:data};
+   if(p==="/updates/download")state.downloads.push({...j,kind:"update.download"});
+   else if(p==="/updates/distribute")state.distributions.push({...j,kind:"update.deliver"});
+   else if(p.endsWith("/plan")||p.endsWith("/prepare"))state.plans.unshift({...j,kind:p.endsWith("/plan")?"update.plan":"update.prepare",result:{version:"v2",manifestId:"pkg",planId:"plan",reviewConfig:["nginx.conf"]}});
+   else if(p.endsWith("/schedule")){
+     host.boot={revision:"two",update:scheduled};state.bootJobs.push({...j,request:{action:"schedule"}});
+   }else if(p.endsWith("/power")){
+     if(["cancel","shutdown-failed"].includes(scenario))return send({...j,id:data.id,status:"queued"});
+     host.guests=host.guests.filter(g=>g.id!==p.split("/")[4]);
+     if(!host.guests.length)delete host.restartBlocker;
+     return send({...j,id:data.id,status:"queued"});
+   }else if(p.endsWith("/rollout")){
+     state.rollouts=[{id:data.id,clusterId:"cluster",state:scenario==="failed"?"paused":"completed",moves:[{vm:data.vm,to:data.target,phase:"confirmed"}]}];
+     host.guests=host.guests.filter(g=>g.id!==data.vm);
+   }else if(p.endsWith("/reboot"))state.bootJobs.push({...j,request:{action:"reboot",planId:"plan"}});
+   else return route.abort();
+   return send(j);
+ });
+ try{
+   await page.goto("https://fixture.invalid/");
+   const go=page.locator("button.primary");
+   if(scenario==="prepare")await go.click();
+   const select=page.getByLabel("Handling for test");
+   await select.waitFor();
+   assert(await go.isDisabled());
+   assert.equal(await select.locator("option").count(),host.clusterId?4:2);
+   if(host.clusterId){
+     await select.selectOption("b");await page.getByLabel("Handling for VM2").selectOption("c");
+     assert(await go.isDisabled());
+     await page.getByLabel("Handling for VM3").selectOption("shutdown");
+   }else await select.selectOption("shutdown");
+   if(scenario==="prepare"){
+     assert(await go.isDisabled());await page.getByRole("checkbox").check();
+   }
+   await go.click();
+   if(scenario==="cancel"){
+     await page.getByText("Lukker ned · test").waitFor();
+     await page.getByRole("button",{name:"Stop næste trin"}).click();
+     await page.getByText(/Næste trin stoppet/).waitFor();
+     await select.waitFor();
+     assert.equal(calls.length,1);
+   }else if(["changed","failed","protected","shutdown-failed"].includes(scenario)){
+     await page.getByRole("alert").waitFor();
+     assert.equal(calls.length,scenario.endsWith("failed")?1:0);
+   }else{
+     await page.getByText(/Genstart bestilt/).waitFor();
+     assert.equal(calls.at(-1)[0],"/updates/hosts/a/reboot");
+     assert.equal(calls.at(-1)[1].revision,scenario==="prepare"?"two":"one");
+     assert.equal(calls.at(-2)[1].action,"shutdown");
+     assert.equal(calls.length,scenario==="prepare"?7:scenario==="mixed"?4:2);
+     if(scenario==="mixed")assert.deepEqual(calls.slice(0,2).map(([,d])=>[d.vm,d.target]),[["1","b"],["2","c"]]);
+     if(scenario==="prepare")assert.equal(calls[4][1].replaceConfig,true);
+   }
+   assert.deepEqual(errors,[]);
+   console.log(scenario,"OK");
+ }catch(error){console.error(errors,await page.locator("main").innerText(),calls.map(([p])=>p));throw error}
+ finally{await page.close()}
+}
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.BBHYPER_CHROME});
+ try{for(const scenario of ["single","prepare","mixed","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1});

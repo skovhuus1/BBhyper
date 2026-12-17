@@ -1,3 +1,4 @@
+import { QuickUpdate } from "./quick-update";
 import { StudioExplorer } from "./studio-explorer";
 import { PageSections, PageSummary } from "./page-summary";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -73,7 +74,8 @@ function BootObservation({ job, observation, locale, t }: {
   </>;
 }
 
-export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus }: {
+export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJob, focus }: {
+  canPower: boolean;
   csrf?: string;
   hosts: Host[];
   language: Language;
@@ -286,6 +288,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
     {readError !== null && <p role="alert" className="error">{errorText(readError, t)}</p>}
     {actionError !== null && <p role="alert" className="error">{errorText(actionError, t)}</p>}
     <div className="update-layout">
+      {snapshot && csrf && <QuickUpdate state={snapshot} hosts={hosts} csrf={csrf} canPower={canPower} release={release} busy={busy} setBusy={setBusy} refresh={setSnapshot} t={t} focus={focus?.hostId}/>}
       <div className="update-release-layout">
         <section className="surface page-section-target" tabIndex={-1} id="update-source" aria-labelledby="update-source-heading">
           <header className="section-heading"><h2 id="update-source-heading">{t("Udgivelseskilde", "Release source")}</h2></header>
@@ -520,7 +523,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
             const pending = update.state === "scheduled" || update.state === "reboot_failed";
             const blocked = !!busy || pendingBootHosts.has(host.hostId) || snapshot.rollouts?.some(r=>r.clusterId===host.clusterId && ["running","paused"].includes(r.state));
             const approving = restartApproval?.hostId === host.hostId;
-            const reason = host.restartBlocker && {
+            const reason = host.guests?.length ? t("Aktive VM’er blokerer genstart. Vælg en handling øverst. ", "Active VMs block reboot. Choose an action above. ") + host.guests.map(g=>g.name).join(", ") : host.restartBlocker && {
               reservation: t("En genstart afventer bekræftelse i klyngen.", "A cluster restart awaits confirmation."),
               guests: t("Flyt eller stop aktive gæster, og opdatér værtsstatus.", "Move or stop active guests and refresh host status."),
               health: t("Kontrollér opdateringsfejl på de andre værter.", "Check peer hosts for update failures."),
@@ -537,7 +540,7 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
                 <button type="button" className="secondary" disabled={blocked}
                   onClick={() => void submitBootAction(`/updates/hosts/${host.hostId}/cancel-scheduled`, { revision: host.boot.revision, planId: update.planId })}>
                   {bootActionName("cancel", t)}</button>
-                {host.canReboot && approving && <div className="update-panel">
+                {host.canReboot && !reason && approving && <div className="update-panel">
                   <p>{t("Godkend genstart nu, når aktive gæster er stoppet eller flyttet.", "Approve an immediate reboot once active guests have been stopped or moved.")}</p>
                   <div className="update-controls">
                     <button type="button" className="primary" disabled={blocked || !!reason || restartApproval.revision !== host.boot.revision}

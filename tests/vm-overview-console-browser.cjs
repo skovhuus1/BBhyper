@@ -92,6 +92,7 @@ async function check(browser, language, width) {
     if (path === "/api/v1/session") return json({ csrfToken: "fixture", user: { username: "qa", permissions: [
       "inventory.read", "vms.console", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import", "network.portgroups.manage",
     ] } });
+    if (path === "/api/v1/identity/access") return json([]);
     if (path === "/api/v1/inventory") return json({ hosts: visibleHosts, resources });
     if (path === "/api/v1/jobs") return json([{
       id: "job-start", hostId: host.id, kind: "vm.power", request: { vmId: "guest", action: "start" },
@@ -101,6 +102,7 @@ async function check(browser, language, width) {
     if (path === "/api/v1/updates") return json({
       ready: true, distributionReady: true, repository: "fixture/BBHyper", installedVersion: "0.1.0",
       downloads: [], distributions: [], plans: [],
+      bootHosts: [{hostId:host.id,host:host.name,ready:true,canReboot:true,observedAt:host.lastContact,guests:[{id:"guest",name:"QA guest"}],boot:{revision:"one",update:{version:"0.1.1",planId:"plan",state:"scheduled"}}}],
     });
     if (path === "/api/v1/updates/check") return json({ release: { id: "fixture", manifest: { version: "0.1.1", artifacts: [] } } });
     if (path.endsWith("/console-preview")) {
@@ -156,7 +158,7 @@ async function check(browser, language, width) {
     await capture("forside");
     await openNavigation();
     const inventory = page.getByRole("button", { name: t("Inventar", "Inventory"), exact: true });
-    assert.equal(await inventory.getAttribute("aria-expanded"), width < 700 ? "false" : "true");
+    assert.equal(await inventory.getAttribute("aria-expanded"), "true");
     const infrastructure = nav.locator("summary").filter({ hasText: t("Infrastruktur", "Infrastructure") });
     const operations = nav.locator("summary").filter({ hasText: t("Drift", "Operations") });
     const storageLink = nav.getByRole("button", { name: t("Lager", "Storage"), exact: true });
@@ -173,7 +175,7 @@ async function check(browser, language, width) {
     assert.equal(await storageLink.isVisible(), false);
     await operations.press("Space");
     const updateLabel = t("Opdateringer", "Updates");
-    await page.locator(".dashboard-quick").getByRole("button", { name: updateLabel, exact: true }).click();
+    await navigate(updateLabel,t("Drift","Operations"));
     await openNavigation();
     assert.equal(await operations.evaluate(element => element.parentElement.open), true);
     assert.equal(await nav.getByRole("button", { name: updateLabel, exact: true }).getAttribute("aria-current"), "page");
@@ -262,6 +264,7 @@ async function check(browser, language, width) {
     assert.equal(await topologyTab.getAttribute("aria-selected"), "true");
     assert.equal(await localPanel.isVisible(), false);
     await page.locator("#network-topology").getByRole("button", { name: /eth0/ }).click();
+    await page.locator("#network-topology").getByRole("button", { name: /Fysiske uplinks|Physical uplinks/ }).click();
     await page.waitForFunction(() => document.activeElement?.id === "tab-network-uplinks");
     const uplinkPanel = page.getByRole("tabpanel", { name: t("Fysiske uplinks", "Physical uplinks") });
     await uplinkPanel.getByRole("combobox", { name: t("Fysisk port", "Physical port"), exact: true }).waitFor();
@@ -282,12 +285,15 @@ async function check(browser, language, width) {
     if (width > 1056) assert.ok(available.x + available.width <= source.x, "Update source should sit alongside the release");
     else assert.ok(source.y + source.height <= available.y, "Update source should come first on mobile");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    const guided=page.getByRole("region",{name:t("Guidet opdatering","Guided update")});
+    await guided.getByText(/QA guest/).waitFor();
+    assert(await guided.locator("button.primary").isDisabled());
     await capture("opdateringer");
 
     visibleHosts = [host, secondHost];
     await page.reload();
     await navigate(t("Gæstenetværk", "Guest networks"));
-    await page.getByRole("button", { name: /eth1/ }).click();
+    await page.getByRole("row").filter({hasText:"eth1"}).getByRole("button",{name:secondHost.name,exact:true}).click();
     const hostPicker = uplinkPanel.getByRole("combobox", { name: t("Vært", "Host"), exact: true });
     const portPicker = uplinkPanel.getByRole("combobox", { name: t("Fysisk port", "Physical port"), exact: true });
     assert.equal(await hostPicker.inputValue(), secondHost.id);

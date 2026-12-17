@@ -45,9 +45,9 @@ function chapters(t: Translate): Topic[] {
     ] },
     { id: "updates", title: t("Opdater værten", "Update the host"), steps: [
       [t("Udgave", "Release"), t("Åbn Drift og Opdateringer. Kontrollér kanal og version. Læs begrænsningerne og tjek dine sikkerhedskopier.", "Open Operations and Updates. Check channel and version. Read limitations and verify backups.")],
-      [t("Pakke", "Package"), t("Hent opdateringen, vælg destinationsnode og pakke, og send den. Kontrollér at overførslen er fuldført.", "Download the update, select the target and package, then send it. Check that the transfer completes.")],
-      [t("Plan", "Plan"), t("Forhåndsvis på noden. Gennemgå filændringer og lokale tilpasninger, før du godkender og planlægger til næste genstart.", "Preview on the node. Review file changes and local customizations before approving and scheduling for next boot.")],
-      [t("Genstart", "Restart"), t("Flyt eller luk aktive gæster ned. Genstart og installér. Kontrollér installeret version, lagre og netværk, når værten er tilbage.", "Move or shut down active guests. Restart and install. Confirm the installed version, storage and networking when the host returns.")],
+      [t("Pakke", "Package"), t("Søg efter opdateringer. Vælg værten, og tryk Hent og klargør. Panelet overfører og kontrollerer pakken.", "Check for updates. Select the host and choose Download and prepare. The panel transfers and checks the package.")],
+      [t("Plan", "Plan"), t("Gennemgå lokale filer. Vælg normal nedlukning eller en destinationsnode for hver aktiv VM. Vent beholder VM’en i drift og blokerer genstart.", "Review local files. Choose graceful shutdown or a destination node for each active VM. Wait keeps the VM running and blocks reboot.")],
+      [t("Genstart", "Restart"), t("Godkend valgene samlet og bliv på siden. Kontrollér version, lager, netværk og VM’er bagefter. Flyttede VM’er bliver på målet.", "Approve once and stay on this page. Check version, storage, network and guests afterwards. Migrated VMs stay on their destinations.")],
     ] },
     { id: "jobs", title: t("Kræver kontrol", "Needs review"), steps: [
       [t("Opgave", "Job"), t("Åbn Kræver kontrol på oversigten. Find opgaven via navn, tidspunkt og vært.", "Open Needs review on the dashboard. Identify the job by name, time and host.")],

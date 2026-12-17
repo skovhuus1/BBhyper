@@ -1,0 +1,9 @@
+.quick-update {overflow-wrap:anywhere}
+.quick-update .section-heading {flex-wrap:wrap;gap:.65rem}
+.quick-update select {max-width:100%}
+.quick-update fieldset {display:grid;gap:.55rem;border:1px solid var(--border, #66869966);border-radius:.7rem;min-width:0;padding:1rem}
+.quick-update label,.quick-guests {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.quick-update label {cursor:pointer}
+.quick-update input {width:1rem;height:1rem;accent-color:#1887c7}
+.quick-update fieldset small {padding-left:1.6rem;line-height:1.45}
+.quick-update button {white-space:normal}

@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from "react";
+import { api, RequestError, type Host, type HostBootUpdate, type Inventory, type UpdateState, type UpdateRelease, type VMPowerJob } from "./api";
+import { errorText, type Translate } from "./i18n";
+import { powerActionsFor } from "./vm-power";
+import "./quick-update.css";
+
+type Props = {
+  state: UpdateState; hosts: Host[]; release?: UpdateRelease | null; csrf: string;
+  canPower: boolean; busy: string; setBusy: (value:string)=>void;
+  refresh: (state:UpdateState)=>void; t: Translate; focus?: string;
+};
+type Job = {id:string; status:string; errorCode?:string};
+class Stop extends Error {}
+const active = (job:Job) => ["queued","retrying","running"].includes(job.status);
+const reserved = (h:HostBootUpdate) => ["scheduled","reboot_failed","rebooting"].includes(h.boot.update?.state ?? "");
+const members = (h:HostBootUpdate) => (h.guests ?? []).map(g=>g.id).sort().join(",");
+function conflict(s:UpdateState,h:HostBootUpdate){
+  return s.bootJobs?.some(j=>j.hostId===h.hostId && active(j)) ||
+    s.rollouts?.some(r=>r.clusterId===h.clusterId && ["running","paused"].includes(r.state));
+}
+
+export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refresh,t,focus}:Props){
+  const nodes=state.bootHosts ?? [];
+  const [picked,pick]=useState("");
+  const [choice,choose]=useState<{key:string;actions:Record<string,string>}>({key:"",actions:{}});
+  const [consent,agree]=useState("");
+  const [progress,show]=useState("");
+  const [issue,fail]=useState("");
+  const running=useRef<AbortController|null>(null);
+  useEffect(()=>()=>running.current?.abort(),[]);
+  const host=nodes.find(h=>h.hostId===(picked||focus)) ?? nodes.find(reserved) ?? nodes[0];
+  const id=host?.hostId;
+  const planned=host && reserved(host);
+  const latestPrep=state.plans?.find(j=>j.hostId===id && j.kind==="update.prepare" && j.status==="completed");
+  const prep=latestPrep?.result && (!release || latestPrep.result.manifestId===release.id) &&
+    latestPrep.result.planId!==host?.boot.update?.planId && (release || !host?.boot.update || latestPrep.result.installedVersion===host.boot.update.version)
+    ?latestPrep:undefined;
+  const plan=planned?host.boot.update:prep?.result;
+  const guests=host?.guests??[];
+  const eligible=(h:HostBootUpdate)=>host?.clusterId && h.clusterId===host.clusterId && h.hostId!==id &&
+    h.ready && (!h.restartBlocker || h.restartBlocker==="guests") && h.boot.update?.state!=="rebooting";
+  const peers=nodes.filter(eligible);
+  const key=host && JSON.stringify([id,host.clusterId,plan?.planId,host.boot.revision,members(host),peers.map(p=>p.hostId)]);
+  const actions=key===choice.key?choice.actions:{};
+  const moveTo=(vm:string)=>peers.find(p=>p.hostId===actions[vm]);
+  const shutting=guests.filter(g=>actions[g.id]==="shutdown").length;
+  const shutdown=canPower && hosts.some(h=>h.id===id && h.capabilities.vmPower);
+  const files=planned?[]:prep?.result?.reviewConfig??[];
+  const warning=t("Planen eller gæstelisten er ændret. Kontrollér status før du fortsætter.","The plan or guest list changed. Check the status before continuing.");
+  const blocked=host && (!host.ready || conflict(state,host) || (host.restartBlocker && (host.restartBlocker!=="guests" || !guests.length)));
+  const canStart=host?.canReboot && !blocked && plan && plan.version!=="" && host.boot.update?.state!=="rebooting" &&
+    (!files.length || consent===key) && (!guests.length || (canPower && (guests.every(g=>!!moveTo(g.id) || (actions[g.id]==="shutdown" && shutdown)))));
+
+  async function run(prepare:boolean){
+    if(!host || busy || running.current || (prepare?!release:!canStart))return;
+    const controller=new AbortController();
+    running.current=controller;
+    const signal=controller.signal;
+    pick(id); setBusy("quick");fail("");show(t("Kontrollerer værten…","Checking host…"));
+    const request=<T,>(path:string,data?:object)=>{
+      signal.throwIfAborted();
+      return api<T>(path,data?"POST":"GET",data,csrf,{signal});
+    };
+    async function read(){
+      const next=await request<UpdateState>("/updates");
+      signal.throwIfAborted();
+      refresh(next);
+      return next;
+    }
+    async function waitFor<T>(check:()=>Promise<T|undefined>){
+      const end=Date.now()+900000;
+      do{
+        const result=await check();
+        if(result!==undefined)return result;
+        await new Promise(resolve=>setTimeout(resolve,1500));
+      }while(Date.now()<end);
+      throw new Stop(t("Tidsgrænsen er nået. Kontrollér igangværende opgaver.","Timed out. Check active jobs."));
+    }
+    function done(job:Job){
+      if(active(job))return false;
+      if(job.status!=="completed")throw new Stop(job.errorCode?errorText(new RequestError(409,job.errorCode),t):t("Opgaven blev afbrudt. Se opgavehistorikken.","Job interrupted. Check job history."));
+      return true;
+    }
+    async function job(path:string,body:object,label:string){
+      show(label);
+      const submitted=await request<Job>(path,{...body,jobId:crypto.randomUUID()});
+      return waitFor(async()=>{
+        const s=await read();
+        const j=[...s.downloads,...s.distributions,...s.plans,...s.bootJobs??[]].find(j=>j.id===submitted.id);
+        return j && done(j)?j:undefined;
+      });
+    }
+    function verify(s:UpdateState,revision:string,remaining:string[]){
+      const h=s.bootHosts?.find(x=>x.hostId===id);
+      if(!h?.ready || h.clusterId!==host.clusterId || h.boot.revision!==revision || conflict(s,h) ||
+        members(h)!==remaining.slice().sort().join(",") || (h.restartBlocker && (h.restartBlocker!=="guests" || !remaining.length)))throw new Stop(warning);
+      return h;
+    }
+    try{
+      const latest=await read();
+      let revision=host.boot.revision;
+      const left=guests.map(g=>g.id);
+      const current=verify(latest,revision,left);
+      if(prepare && release){
+        if(reserved(current))throw new Stop(warning);
+        const data={channel:release.manifest.channel,manifestId:release.id};
+        if(!latest.downloads.some(j=>j.status==="completed" && j.request.manifestId===release.id))
+          await job("/updates/download",data,t("1/4 · Henter signeret pakke","1/4 · Downloading signed package"));
+        const sent=await job("/updates/distribute",{...data,hostId:id},t("2/4 · Sender til ","2/4 · Transferring to ")+host.host);
+        const preview=await job("/updates/distributions/"+sent.id+"/plan",{},t("3/4 · Kontrollerer kompatibilitet","3/4 · Checking compatibility"));
+        if(preview.kind!=="update.plan" || preview.result?.manifestId!==release.id || preview.hostId!==id)throw new Stop(warning);
+        await job("/updates/plans/"+preview.id+"/prepare",{},t("4/4 · Klargør installation","4/4 · Preparing installation"));
+        show(t("Klar til gennemgang","Ready for review"));return;
+      }
+      if(!plan || !current.canReboot)throw new Stop(warning);
+      // Validate the entire selection before scheduling or touching the first VM.
+      if(guests.length){
+        const inventory=await request<Inventory>("/inventory");
+        for(const g of guests){
+          const vm=inventory.resources.find(v=>v.hostId===id && v.kind==="vm" && v.externalId===g.id);
+          const dest=moveTo(g.id);
+          if(!vm || vm.stale || vm.status!=="running" || vm.paused)throw new Stop(warning);
+          if(dest){
+            if(!latest.bootHosts?.some(n=>n.hostId===dest.hostId && eligible(n)))throw new Stop(warning);
+          }else if(!powerActionsFor(vm).includes("shutdown")){
+            throw new Stop(g.name+t(" er beskyttet mod nedlukning."," is protected against shutdown."));
+          }
+        }
+      }
+      if(!planned){
+        if(!prep || !latest.plans.some(j=>j.id===prep.id && j.result?.planId===plan.planId && j.status==="completed"))throw new Stop(warning);
+        await job("/updates/preparations/"+prep.id+"/schedule",{revision,replaceConfig:files.length>0},t("Planlægger installation","Scheduling installation"));
+        revision=await waitFor(async()=>{
+          const h=(await read()).bootHosts?.find(x=>x.hostId===id);
+          if(!h || h.boot.revision===revision)return;
+          if(h.boot.update?.planId!==plan.planId || h.boot.update.state!=="scheduled")throw new Stop(warning);
+          return h.boot.revision;
+        });
+      }
+      for(const guest of guests){
+        const s=await read();
+        const h=verify(s,revision,left);
+        if(h.boot.update?.planId!==plan.planId)throw new Stop(warning);
+        const target=moveTo(guest.id);
+        if(target){
+          if(!s.bootHosts?.some(n=>n.hostId===target.hostId && eligible(n)))throw new Stop(warning);
+          show(guest.name+" → "+target.host);
+          const op=crypto.randomUUID();
+          await request("/updates/clusters/"+h.clusterId+"/rollout",{id:op,source:id,approved:true,action:"migrate",vm:guest.id,target:target.hostId});
+          await waitFor(async()=>{
+            const r=(await read()).rollouts?.find(r=>r.id===op);
+            if(!r || r.state==="running")return;
+            if(r.state!=="completed" || !r.moves?.some(m=>m.vm===guest.id && m.to===target.hostId && m.phase==="confirmed"))
+              throw new Stop(t("Flytning stoppet. Se klyngeforløbet og kontrollér målværten.","Migration stopped. Check the cluster rollout and destination host."));
+            return true;
+          });
+        }else{
+          if(actions[guest.id]!=="shutdown")throw new Stop(warning);
+          show(t("Lukker ned · ","Shutting down · ")+guest.name);
+          const vm=(await request<Inventory>("/inventory")).resources.find(v=>v.hostId===id && v.kind==="vm" && v.externalId===guest.id);
+          if(!vm || !powerActionsFor(vm).includes("shutdown"))throw new Stop(guest.name+t(" kan ikke lukkes ned. Kontrollér status, pause og beskyttelse."," cannot shut down. Check status, pause and protection."));
+          verify(await read(),revision,left);
+          const j=await request<VMPowerJob>("/hosts/"+id+"/vms/"+encodeURIComponent(guest.id)+"/power",{id:crypto.randomUUID(),action:"shutdown"});
+          if(!done(j))await waitFor(async()=>done(await request<Job>("/jobs/"+j.id))?true:undefined);
+        }
+        left.shift();
+        await waitFor(async()=>{
+          const h=(await read()).bootHosts?.find(x=>x.hostId===id);
+          return h?.ready && !h.guests?.some(g=>g.id===guest.id) && (left.length || h.restartBlocker!=="guests")?true:undefined;
+        });
+      }
+      const final=verify(await read(),revision,[]);
+      if(!final.canReboot || final.boot.update?.planId!==plan.planId)throw new Stop(warning);
+      show(t("Sender genstart til ","Sending reboot to ")+host.host);
+      const reboot=await request<Job>("/updates/hosts/"+id+"/reboot",{jobId:crypto.randomUUID(),approved:true,revision,planId:plan.planId});
+      if(!done(reboot))await waitFor(async()=>{
+        const result=(await read()).bootJobs?.find(j=>j.id===reboot.id);
+        return result && done(result)?true:undefined;
+      });
+      choose({key:"",actions:{}});agree("");
+      show(t("Genstart bestilt. Følg opstartopgaven og kontrollér versionen efter genstart.","Reboot requested. Check the boot job and version after reboot."));
+    }catch(error){
+      if(!signal.aborted){show("");fail(error instanceof Stop?error.message:errorText(error,t));}
+    }finally{
+      running.current=null;
+      setBusy("");
+    }
+  }
+  if(!host || (!release && !plan && !progress && !issue && !nodes.some(reserved)))return null;
+  const working=busy==="quick";
+  const failed=state.bootJobs?.find(j=>j.hostId===id && j.request.action==="reboot" && j.request.planId===plan?.planId);
+  const completed=host.boot.update?.state==="installed" && host.boot.update.version===release?.manifest.version;
+  return <section className="surface quick-update" aria-label={t("Guidet opdatering","Guided update")}>
+    <header className="section-heading"><h2>{t("Opdatér vært","Update host")} · {plan?.version ?? release?.manifest.version ?? host.host}</h2>
+      {nodes.length>1?<select aria-label={t("Vælg vært","Select host")} disabled={!!busy} value={id} onChange={e=>{pick(e.target.value);show("");fail("");choose({key:"",actions:{}});agree("")}}>
+        {nodes.map(n=><option key={n.hostId} value={n.hostId}>{n.host}{reserved(n)?" · "+n.boot.update?.version:""}</option>)}
+      </select>:<strong>{host.host}</strong>}
+    </header>
+    <div className="update-panel">
+      {working && <p>{t("Bliv på siden. Hvis du forlader den, stopper de næste trin. Allerede startede opgaver fortsætter.","Stay on this page. Leaving stops future steps. Submitted jobs continue.")}</p>}
+      {progress && <p role="status">{progress}</p>}
+      {working && <div><button type="button" className="secondary" onClick={()=>{running.current?.abort();show(t("Næste trin stoppet. Allerede bestilte handlinger kan fortsætte. Kontrollér opstartsplanen.","Next steps stopped. Submitted operations can continue. Check the boot plan."))}}>{t("Stop næste trin","Stop next steps")}</button></div>}
+      {issue && <p role="alert" className="error">{issue}</p>}
+      {!working && failed?.status==="failed" && failed.errorCode && <p role="alert">{errorText(new RequestError(409,failed.errorCode),t)}</p>}
+      {!working && blocked && <p role="status">{!host.ready?t("Afventer frisk værtsstatus.","Waiting for fresh host status."):conflict(state,host)?t("En opstartopgave eller klyngehandling er i gang. Se status nedenfor.","A boot or cluster operation is active. Check status below."):host.restartBlocker==="guests"?t("Andre gæster eller ventende gæsteopgaver blokerer genstart.","Other guests or pending guest jobs block reboot."):t("Klyngen blokerer genstart. Kontrollér værternes status og reservationer.","Cluster blocks reboot. Check host health and reservations.")}</p>}
+      {!working && completed && <p>{t("Versionen er allerede installeret.","This version is already installed.")}</p>}
+      {!working && !completed && !plan && release && <>
+        <p>{t("Hent, overfør, kontrollér og klargør pakken i ét trin. Værten bliver ved med at køre.","Download, transfer, check and prepare in one step. The host stays online.")}</p>
+        <div><button className="primary" disabled={!!busy || !!blocked || !state.distributionReady || !state.ready} onClick={()=>void run(true)}>{t("Hent og klargør","Download and prepare")}</button></div>
+      </>}
+      {!working && plan && host.boot.update?.state!=="rebooting" && <>
+        {!planned && prep?.result && <p>{prep.result.installedVersion} → {plan.version} · {prep.result.add} {t("tilføjes","added")} · {prep.result.replace} {t("udskiftes","replaced")}</p>}
+        <p>{planned?t("Installationen er planlagt til næste genstart.","Installation is scheduled for next reboot."):t("Pakken er klar. Installationen planlægges, før gæsterne håndteres.","Package ready. Installation will be scheduled before handling guests.")}</p>
+        {!!files.length && <label><input type="checkbox" checked={consent===key} onChange={e=>agree(e.target.checked?key:"")}/> {t("Erstat lokale konfigurationsfiler","Replace local configuration files")} · {files.join(", ")}</label>}
+        {!!guests.length && <>
+          <strong>{t("Aktive VM’er blokerer genstart","Active VMs block reboot")} ({guests.length})</strong>
+          <fieldset disabled={!!busy || !canPower}><legend>{t("Hvad skal der ske med hver VM?","What should happen to each VM?")}</legend>
+            {guests.length>1 && shutdown && <div><button type="button" className="secondary" onClick={()=>choose({key,actions:Object.fromEntries(guests.map(g=>[g.id,"shutdown"]))})}>{t("Vælg nedlukning for alle","Select shutdown for all")}</button></div>}
+            {guests.map(g=><label key={g.id}><strong>{g.name}</strong>
+              <select aria-label={t("Handling for ","Action for ")+g.name} value={moveTo(g.id)?.hostId ?? (actions[g.id]==="shutdown"?"shutdown":"")} onChange={e=>choose({key,actions:{...actions,[g.id]:e.target.value}})}>
+                <option value="">{t("Vent · behold i drift","Wait · keep running")}</option>
+                <option value="shutdown" disabled={!shutdown}>{t("Luk normalt ned","Shut down gracefully")}</option>
+                {!!peers.length && <optgroup label={t("Hvilken node vil du flytte VM’en til?","Which node should receive this VM?")}>
+                  {peers.map(p=><option key={p.hostId} value={p.hostId}>{t("Migrér til ","Migrate to ")}{p.host}</option>)}
+                </optgroup>}
+              </select>
+            </label>)}
+            {!!shutting && <small>{t("Ingen tvangsstop. Kun VM’er med automatisk start starter selv igen.","No forced stops. Only autostart VMs restart automatically.")}</small>}
+            <small>{peers.length?t("Live når muligt, ellers nedlukning og start på målet. Kræver delt QCOW2 og tilsvarende VM på målet. VM’erne bliver på målet.","Live when possible, otherwise shutdown and restart on target. Requires shared QCOW2 and matching target VMs. Guests stay there."):t("Migrering kræver en anden klar vært i samme klynge.","Migration requires another ready host in this cluster.")}</small>
+          </fieldset>
+          {!canPower && <p>{t("Du skal have adgang til VM-styring og opgavestatus.","VM power and job access are required.")}</p>}
+        </>}
+        {!host.canReboot && <p>{t("Værten tillader ikke fjernstart af opdateringen.","This host does not support remote reboot.")}</p>}
+        <div><button className="primary" disabled={!!busy || !canStart} onClick={()=>void run(false)}>
+          {guests.length && guests.every(g=>moveTo(g.id))?t("Migrér og genstart vært","Migrate and reboot host"):guests.length && shutting===guests.length?t("Luk VM’er ned og genstart vært","Shut down VMs and reboot host"):guests.length?t("Anvend valg og genstart vært","Apply choices and reboot host"):t("Genstart vært og installér","Reboot host and install")}
+        </button></div>
+      </>}
+    </div>
+  </section>;
+}

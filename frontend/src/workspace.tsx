@@ -1162,7 +1162,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               }} openJob={showJob} />
           </Suspense> :
           view === "updates" && canManageUpdates ? <Suspense fallback={<p className="empty" role="status">{t("Indlæser opdateringer…", "Loading updates…")}</p>}>
-            <UpdateCenter csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
+            <UpdateCenter canPower={canPowerVM && canReadJobs && canRead} csrf={csrf} hosts={inventory.hosts} language={language} t={t} openJob={canReadJobs ? showJob : undefined} focus={updateFocus} />
           </Suspense> :
           view === "audit" && canReadAudit ? <Suspense fallback={<p className="empty" role="status">{t("Henter auditlog…", "Loading audit log…")}</p>}>
             <AuditLog language={language} t={t} />

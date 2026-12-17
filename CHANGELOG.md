@@ -1,5 +1,15 @@
 # Versionshistorik
 
+## 0.1.0-dev.167
+
+- Guidet opdatering viser aktive VM’er og forklarer, hvad der forhindrer en genstart. Vælg normal nedlukning eller en egnet destinationsvært for hver VM, og godkend den samlede plan.
+- Under Værter → Forbind værter kan to installerede BBHyper-servere kobles sammen med en tidsbegrænset registreringskode og lokal godkendelse. To fritstående værter i samme datacenter kan derefter samles i en klynge.
+- Under Snapshots kan du gendanne en separat VM eller vælge Denne VM. Ved udskiftning kontrolleres en separat diskkopi før skiftet. VM-id, netkort og bevarede snapshotgenerationer følger med.
+- Opgavetælleren medtager aktive gendannelser mellem værtens statusmeldinger. Se løbende varighed, aktuelt trin og målt fremdrift, når den findes. Find på siden viser opgavenavn og dato uden overlappende rækker.
+- Brugervejledningen har fået 117 danske opslag, søgning i de tekniske vejledninger, en interaktiv CPU-beregner og direkte hjælp fra CPU-indstillinger og Snapshots.
+
+Udviklingsversion. Gendannelse på samme VM overskriver nyere diskændringer og kræver en stoppet, ubeskyttet, fritstående VM med én lokal QCOW2-systemdisk, ledig plads og rettigheder til gendannelse og disksletning. Tag en separat backup først. Værtsparring kræver opdaterede paneler og opretter ikke automatisk delt lager, quorum eller HA. Flytning ved opdatering kræver en kompatibel målopsætning og delt QCOW2. Ved manglende livekompatibilitet kan der være nedetid. Fysiske fejlprøver for bl.a. strømsvigt og diskudfald udestår.
+
 ## 0.1.0-dev.166
 
 - BBHyper Studio giver webpanelet et fælles lyst og mørkt design, søgning på den åbne side og en interaktiv vejledning på dansk og engelsk.

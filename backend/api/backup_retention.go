@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) previewBackupRetention(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, jobs.RetainBackupsPermission)
+	user, ok := s.authorizeNamespace(w, r, jobs.RetainBackupsPermission)
 	if !ok {
 		return
 	}
@@ -59,7 +59,7 @@ func (s *Server) previewBackupRetention(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) getBackupRetentionHistory(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, jobs.RetainBackupsPermission)
+	user, ok := s.authorizeNamespace(w, r, jobs.RetainBackupsPermission)
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (s *Server) resumeBackupRetention(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) submitBackupRetention(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, jobs.RetainBackupsPermission)
+	user, ok := s.authorizeNamespace(w, r, jobs.RetainBackupsPermission)
 	if !ok {
 		return
 	}

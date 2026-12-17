@@ -25,7 +25,7 @@ func (s *Server) getBackupHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getBackupCatalog(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.authorize(w, r, backupReadPermission)
+	user, ok := s.authorizeNamespace(w, r, backupReadPermission)
 	if !ok {
 		return
 	}

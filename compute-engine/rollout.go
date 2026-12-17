@@ -5,21 +5,25 @@ import "virtualization-platform/cluster-engine"
 // RolloutMove binds a cold or live handoff to both boot identities. No command supplies a
 // filename, a VM definition or a quorum endpoint.
 type RolloutMove struct {
-	Automatic bool            `json:"automatic,omitempty"`
-	Live      bool            `json:"live,omitempty"`
-	Received  bool            `json:"received,omitempty"`
-	Profile   string          `json:"profile,omitempty"`
-	Phase     string          `json:"phase"`
-	Operation string          `json:"operation"`
-	VM        cluster.VM      `json:"vm"`
-	Source    string          `json:"source"`
-	Target    string          `json:"target"`
-	Move      cluster.Handoff `json:"move"`
-	Revision  string          `json:"revision"`
-	Challenge string          `json:"challenge"`
+	DestinationCluster string          `json:"destinationCluster,omitempty"`
+	Automatic          bool            `json:"automatic,omitempty"`
+	Live               bool            `json:"live,omitempty"`
+	Received           bool            `json:"received,omitempty"`
+	Profile            string          `json:"profile,omitempty"`
+	Phase              string          `json:"phase"`
+	Operation          string          `json:"operation"`
+	VM                 cluster.VM      `json:"vm"`
+	Source             string          `json:"source"`
+	Target             string          `json:"target"`
+	Move               cluster.Handoff `json:"move"`
+	Revision           string          `json:"revision"`
+	Challenge          string          `json:"challenge"`
 }
 
 func (r RolloutMove) Valid() bool {
+	if r.DestinationCluster != "" && (!ValidID(r.DestinationCluster) || r.DestinationCluster == r.VM.ClusterID || !r.Automatic || !r.Live && r.Phase != "prepare" && r.Phase != "release" && r.Phase != "inspect") {
+		return false
+	}
 	if !ValidID(r.Operation) || !ValidID(r.VM.ID) || !ValidID(r.VM.ClusterID) || !ValidID(r.Source) || !ValidID(r.Target) || r.Source == r.Target {
 		return false
 	}
@@ -49,5 +53,5 @@ func (r RolloutMove) Matches(out RolloutMove) bool {
 	if r.Phase != "prepare" {
 		return out == r
 	}
-	return !out.Live && out.Automatic == r.Automatic && out.Phase == "release" && r.Operation == out.Operation && r.Source == out.Source && r.Target == out.Target && r.VM == out.VM
+	return out.DestinationCluster == r.DestinationCluster && !out.Live && out.Automatic == r.Automatic && out.Phase == "release" && r.Operation == out.Operation && r.Source == out.Source && r.Target == out.Target && r.VM == out.VM
 }

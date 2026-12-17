@@ -20,8 +20,7 @@ const (
 )
 
 func (s *Server) authorizeConsole(w http.ResponseWriter, r *http.Request, permission string) (auth.User, bool) {
-	origins := r.Header.Values("Origin")
-	if len(origins) != 1 || origins[0] != s.origin {
+	if !s.webOrigin(r) {
 		writeError(w, http.StatusForbidden, "invalid_origin", "The request origin does not match the platform.")
 		return auth.User{}, false
 	}

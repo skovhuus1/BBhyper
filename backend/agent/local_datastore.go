@@ -7,10 +7,15 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"virtualization-platform/host-os"
 	"virtualization-platform/storage-engine"
 )
+
+// Only local disk changes receive a long deadline. The manager's lease must
+// cover the agent, connection setup and the final durable receipt.
+const LocalDatastoreTimeout = 12 * time.Minute
 
 const localDatastoreJobs = "/var/lib/bbhyper/local-datastore-jobs"
 
@@ -30,7 +35,7 @@ func (result LocalDatastoreResult) Matches(id string, change storage.LocalDatast
 	if change.ImportID != "" {
 		id = change.ImportID
 	}
-	return !result.Detached && result.Filesystem != nil && result.Filesystem.Valid() && result.Filesystem.UUID == id
+	return !result.Detached && result.Filesystem != nil && result.Filesystem.Valid() && result.Filesystem.UUID == id && (change.Format == "" || change.Format == result.Filesystem.Type)
 }
 
 type localDatastoreRecord struct {
@@ -77,7 +82,7 @@ func (l Linux) ChangeLocalDatastore(ctx context.Context, id string, change stora
 		result.Detached = err == nil
 	} else {
 		var filesystem storage.LocalDatastoreFilesystem
-		plan := storage.LocalDatastorePlan{Name: change.Name, Disk: change.Disk}
+		plan := change.Plan()
 		if change.ImportID == "" {
 			filesystem, err = storage.CreateLocalDatastore(ctx, id, plan)
 		} else {
@@ -88,6 +93,11 @@ func (l Linux) ChangeLocalDatastore(ctx context.Context, id string, change stora
 	switch {
 	case errors.Is(err, storage.ErrLocalDatastoreDiskChanged):
 		return LocalDatastoreResult{}, VMError{"local_datastore_disk_changed"}
+	case errors.Is(err, storage.ErrLocalDatastoreFormatReview):
+		return LocalDatastoreResult{}, VMError{"local_datastore_format_review"}
+	case errors.Is(err, storage.ErrLocalDatastoreLink):
+		slog.Error("local datastore link not ready", "job", id, "error", err)
+		return LocalDatastoreResult{}, VMError{"local_datastore_link_pending"}
 	case errors.Is(err, storage.ErrLocalDatastoreInUse):
 		return LocalDatastoreResult{}, VMError{"local_datastore_in_use"}
 	case err != nil || !result.Matches(id, change):
@@ -141,7 +151,13 @@ func (c *Client) ChangeLocalDatastore(ctx context.Context, agentID, id string, c
 		return LocalDatastoreResult{}, VMError{"invalid_local_datastore_change"}
 	}
 	var result LocalDatastoreResult
-	if err := c.jsonOperation(ctx, agentID, "/v1/storage/"+id+"/local-datastore-change", change, &result); err != nil {
+	request, err := c.operationRequest(ctx, agentID, "/v1/storage/"+id+"/local-datastore-change", change)
+	if err != nil {
+		return LocalDatastoreResult{}, err
+	}
+	client := c.longClient(LocalDatastoreTimeout)
+	defer client.CloseIdleConnections()
+	if err := requestJSON(client, request, &result, 4096); err != nil {
 		return LocalDatastoreResult{}, err
 	}
 	if !result.Matches(id, change) {

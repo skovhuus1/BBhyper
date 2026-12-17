@@ -71,6 +71,9 @@ func (r RolloutMove) evidence() string {
 }
 
 func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error) {
+	return controlMove(ctx, r, false)
+}
+func controlMove(ctx context.Context, r RolloutMove, replica bool) (RolloutMove, error) {
 	if os.Geteuid() != 0 || !r.Valid() {
 		return RolloutMove{}, ErrFailoverDefinition
 	}
@@ -80,18 +83,18 @@ func ControlRolloutMove(ctx context.Context, r RolloutMove) (RolloutMove, error)
 	}
 	err = WithDefinitionLock(ctx, ownershipDirectory, true, func() error {
 		err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
-			return r.execute(ctx, local, false)
+			return r.execute(ctx, local, false, replica, "")
 		})
 		if err != nil || r.Phase != "activate" && r.Phase != "standby" {
 			return err
 		}
 		// The systemd network-up and run helpers take shared locks during startup.
-		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true) })
+		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error { return r.execute(ctx, local, true, false, "") })
 	})
 	return r, err
 }
 
-func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start bool) error {
+func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start, replica bool, checkpoint string) error {
 	id := r.VM.ID
 	if r.Phase == "prepare" || r.Phase == "standby" || r.Phase == "activate" {
 		if err := checkHostAffinity(id); err != nil {
@@ -117,7 +120,27 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	if err = d.CheckNetworkGroups(network.GroupsDir); err != nil {
 		return err
 	}
-	owner, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, r.VM)
+	authority, _, err := vmAuthority(d)
+	if err != nil {
+		return err
+	}
+	if authority != ownershipDirectory && (!r.Automatic || !r.Live && r.Phase != "prepare" && r.Phase != "inspect") {
+		return ErrFailoverDefinition
+	}
+	if r.DestinationCluster != "" {
+		if local.NodeID == r.Target {
+			if authority == ownershipDirectory {
+				return ErrFailoverDefinition
+			}
+			_, resident, e := cluster.FederationPolicy(ownershipDirectory, authority, r.VM)
+			if e != nil || resident != r.DestinationCluster {
+				return ErrFailoverDefinition
+			}
+		} else if authority != ownershipDirectory || r.Phase == "release" && !r.Live {
+			return ErrFailoverDefinition
+		}
+	}
+	owner, err := cluster.ObserveHostVMOwnership(ctx, authority, r.VM)
 	if err != nil {
 		return err
 	}
@@ -185,7 +208,28 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	if rolloutRevision(d) != r.Revision {
 		return ErrFailoverDefinition
 	}
-	challenge, err := rolloutChallenge(disk, r.Operation, m.Previous.Generation+1, false)
+	var fence cluster.Fencer = rolloutFence{*r, disk}
+	proofDisk := disk
+	if replica {
+		if d.DataDisks != (VMDataDisks{}) || d.LinkedTemplate != "" || state != "stopped" || local != m.Previous.Owner || current != m.Previous {
+			return ErrFailoverState
+		}
+		if err = checkRolloutDisk(d); err != nil {
+			return err
+		}
+		header := recoveryQCOW2Header(disk, info.Size())
+		if header.Header != "standalone" || header.Dirty || header.Corrupt || header.VirtualBytes != d.SystemDiskBytes() {
+			return ErrFailoverStorage
+		}
+		remote, e := openReplicaFence(*r, disk, d.SystemDiskBytes())
+		if e != nil {
+			return e
+		}
+		defer remote.close()
+		proofDisk = remote.disk
+		fence = remote
+	}
+	challenge, err := rolloutChallenge(proofDisk, r.Operation, m.Previous.Generation+1, false)
 	if err != nil || challenge != r.Challenge {
 		return ErrFailoverStorage
 	}
@@ -226,18 +270,18 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 		} else if state != "stopped" {
 			return ErrPowerState
 		}
-		return cluster.TransferForUpdate(ctx, ownershipDirectory, local, m, rolloutFence{*r, disk})
+		return cluster.TransferForUpdate(ctx, authority, local, m, fence)
 	}
 	if !completed || local != m.Destination {
 		return cluster.ErrOwnershipConflict
 	}
-	if err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, local, owner.Claim); err != nil {
+	if err = cluster.AuthorizeNodeClaim(ctx, authority, local, owner.Claim); err != nil {
 		return err
 	}
 	if current == owner.Claim && (d.RolloutDisk != r.Challenge || d.RolloutOperation != r.Operation) {
 		return ErrFailoverStorage
 	}
-	if current == owner.Claim && state == "running" {
+	if current == owner.Claim && state == "running" && checkpoint == "" {
 		return nil
 	}
 	if r.Live && r.Phase == "activate" {
@@ -252,6 +296,18 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 	d.Ownership = owner.Claim
 	d.RolloutDisk = r.Challenge
 	d.RolloutOperation = r.Operation
+	if checkpoint != "" {
+		if d.DataDisks != (VMDataDisks{}) || d.LinkedTemplate != "" || d.Reservation.CPUs != "" || HasPCIReservation(id) {
+			return ErrFailoverDefinition
+		}
+		tag, e := runtimeTag(d, checkpoint)
+		if e != nil {
+			return e
+		}
+		if e = checkpointIntent(checkpointGate(id), tag, "arm"); e != nil {
+			return e
+		}
+	}
 	if current != owner.Claim {
 		if start {
 			return ErrFailoverDefinition
@@ -268,12 +324,22 @@ func (r *RolloutMove) execute(ctx context.Context, local cluster.NodeBoot, start
 }
 
 func rolloutRevision(d Definition) string {
+	if d.Clustered() {
+		_, home, err := vmAuthority(d)
+		if err != nil {
+			return ""
+		}
+		d = home
+	}
 	d.Incoming = RolloutMove{}
 	d.RolloutDisk, d.RolloutOperation = "", ""
 	return d.Revision()
 }
 
 func checkRolloutDisk(d Definition) error {
+	if HasPCIReservation(d.ID) {
+		return errPCIReservation
+	}
 	if d.RolloutDisk == "" {
 		return nil
 	}

@@ -1,0 +1,38 @@
+#!/bin/busybox sh
+set -eu
+[ "$$" = 1 ] || exit 1
+/bin/busybox --install -s /bin
+export PATH=/usr/bin:/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+. /modules
+if [ -f /pci-probe.py ]; then
+    python3 -u /pci-probe.py
+    echo BBHYPER_VIRTUAL_PCI_OK
+elif grep -qw display /proc/cmdline; then
+    test -c /dev/fb0
+    dd if=/dev/urandom of=/sample bs=4096 count=16
+    dd if=/sample of=/dev/fb0 bs=4096 count=16
+    dd if=/dev/fb0 of=/result bs=4096 count=16
+    cmp /sample /result
+    echo BBH_DISPLAY_OK
+else
+    [ "$(ls /sys/class/net)" = "$(printf 'eth0\nlo')" ]
+    case "$(cat /sys/class/net/eth0/address)" in
+        02:00:00:00:00:11) me=11; peer=12;;
+        02:00:00:00:00:12) me=12; peer=11;;
+        *) exit 1;;
+    esac
+    ip link set eth0 up
+    ip addr add "192.0.2.$me/24" dev eth0
+    for i in $(seq 1 25); do
+        if ping -I eth0 -c 2 -W 2 "192.0.2.$peer"; then
+            echo "BBH_VF_OK_$me"
+            sleep 8
+            poweroff -f
+        fi
+    done
+    exit 1
+fi
+poweroff -f

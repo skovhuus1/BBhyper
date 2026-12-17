@@ -59,7 +59,8 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
   function choosePort(name: string) {
     setInterface(name);
     const binding = ports?.find(item => item.device.interface === name)?.binding;
-    setSelection(binding?.groups.map(group => group.vlan) ?? []);
+    const preferred = supportsLAN && !attachedPorts.some(item => item.binding?.lanDefault) && groups.find(group => group.name === "LAN");
+    setSelection(binding?.groups.map(group => group.vlan) ?? (preferred ? [preferred.vlan] : []));
     setUntagged(binding ? Boolean(binding.untagged) : supportsLAN);
     setLANDefault(binding ? Boolean(binding.lanDefault) : supportsLAN && !attachedPorts.some(item => item.binding?.lanDefault));
     setPreview(undefined);

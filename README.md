@@ -448,3 +448,7 @@ Vælg et primært VLAN og en vært med `ubuntuStaticNetwork`. Lad netværksfelte
 ### Cloud-init ved diskimport
 
 Vælg en frisk Linux-disk med NoCloud-understøttelse i QCOW2- eller RAW-format. Brug kun et image, du har tillid til. Vælg cloud-init ved import, og angiv værtsnavn, bruger og én offentlig SSH-nøgle. Brugeren får sudo uden adgangskode. Profilen er synlig i job og VM-definition. Indsæt aldrig en privat nøgle. Vælg eventuelt statisk IPv4 og DNS på det primære VLAN. Værten skal have `vmCloudInit` og xorriso. Gæsten startes efter import som øvrige importerede VM’er. Der genereres et skrivebeskyttet CIDATA-medie i VM’ens kørselsmappe ved hver start. VM-id’et angiver den samme instans ved genstart. Cloud-init i gæsten bestemmer, hvilke moduler der køres igen. En eksport af systemdisken indeholder ikke det separate CIDATA-medie.
+
+### Automatisering af lagerpolitikker
+
+Se [CLI, Terraform og Ansible](automation/README.md) for håndtering af VM-lagerpolitikker med BBHypers HTTPS-API. Værktøjerne bruger samme rettigheder og versionskontrol som panelet.

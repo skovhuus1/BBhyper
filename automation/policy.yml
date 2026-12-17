@@ -1,0 +1,14 @@
+- name: Manage VM storage policy
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Apply storage policy
+      bbhyper_storage_policy:
+        policy_id: "{{ policy_id }}"
+        name: "{{ policy_name }}"
+        minimum_free_gib: "{{ minimum_free_gib | int }}"
+      register: policy
+    - name: Report policy revision
+      ansible.builtin.debug:
+        var: policy.policy.revision

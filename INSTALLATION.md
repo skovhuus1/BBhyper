@@ -512,7 +512,7 @@ På en stoppet VM uden primært netværk åbner du fanen **Netværk**, vælger e
 
 Netkortets VLAN, MAC, IP og forbindelsesstatus står i oversigten. Åbn **Avancerede netværksindstillinger** for at finde værts-MTU, udgående grænse og trafikpolitik.
 
-Vælg **Brug internetdeling (NAT)** under **Netværk** i VM-guiden eller på en stoppet VM. Gem netværksvalget på en eksisterende VM, og start derefter gæsten med IPv4 via DHCP. Panelet viser, hvis værtens NAT-portgruppe mangler. Internetdelingen har sin egen lokale portgruppe med DHCP og DNS. Den opretter ingen portviderestilling, og værtens managementkort beholder sin konfiguration. Friske installationer med VM-understøttelse har pakken `slirp4netns`. På en opgraderet vært kan pakken hentes fra det signerede lager til nodeafhængigheder. Start tjenesten med `sudo /usr/lib/bbhyper/bbhyper-compute network internet install`. Kontrollér den med `systemctl is-active bbh-guest-internet.service`, og genindlæs panelet.
+Vælg **Brug internetdeling (NAT)** under **Netværk** i VM-guiden eller på en stoppet VM. Gem netværksvalget på en eksisterende VM, og start derefter gæsten med IPv4 via DHCP. Panelet viser, hvis værtens NAT-portgruppe mangler. Internetdelingen har sin egen lokale portgruppe med DHCP og DNS. Den opretter ingen portviderestilling, og værtens managementkort beholder sin konfiguration. Friske installationer med VM-understøttelse har pakken `slirp4netns`. Fra dev.165 indeholder den signerede appliance de nødvendige Debian-pakker slirp4netns og libslirp0. Computeværter installerer manglende pakker lokalt ved opstart. Kildebyg uden Debian-pakker kræver installation fra nodeafhængighederne. Start tjenesten med `sudo /usr/lib/bbhyper/bbhyper-compute network internet install`. Kontrollér den med `systemctl is-active bbh-guest-internet.service`, og genindlæs panelet.
 
 En netværksadministrator kan vælge en vært i **Gæstenetværk**, angive navn og VLAN og vælge **Forhåndsvis**. Efter bekræftelse kan du følge oprettelsen i **Opgaver**. En værtsadministrator kan også oprette en portgruppe fra BBHyper-værtens konsol.
 
@@ -535,7 +535,7 @@ Oprettelsen bruger den eksisterende gæsteswitch og det eksisterende VLAN på hv
 
 Vælg værten i **Gæstenetværk → Fysiske uplinks**. Tryk **Tilføj uplink**, og vælg en ledig, dedikeret Ethernet-port og de portgrupper, som må bruge forbindelsen. Listen over tilsluttede uplinks viser portgrupper og kabelforbindelse. BBHyper viser beskyttede porte, herunder porte i brug af værtens eget netværk.
 
-- **Utagget LAN (routerens DHCP)** forbinder en enkelt portgruppe med routerens LAN. Ved en BBHyper-vært, der selv kører som VM, skal uplinket være et ekstra virtuelt netkort på routerens LAN, og hypervisoren skal tillade gæsternes MAC-adresser på porten.
+- **Utagget LAN (routerens DHCP)** forbinder en enkelt portgruppe med routerens LAN. Kører BBHyper selv som VM, kan du bruge et ekstra virtuelt netkort på routerens LAN eller dele administrationsporten som beskrevet nedenfor. Den ydre hypervisor skal tillade gæsternes MAC-adresser på porten.
 - **Tagget VLAN-trunk** kræver, at den eksterne switchport fører de samme taggede VLAN.
 
 Markér **Brug som LAN-standard for nye VM’er** på den uplink, der fører routerens LAN. VM-guiden vælger portgruppen på den pågældende vært og viser, hvis uplinket er nede. Gæstens operativsystem skal benytte DHCP for at få en adresse fra routeren. Du kan vælge **Internetdeling (NAT)** eller et andet netværk manuelt i guiden.
@@ -544,9 +544,11 @@ Vælg **Forhåndsvis** og kontrollér vært, port, MAC-adresse og portgrupper f�
 
 BBHyper aktiverer porten efter godkendelse. Ved agentens opstart aktiveres den igen, hvis port og portgrupper stadig matcher den gemte konfiguration, og porten stadig er dedikeret til gæstenetværket. **Kabelforbindelse** viser den aktuelle fysiske linkstatus.
 
+Fra dev.165 klargør BBHyper portgruppen **LAN** på en tom gæsteswitch, hvis nummer 2 er ledigt. Portgruppen alene giver ingen adgang til routeren. Når du har tilsluttet en port og bekræftet standarden, viser **Internet til VM’en** LAN som valgt for nye VM’er. Eksisterende VM’er bevarer deres netværk. På en eksisterende VM med en adresse i `172.30.254.0/24` kan du vælge **Netværk → Skift netværk → Utagget LAN (routerens DHCP)** og gemme ændringen. Forny derefter gæstens DHCP-leje og kontrollér adressen i routerens klientliste. Skiftet kan afbryde aktive forbindelser. LAN fungerer også uden NAT-pakken `slirp4netns`.
+
 ### Del managementporten med gæsternes LAN
 
-På en vært med én Ethernet-port kan Open vSwitch dele routerens utaggede LAN mellem management og gæster. Opret først en lokal portgruppe med et ledigt VLAN fra 2 til 4094. VLAN-nummeret adskiller trafikken inde i BBHyper. Den fysiske port sender utagget til routeren. Værten skal have en aktiv ifupdown-profil med DHCP eller fast IPv4, én standardrute og en portgruppe uden et eksisterende LAN-uplink.
+På en vært med én Ethernet-port kan Open vSwitch dele routerens utaggede LAN mellem management og gæster. Brug den klargjorte **LAN**-portgruppe, hvis den er ledig. Ellers skal du oprette en lokal portgruppe med et ledigt VLAN fra 2 til 4094. VLAN-nummeret adskiller trafikken inde i BBHyper. Den fysiske port sender utagget til routeren. Værten skal have en aktiv ifupdown-profil med DHCP eller fast IPv4, én standardrute og en portgruppe uden et eksisterende LAN-uplink.
 
 Åbn **Gæstenetværk → Fysiske uplinks → Del værtens LAN med VM’er**. Vælg portgruppen, og tryk **Forhåndsvis**. Kontrollér managementport, MAC, IP og gateway, før du vælger **Prøv fælles LAN**. Panelet kan kortvarigt miste forbindelsen. Når forbindelsen er tilbage over det pågældende LAN, vælg **Gem fælles LAN**. Værten gendanner sin tidligere profil, hvis ændringen udløber eller værten genstartes før bekræftelse.
 
@@ -2351,7 +2353,7 @@ bbhyper-compute backup offsite-import --repository /srv/recovery --archive "/mnt
   --identity /etc/bbhyper/offsite.age-key --id "$point" --expect-manifest "$digest"
 ```
 
-Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. Fysisk LTFS-kompatibilitet er ikke verificeret.
+Brug punktets UUID og manifestets SHA-256 fra kildekataloget. Eksporten dekrypterer og kontrollerer den skrevne kopi før publicering. Gentagelse kontrollerer en eksisterende kopi og afviser afvigelser. Et afbrudt værtsforløb kan efterlade en skjult .partial-fil. Et råt bånddrev er ikke en filsystemdestination. To virtuelle kassetter er afprøvet med LTFS-referencedriverens filmodul. Fysisk LTO-udstyr er ikke verificeret.
 
 ### Krypteret datastrøm til et eksternt båndprogram
 
@@ -2368,6 +2370,28 @@ læs_punkt "$point" | bbhyper-compute backup stream-import --repository /srv/rec
 ```
 
 Eksport kræver et rør. Verifikation kræver intet lokalt lager. Import kontrollerer et eksisterende punkt ved gentagelse. Den virtuelle prøve omfatter datastrømmen og udelader fysisk drevstyring.
+
+#### Arkiv på monterede medier under udvikling, krav 072 og 077
+
+Opret som root `/etc/bbhyper/data/daily.json` med rettigheder 0600. Brug en separat monteret mappe pr. medie. I roden af hvert medie skal filen `.bbhyper-label` indeholde den tilsvarende nøgle fra `volumes`. Begge medier i eksemplet skal være monteret samtidig.
+
+For ét udskifteligt drev med monterede filsystemer, eksempelvis LTFS, kan `volumes` erstattes med `"drive":"/mnt/ltfs","labels":["a","b"],"wait_seconds":900,"catalog_label":"b"`. Montér det efterspurgte medie, når værktøjet beder om det. Det læser mærkningen og holder monteringen åben under brug. Vælg `catalog_label` svarende til sidste medie i det aktuelle sæt ved kataloggendannelse. Tag også backup af det lokale katalog. Hvis det mangler, bruges `bbhyper-compute data recover-catalog daily PUNKT-UUID MANIFEST-SHA256`. Gendannelse kræver den oprindelige identitet, korrekt manifest og alle medier. Værktøjet foretager ingen rå skrivning til bånddrev og styrer ikke en fysisk robot.
+
+```json
+{
+  "name": "daily",
+  "identity": "/etc/bbhyper/offsite.age-key",
+  "repository": "/srv/backup",
+  "restore": "/srv/recovery",
+  "volumes": {"tape-a": "/mnt/a", "tape-b": "/mnt/b"},
+  "volume_bytes": 1073741824,
+  "limits": {"jobs": 1, "bytes": 10485760, "ops": 80, "job_bytes": 5242880, "job_ops": 40}
+}
+```
+
+Kør `bbhyper-compute data archive daily "$point" "$digest"` med samme punkt-id og manifest som ovenfor. Brug `verify` for at kontrollere arkivet kan læses og `restore` for at importere det i gendannelseslageret. Gem en separat sikkerhedskopi af `/var/lib/bbhyper/data-services/catalog/daily` og beskyt nøglen. Hvert punkt kan bruge højst `volume_bytes` pr. medie. Tidligere punkter bevares, så kontrollér den ledige plads.
+
+Grænserne gælder for dataoverførsel gennem denne kommando på én vært. `bytes` og `ops` angiver byte og blokoverførsler pr. sekund for profilen. `job_bytes` og `job_ops` gælder pr. job. Sæt `jobs` højere for parallel kontrol og gendannelse af forskellige punkter. Én arkivskriver ad gangen styrer rotationen. Grænserne omfatter også læsning af kontrolsummer. Monter hvert medie på sit eget filsystem. Fysiske drev og automatiske medieskift er ikke afprøvet.
 
 ### Direkte og arvet læseadgang
 
@@ -2386,3 +2410,98 @@ Ressourceadgang viser VM-status og brugerens seneste delegerede opgave. Vælg Op
 Klargør og planlæg samme version på alle klyngens værter. Vælg Opdatér én vært ad gangen i Opdateringscentret. Bekræft rækkefølgen. Vedligeholdelsesvinduet skal omfatte alle værter i planen. Klyngen skal have mellem 2 og 128 værter. En anden aktiv eller pauset plan i klyngen blokerer en ny plan.
 
 Management gemmer planen og hver operations identitet i PostgreSQL. Efter genstart kontrolleres den installerede version og den tilhørende kvittering. Ukendt tilstand, tab af rettigheder, aktive gæster eller 30 minutter uden fremdrift sætter planen på pause. Flyt eller luk aktive gæster efter den aftalte driftsprocedure inden genoptagelse. Ingen gæster lukkes automatisk. Ved fejl i installationen eller ændring af plan eller klyngemedlemskab skal forløbet undersøges og godkendes på ny. Stop udrulning afbryder de resterende trin. En genstart, der allerede er afsendt, kan stadig gennemføres.
+
+### ACME til webpanelets DNS-navn
+
+På en managementvært med Certbot og den aktuelle Nginx-konfiguration kan root aktivere HTTP-01. DNS-navnet skal pege på værten, og certifikatudstederen skal kunne nå port 80 under valideringen. Installationen åbner ingen firewallporte. Brug en autoritet, som systemet har tillid til.
+
+1. Gem ét DNS-navn med små bogstaver i `/etc/bbhyper/acme-domain`.
+2. Gem `/etc/bbhyper/acme.json` med rettigheder 0600. Angiv udstederens HTTPS-URL, en kontaktadresse og eksplicit accept af udstederens vilkår efter gennemlæsning. Eksempel med en intern udsteder
+   `{"directory":"https://ca.example.org/dir","email":"admin@example.org","agree_tos":true}`
+3. Kør `/usr/lib/bbhyper/bbhyper-compute web-acme enable`. Første udstedelse skal lykkes, før timeren aktiveres. Kontrollér `systemctl status bbh-acme.timer`. Timeren kontrollerer fornyelse to gange dagligt med tilfældig forsinkelse.
+4. Brug `journalctl -u bbh-acme.service` ved fejl. `web-acme renew` kontrollerer manuelt. `web-acme disable` fjerner DNS-lytteren og standser timeren. Konto og nøgler bevares under `/var/lib/bbhyper/web-acme`.
+
+DNS-navnet bruger en separat TLS-konfiguration. Værtens IP-adresse og nodeindmelding beholder det oprindelige certifikat. Første skift fra IP til DNS kræver login på det nye domæne. Fornyelse på samme domæne genindlæser kun Nginx.
+
+### Midlertidigt lager under livebackup
+
+For planlagte livebackups af QCOW2-diske kan root vælge et separat monteret lager pr. VM. Find lagerets id med `bbhyper-compute backup restore-data-stores`. Vælg lager med `bbhyper-compute backup-scratch set VM-UUID LAGER-ID`. Kontrollér valget med `bbhyper-compute backup-scratch status VM-UUID` og gendan standarden med `bbhyper-compute backup-scratch clear VM-UUID`. Ændringer gælder fra næste optagelse. Brug en hurtig disk med plads til alle virtuelle diske samt metadata.
+
+Et konfigureret lager skal være tilgængeligt og have et andet filsystem end kilde og backupmål. Der tillades én aktiv optagelse pr. midlertidigt lager. Arbejdsfilerne har ingen filnavne og frigives, når sidste åbne filreference lukkes. Slet kun VM’ens konfigurationsfil for igen at bruge backupmålets arbejdsområde ved næste backup. Forkert konfiguration giver fejl. En separat disk garanterer ikke hurtigere backup.
+
+### Backupområder
+
+Brug et separat lokalt backupmål for hvert område. En administrator med `roles.manage`, `users.read`, `backups.read` og `backups.retention` vælger målet i **Backup og gendannelse → Adgang til dette backupmål**. Søg efter kontoen og vælg læseadgang eller styring af opbevaring. Sidstnævnte giver adgang til udløb, beskyttelse og oprydning. Giv kun denne rolle til personer, der må slette udløbne punkter.
+
+Direkte adgang gælder én kombination af organisation, vært og backupmål. En bruger uden global backupadgang ser sine områder under **Mine backupområder**. En overordnet organisationsrolle gælder fortsat, så brug en rolle uden globale backuprettigheder til afgrænsede brugere. Fjernelse af direkte adgang standser fremtidige planlagte kørsler for brugeren, hvis ingen anden ret gælder. Allerede godkendte job kan fortsætte.
+
+`GET /api/v1/backup-namespaces` viser tildelinger. Administratoren kan bruge `PUT` med `hostId`, `repositoryId`, `userId` og `level`. Angiv `reader`, `retention` eller `none`. Tildelinger giver ingen rettigheder til VM-konsol, gendannelse eller registrering af nye backupmål.
+
+### Selvbetjening af virtuelle maskiner
+
+Åbn en aktiv konto under lokale brugere og vælg **Selvbetjening og VM-kvoter**. Administratoren skal have både `roles.manage` og `vms.create`. Angiv en samlet kvote for vCPU, MiB RAM og GiB systemdisk. Vælg vært, ISO fra biblioteket, størrelse og netværk. Kontrollér valget af utagget LAN eller frakoblet netkort før godkendelse.
+
+På oversigten kan brugere uden `vms.create` bestille fra deres godkendte skabeloner. Brugeren vælger kun navn og skabelon. Værten kontrollerer ISO-revision og portgruppe ved bestilling. Godkendelsen giver ingen ekstra konsolrettigheder. Andre roller gælder fortsat, så undlad at tildele almindelige oprettelsesrettigheder til konti, der skal være kvotebegrænsede.
+
+Bestillingen reserverer ressourcer med det samme. En genprøvning med samme bestillings-id tæller kun én gang. En fjernet godkendelse blokerer nye bestillinger. Hvis første forsøg afvises før oprettelse på grund af manglende eller ændret ISO eller portgruppe, frigives kvoten automatisk. Andre bestillinger beholder deres reservation indtil bekræftet sletning af VM og disk, også ved en uafklaret startfejl. Kvoten måler bestilte ressourcer og omfatter ikke senere administratorændringer.
+
+### Live Restore på en isoleret vært
+
+Under udvikling. Prøven understøtter et lokalt, blokindekseret punkt med én BIOS-systemdisk, VirtIO og portabel CPU. Start i en tom, privat mappe på et lager med plads til hele disken.
+
+```sh
+bbhyper-compute backup live-restore --repository-id "$REPO" --id "$POINT" --expect-manifest "$SHA256" --target /var/lib/bbh-recovery-01
+```
+
+Processen kører i forgrunden med frakoblet gæstenet. Brug serielforbindelsen `run/serial` i destinationsmappen. Kilden er skrivebeskyttet. Hvert læst stykke kontrolleres mod det godkendte indeks. Nye writes lander kun i den nye QCOW2-disk. Bevar kilden og brug samme mappe og manifest ved afbrudt materialisering. Frigiv først backup efter bekræftet tilstand `independent` og gæstens nedlukning. Efter nedlukning kan du importere `disk.qcow2`. En fil med navnet `pending-…` må ikke importeres.
+
+### Begræns belastning fra backupjob
+
+På den udførende vært kan administratoren oprette `/etc/bbhyper/backup-limits/<lager-UUID>.json` for hvert registreret lager. Brug for eksempel følgende indhold.
+
+```json
+{"jobs":2,"bytes":52428800,"ops":250,"job_bytes":31457280,"job_ops":150}
+```
+
+`jobs` begrænser antallet af samtidige job. `bytes` og `ops` angiver byte og logiske overførsler pr. sekund for lageret. `job_bytes` og `job_ops` gælder det enkelte job. Blokke på op til 4 MiB kan ankomme samlet. En overførsel kan medføre flere fysiske diskoperationer. Ved kopiering gælder begge lagres grænser. Kontrolsummer og verificering tæller også. Indstillingerne læses ved start af et administreret job til oprettelse, kopiering, kontrol eller gendannelse af VM. En fil med ufuldstændige grænser afvises. Uden fil kører lageret uden begrænsning. Hver vært koordinerer sine egne processer gennem låse i `/run`.
+
+### Krypteret VM-lager
+
+En administrator kan oprette et nyt LUKS2-lager under `/var/lib/bbhyper/encrypted-stores`. Hvert lager bruger en separat UUID og en versioneret nøgle fra en ekstern KV v2-tjeneste. Angiv `endpoint` som `https://<udbyder>/v1/secret/data/bbhyper` og `token` med læseadgang til den relevante nøglesti i `/etc/bbhyper/key-provider.json`. Filen skal tilhøre root med rettigheder 0600. Angiv eventuelt `ca` med stien til udbyderens CA-certifikat. Gem hos udbyderen feltet `key` med 32 tilfældige byte kodet som base64 på stien `bbhyper/<lager-UUID>`. Hold nøglebackup adskilt fra værten.
+
+```sh
+bbhyper-compute encrypted-store create "$STORE_UUID" --version 1 --gib 32
+bbhyper-compute encrypted-store status "$STORE_UUID"
+bbhyper-compute encrypted-store rotate "$STORE_UUID" --version 2
+bbhyper-compute encrypted-store close "$STORE_UUID"
+bbhyper-compute encrypted-store open "$STORE_UUID"
+```
+
+Vælg det monterede `sealed-<lager-UUID>` i VM-guiden. Pladsen reserveres ved oprettelse. Gentag `create` med samme UUID, nøgleversion og størrelse efter afbrydelse. Et færdigformateret, endnu ikke registreret lager kan genbruges efter kontrol af nøgle, filstørrelse, tilknytning og begge UUID’er. Ved uafklaret status skal den afbrudte fil undersøges, før der fortsættes. Opret først den nye version hos udbyderen. Rotation udskifter adgangsnøglen til LUKS uden at genskrive gæstens disk. Ved afbrydelse gentages rotation med samme version. Slet aldrig tidligere nøgler, som stadig kræves af arkiverede kopier. Stop brugerne af lageret før lukning. Efter genstart åbnes lageret før de tilknyttede VM’er. Krypteringen dækker kun diske på det valgte lager. Kopier, RAM, eksporter og snapshots uden for lageret kræver separat beskyttelse.
+
+### Eksterne lagre
+
+Registrér et allerede monteret NFS-, SMB-, iSCSI-, Fibre Channel- eller RBD-lager. Brug henholdsvis `nfs`, `smb`, `iscsi`, `fc` og `rbd`. Vælg et særskilt monteringspunkt uden symbolske links. SAN-lager skal være formateret og monteret af administratoren. Kun filsystemer med korrekt koordinering må deles mellem skrivende værter.
+
+Til Ceph RBD skal kernelklientens mapping og den tilhørende VM-disk være monteret på den skrivende vært. Anvend et replikeret pool med en placering, der passer til klyngens fejldomæner. Brug `/etc/ceph/ceph.conf` og en separat læseidentitet `client.bbh-observer` med rettigheder til klyngestatus i `/etc/ceph/ceph.client.bbh-observer.keyring`, ejet af root med rettigheder 0600. Ved manglende læseadgang eller afvigende klynge-id viser panelet ukendt tilstand. Kapacitet og forbindelse vises separat. Overvågning kan ikke erstatte Ceph-administration eller sikre eksklusiv montering af ext4.
+
+```sh
+bbhyper-compute storage-link register kontor nfs /mnt/kontor
+bbhyper-compute storage-link check kontor
+bbhyper-compute storage-link forget kontor
+```
+
+Registrering og kontrol opretter en tilfældig prøvefil på 4 KiB, synkroniserer, læser og fjerner den igen. En manglende montering eller forkert kildetype afvises før skrivning. Under Lager vises op til 32 registreringer. Den løbende kontrol læser kapacitet og kildeidentitet. En afbrudt kontrol kan vise utilgængelig status efter 30 sekunder. `forget` fjerner kun registreringen. Brug den eksisterende NFS- eller SMB-guide til at oprette et backupområde med egne loginoplysninger.
+
+### Dedikeret PCI-enhed til en VM
+
+På en separat Linux-vært med IOMMU kan en administrator reservere én isoleret funktion til en stoppet VM uden klyngeejerskab. Funktionen skal være alene i sin IOMMU-gruppe. Brug en dedikeret GPU bundet til `vfio-pci`, en eksisterende medieret GPU med `vfio-pci`-API eller en dedikeret netværks-VF. Værtens opstartsgrafik afvises. Gæsten skal have den korrekte driver og eventuel leverandørlicens. Direkte netværksfunktioner går uden om den virtuelle switch. Konfigurér derfor trafikadskillelse på PF og den fysiske switch.
+
+```sh
+bbhyper-compute pci create-vfs "$PF_BDF" 2
+bbhyper-compute pci attach "$VM_UUID" vf "$VF_BDF"
+bbhyper-compute pci show "$VM_UUID"
+bbhyper-compute pci detach "$VM_UUID"
+```
+
+`create-vfs` er kun for en dedikeret PF uden eksisterende VF’er. Gentagelse med samme antal kontrollerer den registrerede gruppe. Efter stop og `detach` af alle reservationer kan `bbhyper-compute pci remove-vfs "$PF_BDF"` fjerne gruppen. Ændringer af virtuelle funktioner, driver eller IOMMU-grupper afviser fjernelsen. Hvis en driver afviser oprettelsen, kontrollér de faktisk oprettede funktioner før en ny handling. Ved GPU vælges `gpu` og PCI-adressen. Ved medieret GPU vælges `vgpu` og enhedens UUID. På en vært med kompatibel mdev-driver opretter `bbhyper-compute pci create-vgpu PCI-ADRESSE TYPE UUID` instansen. Brug type-mappens navn fra `mdev_supported_types` og en ny UUID. Linux-referencedriverens `mdpy` accepteres desuden som virtuel forælder til laboratoriebrug. Genbrug samme kald ved genstart. Efter `detach` kan `bbhyper-compute pci remove-vgpu UUID` fjerne en instans oprettet af BBHyper. Grafikkort uden funktionsnulstilling forbliver knyttet til samme VM-id efter frigivelse af driftsadgangen. Tilstanden i `/etc/bbhyper/pci/gpu-owners` overlever genstart. Brug dedikeret hardware mellem tillidsdomæner, da en PCI-nulstilling ikke garanterer sletning af grafikhukommelse. Ingen automatisk ændring af værtens eksisterende drivertildeling. Start kontrollerer gruppen og identiteten igen. Driftsadgangen fjernes efter stop. Reservationen gælder til `detach` og forhindrer sletning af VM’en. Opret de samme virtuelle funktioner på værten før VM-start efter genstart. Hardwareprøver udestår.

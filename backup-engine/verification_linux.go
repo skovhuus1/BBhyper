@@ -7,6 +7,14 @@ import (
 )
 
 func VerifyManagedPoint(ctx context.Context, input VerificationRequest) (VerificationReceipt, error) {
+	if !input.Valid() {
+		return VerificationReceipt{}, ErrIntegrity
+	}
+	ctx, release, err := WithRepositoryLimits(ctx, input.RepositoryID)
+	if err != nil {
+		return VerificationReceipt{}, err
+	}
+	defer release()
 	return verifyManagedPoint(ctx, ManagedRepositoriesDir, input)
 }
 

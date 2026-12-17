@@ -42,7 +42,7 @@ func TestHostSupportBundleExport(t *testing.T) {
 	must(migrations.Apply(ctx, db, log))
 	authService, err := auth.New(db, "", bytes.Repeat([]byte{27}, 32), nil)
 	must(err)
-	server := &Server{log: log, db: db, auth: authService, inventory: inventory.New(db, nil, nil, time.Minute)}
+	server := &Server{origin: "https://support.example.test", log: log, db: db, auth: authService, inventory: inventory.New(db, nil, nil, time.Minute)}
 	handler := server.Handler()
 
 	const marker = "support-test-private-marker"
@@ -115,6 +115,7 @@ func TestHostSupportBundleExport(t *testing.T) {
 	request := func(hostID, token string, withCSRF bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/"+hostID+"/support-bundle", nil)
+		req.Header.Set("Origin", server.origin)
 		if token != "" {
 			req.AddCookie(&http.Cookie{Name: server.cookieName(), Value: token})
 		}

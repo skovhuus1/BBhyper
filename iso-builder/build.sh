@@ -34,6 +34,7 @@ lb config \
     --mirror-chroot-security https://security.debian.org/debian-security/ \
     --mirror-debian-installer https://deb.debian.org/debian/ \
     --archive-areas "main contrib non-free-firmware" --firmware-binary true --firmware-chroot true \
+    --apt-options "--yes -o Acquire::Retries=5" \
     --apt-recommends false --apt-source-archives false --memtest none \
     --iso-volume BBHYPER --iso-application BBHyper --iso-publisher BBHyper \
     --bootappend-live "boot=live console=ttyS0,115200 console=tty0 quiet splash" \

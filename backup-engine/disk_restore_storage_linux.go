@@ -50,6 +50,11 @@ func VMDataStoreChoices(ctx context.Context) ([]LocalBackupStorage, error) {
 }
 
 // OpenVMDataStore pins the private VM disk directory on a mounted local datastore.
+// OpenBackupScratch pins the selected mount and validates the private directory.
+func OpenBackupScratch(ctx context.Context, id string) (*os.File, error) {
+	return openVMStore(ctx, id, ".bbhyper-backup-scratch", true, false)
+}
+
 func OpenVMDataStore(ctx context.Context, id string, create bool) (*os.File, error) {
 	return openVMStore(ctx, id, ".bbhyper-vm-data-disks", create, false)
 }

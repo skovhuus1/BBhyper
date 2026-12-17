@@ -40,12 +40,17 @@ func TestNativeDiskMirror(t *testing.T) {
 	}
 }
 
-func buildDiskMirrorGuest(t *testing.T) []byte {
+func buildDiskMirrorGuest(t *testing.T) []byte { return buildMirrorSector(t, false) }
+func buildMirrorSector(t *testing.T, checkpoint bool) []byte {
 	t.Helper()
 	dir := t.TempDir()
 	object, sector := filepath.Join(dir, "boot.o"), filepath.Join(dir, "boot.bin")
+	assembler := []string{"as", "--32"}
+	if checkpoint {
+		assembler = append(assembler, "--defsym", "BBH_CHECKPOINT=1")
+	}
 	for _, step := range [][]string{
-		{"as", "--32", "-o", object, "testdata/live-disk-guest.s"},
+		append(assembler, "-o", object, "testdata/live-disk-guest.s"),
 		{"ld", "-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary", "-o", sector, object},
 	} {
 		if output, err := exec.CommandContext(t.Context(), step[0], step[1:]...).CombinedOutput(); err != nil {

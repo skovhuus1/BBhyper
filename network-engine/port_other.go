@@ -28,7 +28,7 @@ func ReleaseVMPorts(context.Context, string, []VMPort) error             { retur
 
 func GuestPolicyAvailable(context.Context) bool                     { return false }
 func GuestPolicyObserved(context.Context, string, GuestPolicy) bool { return false }
-func DefaultLANUplink(context.Context) (UplinkVLAN, bool)           { return UplinkVLAN{}, false }
+func DefaultLANUplink(context.Context) (UplinkVLAN, bool, bool)     { return UplinkVLAN{}, false, false }
 func PreviewSharedLAN(context.Context, uint16) (SharedLANPlan, error) {
 	return SharedLANPlan{}, errLinux
 }

@@ -29,7 +29,7 @@ type APIToken struct {
 const validTokenOwner = `EXISTS (SELECT 1 FROM users u
  JOIN role_assignments ra ON ra.user_id=u.id AND ra.scope_kind='organization' AND ra.scope_id=u.organization_id
  JOIN role_permissions rp ON rp.role_id=ra.role_id
- WHERE u.id=t.created_by AND u.organization_id=t.organization_id AND u.disabled_at IS NULL
+ WHERE u.id=t.created_by AND u.directory_id IS NULL AND u.oidc_issuer IS NULL AND u.organization_id=t.organization_id AND u.disabled_at IS NULL
  AND rp.permission_id IN ('api.tokens.manage',t.permission_id)
  GROUP BY u.id HAVING count(DISTINCT rp.permission_id)=2)`
 
@@ -70,6 +70,13 @@ func (s *Service) CreateAPIToken(ctx context.Context, user User, name, scope str
 	}
 	item := APIToken{Scope: scope, Owner: user.ID, Enabled: true}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var local bool
+		if err := tx.QueryRow(ctx, "SELECT directory_id IS NULL AND oidc_issuer IS NULL FROM users WHERE id=$1", user.ID).Scan(&local); err != nil {
+			return err
+		}
+		if !local {
+			return ErrInput
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO api_tokens (organization_id,created_by,permission_id,name,token_digest,expires_at)
  SELECT t.organization_id,t.created_by,t.permission_id,$4,$5,statement_timestamp()+$6::integer*interval '1 day'
  FROM (SELECT $1::uuid AS organization_id,$2::uuid AS created_by,$3::text AS permission_id) t WHERE `+validTokenOwner+`

@@ -1,0 +1,10 @@
+[Unit]
+Description=BBHyper periodic execution checkpoint for VM %i
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=1min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -48,6 +48,19 @@ jobs:
         run: >
           docker build --platform linux/amd64 --build-arg BBHYPER_VERSION --target appliance-artifacts
           --output type=local,dest=.bbhyper-build/appliance .
+      - name: Opgradér Debian 13 uden slirp4netns og uden netadgang
+        run: |
+          docker build -t bbh-nat-base - <<'EOF'
+          FROM debian:13-slim
+          RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0t64 libseccomp2 libcap2
+          EOF
+          docker run --rm --network none -v "$PWD/.bbhyper-build/appliance/bbhyper-compute:/compute:ro" bbh-nat-base sh -ec '
+            test ! -x /usr/bin/slirp4netns
+            /compute network internet dependencies
+            slirp4netns --version
+            /compute network internet dependencies
+            dpkg --audit
+          '
       - name: Pak binarier med filrettigheder og buildidentitet
         run: >
           bash tests/native-iso-artifacts.sh pack .bbhyper-build/appliance

@@ -52,6 +52,16 @@ func CheckVMOwnership(ctx context.Context, d Definition) error {
 	if err != nil {
 		return err
 	}
+	directory, _, e := vmAuthority(d)
+	if e != nil {
+		return fmt.Errorf("%w: %w", ErrVMOwnership, e)
+	}
+	if directory != ownershipDirectory {
+		if e = authorizeFederated(ctx, d, node, directory); e != nil {
+			return fmt.Errorf("%w: %w", ErrVMOwnership, e)
+		}
+		return nil
+	}
 	err = cluster.AuthorizeNodeClaim(ctx, ownershipDirectory, node, d.Ownership)
 	if errors.Is(err, cluster.ErrOwnershipRecoveryHeld) {
 		err = checkRecoveredDiskOwnership(ctx, node, d)

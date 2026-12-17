@@ -210,3 +210,23 @@ func TransferForUpdate(ctx context.Context, directory string, local NodeBoot, mo
 	_, err = store.Transfer(ctx, move, fencer)
 	return err
 }
+
+// FederationPolicy keeps the original quorum authoritative when a guest
+// runs in another cluster. No locally bootstrapped replacement claim is used.
+func FederationPolicy(local, home string, vm VM) ([]byte, string, error) {
+	id, resident, e := loadHostOwnership(local, "")
+	if e != nil || id == vm.ClusterID || !vm.valid() {
+		return nil, "", ErrOwnershipConfiguration
+	}
+	delegated, e := readHostOwnership(home, vm.ClusterID)
+	if e != nil || resident.ClusterID == delegated.ClusterID {
+		return nil, "", ErrOwnershipConfiguration
+	}
+	fd, e := openOwnershipDirectory(home)
+	if e != nil {
+		return nil, "", e
+	}
+	defer unix.Close(fd)
+	data, e := readOwnershipFile(fd, "mapping.json", 16<<10)
+	return data, id, e
+}

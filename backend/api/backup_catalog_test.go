@@ -515,6 +515,9 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 					{ID: nfsRepositoryID, Name: "NFS copy", Kind: "nfs", FormatVersion: backup.Version, Available: true},
 				}}, nil
 			}
+			if query.RepositoryID == copyRepositoryID && query.Offset == 25 && query.Limit == 25 {
+				return backup.Catalog{RepositoryID: copyRepositoryID, Points: []backup.PointSummary{}}, nil
+			}
 			if query.RepositoryID == repositoryID && query.Offset == 25 && query.Limit == 25 {
 				return backup.Catalog{RepositoryID: repositoryID, Points: []backup.PointSummary{}}, nil
 			}
@@ -628,6 +631,91 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		t.Helper()
 		mutate(http.MethodPost, path, token, input, withCSRF, status)
 	}
+	t.Run("self service with pinned media and concurrent quota", func(t *testing.T) {
+		member, login := user(organization, "read-only")
+		const path = "/api/v1/self-service"
+		adminPath := path + "/" + member.ID
+		size := jobs.VMQuota{CPU: 2, Memory: 2048, Disk: 20}
+		tpl := jobs.ApprovedVM{ID: compute.NewID(), Host: host, Title: "Lab Linux", VMQuota: size,
+			Image: compute.ExternalISO{Store: "library", Path: "Lab.iso", Revision: manifestDigest}, VLAN: 1, Generation: destinationGeneration}
+		approval := jobs.Approval{Quota: size, Templates: []jobs.ApprovedVM{tpl}}
+		mutate("PUT", adminPath, login, approval, true, 403)
+		mutate("PUT", adminPath, setupSession, approval, true, 200)
+		mutate("PUT", adminPath, setupSession, approval, true, 409)
+		var profile jobs.SelfServiceProfile
+		must(json.Unmarshal(read(path, login, 200), &profile))
+		if profile.Revision == "" || len(profile.Templates) != 1 || profile.Templates[0] != tpl {
+			t.Fatal("incorrect approved template")
+		}
+		input := jobs.SelfServiceRequest{ID: compute.NewID(), Revision: profile.Revision, Template: tpl.ID, Name: "Lab 1"}
+		postPath(path, login, input, false, 403)
+		postPath(path, otherSession, input, true, 403)
+		postPath("/api/v1/hosts/"+host+"/vms", login, input, true, 403)
+		for _, field := range []string{"networkVlan", "image", "vcpus", "hostId"} {
+			postPath(path, login, map[string]any{"id": input.ID, "templateId": tpl.ID, "name": input.Name, "revision": input.Revision, field: "override"}, true, 400)
+		}
+		changed := input
+		changed.Template = compute.NewID()
+		postPath(path, login, changed, true, 403)
+		replies := make(chan jobs.SelfServiceRequest, 2)
+		statuses := make(chan int, 2)
+		for range 2 {
+			req := input
+			req.ID = compute.NewID()
+			raw, e := json.Marshal(req)
+			must(e)
+			request := httptest.NewRequest("POST", path, bytes.NewReader(raw))
+			request.AddCookie(&http.Cookie{Name: s.cookieName(), Value: login})
+			request.Header.Set("Origin", s.origin)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", authentication.CSRFToken(login))
+			go func() {
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, request)
+				if res.Code == 202 {
+					replies <- req
+				}
+				statuses <- res.Code
+			}()
+		}
+		a, b := <-statuses, <-statuses
+		if min(a, b) != 202 || max(a, b) != 409 {
+			t.Fatalf("concurrent quota statuses %d %d", a, b)
+		}
+		accepted := <-replies
+		postPath(path, login, accepted, true, 202)
+		mutate("GET", "/api/v1/hosts/"+host+"/vms/"+accepted.ID+"/serial-console", login, nil, false, 403)
+		var saved agent.VMRequest
+		must(db.QueryRow(ctx, "SELECT request FROM jobs WHERE id=$1 AND actor_id=$2 AND kind='vm.create'", accepted.ID, member.ID).Scan(&saved))
+		if saved.ExternalISO != tpl.Image || saved.NetworkGeneration != tpl.Generation || saved.NetworkVLAN != 1 || saved.VCPUs != 2 || saved.MemoryMiB != 2048 || saved.DiskGiB != 20 {
+			t.Fatal("unapproved configuration")
+		}
+		must(json.Unmarshal(read(path, login, 200), &profile))
+		if profile.Used != size || len(profile.VMs) != 1 {
+			t.Fatal("wrong resource reservation")
+		}
+		approval.Revision = profile.Revision
+		approval.Templates = []jobs.ApprovedVM{}
+		mutate("PUT", adminPath, setupSession, approval, true, 200)
+		postPath(path, login, input, true, 403)
+		// The isolated test has no VM worker. Avoid handing this fixture to other tests.
+		_, err := db.Exec(ctx, "UPDATE jobs SET status='failed',finished_at=now(),error_code='vm_start_failed', attempts=1 WHERE id=$1", accepted.ID)
+		must(err)
+		for _, test := range []struct {
+			code     string
+			attempts int
+			used     jobs.VMQuota
+		}{
+			{"vm_start_failed", 1, size}, {"vm_iso_changed", 2, size}, {"vm_iso_changed", 1, jobs.VMQuota{}},
+		} {
+			_, err = db.Exec(ctx, "UPDATE jobs SET error_code=$2, attempts=$3 WHERE id=$1", accepted.ID, test.code, test.attempts)
+			must(err)
+			must(json.Unmarshal(read(path, login, 200), &profile))
+			if profile.Used != test.used || len(profile.VMs) != 1 || profile.VMs[0].Status != "failed" {
+				t.Fatalf("incorrect quota after %#v", test)
+			}
+		}
+	})
 	analysisURL := "/api/v1/hosts/" + host + "/storage/recovery-disk-analysis"
 	postPath(analysisURL, backupSession, recoveryAnalysis, false, http.StatusForbidden)
 	postPath(analysisURL, readOnlySession, recoveryAnalysis, true, http.StatusForbidden)
@@ -815,6 +903,59 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		"expectedPlanId": strings.Repeat("0", 64)}, true, http.StatusConflict)
 	retentionRun := backup.RetentionRun{PlanID: preview.PlanID, AsOf: preview.AsOf, Policy: retentionPolicy}
 	applyRetention := map[string]any{"id": retentionJobID, "operation": "apply", "run": retentionRun}
+	t.Run("backup namespaces", func(t *testing.T) {
+		a, tokenA := user(organization, "read-only")
+		b, tokenB := user(organization, "read-only")
+		const grants = "/api/v1/backup-namespaces"
+		first := namespaceMember{Name: "Local repository", Host: host, Repository: repositoryID, User: a.ID, Level: "retention"}
+		second := namespaceMember{Name: "SMB copy", Host: host, Repository: copyRepositoryID, User: b.ID, Level: "retention"}
+		mutate("PUT", grants, tokenA, first, true, 403)
+		mutate("PUT", grants, setupSession, first, false, 403)
+		mutate("PUT", grants, setupSession, first, true, 204)
+		mutate("PUT", grants, setupSession, second, true, 204)
+		for _, pair := range []struct {
+			token, own, other string
+			keep              int
+			member            namespaceMember
+		}{
+			{tokenA, repositoryID, copyRepositoryID, 3, first},
+			{tokenB, copyRepositoryID, repositoryID, 7, second},
+		} {
+			var memberships []namespaceMember
+			must(json.Unmarshal(read(grants, pair.token, 200), &memberships))
+			if len(memberships) != 1 || memberships[0] != pair.member {
+				t.Fatal("unscoped membership list")
+			}
+			own, other := catalogURL+"/"+pair.own, catalogURL+"/"+pair.other
+			read(catalogURL, pair.token, 403)
+			read(own+"/points?offset=25", pair.token, 200)
+			read(other+"/points?offset=25", pair.token, 403)
+			read(other+"/retention/jobs", pair.token, 403)
+			read(other+"/retention/policies", pair.token, 403)
+			postPath(other+"/retention/jobs", pair.token, applyRetention, true, 403)
+			plan := jobs.BackupRetentionPolicyInput{Cron: "0 2 * * *", Policy: backup.RetentionPolicy{KeepLast: uint16(pair.keep)}}
+			mutate("PUT", other+"/retention/policies", pair.token, plan, true, 403)
+			mutate("PUT", own+"/retention/policies", pair.token, plan, true, 200)
+			var plans []jobs.BackupRetentionPolicy
+			must(json.Unmarshal(read(own+"/retention/policies", pair.token, 200), &plans))
+			found := false
+			for _, p := range plans {
+				if p.Policy == plan.Policy {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("namespace policy missing")
+			}
+		}
+		first.Level = "reader"
+		mutate("PUT", grants, setupSession, first, true, 204)
+		read(catalogURL+"/"+repositoryID+"/points?offset=25", tokenA, 200)
+		postPath(retentionURL+"/jobs", tokenA, applyRetention, true, 403)
+		first.Level = "none"
+		mutate("PUT", grants, setupSession, first, true, 204)
+		read(catalogURL+"/"+repositoryID+"/points?offset=25", tokenA, 403)
+	})
 	postPath(retentionURL+"/jobs", backupSession, applyRetention, false, http.StatusForbidden)
 	postPath(retentionURL+"/jobs", readOnlySession, applyRetention, true, http.StatusForbidden)
 	postPath(retentionURL+"/jobs", otherSession, applyRetention, true, http.StatusNotFound)

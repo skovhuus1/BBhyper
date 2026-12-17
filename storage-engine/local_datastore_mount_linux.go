@@ -126,7 +126,7 @@ func ListLocalDatastores(ctx context.Context) (LocalDatastoreInventory, error) {
 	if err != nil {
 		return LocalDatastoreInventory{}, err
 	}
-	result := LocalDatastoreInventory{ZFSPoolCandidates: candidates, Datastores: []LocalDatastore{}}
+	result := LocalDatastoreInventory{XFSFormat: xfsFormatReady(), ZFSPoolCandidates: candidates, Datastores: []LocalDatastore{}}
 	registered := make(map[string]bool, len(definitions))
 	for _, definition := range definitions {
 		store := LocalDatastore{Name: definition.Name, LocalDatastoreFilesystem: definition.Source}
@@ -144,6 +144,14 @@ func ListLocalDatastores(ctx context.Context) (LocalDatastoreInventory, error) {
 	}
 	for _, disk := range disks {
 		if !registered[disk.candidate.UUID] {
+			if disk.candidate.Parent == "" {
+				for _, raw := range candidates.Disks {
+					if raw.Device == disk.candidate.Device && raw.Blocked == "signature" {
+						ref := raw.ZFSPoolDiskRef
+						disk.candidate.ReformatDisk = &ref
+					}
+				}
+			}
 			result.Importable = append(result.Importable, disk.candidate)
 		}
 	}

@@ -26,25 +26,36 @@ func (store LocalISOStore) Valid() bool {
 }
 
 var (
-	ErrLocalDatastoreUnsupported = errors.New("managed local storage is unavailable")
-	ErrLocalDatastoreDiskChanged = errors.New("the selected local disk has changed or is already in use")
-	ErrLocalDatastoreUnconfirmed = errors.New("the host could not confirm the managed local filesystem")
-	ErrLocalDatastoreInUse       = errors.New("the datastore still contains data")
-	ErrLocalISOStore             = errors.New("the selected datastore is unavailable for managed ISO files")
-	localDatastoreName           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$`)
-	localDatastoreUUID           = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	ErrLocalDatastoreUnsupported  = errors.New("managed local storage is unavailable")
+	ErrLocalDatastoreDiskChanged  = errors.New("the selected local disk has changed or is already in use")
+	ErrLocalDatastoreUnconfirmed  = errors.New("the host could not confirm the managed local filesystem")
+	ErrLocalDatastoreFormatReview = errors.New("format attempted, cannot verify an intact filesystem")
+	ErrLocalDatastoreLink         = errors.New("filesystem UUID link not ready")
+	ErrLocalDatastoreInUse        = errors.New("the datastore still contains data")
+	ErrLocalISOStore              = errors.New("the selected datastore is unavailable for managed ISO files")
+	localDatastoreName            = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$`)
+	localDatastoreUUID            = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // LocalDatastorePlan binds initialization to the disk revision the operator saw.
 // The job ID becomes the filesystem UUID, so an interrupted request can
 // recognize its own filesystem without formatting it again.
 type LocalDatastorePlan struct {
-	Name string         `json:"name"`
-	Disk ZFSPoolDiskRef `json:"disk"`
+	Format      string         `json:"format,omitempty"`
+	ReplaceID   string         `json:"replaceId,omitempty"`
+	ReplaceType string         `json:"replaceType,omitempty"`
+	Name        string         `json:"name"`
+	Disk        ZFSPoolDiskRef `json:"disk"`
 }
 
 func (plan LocalDatastorePlan) Valid() bool {
-	return localDatastoreName.MatchString(plan.Name) && plan.Disk.valid()
+	if !localDatastoreName.MatchString(plan.Name) || !plan.Disk.valid() || plan.Format != "" && !supportedLocalFilesystem(plan.Format) {
+		return false
+	}
+	if plan.ReplaceID == "" {
+		return plan.ReplaceType == ""
+	}
+	return plan.Format != "" && localDatastoreUUID.MatchString(plan.ReplaceID) && supportedLocalFilesystem(plan.ReplaceType)
 }
 
 type LocalDatastoreFilesystem struct {
@@ -101,13 +112,31 @@ func (store LocalDatastore) Valid() bool {
 }
 
 type LocalDatastoreChange struct {
-	Name     string         `json:"name"`
-	Disk     ZFSPoolDiskRef `json:"disk,omitempty"`
-	ImportID string         `json:"importId,omitempty"`
-	DetachID string         `json:"detachId,omitempty"`
+	Format      string         `json:"format,omitempty"`
+	ReplaceID   string         `json:"replaceId,omitempty"`
+	ReplaceType string         `json:"replaceType,omitempty"`
+	Name        string         `json:"name"`
+	Disk        ZFSPoolDiskRef `json:"disk,omitempty"`
+	ImportID    string         `json:"importId,omitempty"`
+	DetachID    string         `json:"detachId,omitempty"`
 }
 
+func (change LocalDatastoreChange) Plan() LocalDatastorePlan {
+	return LocalDatastorePlan{Name: change.Name, Disk: change.Disk, Format: change.Format, ReplaceID: change.ReplaceID, ReplaceType: change.ReplaceType}
+}
+func (change LocalDatastoreChange) Confirmation() string {
+	if change.ReplaceID != "" {
+		return "SLET " + change.ReplaceID + " " + change.Name + " " + change.Format
+	}
+	return change.Name
+}
 func (change LocalDatastoreChange) Valid() bool {
+	if change.ImportID == "" && change.DetachID == "" {
+		return change.Plan().Valid()
+	}
+	if change.Format != "" || change.ReplaceID != "" || change.ReplaceType != "" {
+		return false
+	}
 	if !localDatastoreName.MatchString(change.Name) {
 		return false
 	}
@@ -118,6 +147,7 @@ func (change LocalDatastoreChange) Valid() bool {
 }
 
 type LocalDatastoreImport struct {
+	ReformatDisk *ZFSPoolDiskRef `json:"reformatDisk,omitempty"`
 	ZFSPoolDiskRef
 	LocalDatastoreFilesystem
 	Device    string `json:"device"`
@@ -126,12 +156,13 @@ type LocalDatastoreImport struct {
 }
 
 func (candidate LocalDatastoreImport) Valid() bool {
-	return candidate.ZFSPoolDiskRef.valid() && candidate.LocalDatastoreFilesystem.Valid() &&
+	return (candidate.ReformatDisk == nil || candidate.Parent == "" && candidate.ReformatDisk.valid()) && candidate.ZFSPoolDiskRef.valid() && candidate.LocalDatastoreFilesystem.Valid() &&
 		zfsKernelDevice.MatchString(candidate.Device) && candidate.SizeBytes > 0 &&
 		(candidate.Parent == "" || zfsKernelDevice.MatchString(candidate.Parent) && candidate.Parent != candidate.Device)
 }
 
 type LocalDatastoreInventory struct {
+	XFSFormat bool `json:"xfsFormat,omitempty"`
 	ZFSPoolCandidates
 	Datastores []LocalDatastore       `json:"datastores"`
 	Importable []LocalDatastoreImport `json:"importable,omitempty"`

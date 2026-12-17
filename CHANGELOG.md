@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev.165
 
+- Internet til VM’en viser først utagget LAN med routerens DHCP. Guiden vælger det konfigurerede standard-LAN, også til nye Docker-VM’er. På en tom gæsteswitch klargøres portgruppen LAN med internt nummer 2. Tilslutning af en fysisk port kræver fortsat godkendelse.
+
+- Opdateringspakken medbringer slirp4netns og libslirp0 til offline aktivering af gæste-NAT på eksisterende computeværter.
+- Lokale diske kan oprettes med ext4 eller XFS. Omformatering af en frakoblet hel disk kræver bekræftelse med gammelt UUID, nyt navn og filsystem.
+
+- Lokal lageroprettelse har sin egen tidsgrænse. Samme job kan kun starte formatering én gang. Ved genoptagelse kontrolleres filsystemet skrivebeskyttet. Eksisterende UUID-links til den valgte disk accepteres uden et ekstra udev-kald.
+
+- Værtskonsollen kan fordele en krypteret backupstrøm over mærkede arkivmedier og begrænse samtidighed, overførsel og I/O på den lokale proxy.
+
+
 - På værten opretter bbhyper-compute template create UUID /sti/til/klargjort.raw en skrivebeskyttet skabelon af en offline, generaliseret rå disk i hele GiB. Fjern maskin-id og nøgler i gæsten før klargøring. Brug template deploy UUID med et JSON-array på standardinput, fx [{"name":"web1","linked":true,"vcpus":2,"memoryMiB":1024,"vlan":1}]. Op til 128 VM’er, fire samtidige kopier, individuelle UUID’er og afledte MAC-adresser. template remove UUID afviser aktive afhængigheder.
 - bbhyper-compute host-profile FIL sammenligner en versionsprofil som {"revision":1,"modules":{"kvm":"loaded"},"services":{"nginx.service":"active"}} med værten. Kontrollér changes, og tilføj værdien fra approval som sidste argument for at rette og genkontrollere. Uden argumenter kontrolleres seneste anvendte profil. Pakker kræver en tilgængelig præcis version. Kerneafvigelser kræver signeret opdatering.
 - bbhyper-compute guest-health VM-UUID FIL overvåger en gæst med QEMU Guest Agent. Eksempel på FIL er {"interval":30,"failures":3,"check":{"timeoutSeconds":5,"application":"/usr/bin/true"},"onHeartbeat":"bbh-health-agent.service","onApplication":"bbh-health-app.service"}. Brug egen applikationskontrol og lokale reaktionsenheder. Udelad en enhed for kun at logge hændelsen. Kør overvågningen som en systemd-tjeneste.

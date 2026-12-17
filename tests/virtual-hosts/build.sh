@@ -11,6 +11,30 @@ modules=(nvme)
 case "$mode" in
  hardware) files=(/usr/bin/lsblk /usr/sbin/smartctl /usr/sbin/mdadm); modules+=(raid1); package=backend/agent;;
  ha) package=cluster-engine;;
+ checkpoint) modules=(virtio_pci virtio_net);;
+ sealed)
+    modules=(virtio_pci virtio_blk qemu_fw_cfg dm_crypt loop ext4)
+    for mod in xts aesni_intel sha256_ssse3; do
+      if modinfo "$mod" >/dev/null 2>&1; then modules+=("$mod"); fi
+    done
+    # libpthread loads the unwinder dynamically during Argon2 worker exit;
+    # it is absent from the cryptsetup ELF dependency list.
+    files=(/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/sbin/cryptsetup /usr/sbin/mkfs.ext4 /usr/sbin/blkid /usr/bin/openssl
+           /usr/bin/qemu-img /usr/bin/qemu-io /usr/bin/python3 /usr/bin/mount /usr/bin/umount)
+    mkdir -p "$root/run/lock" "$root/run/cryptsetup" "$root/usr/lib/bbhyper" "$root/etc/ssl" "$root/etc/bbhyper" "$root/var/lib/bbhyper"
+    cp -a /usr/lib/python3.12 "$root/usr/lib/"
+    while IFS= read -r lib; do files+=("$lib"); done < <(find /usr/lib/python3.12/lib-dynload -name '*.so')
+    cp /etc/mke2fs.conf "$root/etc/"
+    cp /etc/ssl/openssl.cnf "$root/etc/ssl/"
+    ln -s /etc/ssl "$root/usr/lib/ssl"
+    printf 'root:x:0:0:root:/root:/bin/sh\n' > "$root/etc/passwd"
+    printf 'root:x:0:\n' > "$root/etc/group"
+    ln -s /proc/mounts "$root/etc/mtab"
+    cp "$3" "$root/usr/lib/bbhyper/bbhyper-compute"
+    # Run the identical two-stage fixture as the appliance image test.
+    sed -n '/^encrypted_reboot() {$/,/^PY$/p' tests/installed-appliance.sh | sed '1,4d;$d' > "$root/sealed.py"
+    grep -q '^import base64' "$root/sealed.py"
+    ;;
  rollout)
     files=(/usr/bin/qemu-system-x86_64)
     modules=(virtio_pci virtio_net virtio_blk)
@@ -34,6 +58,12 @@ for file in "${files[@]}"; do
         cp --parents -L "$lib" "$root"
     done
 done
+if [[ $mode == sealed ]]; then
+    for cmd in /usr/sbin/cryptsetup /usr/sbin/mkfs.ext4 /usr/bin/qemu-img /usr/bin/qemu-io /usr/bin/python3; do
+        sudo chroot "$root" /lib64/ld-linux-x86-64.so.2 --list "$cmd" >/dev/null
+    done
+    sudo chroot "$root" /usr/bin/python3 -B -I -c 'import ssl,ctypes,sqlite3; ctypes.CDLL("libgcc_s.so.1")'
+fi
 sudo cp "/boot/vmlinuz-$(uname -r)" "$out/kernel"
 sudo chmod 644 "$out/kernel"
 # Some runner kernels build every requested driver in.
@@ -52,7 +82,9 @@ awk '$1=="insmod" && !seen[$2]++ {print $2}' "$out/modules" | while read -r sour
 done
 cp tests/virtual-hosts/init "$root/init"
 chmod 755 "$root/init"
-CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
+if [[ $mode != checkpoint && $mode != sealed ]]; then
+    CGO_ENABLED=0 go test -c -ldflags="-s -w" -o "$root/probe" "./$package"
+fi
 pack() {
     (cd "$root"; find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/$1"
 }

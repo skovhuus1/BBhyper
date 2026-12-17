@@ -346,12 +346,15 @@ CPU-profiler til migration mellem kompatible processorer.
 
 GPU-passthrough og vGPU på understøttet hardware.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — In development
+- Test — Bochs og Linux mdpy bestod framebuffer-læsning og skrivning i virtuelle gæster med separate brugere. Andre brugere og den tidligere ejer efter frigivelse blev afvist. Test med fysisk GPU og leverandørprofil mangler.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/17)
+- Verifikationsbevis — GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49933411915. Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49938284622. Bochs og Linux mdpy bestod framebuffer-læsning og skrivning i virtuelle gæster med separate brugere. Andre brugere og den tidligere ejer efter frigivelse blev afvist. Test med fysisk GPU og leverandørprofil mangler.
 
 **Acceptkriterier**
 
@@ -378,12 +381,13 @@ Virtualisering inde i virtuelle maskiner.
 
 Direkte adgang til understøttede virtuelle PCI-funktioner.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — KVM med emuleret Intel SR-IOV, IOMMU og to indlejrede Linux-gæster. Begge gæster fik 2 af 2 svar. Grupper, dobbeltreservation, frigivelse og fjernelse af VF’er blev kontrolleret. Fysisk netkort er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, IOMMU
 - Kompatibilitet — SR-IOV-kompatibel PCI-enhed, IOMMU og fungerende VF-drivere
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/19)
+- Verifikationsbevis — GitHub Actions 49932602319. KVM med emuleret Intel SR-IOV, IOMMU og to indlejrede Linux-gæster. Begge gæster fik 2 af 2 svar. Grupper, dobbeltreservation, frigivelse og fjernelse af VF’er blev kontrolleret. Fysisk netkort er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -458,12 +462,13 @@ Lokal storage med checksums, komprimering og redundans.
 
 Distribueret storage med redundans.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — En KVM-gæst skrev til RBD før, under og efter tab af én af tre virtuelle OSD’er. Kontrol af klynge-id, fejlmelding, genopretning til active+clean og læsning af gemte data efter genmontering bestod på en isoleret runner.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs, Ceph
 - Kompatibilitet — Ceph-klynge med quorum, tilstrækkelig redundans og kompatibel RBD-klient
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/23)
+- Verifikationsbevis — GitHub Actions 49927227590. En KVM-gæst skrev til RBD før, under og efter tab af én af tre virtuelle OSD’er. Kontrol af klynge-id, fejlmelding, genopretning til active+clean og læsning af gemte data efter genmontering bestod på en isoleret runner.
 
 **Acceptkriterier**
 
@@ -473,12 +478,16 @@ Distribueret storage med redundans.
 
 NFS, SMB, iSCSI og Fibre Channel.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — NFS og SMB bestod i 49922686891, iSCSI i 49925162685. Virtuel Fibre Channel over FCoE mellem to isolerede Linux-porte bekræftede plads, skrivning, utilgængelighed og genlæsning efter genopkobling.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, jobs
 - Kompatibilitet — Godkendt NFS-, SMB-, iSCSI- og Fibre Channel-server eller udstyr
 - Rolle — Storage Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/24)
+- Verifikationsbevis — GitHub Actions 49922139383. På virtuelle Linux-værter registrerede både NFS og krypteret SMB afmontering og genforbindelse med skrive- og læseprøve. Den efterfølgende metadataprøve krævede en ren mappe. SAN mangler særskilt prøve.
+- Verifikationsbevis — GitHub Actions 49922686891. NFS og SMB bestod registrering, kapacitet, synkroniseret skrivning, læsning og genopkobling. iSCSI- og FC-status kontrolleres i sysfs. Test af Fibre Channel udestår.
+- Verifikationsbevis — GitHub Actions 49925162685. NFS og SMB bestod i 49922686891. Virtuelt iSCSI-mål med kapacitetskontrol, varig skrivning, afbrydelse og genopkobling bestod. Fibre Channel kræver stadig udstyr eller et virtuelt fabric.
+- Verifikationsbevis — GitHub Actions 49933411849. NFS og SMB bestod i 49922686891, iSCSI i 49925162685. Virtuel Fibre Channel over FCoE mellem to isolerede Linux-porte bekræftede plads, skrivning, utilgængelighed og genlæsning efter genopkobling.
 
 **Acceptkriterier**
 
@@ -673,7 +682,7 @@ Central administration af virtuelle switches, uplinks og portgrupper.
 VLAN, VXLAN og EVPN.
 
 - Implementering — Implemented
-- Test — Bestået for VLAN og VXLAN i Open vSwitch og for et separat IPv4 EVPN-gatewaypar med FRRouting og privat iBGP. FRR-konfiguration og sammenkobling med adgangsporte administreres på gatewayen.
+- Test — VLAN, VXLAN og EVPN bestod i virtuelle netværk. NAT leverede DHCP, DNS og HTTPS før og efter genstart og var isoleret fra en anden portgruppe. FRR og adgangsporte administreres på gatewayen.
 - Afhængigheder — BBHyper Node Agent, inventory, network-validation, authorization, SDN
 - Kompatibilitet — OVS og FRRouting med kompatibelt undernet, VTEP og EVPN
 - Rolle — Network Administrator
@@ -682,6 +691,7 @@ VLAN, VXLAN og EVPN.
 - Verifikationsbevis — CI 46558039442 viste gæstetrafik over VXLAN mellem to Linux-netværksmiljøer med dedikerede OVS-dæmoner, VNI-isolation, persistering og rollback.
 - Verifikationsbevis — CI 46558516680 leverede tre 1500-byte IP-pakker til en KVM-gæst via en IPv6-tunnel og afviste både en for lav rute-MTU og modstridende tunnelparametre.
 - Verifikationsbevis — GitHub Actions 49648344924 afprøvede separat VLAN og VXLAN i KVM. I 49653854940 udvekslede to FRR-instanser type 2- og type 3-ruter med dynamiske fjernadresser. Ping virkede begge veje på VNI 7020, mens VNI 7030 forblev isoleret. Nedtagning blev afvist med en tilsluttet adgangsport og lykkedes efter frakobling.
+- Verifikationsbevis — GitHub Actions 49870321012. VLAN, VXLAN og EVPN bestod i virtuelle netværk. NAT leverede DHCP, DNS og HTTPS før og efter genstart og var isoleret fra en anden portgruppe. FRR og adgangsporte administreres på gatewayen.
 
 **Acceptkriterier**
 
@@ -969,12 +979,14 @@ Versions-, driver- og softwareprofiler.
 
 Live migration mellem kompatible clusters.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — En aktiv QEMU-gæst blev flyttet mellem to etcd-kvorummer med Open vSwitch fra VLAN 1 til 28. Forkert klynge, forældet portgruppe og for tidlig genoptagelse blev afvist. Testen brugte to nodeidentiteter på én runner.
 - Afhængigheder — BBHyper Node Agent, BBHyper Cluster Engine, inventory, jobs, capability-discovery, compatible-clusters
 - Kompatibilitet — To klynger med kompatible CPU’er, lager og tilladte netværk
 - Rolle — Cluster Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/48)
+- Verifikationsbevis — GitHub Actions 49927826406. Liveflytning med to separate etcd-kvorummer og afvisning af forkert klynge-id bestod. Tilsluttet netkort med ændret VLAN afventer prøven.
+- Verifikationsbevis — GitHub Actions 49932051061. En aktiv QEMU-gæst blev flyttet mellem to etcd-kvorummer med Open vSwitch fra VLAN 1 til 28. Forkert klynge, forældet portgruppe og for tidlig genoptagelse blev afvist. Testen brugte to nodeidentiteter på én runner.
 
 **Acceptkriterier**
 
@@ -1111,12 +1123,16 @@ N+1- og N+2-kapacitetsreservation.
 
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — CPU, RAM, netkort, disk og UART blev afprøvet særskilt og samlet ved QEMU-procestab. Gendannelse tog 36–42 ms i de små testgæster. Én bekræftet handling efter sidste punkt gik tabt. Periodisk systemd-job og kvorumstyret overdragelse til en anden nodeidentitet bestod. Genoptagelse er manuel.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/54)
+- Verifikationsbevis — GitHub Actions 49930358333. QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.
+- Verifikationsbevis — GitHub Actions 49933411849. QEMU-processtop med to Linux-gæster gendannede netkort og adresse. To nye svar efter 296 ms. Én bekræftet skrivning og ét svar lå efter seneste punkt. Valgfri systemd-timer og overdragelse af kontrolpunkt afprøves.
+- Verifikationsbevis — GitHub Actions 49935166745. Efter tre rotationer og SIGKILL overtog en anden nodeidentitet det seneste punkt via etcd, med blokeret tidligere skriver. Gæsten blev først genoptaget efter bekræftet pausetilstand. Opdelte fejlprøver og service afventer.
+- Verifikationsbevis — GitHub Actions 49935848867. CPU, RAM, netkort, disk og UART blev afprøvet særskilt og samlet ved QEMU-procestab. Gendannelse tog 36–42 ms i de små testgæster. Én bekræftet handling efter sidste punkt gik tabt. Periodisk systemd-job og kvorumstyret overdragelse til en anden nodeidentitet bestod. Genoptagelse er manuel.
 
 **Acceptkriterier**
 
@@ -1264,12 +1280,13 @@ Guest heartbeat og applikations-health checks.
 
 Reverse replication og kontrolleret tilbageflytning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — To nodeidentiteter med etcd og QEMU gennemførte overtagelse og tilbageflytning. Nye data fra sekundær blev verificeret på primær. Forkert ejer og ugyldig kontrolværdi blev afvist, og kun én ejer havde skriveret.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, reverse-replication, fencing
 - Kompatibilitet — Reverserbar replikering og sikker, verificeret primærisolering
 - Rolle — Datacenter Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/61)
+- Verifikationsbevis — GitHub Actions 49934440980. To nodeidentiteter med etcd og QEMU gennemførte overtagelse og tilbageflytning. Nye data fra sekundær blev verificeret på primær. Forkert ejer og ugyldig kontrolværdi blev afvist, og kun én ejer havde skriveret.
 
 **Acceptkriterier**
 
@@ -1537,12 +1554,13 @@ Daglige, ugentlige, månedlige og årlige recovery points.
 
 Start VM, mens gendannelse fortsætter.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Debian 13 med QEMU 10 startede den isolerede BIOS-gæst fra et verificeret blokindeks. Gæsten skrev under materialisering og igen efter frakobling. QCOW2-kontrol og bytevis sammenligning af hele disken bestod. Understøtter én VirtIO-systemdisk.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, authorization, BBHyper Live Restore Gateway
 - Kompatibilitet — Dokumenteret block gateway med læsning og nye writes under restore
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/71)
+- Verifikationsbevis — GitHub Actions 49919240062. Debian 13 med QEMU 10 startede den isolerede BIOS-gæst fra et verificeret blokindeks. Gæsten skrev under materialisering og igen efter frakobling. QCOW2-kontrol og bytevis sammenligning af hele disken bestod. Understøtter én VirtIO-systemdisk.
 
 **Acceptkriterier**
 
@@ -1581,12 +1599,16 @@ BBHyper, SFTP, SMB/Samba, NFS, S3, lokale diske og alternative backupmål.
 
 Mediesæt, rotation og langtidsarkivering.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — LTFS-referencedriveren skiftede mellem to virtuelle kassetter. Efter afmontering og tab af lokalt katalog blev næste medie, katalog og disk gendannet med identisk SHA-256. Fysiske LTO-drev er ikke afprøvet.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery, tape-hardware
 - Kompatibilitet — Kompatibelt LTO-drev eller tape library
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/73)
+- Verifikationsbevis — GitHub Actions 49866061263. Virtuelle mediemapper viste rotation og afvisning af beskadigede data. Fysisk bånd og drevskift er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49872973248. BBHypers CLI gendannede en krypteret disk fra to virtuelle medier uden adgang til kilden. Forkert mærkning og beskadigelse blev afvist. Fysisk bånd er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49929669478. Genopbygning af katalog og gendannelse fra krypterede virtuelle medier bestod. Fysisk LTO-drev og medieskift er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49934001857. LTFS-referencedriveren skiftede mellem to virtuelle kassetter. Efter afmontering og tab af lokalt katalog blev næste medie, katalog og disk gendannet med identisk SHA-256. Fysiske LTO-drev er ikke afprøvet.
 
 **Acceptkriterier**
 
@@ -1596,12 +1618,13 @@ Mediesæt, rotation og langtidsarkivering.
 
 Lokal dataoverførsel under central styring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Den installerede KVM-vært gennemførte kopien med agenten stoppet. Efter genstart matchede controllerens resultat den lokale kvittering, og destinationens manifest blev verificeret.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — BBHyper-backupgateway med lokalt net og afgrænsede credentials
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/74)
+- Verifikationsbevis — GitHub Actions 49881735272. Den installerede KVM-vært gennemførte kopien med agenten stoppet. Efter genstart matchede controllerens resultat den lokale kvittering, og destinationens manifest blev verificeret.
 
 **Acceptkriterier**
 
@@ -1632,12 +1655,14 @@ Afhængigheder mellem backup, verificering og kopiering.
 
 Midlertidigt hurtigt storage til reduceret backupbelastning.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Livebackup og oprydning efter processtop bestod. 24 skrivninger pr. prøve tog i snit 0,604 og 0,751 ms direkte mod 0,697 og 0,806 ms på separat virtuelt lager. Backup sluttede 8–11 ms tidligere. Ingen målt gevinst for gæstens svartid.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — QEMU blockjob- og storageunderstøttelse til fleecing
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/76)
+- Verifikationsbevis — GitHub Actions 49875698725. QEMU-gæsten fortsatte skrivning under backup med og uden separat virtuelt lager. Oprydning efter processtop og gendannelse bestod. De separate virtuelle medier gav højere gennemsnitlig skrivetid i begge målinger.
+- Verifikationsbevis — GitHub Actions 49930358333. Livebackup og oprydning efter processtop bestod. 24 skrivninger pr. prøve tog i snit 0,604 og 0,751 ms direkte mod 0,697 og 0,806 ms på separat virtuelt lager. Backup sluttede 8–11 ms tidligere. Ingen målt gevinst for gæstens svartid.
 
 **Acceptkriterier**
 
@@ -1664,12 +1689,15 @@ Separate offline recovery keys.
 
 Styr samtidighed, båndbredde og I/O.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Linux-prøver kontrollerede to samtidige Go-overførsler med delte og individuelle grænser for byte og logiske I/O-operationer, ventetid og frigivelse ved afbrydelse. Arkivgrænser blev også afprøvet i separate processer. Grænserne gælder per udførende vært.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Transfer- og lagertjenester med målbar båndbredde og håndhævelige grænser
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/78)
+- Verifikationsbevis — GitHub Actions 49866061263. Virtuelle arkivprøver bekræftede samtidighedsgrænse, fælles båndbredde og blokgrænse pr. job. Andre backupjob er ikke dækket.
+- Verifikationsbevis — GitHub Actions 49872972740. To Linux-processer delte en blokgrænse. Samtidighed og båndbredde blev afprøvet for arkivjob. Andre backupjob er ikke dækket.
+- Verifikationsbevis — GitHub Actions 49920175298. Linux-prøver kontrollerede to samtidige Go-overførsler med delte og individuelle grænser for byte og logiske I/O-operationer, ventetid og frigivelse ved afbrydelse. Arkivgrænser blev også afprøvet i separate processer. Grænserne gælder per udførende vært.
 
 **Acceptkriterier**
 
@@ -1679,12 +1707,14 @@ Styr samtidighed, båndbredde og I/O.
 
 Adskilte områder, brugere og retention policies.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — To konti med separate backupområder og opbevaringsregler fik afvist krydslæsning og krydssletning. Nedgradering og tilbagekaldelse blev kontrolleret med PostgreSQL og HTTPS-handlerne.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Repository med namespaces, separerede credentials og adgangskontrol
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/79)
+- Verifikationsbevis — GitHub Actions 49878638097. Adskilte brugerkonti, katalogadgang, opbevaring, nedgradering og tilbagekaldelse er testet. Chrome viser kun egne backupområder i dansk og engelsk visning.
+- Verifikationsbevis — GitHub Actions 49881735147. To konti med separate backupområder og opbevaringsregler fik afvist krydslæsning og krydssletning. Nedgradering og tilbagekaldelse blev kontrolleret med PostgreSQL og HTTPS-handlerne.
 
 **Acceptkriterier**
 
@@ -1710,12 +1740,13 @@ RPO, backupstatus, replikering og restore-test pr. VM.
 
 Skrivebeskyttet adgang til understøttede backupdiske.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Tre monteringer på en virtuel Linux-vært gav de forventede filbytes, afviste oprettelse og skrivning og bestod integritetskontrol efter afmontering.
 - Afhængigheder — BBHyper Node Agent, BBHyper Universal Backup Engine, jobs, capability-discovery
 - Kompatibilitet — Kompatibel backupdisk og understøttet filsystem
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/81)
+- Verifikationsbevis — GitHub Actions 49864410931. Tre monteringer på en virtuel Linux-vært gav de forventede filbytes, afviste oprettelse og skrivning og bestod integritetskontrol efter afmontering.
 
 **Acceptkriterier**
 
@@ -1725,12 +1756,14 @@ Skrivebeskyttet adgang til understøttede backupdiske.
 
 OpenID Connect, TOTP og WebAuthn.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — OIDC med delegeret TOTP og WebAuthn bestod i Chrome med virtuel autentifikator, PostgreSQL og Redis. Afvist genbrug, tabt faktor, ugyldig signatur og udløbet session blev kontrolleret.
 - Afhængigheder — database, authorization, audit, secure-credentials, OIDC-provider, 2FA
 - Kompatibilitet — OIDC-udbyder, TOTP-enhed og kompatibel WebAuthn-browser
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/82)
+- Verifikationsbevis — GitHub Actions 49924790836. OIDC med PKCE og binding til issuer og subject. Underskrevne TOTP- og WebAuthn-politikker, afvist replay, forkert faktor, tab af faktor, fjernet binding og udløb bestod mod TLS-testudbyder. Fuld faktorafprøvning udestår.
+- Verifikationsbevis — GitHub Actions 49930156125. OIDC med delegeret TOTP og WebAuthn bestod i Chrome med virtuel autentifikator, PostgreSQL og Redis. Afvist genbrug, tabt faktor, ugyldig signatur og udløbet session blev kontrolleret.
 
 **Acceptkriterier**
 
@@ -1760,12 +1793,14 @@ Granulære adgangsrettigheder.
 
 VM-oprettelse med ressourcekvoter.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Installeret virtuel vært oprettede, startede og slettede VM fra godkendt skabelon med begrænset konto og frigav kvoten. Samtidige bestillinger og afviste rettigheder er desuden kontrolleret i 49881735147.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Godkendte templates samt håndhævede CPU-, RAM- og lagerkvoter
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/84)
+- Verifikationsbevis — GitHub Actions 49881735147. PostgreSQL-prøven accepterede én af to samtidige bestillinger, afviste uautoriserede ændringer og bevarede kvoten ved uafklaret fejl. Opstart via begrænset bruger afventer installationsprøven.
+- Verifikationsbevis — GitHub Actions 49917459600. Installeret virtuel vært oprettede, startede og slettede VM fra godkendt skabelon med begrænset konto og frigav kvoten. Samtidige bestillinger og afviste rettigheder er desuden kontrolleret i 49881735147.
 
 **Acceptkriterier**
 
@@ -1775,12 +1810,13 @@ VM-oprettelse med ressourcekvoter.
 
 REST API, CLI, Terraform og Ansible.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Terraform oprettede og arkiverede en VM-lagerpolitik. CLI, Ansible og Terraform ændrede samme UUID via HTTPS. Genkørsler gav ingen ekstra revisioner. PostgreSQL bekræftede fem loggede ændringer og afvist adgang for en læser.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Understøttede API-versioner, CLI og gængse Terraform- og Ansible-runtimeversioner
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/85)
+- Verifikationsbevis — GitHub Actions 49876958305. Terraform oprettede og arkiverede en VM-lagerpolitik. CLI, Ansible og Terraform ændrede samme UUID via HTTPS. Genkørsler gav ingen ekstra revisioner. PostgreSQL bekræftede fem loggede ændringer og afvist adgang for en læser.
 
 **Acceptkriterier**
 
@@ -1825,12 +1861,14 @@ Afgrænsede rettigheder, udløb og tilbagekaldelse.
 
 Synkronisering af brugere og grupper.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — OpenLDAP og Samba AD over LDAPS bestod import, gruppeskift, tilbagekaldelse af sessioner, domænespærring, udfald, lokal nødkonto og genopkobling med PostgreSQL. Direkte grupper er understøttet.
 - Afhængigheder — database, authorization, audit, secure-credentials, AD-or-LDAP
 - Kompatibilitet — Tilgængelig AD- og LDAP-testserver over verificeret TLS
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/88)
+- Verifikationsbevis — GitHub Actions 49924790836. LDAPS med direkte grupper. Import, rolleændringer, spærring, udfald, lokal nødkonto og genopkobling bestod med OpenLDAP. AD-attributter testet isoleret, domænetest udestår.
+- Verifikationsbevis — GitHub Actions 49927031872. OpenLDAP og Samba AD over LDAPS bestod import, gruppeskift, tilbagekaldelse af sessioner, domænespærring, udfald, lokal nødkonto og genopkobling med PostgreSQL. Direkte grupper er understøttet.
 
 **Acceptkriterier**
 
@@ -1840,12 +1878,14 @@ Synkronisering af brugere og grupper.
 
 Automatisk TLS-certifikatfornyelse.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — Debian 13, Pebble og Certbot udstedte og fornyede DNS-certifikatet. Systemd validerede service, timer og de næste to kørsler. Samme PostgreSQL-bruger og CSRF-værdi blev bekræftet via nye TLS-forbindelser efter fornyelse og tilbagerulning. Testen kaldte timerens kommando direkte.
 - Afhængigheder — database, authorization, audit, secure-credentials
 - Kompatibilitet — Tilgængelig ACME-autoritet og understøttet challenge-metode
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/89)
+- Verifikationsbevis — GitHub Actions 49874103152. Pebble og Certbot gennemførte HTTP-01 og fornyelse i en isoleret Debian-container. Nginx bevarede en aktiv HTTPS-anmodning med testcookie, IP-certifikatet og gyldig DNS-adgang ved tab af udstederen. Tidsstyring og en fuld panelsession mangler særskilt prøve.
+- Verifikationsbevis — GitHub Actions 49919518108. Debian 13, Pebble og Certbot udstedte og fornyede DNS-certifikatet. Systemd validerede service, timer og de næste to kørsler. Samme PostgreSQL-bruger og CSRF-værdi blev bekræftet via nye TLS-forbindelser efter fornyelse og tilbagerulning. Testen kaldte timerens kommando direkte.
 
 **Acceptkriterier**
 
@@ -1855,12 +1895,15 @@ Automatisk TLS-certifikatfornyelse.
 
 Diskkryptering og central nøglestyring.
 
-- Implementering — Not implemented
-- Test — Not tested
+- Implementering — Implemented
+- Test — To Linux-opstarter i KVM med samme LUKS2-disk. QCOW2 fik 1 MiB testdata. Efter nøgleskift og ny opstart blev adgang uden udbyder afvist, og alle testdata blev verificeret med den roterede nøgle.
 - Afhængigheder — database, authorization, audit, secure-credentials, key-provider
 - Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/90)
+- Verifikationsbevis — GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.
+- Verifikationsbevis — GitHub Actions 49935166717. Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.
+- Verifikationsbevis — GitHub Actions 49937353311. To Linux-opstarter i KVM med samme LUKS2-disk. QCOW2 fik 1 MiB testdata. Efter nøgleskift og ny opstart blev adgang uden udbyder afvist, og alle testdata blev verificeret med den roterede nøgle.
 
 **Acceptkriterier**
 

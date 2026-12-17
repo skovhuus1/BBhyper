@@ -27,6 +27,8 @@ var previousTransferUnits = map[string]string{
 }
 
 var transferRuntimePaths = []string{
+	"/etc/systemd/system/bbhyper-checkpoint@.service",
+	"/etc/systemd/system/bbhyper-checkpoint@.timer",
 	"/etc/systemd/system/bbhyper-vm-import@.service",
 	"/etc/systemd/system/bbhyper-vm-export@.service",
 	"/etc/systemd/system/bbhyper-vm-storage-move@.service",

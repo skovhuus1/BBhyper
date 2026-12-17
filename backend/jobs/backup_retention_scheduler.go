@@ -67,7 +67,7 @@ func (s *Service) processNextBackupRetentionPolicy(ctx context.Context, preview 
 	if err != nil {
 		return false, err
 	}
-	allowed, err := organizationPermission(ctx, s.db, claim.actor.OrganizationID, claim.actor.ID, RetainBackupsPermission)
+	allowed, err := scheduledRetentionAllowed(ctx, s.db, claim.actor, claim.host, claim.repository)
 	if err != nil {
 		return true, err
 	}
@@ -122,7 +122,7 @@ func (s *Service) finishBackupRetentionClaim(ctx context.Context, claim retentio
 		if err != nil {
 			return err
 		}
-		allowed, err := organizationPermission(ctx, tx, claim.actor.OrganizationID, claim.actor.ID, RetainBackupsPermission)
+		allowed, err := scheduledRetentionAllowed(ctx, tx, claim.actor, claim.host, claim.repository)
 		if err != nil {
 			return err
 		}
@@ -218,7 +218,7 @@ func (s *Service) advanceBackupRetentionRun(ctx context.Context) (bool, error) {
 			status = "failed"
 		case "completed":
 			if reclaim && !collecting {
-				allowed, err := organizationPermission(ctx, tx, actor.OrganizationID, actor.ID, RetainBackupsPermission)
+				allowed, err := scheduledRetentionAllowed(ctx, tx, actor, host, repository)
 				if err != nil {
 					return err
 				}

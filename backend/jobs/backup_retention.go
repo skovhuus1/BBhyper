@@ -20,9 +20,6 @@ func (s *Service) SubmitBackupRetention(ctx context.Context, actor auth.User, ho
 	if !agent.ValidID(host) || !agent.ValidID(id) || !input.Valid() {
 		return Job{}, ErrInvalid
 	}
-	if !actor.Can(RetainBackupsPermission) {
-		return Job{}, agent.VMError{Code: "backup_retention_permission"}
-	}
 	if input.Run != nil {
 		run := *input.Run
 		run.AsOf = run.AsOf.UTC()
@@ -30,6 +27,9 @@ func (s *Service) SubmitBackupRetention(ctx context.Context, actor auth.User, ho
 	}
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := requireRetentionAccess(ctx, tx, actor, host, input.RepositoryID); err != nil {
+			return err
+		}
 		var ready, replay bool
 		err := tx.QueryRow(ctx, `SELECT status='reachable' AND capabilities @> '{"vmBackupRetention":true}',
 			EXISTS(SELECT 1 FROM jobs WHERE organization_id=$2 AND host_id=$1 AND id=$3 AND kind='backup.retention')

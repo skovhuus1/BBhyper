@@ -92,7 +92,11 @@ func (s *Service) ControlRolloutMove(ctx context.Context, org, host string, inpu
 			return compute.RolloutMove{}, agent.ErrProtocol
 		}
 		var peer string
-		err := s.db.QueryRow(ctx, `SELECT id::text FROM host_connections WHERE organization_id=$1 AND cluster_id=$2 AND agent_id=$3`, org, input.VM.ClusterID, input.Target).Scan(&peer)
+		clusterID := input.VM.ClusterID
+		if input.DestinationCluster != "" {
+			clusterID = input.DestinationCluster
+		}
+		err := s.db.QueryRow(ctx, `SELECT id::text FROM host_connections WHERE organization_id=$1 AND cluster_id=$2 AND agent_id=$3`, org, clusterID, input.Target).Scan(&peer)
 		if err != nil {
 			return compute.RolloutMove{}, err
 		}

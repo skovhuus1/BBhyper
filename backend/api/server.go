@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 )
 
 type Server struct {
+	federated       *federation
 	log             *slog.Logger
 	updates         *updatecenter.Service
 	db              *pgxpool.Pool
@@ -77,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /health/ready", s.healthReady)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
+	mux.HandleFunc("GET /api/v1/cross-cluster/{id}", s.crossCluster)
+	mux.HandleFunc("POST /api/v1/cross-cluster/{id}", s.crossCluster)
 	mux.HandleFunc("GET /api/v1/audit", s.listAudit)
 	mux.HandleFunc("GET /api/v1/identity/users", s.getLocalAccounts)
 	mux.HandleFunc("GET /api/v1/identity/access", s.inventoryAccess)
@@ -89,6 +93,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/identity/roles/{id}", s.deleteCustomRole)
 	mux.HandleFunc("POST /api/v1/setup", s.bootstrap)
 	mux.HandleFunc("POST /api/v1/login", s.login)
+	mux.HandleFunc("GET /api/v1/oidc/start", s.startFederation)
+	mux.HandleFunc("GET /api/v1/oidc/callback", s.finishFederation)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	s.registerUpdates(mux)
@@ -125,6 +131,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/metrics/tokens/{id}/revoke", s.revokeMetricToken)
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("GET /api/v1/backup-hosts", s.getBackupHosts)
+	mux.HandleFunc("GET /api/v1/self-service", s.selfService)
+	mux.HandleFunc("POST /api/v1/self-service", s.selfService)
+	mux.HandleFunc("GET /api/v1/self-service/{user}", s.selfService)
+	mux.HandleFunc("PUT /api/v1/self-service/{user}", s.selfService)
+	mux.HandleFunc("GET /api/v1/backup-namespaces", s.namespaceMembers)
+	mux.HandleFunc("PUT /api/v1/backup-namespaces", s.namespaceMembers)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/backup-repositories", s.getBackupCatalog)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3/test", s.testS3Connection)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/backup-repositories/s3", s.registerS3Repository)
@@ -347,7 +359,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != s.origin {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.webOrigin(r) {
 			writeError(w, http.StatusForbidden, "invalid_origin", "The request origin does not match the platform.")
 			return
 		}
@@ -356,6 +368,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 }
 
 type sessionResponse struct {
+	OIDC             bool       `json:"oidc,omitempty"`
 	InstallerAccount bool       `json:"installerAccount,omitempty"`
 	SetupRequired    bool       `json:"setupRequired"`
 	User             *auth.User `json:"user"`
@@ -379,7 +392,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "check first-run setup", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionResponse{SetupRequired: setupRequired, InstallerAccount: setupRequired && s.auth.UsesInstallerAccount()})
+	writeJSON(w, http.StatusOK, sessionResponse{OIDC: s.federated != nil && !setupRequired, SetupRequired: setupRequired, InstallerAccount: setupRequired && s.auth.UsesInstallerAccount()})
 }
 
 type authenticationInput struct {
@@ -631,4 +644,59 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// The optional DNS origin must match both the provisioned name and this request.
+// The management IP remains the origin for pinned node enrollment.
+func (s *Server) webOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) != 1 {
+		return false
+	}
+	if origins[0] == s.origin {
+		return true
+	}
+	if !s.secure || origins[0] != "https://"+r.Host {
+		return false
+	}
+	domain, err := os.ReadFile("/etc/bbhyper/acme-active")
+	return err == nil && exactWebDomain(r.Host, string(domain))
+}
+
+func exactWebDomain(host, domain string) bool {
+	domain = strings.TrimSpace(domain)
+	if host != domain || !strings.Contains(domain, ".") || net.ParseIP(domain) != nil || len(domain) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *Server) crossCluster(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, "vms.power")
+	if !ok {
+		return
+	}
+	var input *jobs.CrossClusterInput
+	if r.Method == http.MethodPost {
+		input = new(jobs.CrossClusterInput)
+		if !decodeBody(w, r, input, 2048) {
+			return
+		}
+	}
+	state, e := s.jobs.CrossCluster(r.Context(), actor, r.PathValue("id"), input)
+	if e != nil {
+		writeError(w, http.StatusConflict, "cross_cluster_rejected", "Check your administrator role, host bindings and active moves.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("id"), "state": state})
 }

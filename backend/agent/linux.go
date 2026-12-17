@@ -108,6 +108,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 	}
 	result.Capabilities.HostHardware = <-hardware
 	result.Capabilities.Multipath = &multipath
+	result.Capabilities.StorageLinks = storage.ObserveStorageLinks()
 	result.Capabilities.HostConsole = l.HostConsole
 	if l.HostRestart {
 		bootID := update.HostRestartBootID()
@@ -271,11 +272,12 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 			result.Capabilities.GuestUplinkManagement = result.Capabilities.PortGroupLifecycle && ifquery == nil
 			result.Capabilities.GuestLANUplink = result.Capabilities.GuestUplinkManagement
 			if result.Capabilities.GuestLANUplink {
-				lan, linkUp := network.DefaultLANUplink(ctx)
+				lan, linkUp, untagged := network.DefaultLANUplink(ctx)
 				for _, group := range result.Capabilities.PortGroups {
 					if group.VLAN == lan.VLAN && group.Generation == lan.Generation && !group.InternetSharing {
 						result.Capabilities.DefaultLANVLAN = lan.VLAN
 						result.Capabilities.DefaultLANLinkUp = linkUp
+						result.Capabilities.DefaultLANUntagged = untagged
 						break
 					}
 				}

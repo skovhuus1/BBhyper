@@ -1,10 +1,12 @@
+import { TemplateAdmin } from "./self-service";
+import type { Host } from "./api";
 import { InventoryAccess } from "./inventory-access";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
 import { PageSummary } from "./page-summary";
 
-type Account = { id: string; username?: string; email?: string; roles: string[]; active: boolean; lastLogin?: string };
+type Account = { directory?: boolean; id: string; username?: string; email?: string; roles: string[]; active: boolean; lastLogin?: string };
 type Role = { id: string; name: string; permissions: string[]; custom?: boolean; revision?: number };
 type Directory = { accounts: Account[]; roles: Role[]; total: number; assignablePermissions?: string[] };
 
@@ -12,8 +14,8 @@ const pageSize = 25;
 const directoryPath = "/identity/users";
 const rolesPath = "/identity/roles";
 
-export default function Accounts({ self, permissions: actorPermissions, csrf, language, t }: {
-  self?: string; permissions: string[]; csrf?: string; language: Language; t: Translate;
+export default function Accounts({ hosts, self, permissions: actorPermissions, csrf, language, t }: {
+  hosts: Host[]; self?: string; permissions: string[]; csrf?: string; language: Language; t: Translate;
 }) {
   const [view, setView] = useState<"users" | "roles">("users");
   const [search, setSearch] = useState("");
@@ -38,7 +40,7 @@ export default function Accounts({ self, permissions: actorPermissions, csrf, la
   const roles = reading?.directory.roles ?? [];
   const selected = data?.accounts.find(account => account.id === selectedID);
   const selectedRole = roles.find(role => role.id === selectedRoleID) ?? roles[0];
-  const canEdit = canManage && !!csrf && selected && self !== selected.id;
+  const canEdit = canManage && !!csrf && selected && self !== selected.id && !selected.directory;
   const assignableRoles = roles.filter(role => role.permissions.every(permission => actorPermissions.includes(permission)));
   const date = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
@@ -217,6 +219,7 @@ export default function Accounts({ self, permissions: actorPermissions, csrf, la
             <dl className="properties">
               <dt>{t("Identitetskilde", "Identity source")}</dt><dd>{t("Lokal BBHyper-konto", "Local BBHyper account")}</dd>
               <dt>Status</dt><dd>{status(selected.active)}</dd>
+              {selected.directory && <><dt>{t("Adgang","Access")}</dt><dd>{t("Styres af AD eller LDAP","Managed by AD or LDAP")}</dd></>}
               <dt>{t("Organisationsroller", "Organization roles")}</dt><dd>{selected.roles.map(role => labels.get(role) ?? role).join(", ") || "—"}</dd>
               <dt>{t("Seneste login", "Last sign-in")}</dt><dd>{selected.lastLogin ? date.format(new Date(selected.lastLogin)) : "—"}</dd>
             </dl>
@@ -239,6 +242,8 @@ export default function Accounts({ self, permissions: actorPermissions, csrf, la
                   <button className="secondary" type="button" disabled={busy} onClick={() => changeState(true)}>{t("Aktivér", "Activate")}</button>}
               </>}
             </div>}
+            {canEdit && selected.active && csrf && actorPermissions.includes("vms.create") && actorPermissions.includes("roles.manage") &&
+              <TemplateAdmin key={selected.id} account={selected.id} hosts={hosts} csrf={csrf} t={t} />}
             {selected.active && actorPermissions.includes("inventory.read") && <InventoryAccess delegate={assignableRoles.some(role => role.id === "infrastructure-operator")} key={selected.id} account={selected.id}
               csrf={canEdit && assignableRoles.some(role => role.id === "read-only") ? csrf : undefined} t={t} />}
             <header className="section-heading"><h3>{t("Effektive organisationsrettigheder", "Effective organization permissions")}</h3></header>

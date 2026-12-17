@@ -188,10 +188,12 @@ func checkRolloutAdmission(ctx context.Context, tx pgx.Tx, org, host, id string)
 		return err
 	}
 	var blocked bool
-	err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM jobs WHERE id=$1) AND EXISTS(
+	err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM jobs WHERE id=$1) AND (EXISTS(
+ SELECT FROM cross_cluster_moves WHERE organization_id=$3 AND $4 IN(source_host::text,target_host::text) AND state IN ('queued','transferring','paused'))
+ OR EXISTS(
  SELECT 1 FROM cluster_rollouts r WHERE r.cluster_id=$2 AND r.organization_id=$3 AND r.evacuate AND
  (((r.state='running' OR (r.state='paused' AND r.steps->0->>'mode'='maintenance')) AND (r.steps->r.position_index)->>'hostId'=$4) OR
- EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=r.id AND m.phase<>'confirmed' AND $4 IN (m.source_host::text,m.target_host::text))))`, id, cluster, org, host).Scan(&blocked)
+ EXISTS(SELECT 1 FROM cluster_rollout_moves m WHERE m.rollout=r.id AND m.phase<>'confirmed' AND $4 IN (m.source_host::text,m.target_host::text)))))`, id, cluster, org, host).Scan(&blocked)
 	if err != nil {
 		return err
 	}

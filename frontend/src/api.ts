@@ -1,4 +1,5 @@
 export interface Session {
+  oidc?: boolean;
   setupRequired: boolean;
   installerAccount?: boolean;
   user: { id?: string; email: string; username?: string; permissions: string[] } | null;
@@ -196,6 +197,7 @@ export interface Host {
       memoryErrors?: { name: string; corrected?: number; uncorrected?: number }[];
       raid?: { name: string; level: string; state?: "optimal" | "degraded" | "offline"; degraded: number; memberFaults?: Record<string, boolean> }[];
     };
+    storageLinks?: { health?:"ok"|"warning"|"error"|"unknown"; name:string; protocol:"nfs"|"smb"|"iscsi"|"fc"|"rbd"; state:"online"|"changed"|"unavailable"; capacityBytes:number; freeBytes:number }[];
     multipath?: MultipathInventory;
     kvmDevice: boolean;
     vmCreate?: boolean;
@@ -280,6 +282,7 @@ export interface Host {
     guestUplinkManagement?: boolean;
     guestLANUplink?: boolean;
     defaultLANVlan?: number;
+    defaultLANUntagged?: boolean;
     defaultLANLinkUp?: boolean;
     sharedPortGroups?: boolean;
     portMirroring?: boolean;
@@ -1532,7 +1535,7 @@ export interface MultipathPathJob extends JobBase {
 
 export interface LocalDatastoreJob extends JobBase {
   kind: "storage.local.change";
-  request: { name: string; disk?: ZFSPoolDiskRef; importId?: string; detachId?: string };
+  request: { name: string; disk?: ZFSPoolDiskRef; importId?: string; detachId?: string; format?: "ext4" | "xfs"; replaceId?: string; replaceType?: string };
   result?: { name: string; filesystem?: { uuid: string; byId?: string; type?: "ext4" | "xfs" }; detached?: boolean };
 }
 

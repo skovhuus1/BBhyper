@@ -23,6 +23,7 @@ var (
 )
 
 type DirectoryAccount struct {
+	Directory bool       `json:"directory,omitempty"`
 	ID        string     `json:"id"`
 	Username  string     `json:"username,omitempty"`
 	Email     string     `json:"email,omitempty"`
@@ -74,7 +75,7 @@ func (s *Service) LocalAccounts(ctx context.Context, organization, filter string
 		rows, err := tx.Query(ctx, `SELECT u.id::text, COALESCE(u.username,''), COALESCE(u.email,''),
 			ARRAY(SELECT ra.role_id FROM role_assignments ra WHERE ra.user_id=u.id AND ra.scope_kind='organization'
 				AND ra.scope_id=u.organization_id ORDER BY ra.role_id),
-			u.disabled_at IS NULL,
+			u.directory_id IS NOT NULL,u.disabled_at IS NULL AND (u.directory_id IS NULL OR u.directory_until>now()),
 			(SELECT occurred_at FROM audit_logs a WHERE a.organization_id=u.organization_id AND a.actor_id=u.id
 				AND a.action='auth.login' AND a.result='success' ORDER BY a.occurred_at DESC LIMIT 1)
 			FROM users u WHERE `+matchingAccount+
@@ -84,7 +85,7 @@ func (s *Service) LocalAccounts(ctx context.Context, organization, filter string
 		}
 		out.Accounts, err = pgx.AppendRows(out.Accounts, rows, func(row pgx.CollectableRow) (DirectoryAccount, error) {
 			var account DirectoryAccount
-			err := row.Scan(&account.ID, &account.Username, &account.Email, &account.Roles, &account.Active, &account.LastLogin)
+			err := row.Scan(&account.ID, &account.Username, &account.Email, &account.Roles, &account.Directory, &account.Active, &account.LastLogin)
 			return account, err
 		})
 		if err != nil {
@@ -150,7 +151,7 @@ func (s *Service) ChangeLocalAccount(ctx context.Context, actor User, target str
 	return s.withAdministration(ctx, actor, ManageUsersPermission, func(tx pgx.Tx) error {
 		var accountID string
 		err := tx.QueryRow(ctx, `SELECT id::text FROM users
-			WHERE id=$1 AND organization_id=$2 FOR UPDATE`, uuid, actor.OrganizationID).Scan(&accountID)
+			WHERE id=$1 AND organization_id=$2 AND directory_id IS NULL FOR UPDATE`, uuid, actor.OrganizationID).Scan(&accountID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAccountNotFound
 		}

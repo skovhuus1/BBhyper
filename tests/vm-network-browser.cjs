@@ -11,7 +11,7 @@ const recoveredBytes = Buffer.from([0, 0xff, 0x7f]);
 const dataFileID = "b42a32e2-bc97-4d7f-9cad-e578679c746e";
 const dataDiskID = "476643da-b642-4232-975c-a544d4471d7f";
 const dataRecoveredBytes = Buffer.from([0, 0xff, 0x5a]);
-const dist = resolve(process.argv[2] ?? "frontend/dist");
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith("--")) ?? "frontend/dist");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const gen = character => character.repeat(64);
 
@@ -29,7 +29,7 @@ async function check(browser, language, width, internetSharing = false) {
     capabilities: { vmCreate: true, vmDiskImport: true, vmEdit: true, vmMultipleNetworkAdapters: true, vmNetworkHotplug: true, vmCpuHotplug: true, vmMemoryHotplug: true, vmDataDisks: true, vmDataDiskConnection: true, vmDataDiskTransfer: true, vmDataDiskResize: true, vmDataDiskRemoval: true,
       recoveryDiskInventory: true, recoveryDiskImport: true, recoveryDiskAnalysis: true, recoveryDiskFileBrowse: true,
       recoveryDiskFileDownload: true, guestFirmware: { uefi: true }, kvmDevice: true, qemu: { available: true },
-      guestUplinkManagement: true, ...(internetSharing ? { guestLANUplink: true, defaultLANVlan: primary.vlan, defaultLANLinkUp: language === "da" } : {}), portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
+      guestUplinkManagement: true, ...(internetSharing ? { guestLANUplink: true, defaultLANUntagged: true, defaultLANVlan: primary.vlan, defaultLANLinkUp: language === "da" } : {}), portGroups: [primary, secondary, ...(internetSharing ? [nat] : [])] } };
   const endpoint = `/api/v1/hosts/${host.id}/vms/${vm.externalId}`;
   const repositoryPath = "/api/v1/hosts/host/backup-repositories";
   const uplinkPath = "/api/v1/hosts/host/network/uplinks";
@@ -123,14 +123,32 @@ async function check(browser, language, width, internetSharing = false) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    let order;
+    let scopedBackup = false;
     let activeBackupMount = false;
     const mountedPath = "/run/bbhyper-backup-mount-01234567-aaaa-bbbb-cccc-89abcdef0123/disk";
     await context.route(origin + "/**", async route => {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
+      if (pathname === "/api/v1/self-service") {
+        if (!scopedBackup) return reply({templates:[],vms:[]});
+        if (request.method() === "POST") {
+          order = request.postDataJSON();
+          return reply({...order,status:"queued"},202);
+        }
+        const quota = {vcpus:2,memoryMiB:2048,diskGiB:20};
+        return reply({revision:"approved",templates:[{...quota,id:"linux",title:"Linux"}],quota,
+          used:order ? quota : {vcpus:0,memoryMiB:0,diskGiB:0},vms:order ? [{...order,status:"queued"}] : []});
+      }
+      if (scopedBackup && pathname === "/api/v1/backup-namespaces") return reply([
+        { hostId: "host", repositoryId: "team", userId: "fixture-admin", name: "Team A", level: "reader" },
+      ]);
+      if (scopedBackup && pathname === repositoryPath + "/team/points") return reply({ points: [
+        { id: "team-point", vmName: "Team A backup", readable: true, virtualBytes: 2**30 },
+      ]});
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", "backups.read", "network.portgroups.manage", "notifications.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
           ...(diskTransferSource ? ["vms.storage.move"] : []),
           ...(canDeleteDataDisk ? ["vms.delete.disk"] : []),
@@ -313,6 +331,7 @@ async function check(browser, language, width, internetSharing = false) {
         assert.equal(request.method(), "GET");
         return route.continue();
       }
+      if (pathname === "/api/v1/hosts/host/protection") return reply([]);
       if (pathname === "/api/v1/backup-hosts") return reply([{ ...host, fileRecoveryAvailable: true, mountAvailable: true, diskRestoreAvailable: true,
         diskRestoreStorageAvailable: true, diskRestoreOffsiteAvailable: true, offsiteVerificationAvailable: true,
         offsiteFileRecoveryAvailable: true, vmRestoreAvailable: true },
@@ -681,6 +700,7 @@ async function check(browser, language, width, internetSharing = false) {
           { id, kind: "vm.edit", status: "completed", hostId: host.id,
             createdAt: new Date().toISOString(), attempts: 1, events: [], request: { vmId: vm.externalId, name: vm.name } });
       }
+      if (pathname === "/api/v1/identity/access") return reply([]);
       if (pathname.startsWith("/api/")) return reply({});
       const file = pathname === "/" ? "index.html" : pathname.slice(1);
       try { return await route.fulfill({ body: await readFile(resolve(dist, file)), contentType: types[extname(file)] }); }
@@ -700,8 +720,7 @@ async function check(browser, language, width, internetSharing = false) {
     if (width < 700) {
       assert.equal(await navigation.getAttribute("aria-expanded"), "false");
       await navigation.press("Enter");
-      assert.equal(await inventoryToggle.getAttribute("aria-expanded"), "false");
-      await inventoryToggle.press("Enter");
+      if (await inventoryToggle.getAttribute("aria-expanded") === "false") await inventoryToggle.press("Enter");
       const tree = page.getByRole("navigation", { name: t("Ressourcetræ", "Resource tree") });
       await tree.waitFor();
       await tree.getByRole("button", { name: t("Alle datacentre", "All datacenters") }).press("Escape");
@@ -769,12 +788,10 @@ async function check(browser, language, width, internetSharing = false) {
       await page.reload();
       await page.getByRole("button", { name: vm.name, exact: true }).first().click();
       await dialog.getByRole("tab", { name: t("Netværk", "Network"), exact: true }).click();
-      await panel.getByText(t("Værten mangler Debian-pakken slirp4netns. Installér den, og start internetdelingen på værten.",
-        "The host is missing the Debian package slirp4netns. Install it and start Internet sharing on the host."), { exact: true }).waitFor();
+      await panel.getByText(t("Kun internetdeling (NAT) kræver pakken slirp4netns. LAN kan bruges uden pakken.",
+        "Only Internet sharing (NAT) requires slirp4netns. LAN works without this package."), { exact: true }).waitFor();
       assert.equal(await internetShortcut.count(), 0);
 
-      host.capabilities.portGroups.push(nat);
-      delete host.capabilities.guestInternetIssue;
       canCreateRecovery = true;
       await page.goto(origin);
       const wizard = page.getByRole("region", { name: t("Opret virtuel maskine", "Create virtual machine") });
@@ -787,28 +804,61 @@ async function check(browser, language, width, internetSharing = false) {
       await openWizard();
       const vmNetwork = wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true });
       const next = wizard.getByRole("button", { name: t("Næste", "Next"), exact: true });
+      const lanChoice = wizard.getByRole("button", {name:t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)"), exact:true});
+      assert.equal(await lanChoice.getAttribute("aria-pressed"), "true");
       assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
-      assert.equal(await vmNetwork.locator("option:checked").textContent(), t("LAN (routerens DHCP)", "LAN (router DHCP)") + " · " + primary.name);
+      assert.equal(await vmNetwork.locator("option:checked").textContent(), t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)") + " · " + primary.name);
+      await wizard.getByText(/slirp4netns/).waitFor();
+      host.capabilities.portGroups.push(nat);
+      delete host.capabilities.guestInternetIssue;
+      await page.reload();
+      await openWizard();
+      assert.equal(await lanChoice.getAttribute("aria-pressed"), "true");
+      assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
       if (language === "en") await wizard.getByText("The LAN uplink is down.", { exact: false }).waitFor();
       await wizard.getByRole("button", { name: t("Brug internetdeling (NAT)", "Use Internet sharing (NAT)"), exact: true }).click();
-      await next.press("Enter");
-      await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
+      await next.click();
+      await wizard.locator("h3:focus").waitFor();
+      await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();
+      await wizard.locator("h3:focus").waitFor();
       assert.equal(await vmNetwork.inputValue(), String(nat.vlan));
+      assert.equal(await lanChoice.getAttribute("aria-pressed"),"false");
+      await lanChoice.click();
+      assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
       await vmNetwork.selectOption("0");
-      await next.press("Enter");
-      await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
+      await next.click();
+      await wizard.locator("h3:focus").waitFor();
+      await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();
+      await wizard.locator("h3:focus").waitFor();
       assert.equal(await vmNetwork.inputValue(), "0");
       await wizard.getByRole("button", { name: t("Luk", "Close"), exact: true }).press("Enter");
       await openWizard();
       assert.equal(await vmNetwork.inputValue(), String(primary.vlan));
-      await next.press("Enter");
+      await next.click();
+      await wizard.locator("h3:focus").filter({hasText:t("Gennemgang","Review")}).waitFor();
       await Promise.all([
         page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/vms")),
-        wizard.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).click(),
+        wizard.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).press("Enter"),
       ]);
       assert.equal(wizardRequest.networkVlan, primary.vlan);
       assert.equal(wizardRequest.networkGeneration, primary.generation);
       console.log("BBHYPER_ROUTER_LAN_BROWSER_OK", language, width);
+      scopedBackup = true;
+      canCreateRecovery = false;
+      await page.reload();
+      const service = page.getByRole("region",{name:t("Selvbetjening","Self-service")});
+      await service.getByRole("textbox").fill("Lab01");
+      await service.getByRole("button").click();
+      await service.getByRole("status").waitFor();
+      await service.getByText(t("Lab01 · I kø","Lab01 · Queued")).waitFor();
+      if (!order.id || order.name !== "Lab01" || order.templateId !== "linux" || order.revision !== "approved" ||
+          Object.keys(order).length !== 4 || !(await service.getByRole("button").isDisabled())) throw Error("self-service order or quota");
+      const scopedNav = page.getByRole("navigation", { name: t("Arbejdsområder", "Workspaces") });
+      await openNavigation(scopedNav.getByRole("button", { name: t("Backup og gendannelse", "Backup and recovery"), exact: true }), t("Drift", "Operations"));
+      await page.getByText("Team A backup", {exact:true}).waitFor();
+      assert.equal(await page.getByRole("button", {name:"Lab backup",exact:true}).count(),0);
+      assert.equal(await page.getByRole("option", {name:/Team A/}).count(),1);
+      console.log("BBHYPER_BACKUP_NAMESPACE_BROWSER_OK", language,width);
       assert.deepEqual(errors, []);
       console.log("BBHYPER_NAT_BROWSER_OK", language, width);
       return;
@@ -1654,9 +1704,14 @@ async function check(browser, language, width, internetSharing = false) {
       status: "running", createdAt: "2026-12-01T10:02:00Z", startedAt: "2026-12-01T10:02:00Z" };
     visibleJobs.push(shutdown);
     const shutdownRow = page.getByRole("row").filter({ hasText: t("Luk gæsten ned", "Shut down guest") });
-    for (const [phase, percent] of [["vm_shutdown_dispatching", 5], ["vm_shutdown_accepted", 10], ["vm_shutdown_requested", 15]]) {
+    for (const [phase, label] of [
+      ["vm_shutdown_dispatching", t("Kontakter værten", "Contacting host")],
+      ["vm_shutdown_accepted", t("Værten behandler anmodningen", "Host is processing the request")],
+      ["vm_shutdown_requested", t("Afventer at gæsten lukker ned", "Waiting for the guest to shut down")],
+    ]) {
       shutdown.phase = phase;
-      await shutdownRow.getByText(percent + " %", { exact: true }).waitFor();
+      await shutdownRow.getByText(label, { exact: true }).waitFor();
+      assert.equal(await shutdownRow.getByRole("progressbar").getAttribute("value"), null);
     }
     shutdown.status = "completed";
     await shutdownRow.getByText("100 %", { exact: true }).waitFor();
@@ -1698,7 +1753,7 @@ async function check(browser, language, width, internetSharing = false) {
   try {
     const browser = await chromium.launch({ executablePath: process.env.BBHYPER_CHROME, args: ["--no-sandbox"] });
     try {
-      await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
+      if (!process.argv.includes("--lan")) await Promise.all([check(browser, "da", 1440), check(browser, "en", 390)]);
       await Promise.all([check(browser, "da", 1440, true), check(browser, "en", 390, true)]);
     } finally {
       await browser.close();

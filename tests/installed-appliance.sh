@@ -165,10 +165,76 @@ if systemctl is-active --quiet etcd.service || systemctl is-active --quiet bbh-q
 fi
 test ! -e /etc/bbhyper/quorum/member.json
 echo BBHYPER_QUORUM_RUNTIME_AVAILABLE
+encrypted_reboot() {
+    modprobe qemu_fw_cfg
+    modprobe dm_crypt
+    python3 - "$1" "$restart_probe" "$temp" <<'PY'
+import base64, http.server, json, os, secrets, ssl, subprocess, sys, threading, uuid
+from pathlib import Path
+action, work, scratch=sys.argv[1],Path(sys.argv[2]),Path(sys.argv[3])
+provider=Path("/etc/bbhyper/key-provider.json")
+assert not provider.exists() and not provider.is_symlink()
+keys=Path("/sys/firmware/qemu_fw_cfg/by_name/opt/bbh-ci/keys/raw").read_bytes()
+assert len(keys)==64
+marker=work/"sealed-test"
+identifier=str(uuid.uuid4()) if action=="create" else marker.read_text()
+disk=Path("/mnt/bbhyper-backup-volumes/sealed-"+identifier)/"guest.qcow2"
+token=secrets.token_hex(24)
+class TestKeys(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*_): pass
+    def do_GET(self):
+        for v in (1,2):
+            if self.headers.get("X-Vault-Token")==token and self.path==f"/v1/ci/data/bbhyper/{identifier}?version={v}":
+                key=base64.b64encode(keys[(v-1)*32:v*32]).decode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"data":{"data":{"key":key},"metadata":{"version":v}}}).encode())
+                return
+        self.send_error(403)
+ca=scratch/"test-ca.pem"
+private=scratch/"test-ca.key"
+subprocess.check_call(["openssl","req","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1","-x509","-nodes","-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1","-out",ca,"-keyout",private])
+tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(ca,private)
+server=http.server.HTTPServer(("127.0.0.1",0),TestKeys)
+server.socket=tls.wrap_socket(server.socket,server_side=True)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+def op(name,*args):
+    return json.loads(subprocess.check_output(["/usr/lib/bbhyper/bbhyper-compute","encrypted-store",name,identifier,*args]))
+if action!="create":
+    assert not disk.exists() and not op("status")["mounted"]
+    try: op("open")
+    except subprocess.CalledProcessError: pass
+    else: raise RuntimeError("unapproved unlock")
+with provider.open("x") as f:
+    json.dump(dict(token=token,ca=str(ca),endpoint=f"https://127.0.0.1:{server.server_port}/v1/ci/data/bbhyper"),f)
+try:
+    if action=="create":
+        assert op("create","--version","1","--gib","1")["mounted"]
+        subprocess.check_call(["qemu-img","create","-f","qcow2",disk,"48M"])
+        subprocess.check_call(["qemu-io","-f","qcow2","-c","write -P 126 2M 1M",disk])
+        assert not op("close")["mounted"]
+        assert op("rotate","--version","2")["version"]==2
+        marker.write_text(identifier)
+    else:
+        status=op("open")
+        assert status["mounted"] and status["version"]==2
+        subprocess.check_call(["qemu-io","-f","qcow2","-c","read -P 126 2M 1M",disk])
+        assert not op("close")["mounted"]
+        marker.unlink()
+        print("BBHYPER_SEALED_REBOOT_OK")
+finally:
+    provider.unlink()
+    server.shutdown()
+    server.server_close()
+PY
+}
+
 restart_probe=/var/lib/bbhyper/bbh-ci-host-restart
 if [[ -f $restart_probe/operation ]]; then
     boot=$(< /proc/sys/kernel/random/boot_id)
     test "$boot" != "$(< "$restart_probe/previous-boot")"
+    if [[ -f $restart_probe/sealed-test ]]; then encrypted_reboot recover; fi
     operation=$(< "$restart_probe/operation")
     host=$(< "$restart_probe/host")
     for ((waited=0; waited<80; waited++)); do
@@ -836,6 +902,36 @@ PY
     test "$(blkid -p -s TYPE -o value "$ci_disk")" = ext4
     test "$(blkid -p -s UUID -o value "$ci_disk")" = "$storage_id"
     test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN "$ci_disk")"
+    # Only the disposable virtio fixture is eligible for this destructive test.
+    test "$(lsblk -dno SERIAL "$ci_disk")" = bbh-ci-local
+    for target_fs in xfs ext4; do
+        original=$storage_id
+        detach_id=$(< /proc/sys/kernel/random/uuid)
+        request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+          --data-binary "{\"id\":\"$detach_id\",\"name\":\"CiStore\",\"confirmation\":\"CiStore\",\"detachId\":\"$original\"}" "$storage_url" > "$temp/storage-detached"
+        wait_job "$detach_id" "$temp/storage-job"
+        storage_id=$(< /proc/sys/kernel/random/uuid)
+        request -b "$cookiejar" "$storage_url" > "$temp/storage-inventory"
+        python3 - "$temp/storage-inventory" "$ci_disk" "$original" "$storage_id" "$target_fs" > "$temp/storage-format" <<'PY'
+import json, os, sys
+with open(sys.argv[1]) as file:
+    inventory = json.load(file)
+dev = os.path.realpath(sys.argv[2])
+disk, = (d for d in inventory["disks"] if d["device"] == dev)
+old, = (d for d in inventory["importable"] if d["device"] == dev and d["uuid"] == sys.argv[3])
+assert disk["serial"] == "bbh-ci-local" and disk["sizeBytes"] == 1 << 30 and inventory["xfsFormat"]
+assert not old.get("parent") and old["reformatDisk"]["id"] == disk["id"]
+print(json.dumps(dict(id=sys.argv[4], name="CiStore", disk=old["reformatDisk"], replaceId=old["uuid"],
+                      replaceType=old["type"], format=sys.argv[5], confirmation="SLET "+old["uuid"]+" CiStore "+sys.argv[5])))
+PY
+        request -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+          --data-binary "@$temp/storage-format" "$storage_url" > "$temp/storage-accepted"
+        wait_job "$storage_id" "$temp/storage-job"
+        test "$(blkid -p -s TYPE -o value "$ci_disk")" = "$target_fs"
+        test "$(blkid -p -s UUID -o value "$ci_disk")" = "$storage_id"
+        test "$(findmnt -rn -o MAJ:MIN -M /mnt/bbhyper-backup-volumes/CiStore)" = "$(lsblk -dnro MAJ:MIN "$ci_disk")"
+        echo "BBHYPER_REFORMAT_OK $target_fs"
+    done
     echo BBHYPER_LOCAL_DATASTORE_OK
 fi
 
@@ -1568,8 +1664,37 @@ if [[ $start == true ]]; then
     initial_manifest=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["manifestSha256"])' < "$temp/tracking-creation-job")
     local_copy_job=$(< /proc/sys/kernel/random/uuid)
     printf '{"id":"%s","destinationRepositoryId":"%s","manifestSha256":"%s"}' "$local_copy_job" "$local_backup_id" "$initial_manifest" > "$temp/local-copy"
+    # Hold the detached proxy until the controller sees its durable receipt of dispatch.
+    copy_dropin="/run/systemd/system/bbhyper-backup-copy@$local_copy_job.service.d"
+    mkdir -p "$copy_dropin"
+    printf "%s\n" "[Service]" "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -e /run/bbh-ci-copy-release; do sleep 1; done'" > "$copy_dropin/hold.conf"
+    systemctl daemon-reload
     local_backup_post "$temp/local-copy" "$tracking_repo_id/points/$initial_backup/copies" > "$temp/local-copy-queued"
+    for attempt in {1..40}; do
+        request -b "$cookiejar" "$origin/api/v1/jobs/$local_copy_job" > "$temp/copy-pending"
+        if grep -Fq '"phase":"backup_copy_on_host"' "$temp/copy-pending"; then break; fi
+        sleep 1
+    done
+    grep -Fq '"phase":"backup_copy_on_host"' "$temp/copy-pending"
+    systemctl stop bbh-agent.service
+    touch /run/bbh-ci-copy-release
+    copy_result="/etc/bbhyper/vms/.backup-copies/$local_copy_job/result.json"
+    for attempt in {1..60}; do
+        if test -s "$copy_result"; then break; fi
+        sleep 1
+    done
+    python3 -c 'import json,sys; assert json.load(sys.stdin)["state"]=="completed"' < "$copy_result"
+    sleep 16
+    systemctl start bbh-agent.service
+    rm -f "$copy_dropin/hold.conf" /run/bbh-ci-copy-release
+    systemctl daemon-reload
     wait_job "$local_copy_job" "$temp/local-copy-completed"
+    python3 - "$copy_result" "$temp/local-copy-completed" <<'PY'
+import json,sys
+local,reported = [json.load(open(path)) for path in sys.argv[1:]]
+assert local["receipt"] == reported["result"], (local,reported)
+PY
+    echo BBHYPER_LOCAL_PROXY_CONTROLLER_RECONNECT_OK
     grep -Fq "\"destinationRepositoryId\":\"$local_backup_id\"" "$temp/local-copy-completed"
     local_verify_job=$(< /proc/sys/kernel/random/uuid)
     printf '{"id":"%s","manifestSha256":"%s"}' "$local_verify_job" "$initial_manifest" > "$temp/local-verify"
@@ -1887,8 +2012,28 @@ if [[ $start == true ]]; then
     external_reference=$(printf '{"store":"fixture","path":"Test images/Fixture installer.iso","revision":"%s"}' "$external_revision")
     browse_iso "$(printf '{"reference":%s}' "$external_reference")" > "$temp/external-confirmed"
     external_vm=$(< /proc/sys/kernel/random/uuid)
-    printf '{"id":"%s","name":"CI external ISO","vcpus":1,"memoryMiB":128,"diskGiB":1,"start":true,"externalISO":%s}' "$external_vm" "$external_reference" > "$temp/external-vm"
-    create "$temp/external-vm" > "$temp/external-accepted"
+    admin_args=(-b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json')
+    python3 - "$temp" <<'PY'
+import json,secrets,sys
+from pathlib import Path
+p=Path(sys.argv[1])
+login=dict(username="ci-self-service",password=secrets.token_urlsafe(32))
+(p/"member-login").write_text(json.dumps(login))
+(p/"member-create").write_text(json.dumps(dict(login,roleId="read-only")))
+PY
+    member_id=$(request "${admin_args[@]}" --data-binary "@$temp/member-create" "$origin/api/v1/identity/users" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    request -c "$temp/member-cookie" -H "Origin: $origin" -H 'Content-Type: application/json' --data-binary "@$temp/member-login" "$origin/api/v1/login" > /dev/null
+    member_csrf=$(request -b "$temp/member-cookie" "$origin/api/v1/session" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert "vms.create" not in x["user"]["permissions"]; print(x["csrfToken"])')
+    template_id=$(< /proc/sys/kernel/random/uuid)
+    service="$origin/api/v1/self-service"
+    python3 - "$host" "$template_id" "$external_reference" > "$temp/member-approval" <<'PY'
+import json,sys
+quota=dict(vcpus=1,memoryMiB=128,diskGiB=1)
+print(json.dumps(dict(quota=quota,templates=[dict(quota,id=sys.argv[2],title="CI Linux",hostId=sys.argv[1],image=json.loads(sys.argv[3]),start=True)])))
+PY
+    approval=$(request "${admin_args[@]}" -X PUT --data-binary "@$temp/member-approval" "$service/$member_id" | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')
+    printf '{"id":"%s","name":"CI external ISO","templateId":"%s","revision":"%s"}' "$external_vm" "$template_id" "$approval" > "$temp/member-order"
+    request -b "$temp/member-cookie" -H "Origin: $origin" -H "X-CSRF-Token: $member_csrf" -H 'Content-Type: application/json' --data-binary "@$temp/member-order" "$service" > "$temp/external-accepted"
     wait_job "$external_vm" "$temp/external-job"
     grep -Fq '"state":"running"' "$temp/external-job"
     request -b "$cookiejar" "$origin/api/v1/inventory" > "$temp/external-inventory"
@@ -1907,6 +2052,9 @@ if [[ $start == true ]]; then
     queue_delete "$external_vm" "$external_delete" "$external_vm_revision" "CI external ISO" delete
     wait_job "$external_delete" "$temp/external-delete"
     sha256sum --status -c "$temp/external-iso.sha256"
+    request -b "$temp/member-cookie" "$service" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert not p["vms"] and p["used"]==dict(vcpus=0,memoryMiB=0,diskGiB=0),p'
+    request "${admin_args[@]}" -X PATCH --data '{"active":false}' "$origin/api/v1/identity/users/$member_id" > /dev/null
+    echo BBHYPER_SELF_SERVICE_BOOT_DELETE_OK
     echo BBHYPER_EXTERNAL_ISO_LIBRARY_OK
 
     upload_id=$(< /proc/sys/kernel/random/uuid)
@@ -2372,6 +2520,7 @@ echo BBHYPER_HOST_RESTART_GUEST_GUARD_OK
 install -d -m 0700 "$restart_probe"
 install -m 0600 "$cookiejar" "$restart_probe/session"
 if [[ -c /dev/kvm && -f $store/bbh-ci-graphical.iso ]]; then
+    encrypted_reboot create
     # Put one dependency on the separate CI disk and keep the other two on
     # the default library. No real device is accepted by the CiStore setup.
     boot_media='"iso":"bbh-ci-graphical.iso"'

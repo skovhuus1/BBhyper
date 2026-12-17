@@ -112,12 +112,12 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
   const portGroups = host?.capabilities.portGroups ?? [];
   const defaultLAN = portGroups.find(group => group.vlan === host?.capabilities.defaultLANVlan && !group.internetSharing);
   const selectedNetwork = networkSelection ?? (host?.status === "reachable" ?
-    dockerMode ? portGroups.find(group=>group.internetSharing) ?? defaultLAN : !importing ? defaultLAN : undefined : undefined);
+    dockerMode ? defaultLAN ?? portGroups.find(group=>group.internetSharing) : !importing ? defaultLAN : undefined : undefined);
   const networkVlan = selectedNetwork?.vlan ?? 0;
   const networkGeneration = selectedNetwork?.generation;
   const networkChoice = portGroups.find(group => group.vlan === networkVlan && group.generation === networkGeneration);
   const networkLabel = (group: NonNullable<Host["capabilities"]["portGroups"]>[number]) => group === defaultLAN ?
-    t("LAN (routerens DHCP)", "LAN (router DHCP)") + " · " + group.name : portGroupLabel(group, t);
+    (host?.capabilities.defaultLANUntagged ? t("Utagget LAN (routerens DHCP)", "Untagged LAN (router DHCP)") : t("LAN (routerens DHCP)", "LAN (router DHCP)")) + " · " + group.name : portGroupLabel(group, t);
   const staleNetwork = networkVlan !== 0 && !networkChoice;
   const networkHelp = !host ? t("Vælg først en vært.", "Choose a host first.") :
     staleNetwork ? t("Netværket er ændret. Vælg igen.", "The network has changed. Choose again.") :
@@ -1124,7 +1124,7 @@ function jobLabel(job: Job, t: Translate) {
     t("Opret ZFS-snapshot", "Create ZFS snapshot") : t("Ændr ZFS-komprimering", "Change ZFS compression");
   if (job.kind === "storage.zfs.scrub") return "ZFS-scrub";
   if (job.kind === "storage.zfs.pool.create") return t("Opret ZFS-pulje", "Create ZFS pool");
-  if (job.kind === "storage.local.change") return job.request.detachId ?
+  if (job.kind === "storage.local.change") return job.request.replaceId ? t("Omformatér lokalt lager", "Reformat local datastore") : job.request.detachId ?
     t("Afmontér lokalt lager", "Detach local datastore") : job.request.importId ?
       t("Tilslut eksisterende lager", "Attach existing datastore") : t("Opret lokalt lager", "Create local datastore");
   if (job.kind === "storage.multipath.path") return job.request.action === "fail" ?

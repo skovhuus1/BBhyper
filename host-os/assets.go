@@ -15,6 +15,7 @@ import "embed"
 //go:embed rootfs/etc/systemd/system/bbhyper-backup-file-prepare@.service rootfs/etc/systemd/system/bbhyper-backup-file-expiry.service rootfs/etc/systemd/system/bbhyper-backup-file-expiry.timer
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-disk.socket rootfs/etc/systemd/system/bbhyper-vm-disk@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
+//go:embed rootfs/etc/systemd/system/bbhyper-checkpoint@.service rootfs/etc/systemd/system/bbhyper-checkpoint@.timer
 //go:embed rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-replica-restore-check@.service
 //go:embed rootfs/etc/systemd/system/bbhyper-replica-exercise@.service

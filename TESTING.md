@@ -837,3 +837,21 @@ Ubuntu-prøven i `ubuntu-autoinstall.yml` bruger en lokal OVS-portgruppe uden fy
 - tests/inventory-access-browser.cjs afprøver dansk desktop og mobil i en isoleret Chromium-session med simuleret API. Angiv BBHYPER_CHROME og installér playwright-core til testkørslen.
 
 I TestNativeClusterVMFailover/automatic_HA_recovery skriver en separat rutine fortløbende, synkroniserede blokke til en midlertidig ZFS-enhed. Den simulerede Redfish-tjeneste bekræfter først isolering, når skriveren er lukket. Efter overtagelse og gæsteopstart skal hele den sidste bekræftede blok kunne genlæses. Prøven simulerer ikke en fysisk afbrydelse af strømmen.
+
+### Standardnetværk i VM-guiden
+
+Byg `frontend/dist`, og kør `node tests/vm-network-browser.cjs --lan` med Playwright Core og `BBHYPER_CHROME` sat til Chrome. Uden `--lan` afprøves også bl.a. diskhandlinger, gendannelse og opgavestatus. Testen bruger et simuleret API på dansk desktop og engelsk mobil. Den kontrollerer standardvalget, advarslen om manglende link, skift mellem LAN, NAT og frakobling samt portgruppens nummer og generation i oprettelsesanmodningen.
+
+I `guest-network.yml` kontrollerer `tests/native-nat.sh` DHCP, DNS, HTTPS og uændret standardrute på værten før og efter genstart af NAT. Et andet virtuelt netværk må hverken få en DHCP-adresse eller DNS-svar fra NAT. På et konkret LAN skal en gæsts DHCP-leje kontrolleres mod den lokale router særskilt.
+
+### Lokal kopiering under tab af controllerforbindelse
+
+`TestBackupProxyReconciliation` afprøver genforbindelse til samme kvittering efter seks forbindelsesfejl, tidsgrænsen og afvisning af forkert manifest. På den isolerede installationsvært holder `tests/installed-appliance.sh` kopien tilbage indtil agentens bekræftelse. Prøven standser agenten, lader den separate systemd-enhed færdiggøre kopieringen og sammenligner dens lokale kvittering med controllerens resultat efter genforbindelse. Kontrollen afsluttes med verifikation af den nye kopi.
+
+### Selvbetjening og backup-proxy på installeret node
+
+KVM-prøven opretter en læsebruger, godkender én ekstern ISO, starter gæsten fra brugerens bestilling og kontrollerer kvoten efter sletning af både gæst og disk. Prøven kræver `BBHYPER_SELF_SERVICE_BOOT_DELETE_OK`. Under den lokale kopiering stopper prøven agenten efter kvitteret overdragelse. Efter forbindelsen vender tilbage skal controllerens resultat matche den lokale kvittering, og kopien skal verificeres.
+
+### Certifikat og aktiv panelsession
+
+`tests/native-acme.sh` kører den lokale ACME-udsteder, Nginx og en isoleret PostgreSQL-database. BBHypers sessionshandler skal returnere samme bruger og CSRF-værdi gennem nye TLS-forbindelser før og efter fornyelse og efter en afvist udskiftning. En separat langvarig HTTP-anmodning skal overleve genindlæsningen. Systemd kontrollerer servicefilen og de næste to tidspunkter. Testen kalder fornyelseskommandoen direkte i containeren.

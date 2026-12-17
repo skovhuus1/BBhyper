@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/migrations"
 )
 
@@ -73,6 +75,61 @@ func TestLocalAccountDirectory(t *testing.T) {
 	}
 	org := organization()
 	admin, adminToken := user(org, "super-admin")
+	if os.Getenv("BBHYPER_TEST_ACME_CONTAINER") == "1" {
+		server.secure = true
+		server.origin = "https://panel.example.test"
+		listener, err := net.Listen("tcp", "127.0.0.1:8080")
+		must(err)
+		defer listener.Close()
+		proxy := http.NewServeMux()
+		proxy.Handle("/api/", server.Handler())
+		proxy.HandleFunc("/health/test", func(w http.ResponseWriter, r *http.Request) {
+			if err := os.WriteFile("/tmp/request-started", nil, 0600); err != nil {
+				http.Error(w, "fixture", 500)
+				return
+			}
+			for i := 0; i < 500; i++ {
+				if _, err := os.Stat("/finish"); err == nil {
+					io.WriteString(w, "session preserved")
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			http.Error(w, "timeout", 504)
+		})
+		api := http.Server{Handler: proxy, ReadHeaderTimeout: 5 * time.Second}
+		defer api.Close()
+		go api.Serve(listener)
+		client := http.Client{Timeout: time.Second * 15, Transport: &http.Transport{DisableKeepAlives: true}}
+		check := func() {
+			req, err := http.NewRequestWithContext(ctx, "GET", server.origin+"/api/v1/session", nil)
+			must(err)
+			req.AddCookie(&http.Cookie{Name: server.cookieName(), Value: adminToken})
+			resp, err := client.Do(req)
+			must(err)
+			defer resp.Body.Close()
+			var result sessionResponse
+			must(json.NewDecoder(resp.Body).Decode(&result))
+			if resp.StatusCode != 200 || result.User == nil || result.User.ID != admin || result.CSRFToken != authentication.CSRFToken(adminToken) {
+				t.Fatal("panel session lost after TLS replacement")
+			}
+		}
+		check()
+		must(os.WriteFile("/tmp/session-ready", nil, 0600))
+		for _, marker := range []string{"/finish", "/complete"} {
+			for i := 0; i < 1800; i++ {
+				if _, err := os.Stat(marker); err == nil {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			_, err = os.Stat(marker)
+			must(err)
+			check()
+		}
+		t.Log("verified PostgreSQL panel session across certificate renewal and rollback")
+		return
+	}
 	auditor, auditToken := user(org, "auditor")
 	_, readOnlyToken := user(org, "read-only")
 	foreignOrg := organization()
@@ -447,7 +504,7 @@ func TestLocalAccountDirectory(t *testing.T) {
 			return account.ID
 		}
 		localID, otherID := createCLI(localName, adminToken), createCLI(otherName, foreignToken)
-		api := &Server{auth: authentication, db: db, log: log, secure: true, redis: cache}
+		api := &Server{auth: authentication, db: db, log: log, secure: true, redis: cache, jobs: jobs.New(db, nil, nil, nil, nil, nil, nil, nil)}
 		ts := httptest.NewUnstartedServer(nil)
 		api.origin = "https://" + ts.Listener.Addr().String()
 		ts.Config.Handler = api.Handler()
@@ -562,6 +619,28 @@ func TestLocalAccountDirectory(t *testing.T) {
 					t.Fatal("CLI scope isolation", row)
 				}
 			}
+		}
+		if os.Getenv("BBHYPER_TEST_AUTOMATION") == "1" {
+			name := localName + "-policy"
+			id := createCLI(name, adminToken)
+			_, err := db.Exec(ctx, "UPDATE role_assignments SET role_id='super-admin' WHERE user_id=$1", id)
+			must(err)
+			cmd := exec.CommandContext(ctx, "bash", "../../tests/automation.sh", ts.URL, name, localName, id)
+			cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
+			cmd.Stdin = bytes.NewBufferString(password + "\n")
+			out, err := cmd.CombinedOutput()
+			if bytes.Contains(out, []byte(password)) || bytes.Contains(out, []byte("csrfToken")) {
+				t.Fatal("sensitive automation output")
+			}
+			if err != nil || !bytes.Contains(out, []byte("BBHYPER_AUTOMATION_OK")) {
+				t.Fatalf("automation: %v %s", err, out[max(0, len(out)-1800):])
+			}
+			var writes int
+			must(db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE actor_id=$1 AND action LIKE 'storage.policy.%' AND result='applied'", id).Scan(&writes))
+			if writes != 5 {
+				t.Fatalf("expected five audited policy changes, got %d", writes)
+			}
+			t.Log("verified Terraform, Ansible, CLI and RBAC against live HTTPS API")
 		}
 		t.Logf("verified HTTPS CLI, sign-out and isolation for %d standard roles", len(roles))
 	}

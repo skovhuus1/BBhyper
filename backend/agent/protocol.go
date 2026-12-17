@@ -217,6 +217,7 @@ type Capabilities struct {
 	GuestUplinkManagement bool                    `json:"guestUplinkManagement,omitempty"`
 	GuestLANUplink        bool                    `json:"guestLANUplink,omitempty"`
 	DefaultLANVLAN        uint16                  `json:"defaultLANVlan,omitempty"`
+	DefaultLANUntagged    bool                    `json:"defaultLANUntagged,omitempty"`
 	DefaultLANLinkUp      bool                    `json:"defaultLANLinkUp,omitempty"`
 	PortMirroring         bool                    `json:"portMirroring,omitempty"`
 	VXLANManagement       bool                    `json:"vxlanManagement,omitempty"`
@@ -229,8 +230,9 @@ type Capabilities struct {
 	ContainerTemplates    []string                `json:"containerTemplates,omitempty"`
 	Storage               Runtime                 `json:"storage"`
 
-	ZFS       *storage.ZFSInventory       `json:"zfs,omitempty"`
-	Multipath *storage.MultipathInventory `json:"multipath,omitempty"`
+	ZFS          *storage.ZFSInventory       `json:"zfs,omitempty"`
+	StorageLinks []storage.StorageLink       `json:"storageLinks,omitempty"`
+	Multipath    *storage.MultipathInventory `json:"multipath,omitempty"`
 
 	GuestFirmware             compute.GuestFirmwareSupport       `json:"guestFirmware,omitzero"`
 	VMGuestAgent              bool                               `json:"vmGuestAgent,omitempty"`
@@ -486,6 +488,16 @@ func (s Snapshot) Validate() error {
 	if zfs := s.Capabilities.ZFS; zfs != nil && !zfs.Valid() {
 		return ErrProtocol
 	}
+	if len(s.Capabilities.StorageLinks) > 32 {
+		return errors.New("too many storage links")
+	}
+	seenLinks := map[string]bool{}
+	for _, link := range s.Capabilities.StorageLinks {
+		if !link.Valid() || seenLinks[link.Name] {
+			return errors.New("invalid storage link")
+		}
+		seenLinks[link.Name] = true
+	}
 	if multipath := s.Capabilities.Multipath; multipath != nil && !multipath.Valid() {
 		return ErrProtocol
 	}
@@ -724,7 +736,7 @@ func (s Snapshot) Validate() error {
 			hasLANDefault = true
 		}
 	}
-	if !hasLANDefault || (s.Capabilities.DefaultLANLinkUp && s.Capabilities.DefaultLANVLAN == 0) {
+	if !hasLANDefault || ((s.Capabilities.DefaultLANLinkUp || s.Capabilities.DefaultLANUntagged) && s.Capabilities.DefaultLANVLAN == 0) {
 		return ErrProtocol
 	}
 	media := make(map[string]bool, len(s.Capabilities.ISOMedia))

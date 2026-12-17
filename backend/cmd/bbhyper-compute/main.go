@@ -24,6 +24,18 @@ import (
 	"virtualization-platform/storage-engine"
 )
 
+//go:embed web_acme.py
+var webACME string
+
+//go:embed pci.py
+var pciTool string
+
+//go:embed encrypted_store.py
+var encryptedStore string
+
+//go:embed data_services.py
+var dataServices string
+
 //go:embed profile.py
 var hostProfile string
 
@@ -55,11 +67,27 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("BBHyper Compute requires a Linux host")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
+		return errors.New("usage: bbhyper-compute <define|convert-disk|import-vm|export-vm|recovery-disks|recovery-inspect|recovery-files|recovery-import|backup|data|pci|storage-link|encrypted-store|web-acme|metadata|guest-filesystem-snapshot|guest-filesystem-roll|guest-filesystem-restore|guest-filesystem-restore-vm|list|start|status|ubuntu-status|pause|resume|shutdown|network|container|quorum-node|cluster-membership|cluster-ha|vm-ownership-handoff|vm-ownership-activate|vm-ownership-enroll> [arguments]")
 	}
-	if args[0] == "host-profile" && len(args) <= 3 {
-		cmd := exec.CommandContext(ctx, "/usr/bin/python3", append([]string{"-I", "-c", hostProfile}, args[1:]...)...)
+	if args[0] == "storage-link" {
+		return storage.StorageLinkCommand(args[1:])
+	}
+	if args[0] == "pci" || args[0] == "encrypted-store" || args[0] == "data" || args[0] == "web-acme" || args[0] == "host-profile" && len(args) <= 3 {
+		program := hostProfile
+		if args[0] == "data" {
+			program = dataServices
+		} else if args[0] == "encrypted-store" {
+			program = encryptedStore
+		} else if args[0] == "pci" {
+			program = pciTool
+		} else if args[0] == "web-acme" {
+			program = webACME
+		}
+		cmd := exec.CommandContext(ctx, "/usr/bin/python3", append([]string{"-I", "-c", program}, args[1:]...)...)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
+		if args[0] == "pci" {
+			cmd.Env = append(cmd.Env, "RUNTIME_DIRECTORY="+os.Getenv("RUNTIME_DIRECTORY"))
+		}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
@@ -126,14 +154,54 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	switch args[0] {
-	case "rollout-move":
+	case "backup-scratch":
+		selected, e := compute.BackupScratch(ctx, args[1:])
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"storageId": selected})
+	case "runtime-checkpoint":
+		if len(args) == 5 && args[1] == "watch" {
+			step, e := time.ParseDuration(args[4])
+			if e != nil || step < time.Second || step > 24*time.Hour {
+				return errors.New("checkpoint interval must be 1s to 24h")
+			}
+			for {
+				if e = compute.RuntimeCheckpoint(ctx, args[2], args[3], "rotate"); e != nil {
+					return e
+				}
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-time.After(step):
+				}
+			}
+		}
+		if len(args) != 4 || args[1] != "save" && args[1] != "rotate" && args[1] != "restore" && args[1] != "forget" && args[1] != "takeover" && args[1] != "cancel" {
+			return errors.New("usage: runtime-checkpoint save|rotate|restore|forget|takeover|cancel|watch VM_UUID CHECKPOINT_UUID [INTERVAL]")
+		}
+		return compute.RuntimeCheckpoint(ctx, args[2], args[3], args[1])
+	case "rollout-move", "replica-release", "checkpoint-activate":
 		var input compute.RolloutMove
 		decoder := json.NewDecoder(io.LimitReader(os.Stdin, 4097))
 		decoder.DisallowUnknownFields()
-		if len(args) != 1 || decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !input.Valid() {
 			return compute.ErrFailoverDefinition
 		}
-		result, err := compute.ControlRolloutMove(ctx, input)
+		if args[0] == "checkpoint-activate" {
+			if len(args) != 2 {
+				return compute.ErrFailoverDefinition
+			}
+			return compute.ReceiveCheckpoint(ctx, input, args[1])
+		}
+		if len(args) != 1 {
+			return compute.ErrFailoverDefinition
+		}
+		control := compute.ControlRolloutMove
+		if args[0] == "replica-release" {
+			control = compute.ControlReplicaRelease
+		}
+		result, err := control(ctx, input)
 		if err != nil {
 			return err
 		}
@@ -717,6 +785,8 @@ func writeBackupTrackingResetResult(report compute.BackupTrackingReport, err err
 func manageNetworks(ctx context.Context, args []string) error {
 	if len(args) == 2 && args[0] == "internet" {
 		switch args[1] {
+		case "dependencies":
+			return compute.PrepareInternetSharingDependencies(ctx)
 		case "install":
 			return compute.PrepareInternetSharingRuntime(ctx)
 		case "prepare":

@@ -63,26 +63,26 @@ func GuestUplinks(ctx context.Context) ([]UplinkObservation, error) {
 }
 
 // DefaultLANUplink reports the saved default separately from its current link state.
-func DefaultLANUplink(ctx context.Context) (UplinkVLAN, bool) {
+func DefaultLANUplink(ctx context.Context) (UplinkVLAN, bool, bool) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	raw, err := ovs(ctx, "--data=bare", "--no-heading", "--columns=name", "find", "Port", uplinkDefault+"=true")
 	if err != nil || !uplinkName.MatchString(raw) {
-		return UplinkVLAN{}, false
+		return UplinkVLAN{}, false, false
 	}
 	iface, err := net.InterfaceByName(raw)
 	if err != nil || !physicalEthernet(raw) {
-		return UplinkVLAN{}, false
+		return UplinkVLAN{}, false, false
 	}
 	binding, err := readUplink(ctx, uplinkDevice(*iface))
 	if err != nil || binding == nil || !binding.LANDefault || !availableLANDefault(ctx, raw, *binding) {
-		return UplinkVLAN{}, false
+		return UplinkVLAN{}, false, false
 	}
 	group := binding.Groups[0]
 	if CheckVMGroup(GroupsDir, group.VLAN, group.Generation) != nil {
-		return UplinkVLAN{}, false
+		return UplinkVLAN{}, false, false
 	}
-	return group, iface.Flags&net.FlagRunning != 0
+	return group, iface.Flags&net.FlagRunning != 0, binding.Untagged
 }
 
 func observeUplinkLink(directory string, entry *UplinkObservation) {

@@ -19,13 +19,14 @@ var (
 )
 
 type liveReplicaDisk struct {
-	id       string
-	slot     int
-	bytes    uint64
-	source   string
-	identity string
-	base     string
-	scratch  openDiskImport
+	sourceDevice uint64
+	id           string
+	slot         int
+	bytes        uint64
+	source       string
+	identity     string
+	base         string
+	scratch      openDiskImport
 }
 
 func captureLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, stage *backup.Stage,
@@ -57,6 +58,12 @@ func backupLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, st
 	var vm Definition
 	var disks []liveReplicaDisk
 	var captured time.Time
+	var scratch *os.File
+	defer func() {
+		if scratch != nil {
+			scratch.Close()
+		}
+	}()
 	capture := liveReplicaCapture{socket: SocketPath(vmID), operation: operationID}
 	base := latestVMBackupPoint(repository, vmID)
 	if base != nil {
@@ -113,8 +120,21 @@ func backupLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, st
 		if err != nil {
 			return err
 		}
+		// Only a scheduled live backup carries a pinned VM revision.
+		if expected != "" {
+			scratch, err = liveBackupScratch(ctx, vmID, device, disks)
+			if err != nil {
+				return err
+			}
+		}
+		if scratch == nil {
+			scratch, err = stage.Root().Open(".")
+			if err != nil {
+				return err
+			}
+		}
 		for i := range disks {
-			disks[i].scratch, err = createLiveReplicaScratch(ctx, stage, disks[i].bytes)
+			disks[i].scratch, err = createLiveReplicaScratch(ctx, scratch, disks[i].bytes)
 			if err != nil {
 				return err
 			}
@@ -165,12 +185,74 @@ func backupLiveLocalQCOW2(ctx context.Context, repository *backup.Repository, st
 	return point, err
 }
 
-func createLiveReplicaScratch(ctx context.Context, stage *backup.Stage, size uint64) (openDiskImport, error) {
-	dir, err := stage.Root().Open(".")
-	if err != nil {
-		return openDiskImport{}, err
+const scratchConfigDir = DefinitionsDir + "/.backup-scratch"
+
+type scratchConfig struct {
+	StorageID string `json:"storageId"`
+}
+
+func liveBackupScratch(ctx context.Context, vmID string, destination uint64, disks []liveReplicaDisk) (*os.File, error) {
+	if !ValidID(vmID) {
+		return nil, ErrBackupJobConflict
 	}
-	defer dir.Close()
+	if _, err := os.Lstat(scratchConfigDir); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if !trustedImportDir(scratchConfigDir) {
+		return nil, ErrBackupJobConflict
+	}
+	var cfg scratchConfig
+	if err := readPrivateJobRecord(scratchConfigDir, vmID+".json", &cfg); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil || cfg.StorageID == "" {
+		return nil, ErrBackupJobConflict
+	}
+	dir, err := backup.OpenBackupScratch(ctx, cfg.StorageID)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			dir.Close()
+		}
+	}()
+	if err = reserveScratch(dir, destination, disks); err != nil {
+		return nil, err
+	}
+	ok = true
+	return dir, nil
+}
+func reserveScratch(dir *os.File, destination uint64, disks []liveReplicaDisk) error {
+	var err error
+	var stat unix.Stat_t
+	if err = unix.Fstat(int(dir.Fd()), &stat); err != nil {
+		return err
+	}
+	if uint64(stat.Dev) == destination {
+		return ErrReplicaSourceFilesystem
+	}
+	var required uint64
+	for _, disk := range disks {
+		if disk.sourceDevice == uint64(stat.Dev) {
+			return ErrReplicaSourceFilesystem
+		}
+		// Reserve headroom for QCOW metadata; do not rely on sparse-file size.
+		if disk.bytes > (1<<62) || required > (1<<63)-disk.bytes-disk.bytes/32-(16<<20) {
+			return ErrDiskCapacity
+		}
+		required += disk.bytes + disk.bytes/32 + (16 << 20)
+	}
+	if err = unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return err
+	}
+	if err = checkDiskCapacity("/proc/self/fd/"+strconv.Itoa(int(dir.Fd())), required); err != nil {
+		return err
+	}
+	return nil
+}
+
+func createLiveReplicaScratch(ctx context.Context, dir *os.File, size uint64) (openDiskImport, error) {
 	path := "/proc/self/fd/" + strconv.FormatUint(uint64(dir.Fd()), 10)
 	virtual := strconv.FormatUint(size, 10)
 	required, err := requiredDiskBytes(ctx, virtual)
@@ -253,4 +335,81 @@ func (disk liveReplicaDisk) write(ctx context.Context, stage *backup.Stage, vmID
 	entry, written, err := stage.WriteChunkedDataDisk(ctx, vmID, disk.id, disk.bytes, reader, base, changed)
 	info.StoredBytes = written
 	return entry, info, err
+}
+
+// BackupScratch selects the mount for the next scheduled live capture.
+// A running capture keeps its pinned descriptor regardless of later edits.
+func BackupScratch(ctx context.Context, args []string) (string, error) {
+	if os.Geteuid() != 0 || len(args) < 2 || !ValidID(args[1]) {
+		return "", ErrBackupJobConflict
+	}
+	vm := args[1]
+	name := vm + ".json"
+	var selected string
+	err := WithDefinitionLock(ctx, DefinitionsDir, true, func() error {
+		d, err := Load(DefinitionsDir, vm)
+		if err != nil {
+			return err
+		}
+		if err = CheckVMOwnership(ctx, d); err != nil {
+			return err
+		}
+		if err = os.Mkdir(scratchConfigDir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		if !trustedImportDir(scratchConfigDir) {
+			return ErrBackupJobConflict
+		}
+		if err = SyncDefinitions(DefinitionsDir); err != nil {
+			return err
+		}
+		switch {
+		case args[0] == "status" && len(args) == 2:
+			var cfg scratchConfig
+			if e := readPrivateJobRecord(scratchConfigDir, name, &cfg); e != nil && !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
+			selected = cfg.StorageID
+		case args[0] == "clear" && len(args) == 2:
+			if e := os.Remove(filepath.Join(scratchConfigDir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
+			return SyncDefinitions(scratchConfigDir)
+		case args[0] == "set" && len(args) == 3:
+			selected = args[2]
+			if selected == "" || d.SystemDiskStorageID == selected || d.ZFSVolume.Valid() || d.LinkedTemplate != "" || d.GuestFirmware.NeedsHostSupport() {
+				return errLiveReplicaLayout
+			}
+			disks := []liveReplicaDisk{{bytes: d.SystemDiskBytes()}}
+			for _, disk := range d.DataDisks {
+				if disk.ID == "" {
+					continue
+				}
+				if disk.Disconnected || disk.StorageID == selected {
+					return errLiveReplicaLayout
+				}
+				disks = append(disks, liveReplicaDisk{bytes: disk.SizeGiB << 30})
+			}
+			dir, e := backup.OpenBackupScratch(ctx, selected)
+			if e != nil {
+				return e
+			}
+			defer dir.Close()
+			if e = reserveScratch(dir, 0, disks); e != nil {
+				return e
+			}
+			fd, e := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+			if e != nil {
+				return e
+			}
+			if e = unix.Close(fd); e != nil {
+				return e
+			}
+			return savePrivateJobRecord(scratchConfigDir, name, scratchConfig{StorageID: selected}, true)
+		default:
+			return ErrBackupJobConflict
+		}
+		return nil
+	})
+	return selected, err
 }

@@ -149,6 +149,9 @@ func (l Linux) DeleteVM(ctx context.Context, id string, input VMDeleteInput) (VM
 	var result VMDeleteResult
 	err := compute.WithDefinitionLock(ctx, dir, true, func() error {
 		var err error
+		if compute.HasPCIReservation(id) {
+			return VMError{"vm_delete_protected"}
+		}
 		result, err = deleteVM(ctx, dir, id, input, vmDeletionOperations{
 			state: compute.PowerState, validateCleanup: compute.VMStateCleanable, cleanup: compute.CleanVMState,
 			inspect:         func(id string) (compute.ManagedVMState, error) { return compute.InspectVMState("/var/lib", id) },

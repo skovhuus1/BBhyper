@@ -13,6 +13,14 @@ import (
 )
 
 func CopyManagedPoint(ctx context.Context, input CopyRequest) (CopyReceipt, error) {
+	if !input.Valid() {
+		return CopyReceipt{}, ErrIntegrity
+	}
+	ctx, release, err := WithRepositoryLimits(ctx, input.RepositoryID, input.DestinationRepositoryID)
+	if err != nil {
+		return CopyReceipt{}, err
+	}
+	defer release()
 	return copyManagedPoint(ctx, ManagedRepositoriesDir, input)
 }
 

@@ -76,11 +76,11 @@ func (s *Service) SaveBackupRetentionPolicy(ctx context.Context, actor auth.User
 		(input.Revision != "" && !agent.ValidID(input.Revision)) {
 		return BackupRetentionPolicy{}, ErrInvalid
 	}
-	if !actor.Can(RetainBackupsPermission) {
-		return BackupRetentionPolicy{}, agent.VMError{Code: "backup_retention_permission"}
-	}
 	var saved BackupRetentionPolicy
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := requireRetentionAccess(ctx, tx, actor, host, repository); err != nil {
+			return err
+		}
 		if err := requireHost(ctx, tx, actor.OrganizationID, host); err != nil {
 			return err
 		}

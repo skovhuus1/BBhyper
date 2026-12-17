@@ -85,3 +85,16 @@ func TestNativeS3SiteExport(t *testing.T) {
 	requireOffsiteTest(t, os.WriteFile(filepath.Join(export, "expected"), []byte(proof), 0600))
 	t.Log("BBHYPER_NATIVE_S3_REMOTE_TLS_EXPORT_OK")
 }
+
+func TestNativeLTFSFixture(t *testing.T) {
+	work := os.Getenv("BBHYPER_TEST_LTFS_FIXTURE")
+	if work == "" || os.Geteuid() != 0 {
+		t.Skip("requires disposable virtual LTFS drive")
+	}
+	source := filepath.Join(work, "source")
+	requireOffsiteTest(t, os.Mkdir(source, 0700))
+	requireOffsiteTest(t, Initialize(source))
+	point := seedS3MultipartPoint(t, t.Context(), source)
+	proof := fmt.Sprintf("%s %s %s\n", point.Manifest.ID, point.SHA256, point.Manifest.Files[0].SHA256)
+	requireOffsiteTest(t, os.WriteFile(filepath.Join(work, "expected"), []byte(proof), 0600))
+}

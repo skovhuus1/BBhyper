@@ -120,8 +120,12 @@ func restoreRegisteredBackup(ctx context.Context, id string, input backup.Restor
 			return vm, err
 		}
 	}
+	ctx, release, err := backup.WithRepositoryLimits(ctx, input.RepositoryID)
+	if err != nil {
+		return Definition{}, err
+	}
+	defer release()
 	var repository *backup.Repository
-	var err error
 	if input.Offsite {
 		repository, err = backup.OpenRepository(filepath.Join(backupVMRestoreDownloads, id))
 	} else {

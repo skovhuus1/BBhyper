@@ -661,6 +661,36 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if lab != nil {
 		return
 	}
+	otherCluster := compute.NewID()
+	mustExec(`INSERT INTO host_clusters(id,organization_id,datacenter_id,name)
+ SELECT $1,organization_id,datacenter_id,'Federated target' FROM host_connections WHERE id=$2`, otherCluster, host)
+	mustExec(`UPDATE host_connections SET cluster_id=$2 WHERE id=$1`, peer, otherCluster)
+	req := &CrossClusterInput{Source: host, Target: peer, VM: vm}
+	crossID := compute.NewID()
+	expectCross := func(in *CrossClusterInput, want string) {
+		t.Helper()
+		state, e := service.CrossCluster(ctx, actor, crossID, in)
+		if e != nil || state != want {
+			t.Fatalf("federation state %s expected %s: %v", state, want, e)
+		}
+	}
+	live = false
+	expectCross(req, "queued")
+	must(service.advanceCrossCluster(ctx))
+	expectCross(nil, "rejected")
+	live = true
+	lost = true
+	crossID = compute.NewID()
+	expectCross(req, "queued")
+	must(service.advanceCrossCluster(ctx))
+	expectCross(nil, "transferring")
+	must(service.advanceCrossCluster(ctx))
+	expectCross(nil, "paused")
+	expectCross(req, "queued")
+	must(service.advanceCrossCluster(ctx))
+	expectCross(nil, "completed")
+	mustExec(`UPDATE host_connections SET cluster_id=$2 WHERE id=$1`, peer, cluster)
+	t.Log("verified live-only federated transfer and lost receipt recovery")
 	live = true
 	pinned := "00000000-0000-4000-8000-000000000001"
 	for _, action := range []string{"migrate", "maintenance"} {

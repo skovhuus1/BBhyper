@@ -134,7 +134,7 @@ func liveReplicaSourceDisk(vmID, id string, slot int, size uint64, file openDisk
 	base *backup.Point, prefix string,
 ) (liveReplicaDisk, error) {
 	identity := backupCheckpointIdentity(file, vmID, id)
-	disk := liveReplicaDisk{id: id, slot: slot, bytes: size, source: medium.Name, identity: identity}
+	disk := liveReplicaDisk{sourceDevice: uint64(file.info.Dev), id: id, slot: slot, bytes: size, source: medium.Name, identity: identity}
 	if identity != "" && base != nil {
 		metadata, previousSize := base.Manifest.ChunkedDisk, base.Manifest.VirtualBytes
 		if id != "" {

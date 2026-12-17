@@ -37,6 +37,9 @@ func PrepareInternetSharing(ctx context.Context) error {
 			if err := ensureSwitch(ctx); err != nil {
 				return err
 			}
+			if err := seedUntaggedLAN(ctx, GroupsDir, HasVLANPort); err != nil {
+				return err
+			}
 			group, create, err := internetSharingGroup(ctx)
 			if err != nil {
 				return err
@@ -158,4 +161,28 @@ func StopInternetSharing(ctx context.Context) error {
 	return withLock(ctx, ovsLockPath(), func() error {
 		return releasePort(ctx, internetPort, false)
 	})
+}
+
+// Called with the group and switch locks. Provision only a local choice.
+// A physical port is never attached until the operator approves its preview.
+func seedUntaggedLAN(ctx context.Context, dir string, occupied func(context.Context, uint16) (bool, error)) error {
+	groups, err := Groups(dir)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if g.VLAN > 1 && !g.InternetSharing {
+			return nil
+		}
+	}
+	if _, err := ReadGroupRecord(dir, 2); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	used, err := occupied(ctx, 2)
+	if err != nil || used {
+		return err
+	}
+	return Define(dir, PortGroup{VLAN: 2, Name: "LAN"})
 }

@@ -1,10 +1,21 @@
 # syntax=docker/dockerfile:1
+FROM debian:13-slim AS nat-download
+WORKDIR /bundle
+RUN apt-get update -o APT::Update::Error-Mode=any \
+    && apt-get download slirp4netns libslirp0 \
+    && mv slirp4netns_*.deb slirp4netns.deb \
+    && mv libslirp0_*.deb libslirp0.deb
+
+FROM scratch AS nat-packages
+COPY --from=nat-download /bundle/ /bundle/
+
 FROM golang:1.27.5-bookworm AS backend-build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY backend ./backend
 COPY compute-engine ./compute-engine
+COPY --from=nat-packages /bundle/*.deb ./compute-engine/nat-bundle/
 COPY cluster-engine ./cluster-engine
 COPY backup-engine ./backup-engine
 COPY host-os/*.go ./host-os/
@@ -17,6 +28,7 @@ COPY storage-engine ./storage-engine
 COPY update-engine ./update-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md
+COPY packaging/build-update.sh ./packaging/build-update.sh
 ARG BBHYPER_VERSION=0.1.0
 RUN go test ./... \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper ./backend/cmd/bbhyper \

@@ -133,15 +133,47 @@ func TestNativeNFSRepositorySetup(t *testing.T) {
 		}
 	}
 	assertMount()
+	testMountedPlatformMetadataOnHost(t, id, serverDir)
+	checkLink := verifyStorageLink(t, "nfs", id)
 	if output, err := unmountBackupFixture(ctx, mount); err != nil {
 		t.Fatalf("could not unmount the test repository: %v: %s", err, output)
 	}
+	checkLink(false)
 	RefreshManagedBackupMounts(ctx)
 	assertMount()
-	testMountedPlatformMetadataOnHost(t, id, serverDir)
+	checkLink(true)
 }
 
 func unmountBackupFixture(ctx context.Context, mount string) ([]byte, error) {
 	return exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe", "--service-type=oneshot",
 		"--property=TimeoutStartSec=8s", "--", "/usr/bin/umount", "--", mount).CombinedOutput()
+}
+
+func verifyStorageLink(t *testing.T, protocol, id string) func(bool) {
+	t.Helper()
+	bin := os.Getenv("BBHYPER_TEST_STORAGE_LINK")
+	if bin == "" {
+		return func(bool) {}
+	}
+	name := "ci-" + id
+	call := func(args ...string) (string, error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		cmd := []string{"--quiet", "--collect", "--wait", "--pipe", "--service-type=exec", "--property=TimeoutStartSec=10s", "--", bin, "storage-link"}
+		raw, err := exec.CommandContext(ctx, "systemd-run", append(cmd, args...)...).CombinedOutput()
+		return string(raw), err
+	}
+	if out, err := call("register", name, protocol, managedMountPath(id)); err != nil || !strings.Contains(out, `"state":"online"`) {
+		t.Fatalf("register %s: %v %s", protocol, err, out)
+	}
+	t.Cleanup(func() { _, _ = call("forget", name) })
+	return func(online bool) {
+		t.Helper()
+		out, err := call("check", name)
+		if online != (err == nil) || online && !strings.Contains(out, `"state":"online"`) || !online && !strings.Contains(out, `"state":"unavailable"`) {
+			t.Fatalf("storage %s online=%t: %v %s", protocol, online, err, out)
+		}
+		t.Logf("verified %s link online=%t after mount transition", protocol, online)
+	}
 }

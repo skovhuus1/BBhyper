@@ -81,6 +81,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := authentication.ConfigureDirectory(os.Getenv("BBHYPER_DIRECTORY_FILE")); err != nil {
+		logger.Error("directory configuration unavailable, only local accounts can sign in")
+	}
 	needsSetup, err := authentication.SetupRequired(startup)
 	if err != nil {
 		return errors.New("could not read first-run setup state")
@@ -147,6 +150,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	pollContext, stopPolling := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	workers.Go(func() { authentication.RunDirectory(pollContext, logger) })
 	workers.Go(func() { inventoryService.Poll(pollContext, logger) })
 	workers.Go(func() { inventoryService.PollBootstrapEnrollments(pollContext, logger) })
 	workers.Go(func() { bmcInstaller.Run(pollContext, logger) })
@@ -162,6 +166,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			jobs.CreatePortGroup, jobs.RenamePortGroup, jobs.RemovePortGroup, jobs.CreateSharedPortGroup, jobs.ChangeGuestUplink,
 			jobs.ChangeVXLAN, jobs.ChangeZFSDataset, jobs.ScrubZFS, jobs.CreateZFSPool, jobs.ChangeMultipath, jobs.ChangeLocalDatastore)
 	})
+	workers.Go(func() { jobService.RunCrossCluster(pollContext, logger) })
 	workers.Go(func() { jobService.RunISOCleanup(pollContext, logger) })
 	workers.Go(func() { jobService.RunStorageBalancing(pollContext, logger) })
 	workers.Go(func() { jobService.RunBackupCheckSchedules(pollContext, logger, inventoryService.BackupCatalog) })
@@ -184,6 +189,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}()
 	service := api.New(logger, db, redisClient, authentication, registry, inventoryService, jobService, osCatalog, notificationService,
 		settings.LocalAgent, settings.PublicOrigin, settings.SecureCookies, bmcInstaller, updateService)
+	if err := service.ConfigureOIDC(os.Getenv("BBHYPER_OIDC_FILE")); err != nil {
+		logger.Error("OIDC configuration invalid, federated login unavailable")
+	}
 	server := &http.Server{
 		Addr: settings.Bind, Handler: service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

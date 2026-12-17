@@ -18,7 +18,7 @@ import (
 
 func runBackup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-mount|offsite-export|offsite-import|stream-export|stream-verify|stream-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
+		return errors.New("usage: bbhyper-compute backup <init|register|create|list|verify|verify-offsite|copy|offsite-keygen|offsite-keyring|offsite-mount|offsite-export|offsite-import|stream-export|stream-verify|stream-import|sftp-register|sftp-fetch|nfs-test|nfs-register|smb-test|smb-register|s3-test|s3-register|native-register|restore-data-stores|restore-target|restore|live-restore|resume-replacement|restore-disk|filesystems|mount-read-only|browse|restore-file|restore-test|test-results|retention> [options]")
 	}
 	if os.Geteuid() != 0 {
 		return errors.New("run the local backup and recovery commands as root")
@@ -266,9 +266,12 @@ func runBackup(ctx context.Context, args []string) error {
 	case "create":
 		flags.StringVar(&id, "id", "", "Recovery point UUID to reuse when resuming")
 		flags.StringVar(&vmID, "vm-id", "", "Source VM UUID")
-	case "verify", "restore", "restore-disk", "filesystems", "mount-read-only", "browse", "restore-file", "restore-test", "test-results":
+	case "verify", "live-restore", "restore", "restore-disk", "filesystems", "mount-read-only", "browse", "restore-file", "restore-test", "test-results":
 		flags.StringVar(&id, "id", "", "Recovery point UUID")
 		flags.StringVar(&expected, "expect-manifest", "", "Recorded recovery point SHA-256")
+		if command == "live-restore" {
+			flags.StringVar(&target, "target", "", "Private recovery directory")
+		}
 		if command == "restore" {
 			flags.StringVar(&vmID, "vm-id", "", "VM UUID, new by default")
 			flags.StringVar(&replaceRevision, "replace-revision", "", "Approve overwriting the existing VM at this revision")
@@ -397,6 +400,11 @@ func runBackup(ctx context.Context, args []string) error {
 		return output.Encode(point.RecoveryPoint)
 	}
 	switch command {
+	case "live-restore":
+		if expected == "" {
+			return errors.New("provide --expect-manifest")
+		}
+		return compute.LiveRestore(ctx, point, target)
 	case "test-results":
 		reports, err := repository.RestoreReports(point)
 		if err != nil {

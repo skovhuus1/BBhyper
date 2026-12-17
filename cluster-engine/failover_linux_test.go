@@ -37,6 +37,7 @@ func TestNativeClusterVMFailover(t *testing.T) {
 		t.Skip("requires a disposable systemd host with etcd, BBHyper, OpenZFS and QEMU")
 	}
 	t.Run("incoming live update", func(t *testing.T) { testNativeVMFailover(t, "incoming") })
+	t.Run("federated live migration", func(t *testing.T) { testNativeVMFailover(t, "federated") })
 	t.Run("rolling update", func(t *testing.T) { testNativeVMFailover(t, "rollout") })
 	t.Run("manual handoff", func(t *testing.T) { testNativeVMFailover(t, "manual") })
 	t.Run("approved HA recovery", func(t *testing.T) { testNativeVMFailover(t, "approved") })
@@ -88,7 +89,7 @@ func testNativeVMFailover(t *testing.T, mode string) {
 	if ha || quorumRecovery {
 		destination.NodeID = fixtureID(37) // Subject of the fixture node certificate.
 	}
-	if mode == "rollout" || mode == "incoming" {
+	if mode == "rollout" || mode == "incoming" || mode == "federated" {
 		source.BootID = destination.BootID
 	}
 	previous, err := store.Bootstrap(ctx, vm, source)
@@ -111,8 +112,8 @@ func testNativeVMFailover(t *testing.T, mode string) {
 		clear(value)
 	}
 
-	if mode == "rollout" || mode == "incoming" {
-		testRolloutHandoff(t, ctx, compute, store, previous, destination, run, mode == "incoming")
+	if mode == "rollout" || mode == "incoming" || mode == "federated" {
+		testRolloutHandoff(t, ctx, compute, store, previous, destination, run, mode != "rollout", mode == "federated")
 		return
 	}
 	files := t.TempDir()
@@ -911,7 +912,7 @@ func startFixtureWriter(t *testing.T, ctx context.Context, disk *os.File) func()
 
 // Model two node identities on one disposable runner. Both use the same
 // file, real QEMU service, local etcd quorum, and production compute binary.
-func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte, incoming bool) {
+func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store *OwnershipStore, previous Claim, target NodeBoot, run func(string, ...string) []byte, incoming, federated bool) {
 	vm := previous.VM
 	unit := "bbhyper-vm@" + vm.ID + ".service"
 	definition := "/etc/bbhyper/vms/" + vm.ID + ".json"
@@ -931,6 +932,19 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		_ = os.Remove(definition)
 	})
 	machine := map[string]any{"version": 3, "id": vm.ID, "name": "Rolling update", "vcpus": 1, "memoryMiB": 128, "diskGiB": 1, "ownership": previous}
+	homeGeneration := network.GroupRevision("builtin:1")
+	localGeneration := network.GroupRevision("federation-28")
+	if federated {
+		if err := os.MkdirAll(network.GroupsDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		local := network.PortGroup{VLAN: 28, Name: "Federated LAN", Generation: localGeneration}
+		if err := network.PublishGroupRecord(network.GroupsDir, network.GroupRecord{PortGroup: local, Revision: localGeneration}, false); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(network.GroupsDir, "28.json")) })
+		machine["networkVlan"], machine["networkGeneration"] = 1, homeGeneration
+	}
 	writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
 	if err := os.Chmod(definition, 0644); err != nil {
 		t.Fatal(err)
@@ -939,12 +953,26 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)
 	run("systemctl", "stop", unit)
+	disk := "/var/lib/bbhyper-guest-" + vm.ID + "/disk.qcow2"
+	replica := filepath.Join("/mnt/bbhyper-replicas", previous.Owner.NodeID, vm.ID)
+	remote := filepath.Join(replica, "disk.qcow2")
+	if !incoming {
+		if _, e := os.Lstat(replica); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("occupied replica directory")
+		}
+		if e := os.MkdirAll(replica, 0700); e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(replica) })
+		run("cp", "--preserve=ownership,mode", "--sparse=always", disk, remote)
+	}
 	identity(target)
 	input := map[string]any{"operation": fixtureID(76), "source": previous.Owner.NodeID, "target": target.NodeID, "vm": vm}
+	command := "rollout-move"
 	invoke := func(phase string, reject bool) {
 		t.Helper()
 		input["phase"] = phase
-		cmd := exec.CommandContext(ctx, compute, "rollout-move")
+		cmd := exec.CommandContext(ctx, compute, command)
 		cmd.Stdin = strings.NewReader(string(quorumFixtureJSON(t, input)))
 		var diagnostics strings.Builder
 		cmd.Stderr = &diagnostics
@@ -963,7 +991,68 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		}
 	}
 	input["automatic"] = true
+	switchCluster := func(bool) {}
+	if federated {
+		resident, _, _, other, _, _ := newOwnershipTestClusterWithObserver(t, os.Getenv("BBHYPER_TEST_ETCD_BINARY"))
+		residentID := fixtureID(93)
+		if resident.clusterID == store.clusterID {
+			t.Fatal("quorums must differ")
+		}
+		input["destinationCluster"] = residentID
+		home := "/etc/bbhyper/ownership"
+		delegated := "/etc/bbhyper/federation/" + vm.ID
+		if _, e := os.Lstat(delegated); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("federation path already present")
+		}
+		if e := os.MkdirAll(filepath.Dir(delegated), 0700); e != nil {
+			t.Fatal(e)
+		}
+		path := filepath.Join(other, "quorum.json")
+		bytes, e := os.ReadFile(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var cfg hostOwnershipConfig
+		if e = json.Unmarshal(bytes, &cfg); e != nil {
+			t.Fatal(e)
+		}
+		cfg.ClusterID = residentID
+		if e = os.WriteFile(path, quorumFixtureJSON(t, cfg), 0600); e != nil {
+			t.Fatal(e)
+		}
+		mapping := map[string]any{"HomeCluster": vm.ClusterID, "LocalCluster": residentID, "VM": vm.ID, "Node": target.NodeID, "Ports": []any{map[string]any{"Slot": 0, "Home": 1, "Local": 28, "HomeGeneration": homeGeneration, "LocalGeneration": localGeneration}}}
+		if e = os.WriteFile(filepath.Join(home, "mapping.json"), quorumFixtureJSON(t, mapping), 0600); e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(delegated) })
+		switchCluster = func(dest bool) {
+			machine["networkVlan"], machine["networkGeneration"] = 1, homeGeneration
+			if dest {
+				machine["networkVlan"], machine["networkGeneration"] = 28, localGeneration
+			}
+			writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+			if dest {
+				run("mv", home, delegated)
+				run("cp", "-a", other, home)
+			} else {
+				if e := os.RemoveAll(home); e != nil {
+					t.Fatal(e)
+				}
+				run("mv", delegated, home)
+			}
+		}
+		switchCluster(true)
+		input["destinationCluster"] = fixtureID(94)
+		invoke("prepare", true)
+		input["destinationCluster"] = residentID
+		machine["networkGeneration"] = homeGeneration
+		writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+		invoke("prepare", true)
+		machine["networkGeneration"] = localGeneration
+		writeQuorumFixture(t, definition, quorumFixtureJSON(t, machine))
+	}
 	invoke("prepare", false)
+	switchCluster(false)
 	if !incoming {
 		// A different CPU/QEMU digest must select the ordinary handoff,
 		// which still checks storage and ownership on both nodes.
@@ -974,6 +1063,11 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	}
 	identity(previous.Owner)
 	run(compute, "start", vm.ID)
+	if federated {
+		if err := network.EnsureLiveVMPortLocked(ctx, vm.ID, network.VMPort{VLAN: 1, Generation: homeGeneration}, false); err != nil {
+			t.Fatal("source TAP", err)
+		}
+	}
 	proof := input["challenge"]
 	input["challenge"] = strings.Repeat("0", 64)
 	invoke("inspect", true)
@@ -985,6 +1079,7 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		}
 		run("systemctl", "stop", unit)
 		identity(target)
+		switchCluster(true)
 		binary := os.Getenv("BBHYPER_TEST_INCOMING_BINARY")
 		if !filepath.IsAbs(binary) {
 			t.Fatal("missing disposable incoming test binary")
@@ -996,6 +1091,9 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 		t.Log(string(out))
 		if err != nil || !strings.Contains(string(out), "BBHYPER_LIVE_QUORUM_OK") {
 			t.Fatal("live target", err)
+		}
+		if federated && !strings.Contains(string(out), "BBHYPER_CROSS_CLUSTER_LIVE_OK") {
+			t.Fatal("missing cross-cluster receipt")
 		}
 		return
 	}
@@ -1018,5 +1116,106 @@ func testRolloutHandoff(t *testing.T, ctx context.Context, compute string, store
 	owner, err := store.Observe(ctx, vm)
 	if err != nil || owner.Claim.Owner != target || owner.Claim.Generation != previous.Generation+1 || owner.Pending != nil {
 		t.Fatalf("rollout owner %+v: %v", owner, err)
+	}
+	// Model the two directory views by exchanging files only while both nodes
+	// are stopped. The inactive primary still has the pre-failover image.
+	run("systemctl", "stop", unit)
+	run("qemu-io", "-f", "qcow2", "-c", "write -P 95 8M 64k", disk)
+	run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 0 8M 64k", remote)
+	swap := func() {
+		run("mv", disk, remote+".secondary")
+		run("mv", remote, disk)
+		run("mv", remote+".secondary", remote)
+	}
+	swap()
+	identity(previous.Owner)
+	input = map[string]any{"operation": fixtureID(77), "source": target.NodeID, "target": previous.Owner.NodeID, "vm": vm}
+	invoke("prepare", false)
+	swap()
+	identity(target)
+	command = "replica-release"
+	run("chown", "0:0", remote)
+	invoke("release", true)
+	if e := store.Authorize(ctx, owner.Claim); e != nil {
+		t.Fatal("unreadable replica changed owner", e)
+	}
+	run("chown", "--reference="+disk, remote)
+	challenge := input["challenge"]
+	input["challenge"] = strings.Repeat("0", 64)
+	invoke("release", true)
+	if e := store.Authorize(ctx, owner.Claim); e != nil {
+		t.Fatal("bad challenge changed owner", e)
+	}
+	input["challenge"] = challenge
+	invoke("release", false)
+	invoke("release", false)
+	if e := store.Authorize(ctx, owner.Claim); !errors.Is(e, ErrOwnershipConflict) {
+		t.Fatal("secondary retained write permit", e)
+	}
+	run("cmp", disk, remote)
+	swap()
+	identity(previous.Owner)
+	run("qemu-io", "-r", "-f", "qcow2", "-c", "read -P 95 8M 64k", disk)
+	command = "rollout-move"
+	invoke("activate", false)
+	invoke("verify", false)
+	run("systemctl", "is-active", unit)
+	final, e := store.Observe(ctx, vm)
+	if e != nil || final.Pending != nil || final.Claim.Owner != previous.Owner || final.Claim.Generation != previous.Generation+2 || store.Authorize(ctx, final.Claim) != nil {
+		t.Fatal("invalid primary after failback", final, e)
+	}
+	t.Log("BBHYPER_FAILBACK_WRITER_OK")
+	{
+		checkpoint := vm.ID
+		if _, err := os.Lstat("/etc/bbhyper/checkpoint-start/" + vm.ID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("existing checkpoint gate")
+		}
+		t.Cleanup(func() { _ = os.Remove("/etc/bbhyper/checkpoint-start/" + vm.ID) })
+		periodic := "bbhyper-checkpoint@" + vm.ID
+		run("systemctl", "start", periodic+".timer")
+		t.Cleanup(func() { _ = exec.Command("systemctl", "stop", periodic+".timer").Run() })
+		run("systemctl", "is-active", periodic+".timer")
+		for range 3 {
+			run("systemctl", "start", periodic+".service")
+		}
+		run("systemctl", "stop", periodic+".timer")
+		run("systemctl", "kill", "--signal=SIGKILL", unit)
+		for {
+			state := strings.TrimSpace(string(run("systemctl", "show", unit, "-p", "ActiveState", "--value")))
+			if state == "failed" || state == "inactive" {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		run("systemctl", "reset-failed", unit)
+		identity(target)
+		input = map[string]any{"operation": fixtureID(79), "source": previous.Owner.NodeID, "target": target.NodeID, "vm": vm}
+		invoke("prepare", false)
+		identity(previous.Owner)
+		invoke("release", false)
+		if e := store.Authorize(ctx, final.Claim); !errors.Is(e, ErrOwnershipConflict) {
+			t.Fatal("old checkpoint writer", e)
+		}
+		identity(target)
+		input["phase"] = "activate"
+		accept := exec.CommandContext(ctx, compute, "checkpoint-activate", checkpoint)
+		accept.Stdin = strings.NewReader(string(quorumFixtureJSON(t, input)))
+		if out, e := accept.CombinedOutput(); e != nil {
+			t.Fatal("receive checkpoint", e, string(out))
+		}
+		var status struct {
+			State string `json:"status"`
+		}
+		if out := run(compute, "status", vm.ID); json.Unmarshal(out, &status) != nil || status.State != "paused" {
+			t.Fatalf("expected paused checkpoint, got %s", out)
+		}
+		run(compute, "resume", vm.ID)
+		invoke("verify", false)
+		run(compute, "runtime-checkpoint", "forget", vm.ID, checkpoint)
+		active, e := store.Observe(ctx, vm)
+		if e != nil || active.Claim.Owner != target || active.Pending != nil || store.Authorize(ctx, active.Claim) != nil {
+			t.Fatal("invalid checkpoint owner", e)
+		}
+		t.Log("BBHYPER_CHECKPOINT_TAKEOVER_OK")
 	}
 }

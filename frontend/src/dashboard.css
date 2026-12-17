@@ -365,3 +365,9 @@
   .dashboard-footer { flex-wrap: wrap; border-radius: .8rem; }
   .dashboard-footer time { margin-left: 0; }
 }
+
+.guest-internet-choice > .guest-network-options { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .55rem; }
+.guest-network-options button.secondary { display: grid; align-content: start; justify-items: start; justify-content: stretch; text-align: left; height: auto; white-space: normal; gap: .28rem; padding: .8rem; min-width: 0; overflow-wrap: anywhere; }
+.guest-network-options button span { font-size: .79rem; }
+.guest-network-options button small { font-weight: 400; line-height: 1.4; }
+.guest-network-options button[aria-pressed=true] { border-color: #318acf; background: rgba(49,138,207,.12); box-shadow: inset 3px 0 #318acf; opacity: 1; }

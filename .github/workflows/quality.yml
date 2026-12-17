@@ -9,6 +9,60 @@ permissions:
   contents: read
 
 jobs:
+  runtime-checkpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Gendan CPU, RAM, netkort og disk fra et kontrolpunkt efter processtop
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 busybox-static cpio zstd
+          bash tests/virtual-hosts/build.sh "$RUNNER_TEMP/ft" checkpoint
+          BBHYPER_TEST_QEMU=1 BBHYPER_CHECKPOINT_LAB="$RUNNER_TEMP/ft" go test -count=1 -v -timeout 4m ./compute-engine -run '^TestNativeRuntimeCheckpoint(Network)?$'
+  encrypted-store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér LUKS2, ekstern nøgleudbyder og afbrudt rotation
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends cryptsetup-bin qemu-utils
+          sudo modprobe dm_crypt
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_ENCRYPTED=1 python3 -B tests/encrypted_store_test.py "$RUNNER_TEMP/compute"
+  acme:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Test ACME registration, renewal and active HTTPS requests
+        run: bash tests/native-acme.sh
+  data-services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -B tests/data_services_test.py -v
+      - run: python3 -B tests/pci_test.py -v
   go-quality:
     runs-on: ubuntu-24.04
     container: golang:1.27.5-bookworm
@@ -156,6 +210,18 @@ jobs:
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
         with:
           go-version-file: go.mod
+      - name: Byg Terraform-provider og CLI til den isolerede API-prøve
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/auto-bin"
+          (cd automation && go test ./... && go build -o "$RUNNER_TEMP/auto-bin/bbhyper-automation" .)
+          python3 -m venv "$RUNNER_TEMP/auto-env"
+          "$RUNNER_TEMP/auto-env/bin/pip" install 'ansible-core==2.18.6'
+          container=$(docker create hashicorp/terraform:1.13.5)
+          docker cp "$container:/bin/terraform" "$RUNNER_TEMP/auto-bin/terraform"
+          docker rm "$container"
+          echo "$RUNNER_TEMP/auto-bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/auto-env/bin" >> "$GITHUB_PATH"
       - name: Kontrollér roller i Chrome, HTTPS-API og CLI med samme database
         env:
           BBHYPER_TEST_BACKUP_DB: postgres://fixture:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/access_test?sslmode=disable
@@ -166,13 +232,81 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/access" --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
           export NODE_PATH="$RUNNER_TEMP/access/node_modules"
           export BBHYPER_CHROME="$(command -v google-chrome)"
+          export BBHYPER_TEST_AUTOMATION=1
           export BBHYPER_TEST_ACCESS_WEB="$PWD/frontend/dist"
           test -x "$BBHYPER_CHROME"
           node tests/inventory-access-browser.cjs
           node tests/rollout-browser.cjs
-          go test -v -count=1 -timeout 4m ./backend/api -run '^TestLocalAccountDirectory$' | tee "$RUNNER_TEMP/access.log"
+          node tests/vm-network-browser.cjs --lan
+          go test -v -count=1 -timeout 6m ./backend/api -run '^TestLocalAccountDirectory$' | tee "$RUNNER_TEMP/access.log"
           grep -q 'verified live desktop and mobile isolation' "$RUNNER_TEMP/access.log"
+          grep -q 'verified Terraform, Ansible' "$RUNNER_TEMP/access.log"
           grep -q 'verified HTTPS CLI' "$RUNNER_TEMP/access.log"
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ldap-utils
+          bash tests/native-directory.sh
+          bash tests/native-ad.sh
+          BBHYPER_TEST_DIRECTORY_DB="$BBHYPER_TEST_BACKUP_DB" go test -count=1 -v ./backend/api -run '^TestFederatedAccess$'
+
+  ceph-rbd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér gæsteskrivninger og replikering under tab af en OSD
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends ceph-common qemu-system-x86 snapd
+          if ! modinfo rbd >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_CEPH=1 bash scripts/test-native-rbd.sh "$RUNNER_TEMP/compute"
+
+  san-fcoe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér Fibre Channel-disk før og efter genopkobling
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends iproute2 jq
+          if ! modinfo tcm_fc >/dev/null 2>&1 || ! modinfo fcoe >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_FCOE=1 bash scripts/test-native-fcoe.sh "$RUNNER_TEMP/compute"
+
+  san-iscsi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version-file: go.mod
+      - name: Kontrollér iSCSI-disk før og efter genopkobling
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends tgt open-iscsi
+          if ! modinfo iscsi_tcp >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
+          go build -o "$RUNNER_TEMP/compute" ./backend/cmd/bbhyper-compute
+          sudo env BBHYPER_TEST_ISCSI=1 bash scripts/test-native-iscsi.sh "$RUNNER_TEMP/compute"
 
   san-multipath:
     runs-on: ubuntu-24.04
@@ -187,7 +321,7 @@ jobs:
           cache: false
       - name: Afprøv tab af en SAN-sti under læsning og skrivning
         run: |
-          sudo apt-get update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends multipath-tools
           if ! modinfo scsi_debug >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
@@ -221,7 +355,7 @@ jobs:
           cache: false
       - name: Afprøv en lokal ZFS-pulje med spejlede testfiler
         run: |
-          sudo apt-get update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends zfsutils-linux qemu-system-x86 qemu-utils bubblewrap openvswitch-switch e2fsprogs xfsprogs
           sudo modprobe zfs
           sudo modprobe tun
@@ -248,6 +382,8 @@ jobs:
             host-os/rootfs/etc/systemd/system/bbhyper-vm-disk@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-storage-move@.service
             host-os/rootfs/etc/systemd/system/bbhyper-vm-local-replication@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-checkpoint@.service
+            host-os/rootfs/etc/systemd/system/bbhyper-checkpoint@.timer
           )
           sudo install -m 0644 "${units[@]}" /etc/systemd/system/
           sudo systemctl daemon-reload

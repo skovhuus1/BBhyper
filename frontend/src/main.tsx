@@ -56,7 +56,7 @@ function App() {
           </div>
           <section className="surface access-panel">
             <Brand />
-            {session ? <Login setup={session.setupRequired} installerAccount={session.installerAccount === true} t={t} onDone={loadSession} /> : failure
+            {session ? <Login oidc={session.oidc} setup={session.setupRequired} installerAccount={session.installerAccount === true} t={t} onDone={loadSession} /> : failure
               ? <div className="stack"><p className="error" role="alert">{errorText(failure, t)}</p><button className="secondary" onClick={loadSession}>{t("Prøv igen", "Retry")}</button></div>
               : <p role="status">{t("Henter session…", "Loading session…")}</p>}
           </section>
@@ -64,7 +64,7 @@ function App() {
       </main>;
 }
 
-function Login({ setup, installerAccount, t, onDone }: { setup: boolean; installerAccount: boolean; t: Translate; onDone: () => Promise<void> }) {
+function Login({ oidc, setup, installerAccount, t, onDone }: { oidc?: boolean; setup: boolean; installerAccount: boolean; t: Translate; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
@@ -98,6 +98,11 @@ function Login({ setup, installerAccount, t, onDone }: { setup: boolean; install
     </div>
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     <button className="primary" disabled={busy}>{busy ? t("Arbejder…", "Working…") : createAccount ? t("Opret administrator", "Create administrator") : t("Log ind", "Sign in")}</button>
+    {oidc && !setup && <>
+      <a className="workspace-link" href="/api/v1/oidc/start?factor=webauthn">{t("Log ind med sikkerhedsnøgle eller adgangsnøgle", "Sign in with a security key or passkey")}</a>
+      <a className="workspace-link" href="/api/v1/oidc/start?factor=totp">{t("Log ind med engangskode", "Sign in with an authenticator app")}</a>
+      {location.search === "?oidc=failed" && <p role="alert">{t("Login blev afvist. Prøv igen, eller kontakt administratoren, hvis du har mistet din nøgle.", "Sign-in failed. Try again or contact your administrator if you lost your key.")}</p>}
+    </>}
   </form>;
 }
 

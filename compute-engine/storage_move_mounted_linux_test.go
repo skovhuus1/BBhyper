@@ -472,7 +472,7 @@ func TestNativeMountedVMDiskMoves(t *testing.T) {
 		}
 	}
 	t.Run("live QCOW2 replica", func(t *testing.T) {
-		checkLiveLocalQCOW2Replica(t, ctx, vm, assigned.ID, source, write)
+		checkLiveLocalQCOW2Replica(t, ctx, vm, assigned.ID, source, mountStore("scratch"), write)
 	})
 	write(1)
 	write(0x81)

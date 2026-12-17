@@ -43,6 +43,10 @@ trap cleanup EXIT
 
 chmod 0755 "$work"
 install -m 0755 "$probe" "$work/probe.test"
+if [[ -n ${binary:-} ]]; then
+    install -m 0755 "$binary" "$work/link-probe"
+    metadata+=(--setenv="BBHYPER_TEST_STORAGE_LINK=$work/link-probe")
+fi
 install -d -m 0700 "$registry" /mnt/bbhyper-backups "$work/private" "$work/state" "$work/cache" "$work/lock" "$work/pid"
 useradd --system --no-create-home --shell /usr/sbin/nologin "$user"
 created_user=true

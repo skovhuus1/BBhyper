@@ -171,6 +171,19 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
             canDownloadFiles={host.capabilities.recoveryDiskFileDownload}
             csrf={host.capabilities.recoveryDiskImport ? recoveryCSRF : undefined}
             uefi={host.capabilities.guestFirmware?.uefi === true} onQueued={onQueued} />}
+        {!!host.capabilities.storageLinks?.length && <section>
+          <h3>{t("Eksterne lagre","External storage")}</h3>
+          <dl className="properties">
+            {host.capabilities.storageLinks.map(link=><div key={link.name}>
+              <dt>{link.name} · {({nfs:"NFS",smb:"SMB",iscsi:"iSCSI",fc:"Fibre Channel",rbd:"Ceph RBD"})[link.protocol]}</dt>
+              <dd>{!current ? t("Status er forældet","Status is stale") : link.state==="online"
+                ? <>{capacity(link.freeBytes)+" "+t("ledig af","free of")+" "+capacity(link.capacityBytes)}
+                  {link.health && <strong> · Ceph {({ok:"OK",warning:t("advarsel","warning"),error:t("fejl","error"),unknown:t("ukendt tilstand","health unknown")})[link.health]}</strong>}</>
+                : link.state==="changed" ? t("Kilden er ændret. Kontrollér forbindelsen.","Source changed. Check the connection.")
+                : t("Forbindelsen kan ikke bekræftes","Connection unconfirmed")}</dd>
+            </div>)}
+          </dl>
+        </section>}
         {host.capabilities.multipath && <Multipath inventory={host.capabilities.multipath} hostId={host.id}
           current={current} csrf={multipathCSRF} capacity={capacity} t={t} onQueued={onQueued} />}
         {canCreate && creationHost === host.id && <ZFSPoolCreate key={host.id} hostId={host.id} hostName={host.name}

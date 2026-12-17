@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"virtualization-platform/network-engine"
 
 	"virtualization-platform/cluster-engine"
 )
@@ -66,6 +69,29 @@ func TestNativeIncomingRollout(t *testing.T) {
 	args, err := qemuArguments(vm, disk, source, "", accel)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if r.DestinationCluster != "" {
+		// On one test kernel the two hosts cannot both use the same TAP name.
+		// Keep the MAC and PCI layout unchanged and give the source a private TAP.
+		const tap = "bbh-fixture-src"
+		run := func(name string, args ...string) {
+			if out, e := exec.CommandContext(ctx, name, args...).CombinedOutput(); e != nil {
+				t.Fatal(e, string(out))
+			}
+		}
+		run("ip", "tuntap", "add", "dev", tap, "mode", "tap")
+		defer exec.Command("ip", "link", "del", tap).Run()
+		run("ip", "link", "set", tap, "up")
+		run("ovs-vsctl", "add-port", network.Switch, tap, "tag=1")
+		defer exec.Command("ovs-vsctl", "del-port", network.Switch, tap).Run()
+		found := false
+		for i, s := range args {
+			args[i] = strings.Replace(s, "ifname="+network.TapName(network.VMPortID(vm.ID, 0))+",", "ifname="+tap+",", 1)
+			found = found || args[i] != s
+		}
+		if !found {
+			t.Fatal("no source network adapter")
+		}
 	}
 	cmd, err := startQEMU(ctx, args)
 	if err != nil {
@@ -139,7 +165,14 @@ func TestNativeIncomingRollout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = cluster.TransferForUpdate(ctx, ownershipDirectory, r.Move.Previous.Owner, r.Move, exitedRolloutSource{rolloutFence{r, file}, cmd.ProcessState.Exited()})
+	authority, _, e := vmAuthority(vm)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.DestinationCluster != "" && authority == ownershipDirectory {
+		t.Fatal("missing delegated home authority")
+	}
+	err = cluster.TransferForUpdate(ctx, authority, r.Move.Previous.Owner, r.Move, exitedRolloutSource{rolloutFence{r, file}, cmd.ProcessState.Exited()})
 	_ = file.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +183,23 @@ func TestNativeIncomingRollout(t *testing.T) {
 	current, err := Load(DefinitionsDir, vm.ID)
 	if err != nil || current.Incoming.Live || current.Ownership.Owner != r.Move.Destination || current.RolloutDisk != r.Challenge {
 		t.Fatal("missing destination ownership", err)
+	}
+	if r.DestinationCluster != "" {
+		if err := CheckVMOwnership(ctx, current); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cluster.ObserveHostVMOwnership(ctx, ownershipDirectory, r.VM); err == nil {
+			t.Fatal("foreign VM authorized by local cluster")
+		}
+		port := network.VMPort{VLAN: 28, Generation: network.GroupRevision("federation-28")}
+		if current.NetworkVLAN != port.VLAN || current.NetworkGeneration != port.Generation {
+			t.Fatal("wrong local mapping")
+		}
+		if err := network.EnsureLiveVMPortLocked(ctx, vm.ID, port, false); err != nil {
+			t.Fatal("destination TAP", err)
+		}
+		t.Log("BBHYPER_CROSS_CLUSTER_PORT_OK")
+		t.Log("BBHYPER_CROSS_CLUSTER_LIVE_OK")
 	}
 	t.Log("BBHYPER_LIVE_QUORUM_OK")
 }

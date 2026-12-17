@@ -18,6 +18,10 @@ import (
 // RestoreGuestFilesystemVM publishes a standalone VM from a confirmed disk
 // generation. The destination ID is also the idempotency key.
 func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRestoreRequest) (Definition, error) {
+	return restoreGuestFilesystemVM(ctx, request, nil)
+}
+
+func restoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRestoreRequest, report func(SnapshotRestoreProgress)) (Definition, error) {
 	if os.Geteuid() != 0 {
 		return Definition{}, os.ErrPermission
 	}
@@ -102,7 +106,11 @@ func RestoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		if err := restoreGuestFilesystemFirmware(ctx, directory, stage, captured); err != nil {
 			return DiskConversion{}, err
 		}
-		return restoreGuestFilesystemDisk(ctx, request.SourceVMID, request.SourceRevision,
-			request.GenerationID, filepath.Join(stage, "disk.qcow2"))
+		result, err := restoreGuestFilesystemDisk(ctx, request.SourceVMID, request.SourceRevision,
+			request.GenerationID, filepath.Join(stage, "disk.qcow2"), report)
+		if err == nil && report != nil {
+			report(SnapshotRestoreProgress{Stage: "publish"})
+		}
+		return result, err
 	})
 }

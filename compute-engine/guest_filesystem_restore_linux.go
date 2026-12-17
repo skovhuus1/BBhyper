@@ -25,10 +25,10 @@ const guestFilesystemNBDSocket = "snapshot.sock"
 // RestoreGuestFilesystemDisk copies a confirmed snapshot into a new disk.
 // The stopped source VM and its history remain on the original disk.
 func RestoreGuestFilesystemDisk(ctx context.Context, vmID, operation, target string) (DiskConversion, error) {
-	return restoreGuestFilesystemDisk(ctx, vmID, "", operation, target)
+	return restoreGuestFilesystemDisk(ctx, vmID, "", operation, target, nil)
 }
 
-func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, target string) (DiskConversion, error) {
+func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, target string, report func(SnapshotRestoreProgress)) (DiskConversion, error) {
 	if !ValidID(vmID) || !ValidID(operation) {
 		return DiskConversion{}, errors.New("provide valid VM and snapshot operation identifiers")
 	}
@@ -54,6 +54,7 @@ func restoreGuestFilesystemDisk(ctx context.Context, vmID, revision, operation, 
 		return DiskConversion{}, err
 	}
 	defer source.file.Close()
+	source.snapshotProgress = report
 	source.checkBeforePublish = func() error {
 		return WithDefinitionLock(ctx, DefinitionsDir, false, func() error {
 			current, layout, err := offlineGuestFilesystemSource(ctx, vmID)
@@ -126,6 +127,9 @@ func restoreGuestFilesystemView(ctx context.Context, directory string, disk open
 	}
 	defer root.Close()
 	if disk.info.Uid != 0 || disk.info.Mode&0400 == 0 {
+		if disk.snapshotProgress != nil {
+			disk.snapshotProgress(SnapshotRestoreProgress{Stage: "stage"})
+		}
 		disk, err = stageGuestFilesystemDisk(ctx, root, disk)
 		if err != nil {
 			return DiskConversion{}, err

@@ -24,6 +24,7 @@
       "status": "Implemented",
       "testStatus": "To datacentre med ens klyngenavne og VLAN er afprøvet med PostgreSQL, tre virtuelle TLS-agenter og to organisationer. Webpanelets filtrering er afprøvet med Node.",
       "validationEvidence": [
+        "Lokal Chrome med testdata ved 390 og 1440 px viste 30 opgaver med navn og dato i sidesøgningen uden overlappende rækker.",
         "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.",
         "På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.",
         "Chromium på gamer-PC’en afprøvede den kompakte venstremenu, foldning med tastatur og automatisk åbning af den aktive undermenu på dansk desktop og engelsk mobil mod simuleret API.",
@@ -2159,6 +2160,7 @@
       "status": "Implemented",
       "testStatus": "Chromium oprettede en snapshotplan på en disponibel, installeret BBHyper-vært. Tre planlagte UTC-intervaller blev gennemført, og planen beholdt de to seneste generationer. Gendannelse fra panelet oprettede en selvstændig VM med den valgte generations diskdata, EFI-variabler og vedvarende TPM-tilstand. VM’en startede og læste de bevarede værdier. Samme gendannelsesanmodning genbrugte job og destination.",
       "validationEvidence": [
+        "Lokal Chrome med simulerede API-svar viste en ventende snapshotgendannelse i opgavetælleren, skift mellem kopiering, kontrol og registrering samt afslutning. Linux-programmerne er krydskompileret på Windows.",
         "Chromium viste VM’ens bevarede snapshotgenerationer på dansk desktop og engelsk mobil mod et simuleret API. Prøven bevarede valget ved genopslag, viste kravet om en stoppet kilde og sendte den valgte generation og dens bekræftede kilderevision. En rolle med læseadgang kunne se generationen uden skrivehandlinger.",
         "PostgreSQL-prøven på buildbærbaren kontrollerede genbrug af opgave-id, rettigheder og separat opbevaring for manuelle snapshots. Chromium prøvede oprettelse fra VM-fanen og viste placeringen af lokale snapshots og eksterne backuppunkter mod et simuleret API.",
         "TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.",
@@ -3341,6 +3343,7 @@
       "status": "Implemented",
       "testStatus": "Kø, journal, historik, statusfilter og genetablering efter genstart er afprøvet på installeret KVM og med PostgreSQL. Fritekstsøgning gælder den viste side. Procenter vises, når jobbet leverer en måling.",
       "validationEvidence": [
+        "Lokal Chrome med simulerede API-svar viste en ventende snapshotgendannelse i opgavetælleren, skift mellem kopiering, kontrol og registrering samt afslutning. Linux-programmerne er krydskompileret på Windows.",
         "CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.",
         "CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.",
         "PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.",

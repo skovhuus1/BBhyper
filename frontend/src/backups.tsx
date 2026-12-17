@@ -1,3 +1,4 @@
+import { TaskProgress } from "./task-progress";
 import { StudioExplorer } from "./studio-explorer";
 import { PageSections, PageSummary } from "./page-summary";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -1610,7 +1611,8 @@ function SnapshotRestoreProgress({ path, accepted, csrf, t, openJob, onClose }: 
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {status && <div className="filters" aria-live="polite">
       <strong>{status.request.name}</strong>
-      <span className="status" data-state={status.status}>{stateText(status.status, t)}</span>
+      <span className="status" data-state={status.status}>{stateText(status.status === "queued" && status.phase ? status.phase : status.status, t)}</span>
+      <TaskProgress job={status} t={t} />
       {status.errorCode && <small>{errorText(new RequestError(409, status.errorCode), t)}</small>}
       {openJob && <button className="secondary" type="button" onClick={() => openJob(status.id)}>{t("Se opgave", "View job")}</button>}
       {status.status === "recovery_required" && csrf && <button className="secondary" type="button" disabled={busy}

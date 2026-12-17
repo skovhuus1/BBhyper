@@ -13,6 +13,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 - Kompatibilitet — BBHyper-værter og understøttede agentversioner
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
+- Verifikationsbevis — Lokal Chrome med testdata ved 390 og 1440 px viste 30 opgaver med navn og dato i sidesøgningen uden overlappende rækker.
 - Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.
 - Verifikationsbevis — På gamer-PC’ens isolerede Chromium-build viser panelet den registrerede vært på forsiden og samler arbejdsområder for værtsstatus og netværksinventar. Installationsprøven af det samlede build køres særskilt.
 - Verifikationsbevis — Chromium på gamer-PC’en afprøvede den kompakte venstremenu, foldning med tastatur og automatisk åbning af den aktive undermenu på dansk desktop og engelsk mobil mod simuleret API.
@@ -1304,6 +1305,7 @@ Automatiske snapshots med retention.
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
+- Verifikationsbevis — Lokal Chrome med simulerede API-svar viste en ventende snapshotgendannelse i opgavetælleren, skift mellem kopiering, kontrol og registrering samt afslutning. Linux-programmerne er krydskompileret på Windows.
 - Verifikationsbevis — Chromium viste VM’ens bevarede snapshotgenerationer på dansk desktop og engelsk mobil mod et simuleret API. Prøven bevarede valget ved genopslag, viste kravet om en stoppet kilde og sendte den valgte generation og dens bekræftede kilderevision. En rolle med læseadgang kunne se generationen uden skrivehandlinger.
 - Verifikationsbevis — PostgreSQL-prøven på buildbærbaren kontrollerede genbrug af opgave-id, rettigheder og separat opbevaring for manuelle snapshots. Chromium prøvede oprettelse fra VM-fanen og viste placeringen af lokale snapshots og eksterne backuppunkter mod et simuleret API.
 - Verifikationsbevis — TestNativeGuestFilesystemSnapshot oprettede et internt QCOW2-snapshot, verificerede genkørsel med samme opgave-id og læste forskellige filversioner fra snapshot og aktiv disk.
@@ -2025,6 +2027,7 @@ Samlet opgavehistorik og realtime-status.
 - Kompatibilitet — Persistent jobmotor og understøttet realtime-forbindelse
 - Rolle — Read Only
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/96)
+- Verifikationsbevis — Lokal Chrome med simulerede API-svar viste en ventende snapshotgendannelse i opgavetælleren, skift mellem kopiering, kontrol og registrering samt afslutning. Linux-programmerne er krydskompileret på Windows.
 - Verifikationsbevis — CI 46529991120 køsatte en VM-oprettelse én gang ved gentagelse og viste den faktiske afvisning fra agenten uden QEMU.
 - Verifikationsbevis — CI 46529991347 læste den fuldførte oprettelsesjournal efter genstart af management og bekræftede, at VM'en fortsat kørte.
 - Verifikationsbevis — PostgreSQL 17 på en isoleret Debian 13-vært registrerede et job med udløbet reservation til gendannelse, mens en anden jobtype kørte. Et job med fremtidig starttid ventede i køen.

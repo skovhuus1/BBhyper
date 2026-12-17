@@ -175,6 +175,11 @@ func (s *Service) runFilesystemSnapshotRestore(ctx context.Context, job Job, lea
 		if job.StartedAt != nil && time.Since(*job.StartedAt) > 12*time.Hour+2*time.Minute {
 			return nil, agent.VMError{Code: filesystemRestoreUnconfirmed}
 		}
+		if status.Progress != nil {
+			if err := s.saveProgress(work, job.ID, lease, status.Progress); err != nil {
+				return nil, err
+			}
+		}
 		return nil, hostJobPending{filesystemRestoreOnHost}
 	case "failed":
 		return nil, agent.VMError{Code: status.ErrorCode}

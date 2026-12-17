@@ -29,6 +29,12 @@ var (
 	ErrConflict = errors.New("job identifier already used")
 )
 
+// The existing progress column holds either a media transfer or a snapshot stage.
+type JobProgress struct {
+	*media.Progress
+	*compute.SnapshotRestoreProgress
+}
+
 type Job struct {
 	ID                   string          `json:"id"`
 	OrganizationID       string          `json:"-"`
@@ -38,7 +44,7 @@ type Job struct {
 	Request              json.RawMessage `json:"request"`
 	Status               string          `json:"status"`
 	Result               json.RawMessage `json:"result,omitempty"`
-	Progress             *media.Progress `json:"progress,omitempty"`
+	Progress             *JobProgress    `json:"progress,omitempty"`
 	Phase                string          `json:"phase,omitempty"`
 	InstallationMedia    *media.Result   `json:"installationMedia,omitempty"`
 	InstallationDeadline *time.Time      `json:"-"`
@@ -509,7 +515,7 @@ type HistoryPage struct {
 func (s *Service) History(ctx context.Context, org, before, status string) (HistoryPage, error) {
 	const limit = 30
 	switch status {
-	case "", "queued", "running", "retrying", "completed", "failed", "recovery_required", "canceled":
+	case "", "active", "queued", "running", "retrying", "completed", "failed", "recovery_required", "canceled":
 	default:
 		return HistoryPage{}, ErrInvalid
 	}
@@ -526,7 +532,7 @@ func (s *Service) History(ctx context.Context, org, before, status string) (Hist
 		SELECT created_at AS stamp,id AS boundary FROM jobs WHERE organization_id=$1 AND id=$2
 	)
 	SELECT `+columns+` FROM jobs LEFT JOIN anchor ON true
-	WHERE organization_id=$1 AND ($3::text='' OR status=$3)
+	WHERE organization_id=$1 AND ($3::text='' OR status=$3 OR ($3='active' AND status IN ('queued','retrying','running')))
 	AND ($2::uuid IS NULL OR created_at<stamp OR (created_at=stamp AND id>boundary))
 	ORDER BY created_at DESC,id LIMIT $4`, org, cursor, status, limit+1)
 	if err != nil {
@@ -543,10 +549,17 @@ func (s *Service) History(ctx context.Context, org, before, status string) (Hist
 	return page, nil
 }
 
-func (s *Service) CountRunning(ctx context.Context, organizationID string) (int64, error) {
-	var count int64
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE organization_id=$1 AND status='running'`,
-		organizationID).Scan(&count)
+// A worker returns a dispatched operation to the queue between host polls.
+// Keep "running" backward compatible and expose the full outstanding count.
+type JobCounts struct {
+	Running int64 `json:"running"`
+	Active  int64 `json:"active"`
+}
+
+func (s *Service) Counts(ctx context.Context, organizationID string) (JobCounts, error) {
+	var count JobCounts
+	err := s.db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='running'), count(*) FROM jobs
+        WHERE organization_id=$1 AND status IN ('running','queued','retrying')`, organizationID).Scan(&count.Running, &count.Active)
 	return count, err
 }
 

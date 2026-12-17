@@ -28,13 +28,34 @@ type FilesystemSnapshotRestoreReceipt struct {
 	VirtualBytes uint64 `json:"virtualBytes"`
 }
 
+// Percent applies only to the current QEMU operation. A missing measurement
+// must never imply that the disk is empty or that the restore has finished.
+type SnapshotRestoreProgress struct {
+	Stage   string `json:"stage"`
+	Percent *int   `json:"percent,omitempty"`
+}
+
+func (p SnapshotRestoreProgress) Valid() bool {
+	switch p.Stage {
+	case "prepare", "stage", "publish":
+		return p.Percent == nil
+	case "copy", "verify":
+		return p.Percent == nil || (*p.Percent >= 0 && *p.Percent <= 100)
+	}
+	return false
+}
+
 type FilesystemSnapshotRestoreStatus struct {
+	Progress  *SnapshotRestoreProgress          `json:"progress,omitempty"`
 	State     string                            `json:"state"`
 	Receipt   *FilesystemSnapshotRestoreReceipt `json:"receipt,omitempty"`
 	ErrorCode string                            `json:"errorCode,omitempty"`
 }
 
 func (status FilesystemSnapshotRestoreStatus) Valid(input FilesystemSnapshotRestoreRequest) bool {
+	if status.Progress != nil && (status.State != "pending" || !status.Progress.Valid()) {
+		return false
+	}
 	switch status.State {
 	case "pending":
 		return status.Receipt == nil && status.ErrorCode == ""

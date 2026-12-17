@@ -1414,6 +1414,7 @@ export interface FilesystemSnapshotJob extends JobBase {
 export interface FilesystemSnapshotRestoreJob extends JobBase {
   kind: "vm.filesystem.restore";
   phase?: "filesystem_restore_on_host";
+  progress?: { stage: "prepare" | "stage" | "copy" | "verify" | "publish"; percent?: number };
   request: { sourceVmId: string; sourceRevision: string; generationId: string; vmId: string; name: string };
   result?: { vmId: string; virtualBytes: number };
 }

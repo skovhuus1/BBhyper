@@ -14,7 +14,8 @@ import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { ISOStoreField } from "./iso-store-field";
 import { catalogHostError, catalogImageName } from "./catalog";
-import { shutdownMilestones, taskTiming } from "./task-timing";
+import { outstanding, TaskDuration, TaskProgress } from "./task-progress";
+import { shutdownMilestones } from "./task-timing";
 import { ScrubProperties } from "./zfs-scrub";
 import { poolLayoutLabel } from "./zfs-pool-create";
 import { nicModelLabel } from "./vm-nic-model";
@@ -1193,13 +1194,6 @@ type JobDetailsProps = {
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
-function TaskProgress({ percent, pending, t }: { percent: number | undefined; pending?: boolean; t: Translate }) {
-  if (pending) return <span className="job-table-progress"><progress aria-label={t("Afventer måling", "Awaiting measurement")} /></span>;
-  return percent === undefined ? <>—</> : <span className="job-table-progress">
-    <progress aria-label={t("Fremdrift", "Progress")} value={percent} max={100} /> <span>{percent} %</span>
-  </span>;
-}
-
 export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, kindPrefix }: {
   hosts: Host[]; global: boolean; language: Language; t: Translate; onSelect: (id: string) => void; onAll: () => void;
   kindPrefix?: string; csrf?: string;
@@ -1275,7 +1269,6 @@ export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, 
           <th scope="col">Status</th><th scope="col">{t("Fremdrift", "Progress")}</th>
           <th scope="col">{t("Startet", "Started")}</th><th scope="col">{t("Varighed", "Duration")}</th></tr></thead>
         <tbody>{recent.map(job => {
-          const { percent, duration, pending } = taskTiming(job);
           const target = "name" in job.request && typeof job.request.name === "string" && job.request.name.trim() ?
             job.request.name : hostNames.get(job.hostId);
           return <tr key={job.id} data-attention={Boolean(job.reviewAlertId) || undefined}>
@@ -1285,10 +1278,10 @@ export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, 
                 onClick={() => void acknowledge(job)}>{saving === job.id ? t("Kvitterer…", "Acknowledging…") : t("Kvittér", "Acknowledge")}</button>}
             </td>
             <td>{target ?? "—"}</td>
-            <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
-            <td><TaskProgress percent={percent} pending={pending} t={t} /></td>
+            <td><span className="status" data-state={job.status === "queued" && job.startedAt ? "running" : job.status}><i aria-hidden="true" />{stateText(jobState(job), t)}</span></td>
+            <td><TaskProgress job={job} t={t} /></td>
             <td>{job.startedAt ? <time dateTime={job.startedAt}>{format.format(new Date(job.startedAt))}</time> : "—"}</td>
-            <td>{duration}</td>
+            <td><TaskDuration job={job} /></td>
           </tr>;
         })}</tbody>
       </table>
@@ -1381,7 +1374,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
   const format = (value: string) => new Date(value).toLocaleString(language === "da" ? "da-DK" : "en-GB");
   const statuses = ["queued", "running", "retrying", "completed", "failed", "recovery_required", "canceled"];
   const queryText = query.trim().toLocaleLowerCase(language);
-  const filtered = rows?.filter(job => (!selectedStatus || job.status === selectedStatus) &&
+  const filtered = rows?.filter(job => (!selectedStatus || job.status === selectedStatus || (selectedStatus === "active" && outstanding(job.status))) &&
     [job.id, job.actorId, job.errorCode, title(job), jobLabel(job, t), byID.get(job.hostId)].some(value => value?.toLocaleLowerCase(language).includes(queryText)));
   return <>
     <header className="page-heading jobs-heading">
@@ -1391,8 +1384,8 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
       <h1>{t("Opgaver", "Jobs")}</h1>
     </header>
     {rows && <PageSummary label={t("Opgavestatus", "Job status")} items={[
-      {label:t("Aktive", "Active"), value:rows.filter(job => ["running", "retrying"].includes(job.status)).length, icon:"pulse"},
-      {label:t("I kø", "Queued"), value:rows.filter(job => job.status === "queued").length, icon:"list"},
+      {label:t("Aktive", "Active"), value:rows.filter(job => outstanding(job.status) && (job.status !== "queued" || job.startedAt)).length, icon:"pulse"},
+      {label:t("I kø", "Queued"), value:rows.filter(job => job.status === "queued" && !job.startedAt).length, icon:"list"},
       {label:t("Fuldført", "Completed"), value:rows.filter(job => job.status === "completed").length, icon:"overview"},
       {label:t("Fejlet", "Failed"), value:rows.filter(job => job.status === "failed").length, icon:"alert"},
     ]} />}
@@ -1419,6 +1412,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
           <label><span className="sr-only">{t("Filtrér efter status", "Filter by status")}</span>
             <select value={selectedStatus} onChange={event => { setSelectedStatus(event.currentTarget.value); navigate([]); }}>
               <option value="">{t("Alle statusser", "All statuses")}</option>
+              <option value="active">{t("Alle igangværende inkl. kø", "All active and queued")}</option>
               {statuses.map(status => <option key={status} value={status}>{stateText(status, t)}</option>)}
             </select>
           </label>
@@ -1430,8 +1424,7 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
               <th scope="col">{t("Vært", "Host")}</th><th scope="col">Status</th>
               <th scope="col">{t("Fremdrift", "Progress")}</th><th scope="col">{t("Varighed", "Duration")}</th></tr></thead>
             <tbody>{filtered?.map(job => {
-              const { percent, duration, pending } = taskTiming(job);
-              return <tr key={job.id} data-selected={id === job.id}>
+              return <tr key={job.id} data-selected={id === job.id} data-index-label={jobLabel(job,t) + " · " + title(job)}>
                 <td><time dateTime={job.createdAt}>{format(job.createdAt)}</time></td>
                 <td><button className="resource-link" type="button" aria-pressed={id === job.id} onClick={() => onSelect(job.id)}>
                   <span><strong>{jobLabel(job,t)}</strong><small>{title(job)}</small></span>
@@ -1439,9 +1432,9 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
                 <td>{job.kind === "network.portgroup.create-shared" ? t(`${job.request.hosts.length} værter`, `${job.request.hosts.length} hosts`) :
                   job.kind === "update.download" ? t("Management", "Management") : byID.get(job.hostId) ?? "—"}
                   {job.kind === "network.vxlan.change" && " / " + (byID.get(job.request.second.hostId) ?? "—")}</td>
-                <td><span className="status" data-state={job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
-                <td><TaskProgress percent={percent} pending={pending} t={t} /></td>
-                <td>{duration}</td>
+                <td><span className="status" data-state={job.status === "queued" && job.startedAt ? "running" : job.status}><i aria-hidden="true" />{stateText(jobState(job),t)}</span></td>
+                <td><TaskProgress job={job} t={t} /></td>
+                <td><TaskDuration job={job} /></td>
               </tr>;
             })}</tbody>
           </table>
@@ -1570,13 +1563,14 @@ function JobDetails({ id, title, byID, resources, format, hosts, language, t, ca
         <header className="section-heading"><h2>{title(detail)}</h2></header>
         <dl className="properties">
           <dt>Status</dt><dd>{stateText(jobState(detail), t)}</dd>
+          {outstanding(detail.status) && <><dt>{t("Fremdrift","Progress")}</dt><dd><TaskProgress job={detail} t={t} expanded /></dd></>}
           <dt>{t("Opgave-id", "Job ID")}</dt><dd className="mono digest">{detail.id}</dd>
           {detail.actorId && <><dt>{t("Bruger-id", "User ID")}</dt><dd className="mono digest">{detail.actorId}</dd></>}
           {detail.hostId && <><dt>{t("Vært", "Host")}</dt><dd>{byID.get(detail.hostId) ?? detail.hostId}</dd></>}
           <dt>{t("Oprettet", "Created")}</dt><dd>{format(detail.createdAt)}</dd>
           {detail.startedAt && <><dt>{t("Startet", "Started")}</dt><dd>{format(detail.startedAt)}</dd></>}
           {detail.finishedAt && <><dt>{t("Afsluttet", "Finished")}</dt><dd>{format(detail.finishedAt)}</dd></>}
-          {detail.startedAt && <><dt>{t("Varighed", "Duration")}</dt><dd>{taskTiming(detail).duration}</dd></>}
+          {detail.startedAt && <><dt>{t("Varighed", "Duration")}</dt><dd><TaskDuration job={detail} /></dd></>}
           {detail.errorCode && <><dt>{t("Fejl", "Error")}</dt><dd>{jobErrorText(detail.errorCode, t)}</dd></>}
         </dl>
         {detail.kind === "cluster.quorum.membership" && <>

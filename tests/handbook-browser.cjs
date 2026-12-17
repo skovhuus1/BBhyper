@@ -74,6 +74,15 @@ async function exercise(browser,width,lang) {
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent("bbhyper:guide",{detail:"061"})));
   await guide.getByRole("heading",{name:"Snapshots og gendan denne VM"}).waitFor();
   assert(await fits(),"snapshot overflow "+width);
+  for (const id of ["011","061","011","061"]) {
+    await guide.evaluate((el,detail)=>{
+      el.close();
+      window.dispatchEvent(new CustomEvent("bbhyper:guide",{detail}));
+    },id);
+    await guide.locator(".ug-page h3").filter({hasText:id==="011"?"CPU-vægt":"Snapshots"}).waitFor();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+    assert.equal(await guide.locator(".ug-page").count(),1);
+  }
   assert.deepEqual(errors,[]);
   console.log("Guide OK",lang,width,features.length,"registered",entries.length,"reference",count,"total");
   await page.close();

@@ -163,7 +163,11 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
   return <>
     <button className="platform-icon ug-open" type="button" title={title} aria-label={title} aria-haspopup="dialog"
       onClick={()=>show()}><span aria-hidden="true">?</span></button>
-    <dialog className="ug" aria-labelledby="ug-title" ref={dialog} onClose={()=>{setOpen(false);setPlay(false);setQuery("")}}>
+    <dialog className="ug" aria-labelledby="ug-title" ref={dialog} onClose={()=>{
+      // A queued close event may arrive after help was reopened from a VM dialog.
+      if(dialog.current?.open)return;
+      setOpen(false);setPlay(false);setQuery("");
+    }}>
       {open && <>
       <header><h2 id="ug-title">{title}</h2><button type="button" onClick={()=>dialog.current?.close()}>{t("Luk","Close")} ×</button></header>
       <div className="ug-body"><nav aria-label={t("Emner","Topics")}>

@@ -13,6 +13,7 @@ Administrer alle hosts, VM'er, containere, storage og netværk på tværs af clu
 - Kompatibilitet — BBHyper-værter og understøttede agentversioner
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/2)
+- Verifikationsbevis — Chrome på Windows ved 390 og 1440 px åbnede vejledningen fra både CPU-indstillinger og snapshotfanen. Indtastet CPU-vægt var bevaret ved lukning. Fire hurtige lukninger med straksgenåbning mellem CPU og snapshots viste fortsat det valgte opslag i begge størrelser.
 - Verifikationsbevis — Lokal Chrome på produktionsbuild ved 1440 og 390 px med simuleret API. 117 danske opslag dækker alle 100 krav-id’er. Kontrollerede søgning på cpu vaegt, vægtforhold 100/200, tomgang, loft, nulstilling, emneskift og opslag om værtsparring og snapshots.
 - Verifikationsbevis — Lokal Chrome med testdata ved 390 og 1440 px viste 30 opgaver med navn og dato i sidesøgningen uden overlappende rækker.
 - Verifikationsbevis — CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.

@@ -24,6 +24,7 @@
       "status": "Implemented",
       "testStatus": "To datacentre med ens klyngenavne og VLAN er afprøvet med PostgreSQL, tre virtuelle TLS-agenter og to organisationer. Webpanelets filtrering er afprøvet med Node.",
       "validationEvidence": [
+        "Chrome på Windows ved 390 og 1440 px åbnede vejledningen fra både CPU-indstillinger og snapshotfanen. Indtastet CPU-vægt var bevaret ved lukning. Fire hurtige lukninger med straksgenåbning mellem CPU og snapshots viste fortsat det valgte opslag i begge størrelser.",
         "Lokal Chrome på produktionsbuild ved 1440 og 390 px med simuleret API. 117 danske opslag dækker alle 100 krav-id’er. Kontrollerede søgning på cpu vaegt, vægtforhold 100/200, tomgang, loft, nulstilling, emneskift og opslag om værtsparring og snapshots.",
         "Lokal Chrome med testdata ved 390 og 1440 px viste 30 opgaver med navn og dato i sidesøgningen uden overlappende rækker.",
         "CI 46517905927 registrerede en lokal node via mTLS og læste inventaret gennem management.",

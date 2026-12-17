@@ -181,7 +181,7 @@ dialog.studio-index[open]{margin:auto;position:fixed;inset:0;display:grid;grid-t
 .studio-index::backdrop{background:#03061499}
 .studio-index>div{display:flex;align-items:center;justify-content:space-between}
 .studio-index>section{display:grid;grid-auto-rows:max-content;align-content:start;grid-template-columns:minmax(0,1fr);gap:7px;overflow:auto;min-height:0;scrollbar-gutter:stable;padding:2px 6px 3px 2px}
-dialog.studio-index>section button.secondary{min-height:44px;height:auto;max-height:none;white-space:normal;text-align:left;overflow-wrap:anywhere;display:grid;justify-items:start;gap:4px;padding:10px 12px;line-height:1.35;min-width:0}
+dialog.studio-index>section button.secondary{min-height:44px;height:auto;max-height:none;white-space:normal;text-align:left;overflow-wrap:anywhere;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:4px;padding:10px 12px;line-height:1.35;min-width:0}
 dialog.studio-index>section button.secondary>span,dialog.studio-index>section button.secondary>small{max-width:100%;white-space:normal;line-height:1.4;overflow-wrap:anywhere}
 dialog.studio-index>section button.secondary>small{font-size:.77rem;font-weight:450}
 .studio-index small{display:block;color:var(--muted)}

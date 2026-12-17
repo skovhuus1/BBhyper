@@ -40,6 +40,7 @@ func ServerTLS(authority []byte) (*tls.Config, error) {
 }
 
 type NativeOperations struct {
+	LocalPairing             func(context.Context, string, LocalPairingInput) (LocalPairingState, error)
 	ManagementGateway        ManagementGatewayControl
 	SSHAccess                func(context.Context, string, SSHAccessCommand) (SSHAccessState, error)
 	QuorumObservation        func(context.Context, string) cluster.QuorumObservation
@@ -146,6 +147,10 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		operations = native[0]
 	}
 	mux := http.NewServeMux()
+	if operations.LocalPairing != nil {
+		mux.HandleFunc("PUT /v1/local-pairing/{id}", boundedOperationHandler(agentID, make(chan struct{}, 1), "node_join_input", operations.LocalPairing,
+			func(id string, input LocalPairingInput) bool { return id == agentID && input.Valid() }, 55*time.Second, 2048))
+	}
 	if operations.ManagementGateway != nil {
 		mux.HandleFunc("PUT /v1/management-gateway/{id}", managementGatewayHandler(agentID, operations.ManagementGateway))
 	}

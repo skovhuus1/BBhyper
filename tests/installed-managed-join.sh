@@ -60,7 +60,22 @@ request -b "$cookie" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-T
     "$origin/api/v1/nodes/pxe/registrations/$launch/pairing-code" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])' > "$temp/pairing-code"
 ip address add "$address/32" scope host dev lo
-/usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$temp/pairing-code"
+if [[ ${1:-} == --pxe ]]; then
+    /usr/lib/bbhyper/bbhyper-release fetch-management-join --code-file "$temp/pairing-code"
+else
+    # The disposable ISO fixture has two organizations on one machine. Exercise
+    # the loopback agent operation directly. The UI rejects pairing with itself.
+    local_agent=/etc/bbhyper-agent
+    agent_id=$(< "$local_agent/agent-id")
+    python3 -c 'import json,sys; code=sys.stdin.read().strip(); print(json.dumps(dict(code=code,origin=code.split("/#")[0],address=sys.argv[1],confirmed=True)))' "$address" \
+        < "$temp/pairing-code" > "$temp/approval"
+    curl --silent --show-error --fail --max-time 60 --cacert "$local_agent/tls.crt" \
+        --cert "$controller/tls.crt" --key "$controller/tls.key" \
+        -H "Authorization: Bearer $(< "$local_agent/token")" -H "X-BBHyper-Agent-ID: $agent_id" \
+        -H 'Content-Type: application/json' -X PUT --data-binary "@$temp/approval" \
+        "https://127.0.0.1:9450/v1/local-pairing/$agent_id" | grep -q '"state":"waiting"'
+    rm -- "$temp/approval"
+fi
 for ((waited=0; waited<50; waited++)); do
     [[ -s $listen/enrolled.json && ! -e $profile ]] && break
     if systemctl is-failed --quiet bbh-managed-join.service; then

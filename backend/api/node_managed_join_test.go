@@ -412,4 +412,38 @@ func testManagedJoin(t *testing.T, pxe bool, tpm, otherTPM transport.TPM) {
 		call("POST", launchPath, admin, true, target, 409, nil)
 	}
 	call("POST", codePath, admin, true, codeBody, 409, nil)
+	if !pxe || tpm != nil {
+		return
+	}
+	call("GET", "/api/v1/nodes/local-pairing", restricted, false, nil, 403, nil)
+	call("POST", "/api/v1/nodes/local-pairing", admin, false, nil, 403, nil)
+	call("GET", "/api/v1/nodes/local-pairing", admin, false, nil, 409, nil)
+	// Two independently registered hosts in the same datacenter.
+	add := func() string {
+		var id string
+		must(db.QueryRow(ctx, `INSERT INTO host_connections (organization_id,datacenter_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
+       SELECT organization_id,datacenter_id,gen_random_uuid(),gen_random_uuid()::text,'https://'||gen_random_uuid()::text,hostname,version,kernel,capabilities,'reachable',now(),now() FROM host_connections WHERE id=$1 RETURNING id::text`, host).Scan(&id))
+		return id
+	}
+	path := "/api/v1/nodes/pair-cluster"
+	pair := inventory.PairClusterInput{Host: add(), Peer: add(), Datacenter: dc, Name: "Joined"}
+	call("POST", path, restricted, true, pair, 403, nil)
+	call("POST", path, admin, false, pair, 403, nil)
+	call("POST", path, foreign, true, pair, 409, nil)
+	invalid := pair
+	invalid.Peer = invalid.Host
+	call("POST", path, admin, true, invalid, 400, nil)
+	invalid.Peer = host // already in a different cluster
+	call("POST", path, admin, true, invalid, 409, nil)
+	invalid = pair
+	invalid.Name = "Managed cluster"
+	call("POST", path, admin, true, invalid, 409, nil)
+	var created struct{ ID string }
+	call("POST", path, admin, true, pair, 201, &created)
+	var count int
+	must(db.QueryRow(ctx, "SELECT count(*) FROM host_connections WHERE cluster_id=$1 AND id IN ($2,$3)", created.ID, pair.Host, pair.Peer).Scan(&count))
+	if count != 2 {
+		t.Fatal("both hosts must be in the new cluster")
+	}
+	call("POST", path, admin, true, pair, 409, nil)
 }

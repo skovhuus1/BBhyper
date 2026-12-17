@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Translate } from "./i18n";
 import "./user-guide.css";
 
-type Area = "network" | "overview" | "storage" | "monitor" | "docker" | "backups" | "updates" | "jobs";
+type Area = "network" | "overview" | "storage" | "monitor" | "docker" | "backups" | "updates" | "hosts" | "jobs";
 type Topic = { id: Area; title: string; steps: [string, string][] };
 
 function chapters(t: Translate): Topic[] {
@@ -42,6 +42,12 @@ function chapters(t: Translate): Topic[] {
       [t("Mål", "Target"), t("Åbn Backup og gendannelse. Kontrollér, at destinationen er tilgængelig og har plads. Brug helst et separat lager.", "Open Backup and recovery. Verify target availability and space. Prefer independent storage.")],
       [t("Backup", "Backup"), t("Kør en backup. Kontrollér at opgaven fuldføres, og at gendannelsespunktet er synligt.", "Run a backup. Verify completion and check that the restore point appears.")],
       [t("Prøve", "Test"), t("Gendan som en ny VM på et isoleret netværk. Bekræft indhold og opstart uden at overskrive originalen.", "Restore as a new VM on an isolated network. Verify contents and startup without overwriting the original.")],
+    ] },
+    { id: "hosts", title: t("Forbind to værter","Connect two hosts"), steps: [
+      [t("Anden vært","Second host"), t("Log ind som superadministrator på begge paneler. Åbn Værter → Forbind værter. Vælg Tilslut denne vært på den anden server, og kopiér værtsoplysningerne.","Sign in to both panels as super administrator. Open Hosts → Connect hosts. On the second server choose Join this host and copy the host details.")],
+      [t("Hovedpanel","Main panel"), t("Vælg Tilføj en anden vært. Indsæt oplysningerne, kontrollér adressen og opret registreringskoden.","Choose Add another host. Paste the details, verify the address and create the registration code.")],
+      [t("Forbind","Connect"), t("Indsæt koden på den anden vært. Kontrollér hovedpanelets adresse, før du giver det varig administratoradgang. Afvent bekræftelse.","Paste the code on the second host. Check the main panel address before granting permanent administrative access. Wait for confirmation.")],
+      [t("Klynge","Cluster"), t("To fritstående værter i samme datacenter kan samles i en klynge. Delt lager, ejerskab og quorum kræver yderligere opsætning.","Two standalone hosts in the same datacenter can form a cluster. Shared storage, ownership and quorum require additional setup.")],
     ] },
     { id: "updates", title: t("Opdater værten", "Update the host"), steps: [
       [t("Udgave", "Release"), t("Åbn Drift og Opdateringer. Kontrollér kanal og version. Læs begrænsningerne og tjek dine sikkerhedskopier.", "Open Operations and Updates. Check channel and version. Read limitations and verify backups.")],

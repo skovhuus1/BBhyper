@@ -31,11 +31,13 @@ const (
 func managedJoinCommand(flags *flag.FlagSet, args []string, command string) error {
 	var file *string
 	var deferred *bool
+	var address *string
 	switch command {
 	case "stage-management-join":
 		file = flags.String("profile", "", "Management profile issued for this physical host")
 	case "fetch-management-join":
-		file = flags.String("code-file", "", "Private file containing the installer pairing code")
+		file = flags.String("code-file", "", "Private registration code file, or - for the local agent pipe")
+		address = flags.String("address", "", "Approved local IPv4 for a piped code")
 	case "fetch-pxe-tpm-join":
 		file = flags.String("boot-config", "", "Public PXE management origin and TLS pin")
 	}
@@ -68,7 +70,14 @@ func managedJoinCommand(flags *flag.FlagSet, args []string, command string) erro
 		var err error
 		switch command {
 		case "fetch-management-join":
-			err = fetchManagedJoin(ctx, *file)
+			if *file == "-" {
+				if _, ok := nodejoin.Address(*address); !ok {
+					return nodejoin.ErrPairing
+				}
+				err = fetchJoinCode(ctx, os.Stdin, *address)
+			} else {
+				err = fetchManagedJoin(ctx, *file)
+			}
 		case "fetch-pxe-tpm-join":
 			if *deferred {
 				return preparePXETPMJoin(ctx, *file)
@@ -169,6 +178,10 @@ func fetchManagedJoin(ctx context.Context, path string) error {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 		return nodejoin.ErrPairing
 	}
+	return fetchJoinCode(ctx, file, "")
+}
+
+func fetchJoinCode(ctx context.Context, file io.Reader, address string) error {
 	code, err := io.ReadAll(io.LimitReader(file, 1201))
 	defer clear(code)
 	if err != nil || len(code) > 1200 {
@@ -186,6 +199,15 @@ func fetchManagedJoin(ctx context.Context, path string) error {
 	profile, err := nodejoin.DecodeProfile(bytes.NewReader(data))
 	if err != nil {
 		return err
+	}
+	if address != "" {
+		assigned, err := joinAddressAssigned(address)
+		if err != nil || !assigned || address != profile.NodeAddress {
+			return nodejoin.ErrIdentity
+		}
+		if _, err := os.Lstat(filepath.Join(joinAgentDir, nodejoin.ListenerDirName)); !errors.Is(err, os.ErrNotExist) {
+			return nodejoin.ErrIdentity
+		}
 	}
 	return stageJoinProfile(profile, data)
 }

@@ -223,6 +223,10 @@ func run(ctx context.Context, listen, stateDir string, logger *slog.Logger) erro
 		}
 		native := operations
 		native.ISOPeer = peer
+		// Only the original local controller may authorize a new management binding.
+		if control == tlsConfig && listen == "127.0.0.1:9450" && stateDir == "/etc/bbhyper-agent" && role == hostos.RoleAllInOne {
+			native.LocalPairing = localPairing
+		}
 		handler, err := agent.Handler(token, provider.AgentID, provider.Inventory, provider.CreateVM,
 			importer, provider.FinishInstallation, provider.VerifyUbuntu, provider.PlanPortGroup, provider.ApplyPortGroup,
 			provider.OpenConsole, native)

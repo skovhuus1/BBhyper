@@ -44,6 +44,7 @@ const MetricHistory = lazy(() => import("./metric-history"));
 const MetricsExport = lazy(() => import("./metrics-export"));
 const Notifications = lazy(() => import("./notifications"));
 const UpdateCenter = lazy(() => import("./update-center"));
+const HostPairing = lazy(() => import("./host-pairing"));
 const NodePreflight = lazy(() => import("./node-preflight"));
 const NodeBMCInspection = lazy(() => import("./node-bmc-inspection"));
 const PXERegistration = lazy(() => import("./managed-host-profile").then(module => ({ default: module.PXERegistrationPanel })));
@@ -803,6 +804,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <StudioIndex key={activeView} t={t}/>
         <UserGuide t={t} links={{
           ...(canRead ? { overview: () => navigate("overview",scope), network: () => navigate("network",scope), storage: () => navigate("storage",scope) } : {}),
+          ...(canManage && canApprovePXE && canRead ? { hosts: () => navigate("hosts") } : {}),
           ...(canRead && canReadMetrics ? { monitor: () => navigate("monitor",scope) } : {}),
           ...(canDocker ? { docker: () => navigate("docker",scope) } : {}),
           ...(canReadBackups ? { backups: () => navigate("backups") } : {}),
@@ -1062,7 +1064,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
           </div>
         </> : view === "hosts" && (canRead || canInspectNodes) ?
           <>
-            <HostConnections hosts={hosts} resources={scoped} selectedHost={hostDetail?.id} onSelectHost={setHostDetailID}
+            <HostConnections allHosts={inventory.hosts} hosts={hosts} resources={scoped} selectedHost={hostDetail?.id} onSelectHost={setHostDetailID}
               canReadMetrics={canReadMetrics} refresh={refreshInventory} loaded={data !== null} canRead={canRead} canManage={canManage}
               canManageSSH={canManageSSH} canInspectNodes={canInspectNodes} canEnrollNodes={canEnrollNodes} canLaunchBMC={canLaunchBMC}
               canApprovePXE={canApprovePXE} csrf={csrf} showForm={showForm} setShowForm={setShowForm} busy={busy} change={change}
@@ -1815,8 +1817,8 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
   </aside>;
 }
 
-function HostConnections({ hosts, resources, selectedHost, onSelectHost, canReadMetrics, refresh, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, canApprovePXE, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
-  hosts: Host[]; resources: Resource[]; selectedHost?: string; onSelectHost: (id: string) => void; canReadMetrics: boolean; refresh: () => void;
+function HostConnections({ allHosts, hosts, resources, selectedHost, onSelectHost, canReadMetrics, refresh, loaded, canRead, canManage, canManageSSH, canInspectNodes, canEnrollNodes, canLaunchBMC, canApprovePXE, csrf, showForm, setShowForm, busy, change, clearScope, onHostMenu, onConsole, openJob, openUpdate, t, language }: {
+  allHosts: Host[]; hosts: Host[]; resources: Resource[]; selectedHost?: string; onSelectHost: (id: string) => void; canReadMetrics: boolean; refresh: () => void;
   loaded: boolean; canRead: boolean; canManage: boolean; showForm: boolean; setShowForm: (v: boolean) => void;
   canManageSSH: boolean; canInspectNodes: boolean; canEnrollNodes: boolean; canLaunchBMC: boolean; canApprovePXE: boolean; csrf?: string; busy: string; change: Change; clearScope?: () => void; t: Translate; language: Language;
   onHostMenu: (event: MouseEvent, host: Host, anchored?: boolean) => void;
@@ -1824,11 +1826,11 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
   openJob?: (id: string) => void;
   openUpdate?: (hostId: string) => void;
 }) {
-  const [panel, setPanel] = useState<"preflight" | "bmc" | "pxe" | undefined>(!canRead && canInspectNodes ? "preflight" : undefined);
+  const [panel, setPanel] = useState<"preflight" | "bmc" | "pxe" | "pair" | undefined>(!canRead && canInspectNodes ? "preflight" : undefined);
   const hostRecords = resources.filter(item => item.kind === "host");
   const history = useHostHistory(canReadMetrics, hostRecords.map(item => item.id).sort().join(","));
   const locale = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
-  function togglePanel(next: "preflight" | "bmc" | "pxe") {
+  function togglePanel(next: "preflight" | "bmc" | "pxe" | "pair") {
     setPanel(current => current === next ? undefined : next);
     setShowForm(false);
   }
@@ -1849,7 +1851,9 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
         <div><h1>{t("Værter", "Hosts")}</h1><p>{t("Fysiske værter i det valgte datacenter eller den valgte klynge.", "Physical hosts in the selected datacenter or cluster.")}</p></div>
       </div>
       <div className="form-actions">
-        {canInspectNodes && <button type="button" className="primary" aria-expanded={panel === "preflight"}
+        {canManage && canApprovePXE && canRead && csrf && <button type="button" className="primary" aria-expanded={panel==="pair"}
+          onClick={()=>togglePanel("pair")}>{panel==="pair"?t("Luk tilslutningsguide","Close pairing guide"):t("Forbind værter","Connect hosts")}</button>}
+        {canInspectNodes && <button type="button" className="secondary" aria-expanded={panel === "preflight"}
           onClick={() => togglePanel("preflight")}>{panel === "preflight" ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
         {canInspectNodes && <button type="button" className="secondary" aria-expanded={panel === "bmc"}
           onClick={() => togglePanel("bmc")}>
@@ -1858,11 +1862,14 @@ function HostConnections({ hosts, resources, selectedHost, onSelectHost, canRead
         {canApprovePXE && <button type="button" className="secondary" aria-expanded={panel === "pxe"} onClick={() => togglePanel("pxe")}>
           {panel === "pxe" ? t("Luk PXE", "Close PXE") : t("PXE-registrering", "PXE registration")}
         </button>}
-        {canManage && <button type="button" className="primary" aria-expanded={showForm}
+        {canManage && <button type="button" className="secondary" aria-expanded={showForm}
           onClick={() => { setShowForm(!showForm); setPanel(undefined); }}>{showForm ? t("Luk", "Close") : t("Tilføj vært", "Add host")}</button>}
         {canRead && <button type="button" className="secondary" onClick={refresh}>{t("Opdatér værtsoverblik", "Refresh host overview")}</button>}
       </div>
     </header>
+    {panel==="pair" && canManage && canApprovePXE && canRead && csrf && <Suspense fallback={<p role="status">{t("Åbner tilslutningsguide…","Opening pairing guide…")}</p>}>
+      <HostPairing hosts={allHosts} csrf={csrf} refresh={refresh} t={t}/>
+    </Suspense>}
     {panel === "preflight" && canInspectNodes && <Suspense fallback={<p role="status">{t("Åbner nodekontrol…", "Opening node inspection…")}</p>}>
       <NodePreflight canEnroll={canEnrollNodes} csrf={csrf} t={t} language={language} />
     </Suspense>}

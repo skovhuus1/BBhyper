@@ -295,14 +295,17 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
           </div>}
           {host.capabilities.vmCpuPolicy && <>
             <label>{t("CPU-vægt", "CPU weight")}
-              <input type="number" name="cpuWeight" min={1} max={10000} defaultValue={base.cpuPolicy?.weight ?? defaultCPUPolicy.weight} required />
+              <input type="number" name="cpuWeight" aria-describedby="cpu-policy-note" min={1} max={10000} defaultValue={base.cpuPolicy?.weight ?? defaultCPUPolicy.weight} required />
             </label>
             <label>{t("CPU-loft (%)", "CPU cap (%)")}
               <input type="number" name="cpuQuotaPercent" min={0} max={4294967295}
                 defaultValue={base.cpuPolicy?.quotaPercent ?? defaultCPUPolicy.quotaPercent} required aria-describedby="cpu-policy-note" />
             </label>
             <small id="cpu-policy-note" className="full field-note">{t(
-              "100 % svarer til én værtskerne. Brug 0 for ubegrænset.", "100% is one host CPU core. Use 0 for unlimited.")}</small>
+              "Vægten fordeler CPU-tid ved travlhed. Vægt 200 får typisk dobbelt så meget som 100. Loftet på 100 % svarer til én kerne i alt. 0 fjerner loftet.",
+              "Weight shares CPU time under contention. Weight 200 typically gets twice as much as 100. A 100% cap is one core in total. 0 removes the cap.")}</small>
+            <button type="button" className="secondary full" onClick={()=>window.dispatchEvent(new CustomEvent("bbhyper:guide",{detail:"011"}))}>
+              {t("Prøv CPU-vægt og loft","Explore CPU weight and cap (Danish)")}</button>
           </>}
           {host.capabilities.vmBootOrder && <VMBootOrderSelect value={base.bootOrder} t={t} />}
           {host.capabilities.vmStartPolicy && <fieldset className="full vm-edit-fields vm-start-settings">

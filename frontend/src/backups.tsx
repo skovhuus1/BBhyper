@@ -1543,6 +1543,8 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
   if (workspace) return <section className="surface" aria-label={t("Snapshotgenerationer", "Snapshot generations")}>
     <header className="section-heading">
       <h3>{t("Bevarede generationer", "Retained generations")}</h3>
+      <button type="button" className="secondary" onClick={()=>window.dispatchEvent(new CustomEvent("bbhyper:guide",{detail:"061"}))}>
+        {t("Om gendannelse","About restore (Danish)")}</button>
       <button className="secondary" type="button" disabled={busy || Boolean(accepted)} onClick={refresh}>
         {t("Opdatér generationer", "Refresh generations")}
       </button>

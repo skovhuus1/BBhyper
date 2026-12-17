@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import type { Article } from "./handbook-data";
+import { HandbookPage } from "./handbook";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Translate } from "./i18n";
 import "./user-guide.css";
 
@@ -93,6 +95,11 @@ function Example({id,t}:{id:Area;t:Translate}) {
   </div>;
 }
 
+function normalize(text:string) {
+  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replaceAll("æ","ae").replaceAll("ø","oe")
+    .replace(/[^a-z0-9]+/g," ").trim();
+}
+
 export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>void>>}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [id,setID]=useState<Area>("network");
@@ -100,9 +107,50 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
   const [query,setQuery]=useState("");
   const [play,setPlay]=useState(false);
   const [open,setOpen]=useState(false);
+  const [library,setLibrary]=useState<Article[]>();
+  const [unavailable,setUnavailable]=useState(false);
+  const [reload,retry]=useState(0);
+  const [page,setPage]=useState("");
+  const [group,setGroup]=useState("");
+  const content=useRef<HTMLElement>(null);
+  const list=useRef<HTMLDivElement>(null);
   const topics=chapters(t);
   const current=topics.find(x=>x.id===id)!;
-  const results=topics.filter(x=>[x.title,...x.steps.flat()].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const term=normalize(query);
+  const words=term.split(" ");
+  function matches(value:string) {
+    return words.every(w=>value.includes(w)) || value.replaceAll(" ","").includes(term.replaceAll(" ",""));
+  }
+  const results=group?[]:topics.filter(x=>matches(normalize([x.title,...x.steps.flat()].join(" "))));
+  const index=useMemo(()=>library?.map(x=>({x,headline:normalize(x.title),body:normalize([x.title,x.group,...x.text].join(" "))}))??[],[library]);
+  const found=index.filter(({x,body})=>(!group||group===x.group)&&matches(body));
+  if(term) found.sort((a,b)=>Number(matches(b.headline))-Number(matches(a.headline))||Number(!!a.x.manual)-Number(!!b.x.manual));
+  const article=library?.find(a=>a.id===page);
+  function go(slug:string){
+    setPage(slug);select(0);
+    if (!found.some(item=>item.x.id===slug)) {setGroup("");setQuery("")}
+  }
+  function show(slug=""){
+    setPage(slug);setGroup("");setQuery("");setOpen(true);select(0);
+    if(!dialog.current?.open) dialog.current?.showModal();
+  }
+  useEffect(()=>{
+    function read(event:Event){show((event as CustomEvent<string>).detail)}
+    window.addEventListener("bbhyper:guide",read);
+    return ()=>window.removeEventListener("bbhyper:guide",read);
+  },[]);
+  useEffect(()=>{
+    if(!open || library) return;
+    let active=true;
+    setUnavailable(false);
+    import("./handbook-data").then(data=>{if(active)setLibrary(data.articles)}).catch(()=>{if(active)setUnavailable(true)});
+    return ()=>{active=false};
+  },[open,reload,library]);
+  useEffect(()=>{
+    content.current?.scrollTo(0,0);
+    list.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({block:"nearest",inline:"nearest"});
+  },[page,id,open,library]);
+  useEffect(()=>{list.current?.scrollTo(0,0)},[term,group]);
   const title=t("Brugervejledning","User guide");
   const last=step===current.steps.length-1;
   function select(index:number){setPlay(false);setStep(index)}
@@ -114,15 +162,34 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
   },[play,step,last]);
   return <>
     <button className="platform-icon ug-open" type="button" title={title} aria-label={title} aria-haspopup="dialog"
-      onClick={()=>{setOpen(true);dialog.current?.showModal()}}><span aria-hidden="true">?</span></button>
+      onClick={()=>show()}><span aria-hidden="true">?</span></button>
     <dialog className="ug" aria-labelledby="ug-title" ref={dialog} onClose={()=>{setOpen(false);setPlay(false);setQuery("")}}>
       {open && <>
       <header><h2 id="ug-title">{title}</h2><button type="button" onClick={()=>dialog.current?.close()}>{t("Luk","Close")} ×</button></header>
       <div className="ug-body"><nav aria-label={t("Emner","Topics")}>
-        <input type="search" placeholder={t("Søg i vejledningen","Search guide")} aria-label={t("Søg i vejledningen","Search guide")} value={query} onChange={e=>setQuery(e.target.value)}/>
-        <div>{results.map(x=><button type="button" key={x.id} aria-current={x.id===id?"page":undefined} onClick={()=>{setID(x.id);select(0)}}>{x.title}</button>)}
-        {!results.length && <p role="status">{t("Ingen emner fundet","No topics found")}</p>}</div>
-      </nav><section>
+        <input type="search" placeholder={t("Søg fx CPU-vægt, DHCP…","Search CPU, DHCP…")} aria-label={t("Søg i vejledningen","Search guide")} value={query} onChange={e=>{setQuery(e.target.value);setPlay(false)}} onKeyDown={event=>{
+          if(event.key!=="Enter")return;
+          if(found.length && (matches(found[0].headline)||!results.length))go(found[0].x.id);
+          else if(results.length){setPage("");setID(results[0].id);select(0)}
+        }}/>
+        <select aria-label={t("Filtrér emner","Filter topics")} value={group} onChange={e=>{setGroup(e.target.value);setQuery("");setPlay(false)}}>
+          <option value="">{t("Alle emner","All topics")}</option>
+          {[...new Set(library?.map(x=>x.group))].map(name=><option key={name}>{name}</option>)}
+        </select>
+        <small role="status">{t("Emner","Topics")} · {results.length+found.length}</small>
+        <div ref={list} className="ug-list">
+          {results.length>0&&<strong>{t("Interaktive øvelser","Interactive tutorials")}</strong>}
+          {results.map(x=><button type="button" key={x.id} aria-current={!page&&x.id===id?"page":undefined} onClick={()=>{setPage("");setID(x.id);select(0)}}>{x.title}</button>)}
+          {!library&&!unavailable&&<p>{t("Henter opslagsværk…","Loading reference…")}</p>}
+          {unavailable&&<button type="button" onClick={()=>retry(n=>n+1)}>{t("Hent opslagsværket igen","Retry loading reference")}</button>}
+          {found.length>0&&<strong>{t("Opslagsværk","Reference · Danish")}</strong>}
+          {found.map(({x})=><button type="button" lang="da" key={x.id} aria-current={x.id===page?"page":undefined}
+            onClick={()=>go(x.id)}>{x.title}<small>{x.group}</small></button>)}
+          {library&&!results.length&&!found.length&&<p>{t("Ingen emner fundet","No topics found")}<button type="button" onClick={()=>{setGroup("");setQuery("")}}>{t("Vis alle","Show all")}</button></p>}
+        </div>
+      </nav><section ref={content}>
+        {page ? (article&&library ? <HandbookPage article={article} articles={library} go={go}/> :
+          <p role="status">{unavailable?t("Kunne ikke hente vejledningen","Guide unavailable"):t("Henter emne…","Loading topic…")}</p>) : <>
         <small>{t("Øvelse med eksempeldata · Ingen ændringer på værten","Sample exercise · No host changes")}</small>
         <h3>{current.title}</h3>
         <div className="ug-steps" data-play={play}>{current.steps.map(([name],i)=><button type="button" key={name}
@@ -135,7 +202,9 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
           <button type="button" onClick={()=>select(last?0:step+1)}>{last?t("Forfra","Restart"):t("Næste","Next")} →</button>
         </div>
         <Example key={id} id={id} t={t}/>
+        {library&&<div className="ug-related">{({network:["lan","031","032"],overview:["002","019","boot"],storage:["027","026","030"],monitor:["011","013","topology"],jobs:["095","061"],docker:["docker","ports","volumes"],hosts:["048","057"],updates:["updates","041"],backups:["061","064","069"]})[id].map(slug=><button type="button" key={slug} onClick={()=>go(slug)}>{library.find(x=>x.id===slug)?.title} →</button>)}</div>}
         {links[id] && <button className="ug-link" type="button" onClick={()=>{dialog.current?.close();links[id]?.()}}>{t("Åbn i BBHyper","Open in BBHyper")} →</button>}
+        </>}
       </section></div></>}
     </dialog>
   </>;

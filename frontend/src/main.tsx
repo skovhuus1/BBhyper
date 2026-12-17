@@ -6,6 +6,7 @@ import { Brand, Workspace } from "./workspace";
 import "./style.css";
 import "./dashboard.css";
 import "./platform.css";
+import "./studio.css";
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem("bbhyper-language") === "en" ? "en" : "da");

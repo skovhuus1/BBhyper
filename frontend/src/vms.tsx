@@ -1,3 +1,5 @@
+import { StudioBoard } from "./studio-board";
+import { StudioExplorer } from "./studio-explorer";
 import { StaticAddress, type StaticSettings } from "./addresses";
 import { GuestInternetChoice } from "./guest-internet-choice";
 import { PageSummary } from "./page-summary";
@@ -105,6 +107,25 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
   const exportHost = hosts.find(item => item.id === exportSource?.hostID);
   const destinations = exportSource ? hosts.filter(item => item.id === exportSource.hostID ?
     item.capabilities.vmExportImport : item.capabilities.vmImportTransfer) : hosts;
+  function placeOn(id:string){
+    if(saving||checkingDisk||pending.current!==null||upload||id===hostID||!destinations.some(h=>h.id===id))return;
+    setHostID(id);
+    setBrowse(false);
+    setUploaded([]);
+    chooseISO("");
+    setNetworkSelection(undefined);
+    setGuestFirmware({});
+    firmwareEdited.current = false;
+    diskBusEdited.current = false;
+    setImporting(Boolean(dockerMode || exportSource));
+    setZFSPoolGuid("");
+    setSystemDiskStorageId("");
+    setDiskName("");
+    setDiskSource(undefined);
+    setDiskBus("sata");
+    setSystemDiskBus(undefined);
+    setModernCPU(undefined);
+  }
   const diskImportAvailable = exportSource ?
     exportHost?.capabilities.vmExportImport && destinations.some(item => item.id === hostID) : host?.capabilities.vmDiskImport;
   const canCheckDisk = Boolean(diskImportAvailable && (exportSource || diskName.trim()) && csrf);
@@ -507,25 +528,16 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
       <fieldset className={guided ? "fields vm-wizard-panel" : "fields vm-fields"} disabled={saving || checkingDisk || pending.current !== null}>
         {guided && <h3 ref={wizardTitle} tabIndex={-1}>{steps[step]}</h3>}
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 0} data-wizard-step={0}>
+        {destinations.length>1&&<details className="full">
+          <summary>{t("Placér VM på en vært","Place VM on a host")}</summary>
+          <p>{t("Værtsskift nulstiller valg af medier, lager og netværk i formularen.","Changing host resets media, storage and networking choices in this form.")}</p>
+          <StudioBoard label={t("Placering","Placement")} t={t} disabled={upload||saving||checkingDisk||pending.current!==null}
+            cards={[{id:"vm",title:vmName||t("Ny VM","New VM"),note:host?.name}]}
+            targets={destinations.map(h=>({id:h.id,title:h.name,note:[h.datacenter,h.cluster,h.status].filter(Boolean).join(" · "),disabled:h.status!=="reachable"}))}
+            allowed={(_,id)=>id!==hostID} move={(_,id)=>placeOn(id)}/>
+        </details>}
         <label>{exportSource ? t("Destinationsvært", "Destination host") : t("Vært", "Host")}
-          <select name="host" required value={hostID} disabled={upload} onChange={event => {
-          setHostID(event.target.value);
-          setBrowse(false);
-          setUploaded([]);
-          chooseISO("");
-          setNetworkSelection(undefined);
-          setGuestFirmware({});
-          firmwareEdited.current = false;
-          diskBusEdited.current = false;
-          setImporting(Boolean(dockerMode || exportSource));
-          setZFSPoolGuid("");
-            setSystemDiskStorageId("");
-          setDiskName("");
-          setDiskSource(undefined);
-          setDiskBus("sata");
-          setSystemDiskBus(undefined);
-          setModernCPU(undefined);
-        }}>
+          <select name="host" required value={hostID} disabled={upload} onChange={event=>placeOn(event.target.value)}>
           <option value="" disabled>{t("Vælg en vært", "Choose a host")}</option>
           {destinations.map(item => <option key={item.id} value={item.id}>{[item.datacenter,item.cluster,item.name].filter(Boolean).join(" / ")}</option>)}
         </select></label>
@@ -936,7 +948,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if ((!resource.iso && !resource.externalISO) || !confirmed || busy.current) return;
+    if (!csrf || (!resource.iso && !resource.externalISO) || !confirmed || busy.current) return;
     busy.current = true;
     setSaving(true);
     setError(null);
@@ -972,7 +984,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
       </label>}
       {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
       <div className="vm-heading-actions">
-        <button type="submit" className="primary" disabled={!confirmed || saving}>
+        <button type="submit" className="primary" disabled={!csrf || !confirmed || saving}>
           {saving ? t("Sætter i kø…", "Queuing…") : t("Frakobl ISO", "Eject ISO")}
         </button>
         <button type="button" className="secondary" disabled={saving} onClick={() => {
@@ -981,7 +993,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
           setError(null);
         }}>{t("Annuller", "Cancel")}</button>
       </div>
-    </form> : <button type="button" className="secondary" onClick={() => setShow(true)}>{title}</button>}
+    </form> : <button type="button" disabled={!csrf} className="secondary" onClick={() => setShow(true)}>{title}</button>}
   </section>;
 }
 
@@ -1384,6 +1396,11 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
       {label:t("Fuldført", "Completed"), value:rows.filter(job => job.status === "completed").length, icon:"overview"},
       {label:t("Fejlet", "Failed"), value:rows.filter(job => job.status === "failed").length, icon:"alert"},
     ]} />}
+    {filtered&&<StudioExplorer timeline t={t} label={t("Opgaveforløb","Job timeline")} entries={[...filtered].reverse().map(j=>({
+      id:j.id,title:title(j)||jobLabel(j,t),note:format(j.createdAt),icon:"list",
+      path:[{label:t("Vært","Host"),value:byID.get(j.hostId)},{label:t("Opgave","Job"),value:jobLabel(j,t)},
+        {label:"Status",value:j.status}],action:t("Vis detaljer","View details"),open:()=>onSelect(j.id)
+    }))}/>}
     <div className="inventory-layout jobs-layout" data-open={id !== ""}>
       <section className="surface jobs-list">
         <header className="section-heading"><h2>{t("Opgaveliste", "Job list")}</h2>

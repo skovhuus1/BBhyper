@@ -22,7 +22,12 @@ async function check(browser, language, width, internetSharing = false) {
     configurationRevision: gen("a"), cpuCapacity: 2, totalMemory: 2147483648, networkVlan: 20,
     networkGeneration: gen("b"), networkMac: "52:54:00:d6:03:92" };
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
+  if(process.argv.includes("--switch-map") && width>700)vm.networkGeneration=primary.generation;
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
+  if(process.argv.includes("--extra-map"))vm.additionalNetworkAdapters=[
+    {slot:1,vlan:20,generation:primary.generation,model:"e1000",macAddress:"52:54:00:d6:03:93"},
+    {slot:3,vlan:20,generation:primary.generation,model:"virtio-net-pci",macAddress:"52:54:00:d6:03:94"}
+  ];
   const nat = { vlan: 4094, generation: gen("f"), name: "Internet sharing (NAT)", internetSharing: true };
   let rejectNAT = internetSharing;
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
@@ -68,6 +73,16 @@ async function check(browser, language, width, internetSharing = false) {
   let restoredAtDestination;
   let preparedOffsiteFiles;
   let expiredOffsiteFiles = false;
+  const isoTest=process.argv.includes("--iso-eject");
+  const ejectJobs=[];
+  let lag=0;
+  if(isoTest){
+    host.capabilities.vmFinishInstallation=true;
+    host.capabilities.vmGuestAgent=true;
+    vm.guestAgentEnabled=width>700;
+    if(width>700)Object.assign(vm,{iso:"ubuntu.iso",status:"running"});
+    else vm.externalISO={store:"archive",path:"archive/debian.iso",revision:gen("f")};
+  }
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -123,6 +138,7 @@ async function check(browser, language, width, internetSharing = false) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    if(process.argv.includes("--switch-map") && width>700)await context.addInitScript(()=>localStorage.setItem("bbhyper-color-mode","dark"));
     let order;
     let scopedBackup = false;
     let activeBackupMount = false;
@@ -131,6 +147,30 @@ async function check(browser, language, width, internetSharing = false) {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
+      if(isoTest){
+        if(pathname===endpoint+"/guest-agent")return reply({vmId:vm.externalId,state:"unresponsive"});
+        if(pathname===endpoint+"/finish-installation"){
+          assert.equal(request.method(),"POST");
+          assert.equal(request.headers()["x-csrf-token"],"fixture");
+          const input=request.postDataJSON();
+          assert.equal(input.confirmed,true);
+          assert.deepEqual(input.media,vm.externalISO?{external:vm.externalISO}:{name:"ubuntu.iso"});
+          assert.ok(!ejectJobs.some(j=>j.id===input.id));
+          const job={id:input.id,kind:"vm.finish-installation",hostId:host.id,status:"queued"};
+          ejectJobs.push(job);
+          return reply(job,202);
+        }
+        const job=ejectJobs.find(j=>pathname==="/api/v1/jobs/"+j.id);
+        if(job){
+          if(width>700&&job===ejectJobs[0])return reply({...job,status:"failed",errorCode:"vm_iso_locked"});
+          if(!lag)lag=1;
+          return reply({...job,status:"completed"});
+        }
+        if(pathname==="/api/v1/inventory"&&lag&&++lag>=3){
+          delete vm.iso;
+          delete vm.externalISO;
+        }
+      }
       if (pathname === "/api/v1/self-service") {
         if (!scopedBackup) return reply({templates:[],vms:[]});
         if (request.method() === "POST") {
@@ -148,7 +188,7 @@ async function check(browser, language, width, internetSharing = false) {
         { id: "team-point", vmName: "Team A backup", readable: true, virtualBytes: 2**30 },
       ]});
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", ...(isoTest?["vms.install.finish"]:[]), ...(process.argv.includes("--switch-map") && width>700 ? ["metrics.read"] : []), "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
           ...(diskTransferSource ? ["vms.storage.move"] : []),
           ...(canDeleteDataDisk ? ["vms.delete.disk"] : []),
@@ -570,7 +610,13 @@ async function check(browser, language, width, internetSharing = false) {
         if (recoveryRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
         return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
-      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(diskTransferSource ? [diskTransferSource] : []),
+      if (pathname === "/api/v1/inventory/host-samples/metrics") return reply({
+        stale:false,bucketSeconds:60,points:[1,2,3].map(n=>({
+          at:new Date(Date.UTC(2026,1,1,10,n)).toISOString(),receiveBytesPerSecond:n*125000,sendBytesPerSecond:n===2?null:125000
+        }))
+      });
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm,
+        ...(process.argv.includes("--switch-map")?[{id:"host-samples",hostId:host.id,name:host.name,kind:"host",status:"running"}]:[]), ...(diskTransferSource ? [diskTransferSource] : []),
         ...(mirrorAccess ? [mirrorSource, mirrorAnalyzer] : []), ...(longInventory ?
         Array.from({ length: 14 }, (_, index) => ({ ...vm, id: "guest-" + index, externalId: "vm-" + index, name: "Tree guest " + index })) : [])] });
       if (pathname === "/api/v1/hosts/host/vms" && request.method() === "POST") {
@@ -738,6 +784,33 @@ async function check(browser, language, width, internetSharing = false) {
       }
       await target.click();
     };
+    if(isoTest){
+      await page.getByRole("button",{name:vm.name,exact:true}).first().click();
+      const panel=page.getByRole("dialog",{name:vm.name});
+      const help=panel.locator(".agent-help");
+      await help.locator("summary").click();
+      assert.match(await help.locator("code").innerText(),/sudo apt install -y qemu-guest-agent/);
+      await help.locator("summary").click();
+      const start=panel.getByRole("button",{name:t("Afslut installation og frakobl ISO","Finish Installation & Eject ISO")});
+      const submit=async()=>{
+        await start.click();
+        await panel.getByRole("checkbox",{name:/operativsystemet|operating system/}).check();
+        await panel.getByRole("button",{name:t("Frakobl ISO","Eject ISO"),exact:true}).click();
+      };
+      if(width>700){
+        await submit();
+        await panel.getByText(/låst DVD/).waitFor();
+        await panel.getByRole("button",{name:"Tilbage til ISO"}).click();
+      }
+      await submit();
+      await panel.getByText(/Afventer nyt inventar|Waiting for fresh host inventory/).waitFor();
+      assert.equal(await start.count(),0);
+      await panel.getByText(/tomt ISO-drev|empty ISO drive/).waitFor();
+      assert.equal(await panel.getByText(/ubuntu\.iso|debian\.iso/).count(),0);
+      assert.equal(ejectJobs.length,width>700?2:1);
+      console.log("ISO_EJECT_CONFIRMED",language,width);
+      return;
+    }
     if (process.argv.includes("--switch-map")) {
       await page.getByRole("button", { name: t("Brugervejledning","User guide") }).click();
       const guide = page.locator("dialog.ug");
@@ -747,8 +820,34 @@ async function check(browser, language, width, internetSharing = false) {
       await page.keyboard.press("Escape");
       await openNavigation(page.getByRole("button", { name: t("Gæstenetværk","Guest networks"), exact: true }));
       const map = page.locator(".sm");
+      await map.locator(".hardware").waitFor();
+      await map.locator("[data-node=p1]").waitFor();
+      assert.equal(await map.locator("[data-node=g20] small").innerText(),language==="en"?"Untagged LAN":"VLAN 20");
+      if(width>700){
+        const slider=map.getByRole("slider");
+        await slider.press("Home");
+        await map.locator(".numbers").getByText("1 Mbit/s",{exact:true}).first().waitFor();
+        await slider.press("ArrowRight");
+        assert.equal(await map.locator(".numbers strong").last().innerText(),"—");
+        await map.getByRole("button",{name:t("Følg seneste","Follow latest")}).click();
+        assert.equal(await slider.inputValue(),"2");
+      }else assert.equal(await map.locator(".plot").count(),0);
+      await page.getByRole("button",{name:t("Find på siden","Find on page")}).click();
+      const find=page.locator("dialog.studio-index[open]");
+      await find.getByRole("searchbox").fill("xxxxxxxxxxxx");
+      await find.getByRole("status").waitFor();
+      await find.getByRole("searchbox").fill("");
+      await find.locator("section button").first().click();
+      await find.waitFor({state:"hidden"});
+      await map.locator("[data-node=switch]").click();
+      assert.equal(await map.locator(".summary h3").innerText(),"Open vSwitch");
       const source = map.locator("[data-node^=vm]").filter({hasText:vm.name}).first();
       await source.click();
+      assert.ok(await map.locator(".sm-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      if(process.env.BBHYPER_DESIGN_CAPTURE){
+        await map.evaluate(el=>el.scrollIntoView({block:"center"}));
+        await page.screenshot({path:process.env.BBHYPER_DESIGN_CAPTURE+"/studio-"+width+".png"});
+      }
       const dest = map.locator("[data-node=g42]");
       const picker = map.getByRole("combobox");
       if (width > 700) await source.dragTo(dest);
@@ -756,6 +855,24 @@ async function check(browser, language, width, internetSharing = false) {
       const preview = map.locator(".sm-preview");
       await preview.getByRole("button", { name: t("Annullér","Cancel") }).click();
       assert.equal(requests.length, 0);
+      if(process.argv.includes("--extra-map")){
+        const extra=map.locator("[data-node=vm1]");
+        await extra.click();
+        if(width>700)await extra.dragTo(dest);
+        else await picker.selectOption("42");
+        await preview.getByText(/VIF #1.*Services/).first().waitFor();
+        assert.equal(requests.length,0);
+        const change=page.waitForRequest(r=>r.method()==="PATCH"&&r.url().endsWith("/network-adapters"));
+        await preview.getByRole("button",{name:t("Gem netkort","Save adapter")}).click();
+        const payload=(await change).postDataJSON();
+        assert.equal(payload.revision,gen("a"));
+        assert.deepEqual(payload.adapters,[
+          {slot:1,vlan:42,generation:secondary.generation,model:"e1000"},
+          {slot:3,vlan:20,generation:primary.generation,model:"virtio-net-pci"}
+        ]);
+        console.log("STUDIO_EXTRA_MAP_OK",width);
+        return;
+      }
       await picker.selectOption("42");
       const sent = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/configuration"));
       await preview.getByRole("button", { name: t("Gem netværk","Save network") }).click();
@@ -1139,8 +1256,12 @@ async function check(browser, language, width, internetSharing = false) {
         slot: 1, sizeGiB: 23, storageId: diskRestoreStorageID, disconnected: true }] };
     await openStorage();
     await diskSection.getByText(t("Tilslut eksisterende disk", "Attach existing disk"), { exact: true }).click();
-    await diskSection.getByRole("combobox", { name: t("Kilde-VM og disk", "Source VM and disk") })
-      .selectOption(diskTransferSource.externalId + "/" + diskTransferSource.dataDisks[0].id);
+    const sourceCard=diskSection.locator(".vm-data-disk-transfer .studio-source").filter({hasText:"Disk donor"});
+    const receiver=diskSection.locator(".vm-data-disk-transfer .studio-target");
+    if(width>700)await sourceCard.dragTo(receiver);
+    else {await sourceCard.click();await receiver.click()}
+    assert.equal(await diskSection.getByRole("combobox", { name: t("Kilde-VM og disk", "Source VM and disk") }).inputValue(),
+      diskTransferSource.externalId + "/" + diskTransferSource.dataDisks[0].id);
     const queuedTransfer = page.waitForResponse(response => response.url() === diskEndpoint);
     await diskSection.getByRole("button", { name: t("Overdrag og tilslut", "Transfer and attach"), exact: true }).press("Enter");
     assert.equal((await queuedTransfer).status(), 202);
@@ -1598,6 +1719,11 @@ async function check(browser, language, width, internetSharing = false) {
     await createForm.getByLabel(t("Organisationsrolle", "Organization role")).selectOption("super-admin");
     await createForm.getByRole("button", { name: t("Gem bruger", "Save user") }).click();
     const userList = page.getByRole("region", { name: t("Lokale brugere", "Local users") });
+    const accessMap=userList.locator(".studio-explorer");
+    await accessMap.locator("summary").click();
+    await accessMap.getByRole("searchbox").fill("test-operator");
+    await accessMap.locator(".studio-detail").getByText("test-operator",{exact:true}).first().waitFor();
+    await accessMap.locator("summary").click();
     await userList.getByRole("searchbox", { name: t("Søg i brugere", "Search users") }).fill("operator");
     await userList.getByRole("button", { name: "test-operator" }).click();
     const details = page.getByRole("complementary", { name: t("Brugerdetaljer", "User details") });
@@ -1658,7 +1784,19 @@ async function check(browser, language, width, internetSharing = false) {
       const mode = uplinkPanel.getByRole("combobox", { name: t("Forbindelse til fysisk netværk", "Physical network connection") });
       assert.equal(await mode.inputValue(), "access");
     }
-    await uplinkPanel.getByRole(untaggedUplink ? "radio" : "checkbox", { name: secondary.name + " (VLAN 42)" }).check();
+    await uplinkPanel.locator(".guest-uplink-groups summary").click();
+    const vlanCard=uplinkPanel.locator(".studio-source").filter({hasText:"VLAN 42"});
+    const portCard=uplinkPanel.locator(".studio-target").filter({hasText:"eth2"});
+    if(width>700)await vlanCard.dragTo(portCard);
+    else {await vlanCard.click();await portCard.click()}
+    const vlanChoice=uplinkPanel.getByRole(untaggedUplink ? "radio" : "checkbox", { name: secondary.name + " (VLAN 42)" });
+    assert.ok(await vlanChoice.isChecked());
+    if(!untaggedUplink){
+      await vlanCard.click();
+      await uplinkPanel.locator(".studio-target").last().click();
+      assert.ok(!await vlanChoice.isChecked());
+      await vlanChoice.check();
+    }
     await uplinkPanel.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).click();
     await uplinkPanel.getByRole("button", { name: t("Godkend ændring", "Approve change"), exact: true }).click();
     await page.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();

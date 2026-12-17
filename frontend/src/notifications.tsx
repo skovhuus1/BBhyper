@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Host, type Resource } from "./api";
 import { errorText, jobErrorText, type Language, type Translate } from "./i18n";
@@ -140,6 +141,12 @@ export default function Notifications({ csrf, hosts, resources, language, t, can
     </div>
     {displayedError != null && <p className="alert" role="alert">{errorText(displayedError, t)}</p>}
     {view !== "settings" ? <section className="surface" aria-label={t("Alarmliste", "Alert list")}>
+      {page&&<StudioExplorer timeline t={t} label={t("Alarmforløb","Alert timeline")} entries={[...page.alerts].sort((a,b)=>Date.parse(a.firstSeen)-Date.parse(b.firstSeen)).map(a=>({
+        id:a.id,title:alertTitle(a,t),note:format.format(new Date(a.firstSeen)),icon:"alert",
+        path:[{label:t("Kilde","Source"),value:alertSource(a,t)},{label:t("Niveau","Severity"),value:alertSeverity(a.severity,t).label},
+          {label:t("Senest set","Last seen"),value:format.format(new Date(a.lastSeen))}],
+        action:t("Vis kilde","View source"),open:a.kind==="job.failed"?()=>openJob(a.subjectId):hostNames.has(a.hostId)?()=>openResource(a.hostId,resourceIds.has(a.subjectId)?a.subjectId:undefined):undefined
+      }))}/>}
       {page?.alerts.length ? <div className="table-scroll"><table className="notification-table">
         <thead><tr>
           <th scope="col">{t("Alarm", "Alert")}</th><th scope="col">{t("Status", "Status")}</th>

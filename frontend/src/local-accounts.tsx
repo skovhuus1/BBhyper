@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { TemplateAdmin } from "./self-service";
 import type { Host } from "./api";
 import { InventoryAccess } from "./inventory-access";
@@ -192,6 +193,12 @@ export default function Accounts({ hosts, self, permissions: actorPermissions, c
                 onChange={event => { setSearch(event.currentTarget.value); setOffset(0); selectAccount(""); }} />
             </label>
           </div>
+          {data&&<StudioExplorer label={t("Adgangskort","Access map")} t={t} entries={data.accounts.map(a=>({
+            id:a.id,title:accountName(a),icon:"user",note:a.roles.map(r=>labels.get(r)??r).join(", "),
+            path:[{label:t("Bruger","User"),value:accountName(a)},{label:t("Roller","Roles"),value:a.roles.map(r=>labels.get(r)??r).join(", ")||"—"},
+              {label:"Status",value:status(a.active)}],
+            action:t("Vis bruger","View user"),open:busy?undefined:()=>selectAccount(a.id)
+          }))}/>}
           {data?.accounts.length ? <div className="table-wrap">
             <table className="resource-table">
               <thead><tr><th scope="col">{t("Bruger", "User")}</th><th scope="col">{t("Roller", "Roles")}</th><th scope="col">Status</th>

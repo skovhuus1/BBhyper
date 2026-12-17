@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -119,6 +120,16 @@ export default function AuditLog({ language, t }: { language: Language; t: Trans
           <button type="submit" className="primary">{t("Søg", "Search")}</button>
         </form>
         {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
+        {data&&<StudioExplorer timeline t={t} label={t("Hændelsesforløb","Audit timeline")} entries={[...data.entries].reverse().map(e=>({
+          id:e.id,title:actionLabel(e.action),note:formatDate.format(new Date(e.occurredAt)),icon:"list",
+          path:[{label:t("Aktør","Actor"),value:e.actor},{label:t("Mål","Target"),value:e.subject??e.subjectId},
+            {label:t("Resultat","Result"),value:badge(e.result)}],
+          action:t("Vis detaljer","View details"),open:button=>{
+            selectedButton.current=button;
+            setSelectedID(e.id);
+            requestAnimationFrame(()=>detail.current?.focus());
+          }
+        }))}/>}
         {data && data.entries.length > 0 && <div className="table-wrap update-table audit-table">
           <table aria-labelledby="audit-entries" role="table">
             <thead role="rowgroup"><tr role="row">

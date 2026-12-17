@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { useEffect, useRef, useState } from "react";
 import { api, RequestError, type ExternalISO, type HiddenISOPage, type Host, type ISODeleteJob, type ISOEntry, type ISOLibrary, type ISOStore, type PeerISOSource } from "./api";
 import { errorText, type Translate } from "./i18n";
@@ -225,6 +226,12 @@ export function ISOBrowser({ host, sourceHosts = [], csrf, t, onChoose, onCopy, 
       {parts.map((part, index) => <button type="button" className="secondary" key={parts.slice(0, index + 1).join("/")}
         disabled={index === parts.length - 1 || choosing} onClick={() => navigate(storeID, parts.slice(0, index + 1).join("/"))}>{part}</button>)}
     </nav>}
+    {library&&<StudioExplorer key={storeID+"/"+parts.join("/")} label={t("Mediekort","Media map")} t={t} entries={entries.map(entry=>({
+      id:entry.path,title:entry.name,icon:"storage",note:entry.directory?t("Mappe","Folder"):"ISO",
+      path:[{label:t("Sti","Path"),value:entry.path},{label:t("Størrelse","Size"),value:entry.bytes===undefined?"—":number.format(entry.bytes/2**20)+" MiB"},
+        {label:t("Ændret","Modified"),value:entry.modified?date.format(new Date(entry.modified)):"—"}],
+      action:t("Åbn mappe","Open folder"),open:entry.directory&&!choosing&&!updating&&!confirmation?()=>navigate(storeID,entry.path):undefined
+    }))}/>}
     {entries.length > 0 && <div className="table-wrap iso-browser-table"><table>
       <thead><tr>{library && <th scope="col">{t("Markér", "Select")}</th>}<th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Type", "Type")}</th>
         <th scope="col">{t("Størrelse", "Size")}</th><th scope="col">{t("Ændret", "Modified")}</th></tr></thead>

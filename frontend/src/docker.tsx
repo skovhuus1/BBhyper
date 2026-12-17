@@ -1,3 +1,5 @@
+import { StudioBoard } from "./studio-board";
+import { StudioExplorer } from "./studio-explorer";
 import "./docker.css";
 import { useEffect, useState } from "react";
 import { api, RequestError, type Resource, type Host } from "./api";
@@ -152,6 +154,14 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         </select>
       </label>
       <p className="field-note">{t("Skift af skabelon nulstiller felterne. Gennemgå porte og lager før start.","Changing template resets the fields. Review ports and storage before starting.")}</p>
+      <details>
+        <summary>{t("Image til container","Image to container")}</summary>
+        <StudioBoard t={t} label={t("Vælg image til ny container","Choose image for new container")} disabled={busy}
+          cards={[...templates.map(item=>({id:item.image,title:item.image,note:item.port?"TCP "+item.port:t("Intern","Internal")})),
+            ...Array.from(new Map((images??[]).map(i=>[i.ID,{id:i.ID,title:imageLabel(i),note:t("Lokalt image","Local image")}])).values())]}
+          targets={[{id:"draft",title:t("Ny container","New container"),note:t("Nulstiller formularen","Resets form")}]}
+          allowed={image=>image!==preset} move={image=>{pick(image);setMessage("")}}/>
+      </details>
       <form key={preset} onSubmit={event=>{
         event.preventDefault();
         const data=new FormData(event.currentTarget);
@@ -201,6 +211,12 @@ function Engine({vm,t,csrf,lock}:{vm:Resource;t:Translate;csrf?:string;lock:(val
         <input type="search" value={search} onChange={event=>{filter(event.target.value);confirm(undefined);}} placeholder={t("Navn, image, port eller status","Name, image, port or status")}/>
       </label>}
       {items && items.length>0 && !visible?.length && <p className="empty">{t("Ingen match","No matches")}</p>}
+      {visible&&<StudioExplorer t={t} label={t("Docker-kort","Docker map")} entries={visible.map(i=>({
+        id:i.ID,title:i.Names,note:i.State+" · "+displayImage(i.Image),icon:"container",
+        path:[{label:"VM",value:vm.name},{label:"Image",value:displayImage(i.Image)},{label:"Container",value:i.Names},
+          {label:t("Porte","Ports"),value:i.Ports},{label:"Status",value:i.Status}],
+        action:t("Vis log","Show log"),open:busy?undefined:()=>void run("logs",{id:i.ID},i.Names)
+      }))}/>}
       {visible && visible.length>0 && <div className="table-wrap"><table><thead><tr>
         <th>{t("Navn","Name")}</th><th>Status</th><th>{t("Porte","Ports")}</th><th>{t("Handlinger","Actions")}</th>
       </tr></thead><tbody>{visible.map(i=>{

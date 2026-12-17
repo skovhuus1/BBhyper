@@ -1,3 +1,4 @@
+import { OrderBoard } from "./studio-board";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Host, type RecoveryPlan, type RecoveryPlanConfig, type RecoveryPlanVM, type ReplicaExerciseNetwork,
   type ReplicaExercisePoint, type Resource } from "./api";
@@ -120,7 +121,7 @@ export function RecoveryPlanEditor({ plan, hosts, resources, canScheduleReplicat
   function reordered(position: number, target: number) {
     if (target < 0 || target >= vms.length) return undefined;
     const items = [...vms];
-    [items[position], items[target]] = [items[target], items[position]];
+    items.splice(target,0,...items.splice(position,1));
     const earlier = new Set<string>();
     for (const vm of items) {
       if (vm.dependsOn?.some(id => !earlier.has(id))) return undefined;
@@ -269,6 +270,12 @@ export function RecoveryPlanEditor({ plan, hosts, resources, canScheduleReplicat
             }}>{t("Tilføj til replikeringsplan", "Add to replication schedule")}</button></div>
         </div>
       </details>}
+      {vms.length>1&&<OrderBoard t={t} label={t("Startsekvens","Startup sequence")} disabled={saving}
+        cards={vms.map(vm=>({id:vm.vmId,title:name(vm),note:hostByID.get(vm.destinationHostId)?.name}))}
+        canMove={(a,b)=>!!reordered(a,b)} move={(a,b)=>{
+          const ordered=reordered(a,b);
+          if(ordered&&!saving)setConfig({...config,vms:ordered});
+        }}/>}
       <ol className="recovery-plan-vms">{vms.map((vm, position) => {
         const up = reordered(position, position - 1);
         const down = reordered(position, position + 1);

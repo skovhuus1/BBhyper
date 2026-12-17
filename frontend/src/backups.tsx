@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { PageSections, PageSummary } from "./page-summary";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, RequestError, type BackupCheckJob, type BackupCopyJob, type BackupCreationJob, type BackupDiskRestoreJob, type BackupFilePreparationJob, type BackupMode, type BackupRestoreJob, type BackupRetentionJob, type BackupVerificationJob, type FilesystemSnapshotJob, type FilesystemSnapshotRestoreJob, type Resource, type RetentionPoint, type RetentionPolicy, type RetentionPolicyInput, type RetentionPreviewPage, type RetentionProtection, type RetentionSubmission, type ScheduledRetentionPolicy } from "./api";
@@ -219,6 +220,13 @@ export default function Backups({ manageScopes, t, language, csrf, canVerify, ca
       {error(points?.failure)}
       {!points && <p className="empty" role="status">{t("Henter gendannelsespunkter…", "Loading recovery points…")}</p>}
       {points?.data?.points?.length === 0 && <p className="empty">{t("Ingen gendannelsespunkter på denne side.", "No recovery points on this page.")}</p>}
+      {!!points?.data?.points?.length&&<StudioExplorer t={t} timeline label={t("Tidslinje for gendannelsespunkter","Recovery point timeline")}
+        entries={[...points.data.points].sort((a,b)=>(a.createdAt??"").localeCompare(b.createdAt??"")).map(p=>({
+          id:p.id,title:p.vmName||p.vmId||p.id,icon:"storage",note:p.createdAt?new Date(p.createdAt).toLocaleString(t("da-DK","en-GB")):"—",
+          path:[{label:t("Oprettet","Created"),value:p.createdAt?time(p.createdAt):"—"},{label:t("Disk","Disk"),value:size(p.virtualBytes)},
+            {label:t("Backuptype","Backup type"),value:p.mode?backupModeLabel(p.mode,t):"—"}],
+          action:t("Vælg punkt","Select point"),open:p.readable?()=>{setPointId(p.id);setReportOffset(0)}:undefined
+        }))}/>}
       {!!points?.data?.points?.length && <div className="table-wrap">
         <table className="resource-table">
           <thead><tr><th scope="col">VM</th><th scope="col">{t("Oprettet", "Created")}</th><th scope="col">{t("Disk", "Disk")}</th>

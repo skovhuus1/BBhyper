@@ -1,3 +1,4 @@
+import { StudioBoard } from "./studio-board";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type ZFSPoolCreateJob, type ZFSPoolCreatePlan, type ZFSPoolDisk, type ZFSPoolLayout } from "./api";
 import { errorText, type Translate } from "./i18n";
@@ -56,6 +57,14 @@ export default function ZFSPoolCreate({ hostId, hostName, capacity, csrf, t, onQ
 
   const chosen = disks?.filter(disk => !disk.blocked && selected[disk.id] === disk.revision) ?? [];
   const maximum = layout === "single" ? 1 : 16;
+  function selectDisk(disk:ZFSPoolDisk,checked:boolean){
+    if(saving||pending.current||disk.blocked||(checked&&chosen.length>=maximum))return;
+    const next={...selected};
+    if(checked)next[disk.id]=disk.revision;
+    else delete next[disk.id];
+    setSelected(next);
+    setConfirmation("");
+  }
   const minimum = layouts[layout].minimum;
   const nameOK = /^[a-zA-Z][a-zA-Z0-9._:-]{0,62}$/.test(name) && !/^(?:log$|mirror|raidz|draid|spare)/i.test(name);
   const ready = nameOK && chosen.length >= minimum && chosen.length <= maximum && confirmation === name;
@@ -105,6 +114,16 @@ export default function ZFSPoolCreate({ hostId, hostName, capacity, csrf, t, onQ
       <p className="field-note full">{layout === "single" ?
         t("En enkelt disk giver ingen redundans.", "A single disk provides no redundancy.") :
         t("Vælg mindst ", "Select at least ") + minimum + t(" diske.", " disks.")}</p>
+      <StudioBoard label={t("Sammensæt puljen","Plan pool membership")} t={t} disabled={saving}
+        cards={disks.filter(d=>!d.blocked).map(d=>({id:JSON.stringify([d.id,d.revision]),title:d.device,
+          note:capacity(d.sizeBytes)+(selected[d.id]===d.revision?t(" · Valgt"," · Selected"):"")}))}
+        targets={[{id:"add",title:poolLayoutLabel(layout,t),note:chosen.length+" / "+maximum+" · "+chosen.map(d=>d.device).join(", ")},
+          {id:"remove",title:t("Fravælg disk","Deselect disk")}]}
+        allowed={(id,target)=>target==="add"?chosen.length<maximum&&!chosen.some(d=>JSON.stringify([d.id,d.revision])===id):chosen.some(d=>JSON.stringify([d.id,d.revision])===id)}
+        move={(id,target)=>{
+          const disk=disks.find(d=>JSON.stringify([d.id,d.revision])===id);
+          if(disk)selectDisk(disk,target==="add");
+        }}/>
       {disks.length === 0 ? <p className="empty full">{t("Værten fandt ingen diske.", "The host found no disks.")}</p> :
         <div className="table-wrap full">
           <table className="resource-table" aria-label={t("Kontrollerede diske", "Checked disks")}>
@@ -119,13 +138,7 @@ export default function ZFSPoolCreate({ hostId, hostName, capacity, csrf, t, onQ
                   <label>
                     <input type="checkbox" checked={checked} aria-label={t("Vælg disk ", "Select disk ") + disk.device}
                       disabled={saving || Boolean(disk.blocked) || (!checked && chosen.length >= maximum)}
-                      onChange={event => {
-                        const next = { ...selected };
-                        if (event.target.checked) next[disk.id] = disk.revision;
-                        else delete next[disk.id];
-                        setSelected(next);
-                        setConfirmation("");
-                      }} />
+                      onChange={event=>selectDisk(disk,event.target.checked)} />
                     <code>{disk.device}</code> {disk.model}
                   </label>
                   {disk.byId && <small className="mono digest">{disk.byId}</small>}

@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { PageSummary } from "./page-summary";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Host, type QuorumMembershipAction, type QuorumMembershipJob, type QuorumMembershipRequest, type QuorumObservation } from "./api";
@@ -183,6 +184,12 @@ function QuorumStatus({ host, language, t, csrf, onQueued }: {
         </button>
       </div>
     </form>}
+    {status?.members&&<StudioExplorer label={t("Quorumkort","Quorum map")} t={t} entries={status.members.map(m=>({
+      id:m.id,title:memberName(m.id,m.name),note:m.id,icon:"host",
+      path:[{label:t("Leder","Leader"),value:status.leaderId?memberName(status.leaderId,status.members?.find(x=>x.id===status.leaderId)?.name):"—"},
+        {label:t("Rolle","Role"),value:m.id===status.leaderId?t("Leder","Leader"):m.learner?t("Uden stemmeret","Learner"):t("Stemmeberettiget","Voter")},
+        {label:t("Kontakt","Contact"),value:m.contactConfirmed?t("Bekræftet","Confirmed"):t("Ukendt","Unknown")}]
+    }))}/>}
     {status?.members && <div className="table-wrap">
       <table aria-label={t("Quorummedlemmer", "Quorum members")}>
         <thead><tr><th scope="col">{t("Medlem", "Member")}</th><th scope="col">{t("Rolle", "Role")}</th>

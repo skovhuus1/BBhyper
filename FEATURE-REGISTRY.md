@@ -347,13 +347,14 @@ CPU-profiler til migration mellem kompatible processorer.
 GPU-passthrough og vGPU på understøttet hardware.
 
 - Implementering — In development
-- Test — Bochs og Linux mdpy bestod gæstens framebuffer-test. Yderligere kontrol af VFIO med adskilte bruger-id’er er tilføjet. Kravets fysiske GPU og leverandørprofiler er ikke afprøvet.
+- Test — Bochs og Linux mdpy bestod framebuffer-læsning og skrivning i virtuelle gæster med separate brugere. Andre brugere og den tidligere ejer efter frigivelse blev afvist. Test med fysisk GPU og leverandørprofil mangler.
 - Afhængigheder — BBHyper Node Agent, inventory, capability-discovery, authorization, compatible-GPU, vendor-drivers
 - Kompatibilitet — Understøttet IOMMU, GPU, driver og eventuel vGPU-licens
 - Rolle — Infrastructure Operator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/17)
 - Verifikationsbevis — GitHub Actions 49932602319. VFIO bestod skrive- og læseprøve i QEMU med emuleret Bochs-skærm. Kort uden nulstilling bindes til samme VM. Fysisk GPU og hardwarebaseret vGPU er ikke afprøvet.
 - Verifikationsbevis — GitHub Actions 49933411915. Bochs via VFIO og Linux mdpy via mdev bestod skrive- og læseprøver med særskilt reservation og frigivelse i QEMU. Fysisk GPU og producenternes vGPU-profiler er ikke afprøvet.
+- Verifikationsbevis — GitHub Actions 49938284622. Bochs og Linux mdpy bestod framebuffer-læsning og skrivning i virtuelle gæster med separate brugere. Andre brugere og den tidligere ejer efter frigivelse blev afvist. Test med fysisk GPU og leverandørprofil mangler.
 
 **Acceptkriterier**
 

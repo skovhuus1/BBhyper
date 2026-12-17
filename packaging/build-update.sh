@@ -30,6 +30,8 @@ rm -- "$stage/etc/systemd/system/bbhyper-vm-import@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-disk@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-storage-move@.service" \
     "$stage/etc/systemd/system/bbhyper-vm-local-replication@.service" \
+    "$stage/etc/systemd/system/bbhyper-checkpoint@.service" \
+    "$stage/etc/systemd/system/bbhyper-checkpoint@.timer" \
     "$stage/etc/systemd/system/bbhyper-replica-restore-check@.service" \
     "$stage/etc/systemd/system/bbhyper-replica-exercise@.service" \
     "$stage/etc/systemd/system/bbhyper-guest-filesystem@.service" \

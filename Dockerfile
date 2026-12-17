@@ -28,6 +28,7 @@ COPY storage-engine ./storage-engine
 COPY update-engine ./update-engine
 COPY migrations ./migrations
 COPY docs/specifikation.md ./docs/specifikation.md
+COPY packaging/build-update.sh ./packaging/build-update.sh
 ARG BBHYPER_VERSION=0.1.0
 RUN go test ./... \
     && CGO_ENABLED=0 go build -trimpath -o /build/bbhyper ./backend/cmd/bbhyper \

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backup-engine"
 	"virtualization-platform/compute-engine"
 )
 
@@ -18,6 +19,8 @@ const filesystemRestoreUnconfirmed = "snapshot_restore_unconfirmed"
 const filesystemRestorePermission = "snapshot_restore_permission"
 
 type FilesystemSnapshotRestoreInput struct {
+	ReplaceVMID    string `json:"replaceVmId,omitempty"`
+	ConfirmName    string `json:"confirmName,omitempty"`
 	ID             string `json:"id"`
 	SourceRevision string `json:"sourceRevision"`
 	Name           string `json:"name"`
@@ -27,11 +30,24 @@ func (s *Service) SubmitFilesystemSnapshotRestore(ctx context.Context, actor aut
 	if !agent.ValidID(host) || !agent.ValidID(generation) || !agent.ValidID(input.ID) || !compute.ValidMediaDigest(input.SourceRevision) {
 		return Job{}, ErrInvalid
 	}
+	replacing := input.ReplaceVMID != ""
+	if replacing && (!actor.Can(RestoreBackupPermission) || !actor.Can(DeleteDiskPermission)) {
+		return Job{}, ErrFilesystemSnapshotPermission
+	}
+	if (replacing && (!agent.ValidID(input.ReplaceVMID) || input.ConfirmName == "" || input.Name != input.ConfirmName)) || (!replacing && input.ConfirmName != "") {
+		return Job{}, ErrInvalid
+	}
 	var job Job
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		allowed, err := organizationPermission(ctx, tx, actor.OrganizationID, actor.ID, RestoreBackupPermission)
 		if err != nil {
 			return err
+		}
+		if allowed && replacing {
+			allowed, err = organizationPermission(ctx, tx, actor.OrganizationID, actor.ID, DeleteDiskPermission)
+			if err != nil {
+				return err
+			}
 		}
 		if !allowed {
 			return ErrFilesystemSnapshotPermission
@@ -46,7 +62,8 @@ func (s *Service) SubmitFilesystemSnapshotRestore(ctx context.Context, actor aut
 		if err == nil {
 			var saved compute.FilesystemSnapshotRestoreRequest
 			if job.HostID != host || job.Kind != FilesystemSnapshotRestore || job.ActorID != actor.ID ||
-				json.Unmarshal(job.Request, &saved) != nil || !saved.Valid() || saved.VMID != input.ID ||
+				json.Unmarshal(job.Request, &saved) != nil || !saved.Valid() || saved.OperationID() != input.ID ||
+				(saved.ReplaceOperationID != "") != replacing || (replacing && saved.VMID != input.ReplaceVMID) ||
 				saved.GenerationID != generation || saved.SourceRevision != input.SourceRevision || saved.Name != input.Name {
 				return ErrConflict
 			}
@@ -61,13 +78,23 @@ func (s *Service) SubmitFilesystemSnapshotRestore(ctx context.Context, actor aut
 		}
 		request := compute.FilesystemSnapshotRestoreRequest{SourceVMID: captured.VMID, SourceRevision: input.SourceRevision,
 			GenerationID: generation, VMID: input.ID, Name: input.Name}
+		if replacing {
+			if captured.VMID != input.ReplaceVMID {
+				return ErrInvalid
+			}
+			request.ReplaceOperationID = input.ID
+			request.VMID = captured.VMID
+			if err := requireBackupReplacement(ctx, tx, actor.OrganizationID, host, backup.RestoreRequest{VMID: captured.VMID, ReplaceRevision: input.SourceRevision, ConfirmName: input.ConfirmName}); err != nil {
+				return err
+			}
+		}
 		if !request.Valid() {
 			return ErrInvalid
 		}
 		if err := requireFilesystemRestoreSource(ctx, tx, actor.OrganizationID, host, request); err != nil {
 			return err
 		}
-		job, err = enqueueVMChange(ctx, tx, actor, host, request.VMID, request.SourceVMID, FilesystemSnapshotRestore, request)
+		job, err = enqueueVMChange(ctx, tx, actor, host, request.OperationID(), request.SourceVMID, FilesystemSnapshotRestore, request)
 		return err
 	})
 	return job, err
@@ -100,7 +127,8 @@ func decodeFilesystemSnapshotCapture(generation string, requestBytes, receiptByt
 func requireFilesystemRestoreSource(ctx context.Context, tx pgx.Tx, org, host string, request compute.FilesystemSnapshotRestoreRequest) error {
 	var available, compatible, stopped, occupied bool
 	var revision string
-	err := tx.QueryRow(ctx, `SELECT h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshotRestore":true}' AND r.observation_valid,
+	err := tx.QueryRow(ctx, `SELECT h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshotRestore":true}' AND r.observation_valid
+        AND ($3::text<>$4::text OR h.capabilities @> '{"vmFilesystemSnapshotReplace":true}'),
 		COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='',
 		COALESCE(r.observed_state->>'status'='stopped',false),COALESCE(r.observed_state->>'configurationRevision',''),
 		EXISTS(SELECT 1 FROM host_resources target WHERE target.host_id=h.id AND target.kind='vm' AND target.external_id=$4 AND target.present)
@@ -118,7 +146,7 @@ func requireFilesystemRestoreSource(ctx context.Context, tx pgx.Tx, org, host st
 		return agent.VMError{Code: "snapshot_restore_source_changed"}
 	case !stopped:
 		return agent.VMError{Code: "snapshot_restore_source_running"}
-	case occupied:
+	case occupied && request.ReplaceOperationID == "":
 		return ErrConflict
 	}
 	return nil
@@ -150,14 +178,14 @@ func (s *Service) FilesystemSnapshotRestores(ctx context.Context, org, host, gen
 
 func (s *Service) runFilesystemSnapshotRestore(ctx context.Context, job Job, lease string) (*compute.FilesystemSnapshotRestoreReceipt, error) {
 	var request compute.FilesystemSnapshotRestoreRequest
-	if json.Unmarshal(job.Request, &request) != nil || !request.Valid() || request.VMID != job.ID {
+	if json.Unmarshal(job.Request, &request) != nil || !request.Valid() || request.OperationID() != job.ID {
 		return nil, agent.VMError{Code: "invalid_snapshot_restore"}
 	}
 	if s.snapshotRestore == nil {
 		return nil, agent.VMError{Code: "snapshot_restore_unavailable"}
 	}
 	if job.Phase != filesystemRestoreOnHost {
-		if err := s.authorizeFilesystemRestoreDispatch(ctx, job, lease); err != nil {
+		if err := s.authorizeFilesystemRestoreDispatch(ctx, job, lease, request.ReplaceOperationID != ""); err != nil {
 			return nil, err
 		}
 	}
@@ -190,13 +218,19 @@ func (s *Service) runFilesystemSnapshotRestore(ctx context.Context, job Job, lea
 
 // Record permission and handoff before the first RPC so that a worker restart
 // can reconcile an authorized operation after an interrupted response.
-func (s *Service) authorizeFilesystemRestoreDispatch(ctx context.Context, job Job, lease string) error {
+func (s *Service) authorizeFilesystemRestoreDispatch(ctx context.Context, job Job, lease string, replacing bool) error {
 	record, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return pgx.BeginFunc(record, s.db, func(tx pgx.Tx) error {
 		allowed, err := organizationPermission(record, tx, job.OrganizationID, job.ActorID, RestoreBackupPermission)
 		if err != nil {
 			return err
+		}
+		if allowed && replacing {
+			allowed, err = organizationPermission(record, tx, job.OrganizationID, job.ActorID, DeleteDiskPermission)
+			if err != nil {
+				return err
+			}
 		}
 		if !allowed {
 			return agent.VMError{Code: filesystemRestorePermission}
@@ -220,6 +254,23 @@ func (s *Service) ResumeFilesystemSnapshotRestore(ctx context.Context, actor aut
 	}
 	if !allowed {
 		return ErrFilesystemSnapshotPermission
+	}
+	detail, err := s.Get(ctx, actor.OrganizationID, id)
+	if err != nil {
+		return err
+	}
+	var request compute.FilesystemSnapshotRestoreRequest
+	if detail.Kind != FilesystemSnapshotRestore || json.Unmarshal(detail.Request, &request) != nil || !request.Valid() {
+		return ErrNotFound
+	}
+	if request.ReplaceOperationID != "" {
+		allowed, err = organizationPermission(ctx, s.db, actor.OrganizationID, actor.ID, DeleteDiskPermission)
+		if err != nil {
+			return err
+		}
+		if !allowed || !actor.Can(DeleteDiskPermission) {
+			return ErrFilesystemSnapshotPermission
+		}
 	}
 	return s.resumeRecoverableHostJob(ctx, actor, id, FilesystemSnapshotRestore, "", ErrConflict)
 }

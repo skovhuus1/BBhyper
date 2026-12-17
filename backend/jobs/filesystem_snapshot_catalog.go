@@ -21,6 +21,7 @@ type FilesystemSnapshotGeneration struct {
 }
 
 type FilesystemSnapshotGenerations struct {
+	ReplaceCapable bool                           `json:"replaceCapable,omitempty"`
 	SourceRevision string                         `json:"sourceRevision"`
 	SourceState    string                         `json:"sourceState"`
 	RestoreCapable bool                           `json:"restoreCapable"`
@@ -96,7 +97,7 @@ func (s *Service) readFilesystemSnapshotGenerations(ctx context.Context, org, ho
 		return FilesystemSnapshotGenerations{}, agent.ErrProtocol
 	}
 	result := FilesystemSnapshotGenerations{SourceRevision: catalog.SourceRevision, SourceState: catalog.SourceState,
-		RestoreCapable: catalog.RestoreCapable, Generations: []FilesystemSnapshotGeneration{}}
+		ReplaceCapable: catalog.ReplaceCapable, RestoreCapable: catalog.RestoreCapable, Generations: []FilesystemSnapshotGeneration{}}
 	if len(catalog.Generations) == 0 {
 		return result, nil
 	}

@@ -36,6 +36,7 @@ func ReadFilesystemSnapshotCatalog(ctx context.Context, query FilesystemSnapshot
 		}
 		catalog.SourceRevision = vm.Revision()
 		catalog.RestoreCapable = VMFilesystemSnapshotRestoreReady()
+		catalog.ReplaceCapable = catalog.RestoreCapable && canReplaceSnapshot(vm)
 		catalog.SourceState, err = PowerState(ctx, vm.ID)
 		if err != nil {
 			return err

@@ -191,6 +191,7 @@ func (l Linux) Inventory(ctx context.Context) (Snapshot, error) {
 		result.Capabilities.VMLiveBackup = result.Capabilities.VMBackupTracking
 		result.Capabilities.VMFilesystemSnapshots = compute.VMFilesystemSnapshotsReady()
 		result.Capabilities.VMSnapshotRestore = compute.VMFilesystemSnapshotRestoreReady()
+		result.Capabilities.VMSnapshotReplace = result.Capabilities.VMSnapshotRestore
 		result.Capabilities.VMRestore = compute.VMRestoreReady()
 		if result.Capabilities.VMRestore {
 			result.Capabilities.VMRestoreDataStores, _ = compute.VMRestoreDataStores(ctx)

@@ -194,6 +194,11 @@ func completedBackupReplacement(ctx context.Context, definitions, private, id, r
 }
 
 func checkBackupReplacementTarget(ctx context.Context, vm Definition, state string, power func(context.Context, string) (string, error)) error {
+	return checkReplacementTarget(ctx, vm, state, power, checkReplaceableBackupDisk)
+}
+
+func checkReplacementTarget(ctx context.Context, vm Definition, state string, power func(context.Context, string) (string, error),
+	checkSystem func(context.Context, openDiskImport, uint64) error) error {
 	switch {
 	case vm.Protection.Delete:
 		return errBackupTargetProtected
@@ -231,7 +236,7 @@ func checkBackupReplacementTarget(ctx context.Context, vm Definition, state stri
 	}
 	defer disks.close()
 	if !vm.ZFSVolume.Valid() {
-		if err := checkReplaceableBackupDisk(ctx, disks.disk, vm.SystemDiskBytes()); err != nil {
+		if err := checkSystem(ctx, disks.disk, vm.SystemDiskBytes()); err != nil {
 			return err
 		}
 	}
@@ -275,6 +280,13 @@ func requireBackupReplacementStopped(ctx context.Context, id string, power func(
 
 func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, confirmedName, definitions, state, groups string,
 	power func(context.Context, string) (string, error), build func(string, Definition, mountedDataTargets) (DiskConversion, error),
+) (Definition, error) {
+	return replaceVMChecked(ctx, vm, request, approved, confirmedName, definitions, state, groups, power, build, checkBackupReplacementTarget)
+}
+
+func replaceVMChecked(ctx context.Context, vm Definition, request, approved, confirmedName, definitions, state, groups string,
+	power func(context.Context, string) (string, error), build func(string, Definition, mountedDataTargets) (DiskConversion, error),
+	checkTarget func(context.Context, Definition, string, func(context.Context, string) (string, error)) error,
 ) (Definition, error) {
 	private := filepath.Join(state, "private")
 	if err := requirePrivateVMStateRoot(private); err != nil {
@@ -325,7 +337,7 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 			if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {
 				return err
 			}
-			return checkBackupReplacementTarget(ctx, current, state, power)
+			return checkTarget(ctx, current, state, power)
 		})
 		if err != nil || result.ID != "" {
 			return err
@@ -369,7 +381,7 @@ func replaceVMFromBackup(ctx context.Context, vm Definition, request, approved, 
 				if err := EnsureVMStorageMoveIdle(definitions, id); err != nil {
 					return err
 				}
-				if err := checkBackupReplacementTarget(ctx, current, state, power); err != nil {
+				if err := checkTarget(ctx, current, state, power); err != nil {
 					return err
 				}
 				oldID, err := backupReplacementDirectoryID(guest)

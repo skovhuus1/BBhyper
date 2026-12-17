@@ -1305,6 +1305,7 @@ Automatiske snapshots med retention.
 - Kompatibilitet — Snapshot-understøttet gæst, disk og storage backend
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/62)
+- Verifikationsbevis — Chrome med simuleret API ved 1440 og 390 px afprøvede begge destinationsvalg, forkert VM-navn og nulstilling af bekræftelsen ved skift af generation. Mobilprøven indsendte samme VM-id og et separat opgave-id. Begge visninger indsendte også en ny VM.
 - Verifikationsbevis — Lokal Chrome med simulerede API-svar viste en ventende snapshotgendannelse i opgavetælleren, skift mellem kopiering, kontrol og registrering samt afslutning. Linux-programmerne er krydskompileret på Windows.
 - Verifikationsbevis — Chromium viste VM’ens bevarede snapshotgenerationer på dansk desktop og engelsk mobil mod et simuleret API. Prøven bevarede valget ved genopslag, viste kravet om en stoppet kilde og sendte den valgte generation og dens bekræftede kilderevision. En rolle med læseadgang kunne se generationen uden skrivehandlinger.
 - Verifikationsbevis — PostgreSQL-prøven på buildbærbaren kontrollerede genbrug af opgave-id, rettigheder og separat opbevaring for manuelle snapshots. Chromium prøvede oprettelse fra VM-fanen og viste placeringen af lokale snapshots og eksterne backuppunkter mod et simuleret API.
@@ -1397,6 +1398,7 @@ Gendan VM, virtuel disk eller enkelte filer.
 - Kompatibilitet — Forstået backupformat, understøttet filsystem og destinationslager
 - Rolle — Backup Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/65)
+- Verifikationsbevis — Chrome med simuleret API ved 1440 og 390 px afprøvede begge destinationsvalg, forkert VM-navn og nulstilling af bekræftelsen ved skift af generation. Mobilprøven indsendte samme VM-id og et separat opgave-id. Begge visninger indsendte også en ny VM.
 - Verifikationsbevis — TestNativeVMBackup sammenlignede den gendannede disk med den oprindelige RAW-testdisk via QEMU og læste den gendannede BIOS-gæsts serielle bootmarkør i Debian 13. En separat UEFI-VM med swtpm fik EFI- og TPM-tilstanden tilbage byte for byte.
 - Verifikationsbevis — Den lokale restore-disk-kommando skrev en selvstændig QCOW2 til en separat mappe. QEMU sammenlignede diskindholdet med den oprindelige disk. CLI-prøven afviste forkert manifestdigest samt optaget fil eller link og bekræftede, at backupen og VM-inventaret var uændrede.
 - Verifikationsbevis — På Gamer-PC’en gendannede TestNativeBackupDataDiskFileRecovery datadiske på 1 og 2 GiB til separate QCOW2-filer og sammenlignede hver med dens RAW-kilde i QEMU. Værtskommandoen brugte lagerets UUID og manifestets SHA-256. Den afviste en ukendt disk, forkert manifest og to samtidige kildevalg. Prøven bevarede en optaget destination, kontrollerede fravær af resultat efter afbrydelse og verificerede backupen igen.

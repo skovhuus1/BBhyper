@@ -22,7 +22,7 @@ func VMFilesystemSnapshotRestoreReady() bool {
 }
 
 func DispatchFilesystemSnapshotRestore(ctx context.Context, id string, input FilesystemSnapshotRestoreRequest) (FilesystemSnapshotRestoreStatus, error) {
-	if id != input.VMID || !input.Valid() {
+	if id != input.OperationID() || !input.Valid() {
 		return FilesystemSnapshotRestoreStatus{}, ErrBackupJobConflict
 	}
 	status, err := dispatchBackupJob(ctx, filesystemRestoreJobs, filesystemRestoreUnit, id, input, FilesystemSnapshotRestoreStatus{State: "pending"},
@@ -40,7 +40,7 @@ func DispatchFilesystemSnapshotRestore(ctx context.Context, id string, input Fil
 
 func RunFilesystemSnapshotRestore(ctx context.Context, id string) error {
 	return runBackupJob(ctx, filesystemRestoreJobs, id, func(input FilesystemSnapshotRestoreRequest) bool {
-		return id == input.VMID && input.Valid()
+		return id == input.OperationID() && input.Valid()
 	}, func(input FilesystemSnapshotRestoreRequest, status FilesystemSnapshotRestoreStatus) bool {
 		return status.State != "pending" && status.Valid(input)
 	}, func(input FilesystemSnapshotRestoreRequest) (FilesystemSnapshotRestoreStatus, error) {
@@ -51,6 +51,13 @@ func RunFilesystemSnapshotRestore(ctx context.Context, id string) error {
 		report(SnapshotRestoreProgress{Stage: "prepare"})
 		vm, err := restoreGuestFilesystemVM(ctx, input, report)
 		if err != nil {
+			if input.ReplaceOperationID != "" {
+				// A failed publish may have crossed the exchange boundary. Never seal
+				// a failure while a journal still needs reconciliation.
+				if _, e := os.Lstat(filepath.Join(DefinitionsDir, backupReplacementName(input.VMID))); !errors.Is(e, os.ErrNotExist) {
+					return FilesystemSnapshotRestoreStatus{}, err
+				}
+			}
 			if ctx.Err() != nil {
 				return FilesystemSnapshotRestoreStatus{}, ctx.Err()
 			}
@@ -66,13 +73,13 @@ func filesystemRestoreError(err error) string {
 	switch {
 	case errors.Is(err, ErrPowerState):
 		return "snapshot_restore_source_running"
-	case errors.Is(err, errFilesystemRestoreSourceChanged), errors.Is(err, ErrBackupSourceChanged):
+	case errors.Is(err, errBackupTargetChanged), errors.Is(err, errFilesystemRestoreSourceChanged), errors.Is(err, ErrBackupSourceChanged):
 		return "snapshot_restore_source_changed"
 	case errors.Is(err, errFilesystemRestoreGeneration):
 		return "snapshot_restore_generation_unavailable"
 	case errors.Is(err, ErrImportConflict), errors.Is(err, ErrVMRetired), errors.Is(err, ErrVMStateLayout), errors.Is(err, os.ErrExist):
 		return "snapshot_restore_conflict"
-	case errors.Is(err, errFilesystemRestoreUnsupported), errors.Is(err, ErrVMOwnership), errors.Is(err, ErrImportUnavailable):
+	case errors.Is(err, errBackupTargetLayout), errors.Is(err, errBackupTargetProtected), errors.Is(err, errFilesystemRestoreUnsupported), errors.Is(err, ErrVMOwnership), errors.Is(err, ErrImportUnavailable):
 		return "snapshot_restore_unavailable"
 	case errors.Is(err, os.ErrNotExist):
 		return "snapshot_restore_source_missing"

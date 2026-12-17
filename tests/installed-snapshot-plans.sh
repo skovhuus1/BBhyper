@@ -321,4 +321,38 @@ systemctl daemon-reload
 "$compute" start "$restore_id"
 qga verify-middle "$restore_id"
 qga write "$restore_id"
+# Exercise the second destination on the disposable source. Keep every
+# retained generation, the VM identity, firmware and the original networks.
+replace_id=$(< /proc/sys/kernel/random/uuid)
+cp "/etc/bbhyper/vms/$vm.json" "$work/before-in-place.json"
+python3 - "$work/before-in-place.json" "$vm" "$replace_id" "$revision" > "$work/replace-request" <<'PYTHON'
+import json, sys
+vm = json.load(open(sys.argv[1]))
+name = vm["name"].strip()
+print(json.dumps(dict(id=sys.argv[3],sourceRevision=sys.argv[4],name=name,confirmName=name,replaceVmId=sys.argv[2])))
+PYTHON
+management -X POST --data-binary "@$work/replace-request" "$restore_url" > "$work/replace-accepted"
+wait_job "$replace_id" "$work/replace-complete"
+management -X POST --data-binary "@$work/replace-request" "$restore_url" > "$work/replace-replayed"
+python3 - "$work" "$vm" "$replace_id" <<'PYTHON'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+before = json.loads((work / "before-in-place.json").read_text())
+after = json.loads(pathlib.Path("/etc/bbhyper/vms/"+sys.argv[2]+".json").read_text())
+for field in ("id","name","networkVlan","additionalNetworkAdapters","guestFirmware","vcpus","memoryMiB","startPolicy","iso"):
+    assert before.get(field) == after.get(field), field
+for f in ("replace-complete","replace-replayed"):
+    job = json.loads((work/f).read_text())
+    assert job["id"] == job["request"]["replaceOperationId"] == sys.argv[3]
+    assert job["status"] == "completed" and job["result"]["vmId"] == sys.argv[2]
+PYTHON
+test "$(systemctl show --property=ActiveState --value "$unit")" = inactive
+qemu-img info --output=json -f qcow2 "$disk" | python3 -c \
+    'import json,sys; assert {s["name"] for s in json.load(sys.stdin)["snapshots"]} == {"bbh-"+i for i in sys.argv[1:]}' "$selected" "$latest"
+qemu-img convert -f qcow2 -O raw "$disk" "$work/in-place.raw"
+test "$(debugfs -R 'cat /proof' "$work/in-place.raw" 2>/dev/null)" = 'middle snapshot'
+for component in efi-vars.fd tpm/tpm2-00.permall; do
+    cmp "$state_dir/snapshot-state-$selected/$component" "$(dirname "$disk")/$component"
+done
+echo BBHYPER_INSTALLED_SNAPSHOT_IN_PLACE_OK
 echo BBHYPER_INSTALLED_SNAPSHOT_PLAN_RESTORE_OK

@@ -35,6 +35,9 @@ func restoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		return Definition{}, err
 	}
 	identity := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	if request.ReplaceOperationID != "" {
+		return replaceFromSnapshot(ctx, request, identity, report)
+	}
 	var vm Definition
 	var existing Definition
 	var captured guestFilesystemState

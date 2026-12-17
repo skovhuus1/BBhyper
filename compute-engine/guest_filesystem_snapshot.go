@@ -10,16 +10,32 @@ import (
 // FilesystemSnapshotRestoreRequest identifies the source generation and the new
 // VM. Its source revision protects the hardware settings used for restoration.
 type FilesystemSnapshotRestoreRequest struct {
-	SourceVMID     string `json:"sourceVmId"`
-	SourceRevision string `json:"sourceRevision"`
-	GenerationID   string `json:"generationId"`
-	VMID           string `json:"vmId"`
-	Name           string `json:"name"`
+	// Only present for a separately authorized in-place operation.
+	ReplaceOperationID string `json:"replaceOperationId,omitempty"`
+	SourceVMID         string `json:"sourceVmId"`
+	SourceRevision     string `json:"sourceRevision"`
+	GenerationID       string `json:"generationId"`
+	VMID               string `json:"vmId"`
+	Name               string `json:"name"`
+}
+
+func (request FilesystemSnapshotRestoreRequest) OperationID() string {
+	if request.ReplaceOperationID != "" {
+		return request.ReplaceOperationID
+	}
+	return request.VMID
 }
 
 func (request FilesystemSnapshotRestoreRequest) Valid() bool {
+	if request.ReplaceOperationID != "" {
+		if !ValidID(request.ReplaceOperationID) || request.ReplaceOperationID == request.VMID || request.VMID != request.SourceVMID {
+			return false
+		}
+	} else if request.VMID == request.SourceVMID {
+		return false
+	}
 	return ValidID(request.SourceVMID) && ValidMediaDigest(request.SourceRevision) && ValidID(request.GenerationID) &&
-		ValidID(request.VMID) && request.VMID != request.SourceVMID && request.Name != "" && len(request.Name) <= 160 &&
+		ValidID(request.VMID) && request.Name != "" && len(request.Name) <= 160 &&
 		request.Name == strings.TrimSpace(request.Name) && strings.IndexFunc(request.Name, unicode.IsControl) == -1
 }
 

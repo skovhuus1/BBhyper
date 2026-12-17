@@ -15,6 +15,7 @@ type FilesystemSnapshotCatalog struct {
 	FilesystemSnapshotCatalogQuery
 	SourceRevision string   `json:"sourceRevision"`
 	SourceState    string   `json:"sourceState"`
+	ReplaceCapable bool     `json:"replaceCapable,omitempty"`
 	RestoreCapable bool     `json:"restoreCapable"`
 	Generations    []string `json:"generations"`
 }

@@ -587,7 +587,7 @@ async function check(browser, language, width, internetSharing = false) {
           snapshotReadFailure = false;
           return reply({ error: { code: "snapshot_restore_unavailable" } }, 409);
         }
-        return reply({ sourceRevision: revisionForSnapshot, sourceState: snapshotSourceState, restoreCapable: true, generations: snapshots });
+        return reply({ sourceRevision: revisionForSnapshot, sourceState: snapshotSourceState, restoreCapable: true, replaceCapable: true, generations: snapshots });
       }
       if (snapshots.some(item => pathname === "/api/v1/hosts/host/snapshot-generations/" + item.id + "/restores")) {
         const generationId = pathname.split("/").at(-2);
@@ -597,7 +597,7 @@ async function check(browser, language, width, internetSharing = false) {
         const restore = request.postDataJSON();
         snapshotRestore = { id: restore.id, kind: "vm.filesystem.restore", status: "queued", hostId: host.id,
           createdAt: new Date().toISOString(), attempts: 1, events: [],
-          request: { ...restore, sourceVmId: vm.externalId, vmId: restore.id, generationId } };
+          request: { ...restore, sourceVmId: vm.externalId, vmId: restore.replaceVmId || restore.id, replaceOperationId: restore.replaceVmId && restore.id, generationId } };
         return reply(snapshotRestore, 202);
       }
       if (pathname.startsWith(repositoryPath + "/") || pathname.startsWith("/api/v1/hosts/host/backup-") ||
@@ -1648,6 +1648,31 @@ async function check(browser, language, width, internetSharing = false) {
     assert.equal(await selectedGeneration.getAttribute("aria-pressed"), "true");
     assert.equal(await restoreSnapshot.isDisabled(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    const existing = generations.getByRole("radio",{name:/Denne VM|This VM/});
+    await existing.check();
+    const overwrite=generations.getByRole("button",{name:t("Gendan denne VM","Restore this VM"),exact:true});
+    const confirmInput=generations.getByLabel(/Skriv VM-navnet|Enter VM name/);
+    await confirmInput.fill("wrong");
+    assert(await overwrite.isDisabled());
+    await confirmInput.fill(vm.name);
+    assert(await overwrite.isEnabled());
+    await generations.getByRole("button",{name:/Latest generation/}).click();
+    assert(await overwrite.isDisabled());
+    await selectedGeneration.press("Enter");
+    assert.equal(await confirmInput.inputValue(),"");
+    if (language==="en") {
+      await confirmInput.fill(vm.name);
+      await Promise.all([
+        page.waitForResponse(response => response.request().method()==="POST" && response.url().endsWith("/"+snapshots[1].id+"/restores")),
+        overwrite.click(),
+      ]);
+      assert.equal(snapshotRestore.request.replaceVmId,vm.externalId);
+      assert.equal(snapshotRestore.request.confirmName,vm.name);
+      assert.notEqual(snapshotRestore.id,vm.externalId);
+      await page.reload();
+      await openSnapshotTab();
+      await selectedGeneration.press("Enter");
+    } else await generations.getByRole("radio",{name:/Ny VM|New VM/}).check();
     await generations.getByLabel(t("Navn på ny VM", "New VM name")).fill("VM restored from selected snapshot");
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/snapshots-" + width + ".jpeg", type: "jpeg", quality: 81});

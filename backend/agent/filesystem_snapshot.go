@@ -53,7 +53,7 @@ func (l Linux) RestoreFilesystemSnapshot(ctx context.Context, id string, input c
 func filesystemSnapshotRestoreHandler(agentID string, restore func(context.Context, string, compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error)) http.HandlerFunc {
 	return backupOperationHandler(agentID, "invalid_snapshot_restore", "snapshot_restore_unavailable",
 		func(ctx context.Context, id string, input compute.FilesystemSnapshotRestoreRequest) (compute.FilesystemSnapshotRestoreStatus, error) {
-			if id != input.VMID {
+			if id != input.OperationID() {
 				return compute.FilesystemSnapshotRestoreStatus{}, VMError{Code: "snapshot_restore_conflict"}
 			}
 			return restore(ctx, id, input)
@@ -65,7 +65,7 @@ func (c *Client) RestoreFilesystemSnapshot(ctx context.Context, agentID string, 
 	if !input.Valid() {
 		return status, ErrProtocol
 	}
-	err := c.jsonOperation(ctx, agentID, "/v1/filesystem-snapshot-restores/"+input.VMID, input, &status)
+	err := c.jsonOperation(ctx, agentID, "/v1/filesystem-snapshot-restores/"+input.OperationID(), input, &status)
 	if err == nil && !status.Valid(input) {
 		return compute.FilesystemSnapshotRestoreStatus{}, ErrProtocol
 	}

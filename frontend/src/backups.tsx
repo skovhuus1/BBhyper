@@ -1448,7 +1448,7 @@ function ManualSnapshot({ vm, csrf, eligible, t, openJob, onCompleted }: {
 }
 
 type SnapshotGenerations = {
-  sourceRevision: string; sourceState: string; restoreCapable: boolean;
+  sourceRevision: string; sourceState: string; restoreCapable: boolean; replaceCapable?: boolean;
   generations: { id: string; name: string; finishedAt: string; location?: "local"; manual?: boolean }[];
 };
 
@@ -1463,19 +1463,26 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
   const catalog = reading?.data;
   const [generationID, setGeneration] = useState("");
   const [name, setName] = useState("");
+  const [replace, setReplace] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const original = vmName?.trim();
+  const canReplace = !!original && !!catalog?.replaceCapable;
+  const approvalKey = JSON.stringify([vmId, original, catalog?.sourceRevision, generationID]);
+  const [bound, setBound] = useState("");
+  const confirmation = bound === approvalKey ? confirm : "";
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [accepted, setAccepted] = useState<FilesystemSnapshotRestoreJob>();
   const submitted = useRef<{ key: string; id: string } | undefined>(undefined);
   const generation = catalog?.generations.find(item => item.id === generationID);
-  const clearName = name.trim();
+  const clearName = replace ? confirmation.trim() : name.trim();
   const historyPath = base + "/snapshot-generations/" + (accepted?.request.generationId ?? generationID) + "/restores";
-  const canSubmit = !!csrf && !!generation && !!clearName && catalog?.restoreCapable && catalog.sourceState === "stopped";
+  const canSubmit = !!csrf && !!generation && !!clearName && (!replace || (canReplace && clearName === original)) && catalog?.restoreCapable && catalog.sourceState === "stopped";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!csrf || !canSubmit || !catalog || !generation || busy || accepted) return;
-    const key = JSON.stringify([generation.id, catalog.sourceRevision, clearName]);
+    const key = JSON.stringify([generation.id, catalog.sourceRevision, clearName, replace]);
     const attempt = submitted.current?.key === key ? submitted.current : { key, id: crypto.randomUUID() };
     submitted.current = attempt;
     setBusy(true);
@@ -1483,6 +1490,7 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
     try {
       const job = await api<FilesystemSnapshotRestoreJob>(historyPath, "POST", {
         id: attempt.id, sourceRevision: catalog.sourceRevision, name: clearName,
+        ...(replace ? { replaceVmId: vmId, confirmName: clearName } : {}),
       }, csrf);
       setAccepted(job);
       openJob?.(job.id);
@@ -1496,13 +1504,33 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
     setRevision(value => value + 1);
   }
 
-  const nameInput = <label>{t("Navn på ny VM", "New VM name")}
+  const destination = <>
+    <fieldset className="snapshot-destination" disabled={busy}>
+      <legend>{t("Hvor skal snapshottet gendannes?", "Where should the snapshot be restored?")}</legend>
+      <label data-selected={!replace}>
+        <input type="radio" checked={!replace} onChange={()=>{setReplace(false);setConfirm("")}}/>
+        <span><strong>{t("Ny VM","New VM")}</strong><small>{t("Opret en separat kopi. Kilden bevares.","Create a separate copy. Keep the source unchanged.")}</small></span>
+      </label>
+      <label data-selected={replace}>
+        <input type="radio" disabled={!canReplace} checked={replace} onChange={()=>setReplace(true)}/>
+        <span><strong>{t("Denne VM","This VM")} · {original ?? vmId}</strong><small>{canReplace ?
+          t("Behold VM-id, netkort og indstillinger.","Keep VM ID, network adapters and settings.") :
+          t("Kræver en opdateret vært, en ubeskyttet lokal VM uden ekstra diske og ret til at slette diske.", "Requires an updated host, an unprotected local VM without extra disks and disk deletion permission.")}</small></span>
+      </label>
+    </fieldset>
+    {replace && <p className="snapshot-warning" role="alert">{t("Systemdisk og gemt firmware erstattes. Ændringer siden det valgte tidspunkt går tabt. VM’en forbliver stoppet.","System disk and saved firmware will be replaced. Changes since the selected point will be lost. The VM stays stopped.")} {generation && date.format(new Date(generation.finishedAt))}</p>}
+  </>;
+  const nameInput = replace ? <label>{t("Skriv VM-navnet for at bekræfte","Enter VM name to confirm")} · {original}
+    <input required autoComplete="off" disabled={busy} value={confirmation} onChange={event=>{setConfirm(event.target.value);setBound(approvalKey)}}/>
+  </label> : <label>{t("Navn på ny VM", "New VM name")}
     <input value={name} onChange={event => setName(event.target.value)} required disabled={busy} maxLength={160} />
   </label>;
-  const submitButton = <button type="submit" className="primary" disabled={!canSubmit || busy}>
-    {busy ? t("Bestiller…", "Submitting…") : t("Gendan som ny VM", "Restore as new VM")}
+  const submitButton = <button type="submit" className={replace ? "primary snapshot-overwrite" : "primary"} disabled={!canSubmit || busy}>
+    {busy ? t("Bestiller…", "Submitting…") : replace ? t("Gendan denne VM","Restore this VM") : t("Gendan som ny VM", "Restore as new VM")}
   </button>;
   function resetWorkspaceRestore() {
+    setReplace(false);
+    setConfirm("");
     setAccepted(undefined);
     setGeneration("");
     setName("");
@@ -1528,7 +1556,7 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
       <ol className="snapshot-timeline" aria-label={t("Bevarede generationer", "Retained generations")}>
         {catalog.generations.map(item => <li key={item.id}>
           <button type="button" className="snapshot-generation" aria-pressed={generation?.id === item.id}
-            disabled={busy || Boolean(accepted)} onClick={() => { setGeneration(item.id); setFailure(null); }}>
+            disabled={busy || Boolean(accepted)} onClick={() => { setGeneration(item.id); setConfirm(""); setFailure(null); }}>
             <strong>{item.manual ? t("Manuelt snapshot", "Manual snapshot") : item.name}</strong>
             <time dateTime={item.finishedAt}>{date.format(new Date(item.finishedAt))}</time>
             {item.location === "local" && <span>{t("Lokalt på værten", "Local to the host")}</span>}
@@ -1548,7 +1576,7 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
             {catalog.restoreCapable && catalog.sourceState !== "stopped" &&
               <p className="empty">{errorText(new RequestError(409, "snapshot_restore_source_running"), t)}</p>}
             {catalog.restoreCapable && catalog.sourceState === "stopped" &&
-              <form className="snapshot-generation-form" onSubmit={submit}>{nameInput}{submitButton}</form>}
+              <form className="snapshot-generation-form" onSubmit={submit}>{destination}{nameInput}{submitButton}</form>}
           </>}
           {progress}
         </> : <p className="empty">{t("Vælg en generation for at se dens oplysninger.", "Select a generation to view its details.")}</p>}
@@ -1570,12 +1598,12 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
     {!accepted && <form className="filters snapshot-restore-form" onSubmit={submit}>
       {catalog && <>
         <label>{t("Snapshotgeneration", "Snapshot generation")}
-          <select value={generation?.id ?? ""} disabled={busy || !catalog.generations.length} onChange={event => setGeneration(event.target.value)}>
+          <select value={generation?.id ?? ""} disabled={busy || !catalog.generations.length} onChange={event => {setGeneration(event.target.value);setConfirm("")}}>
             <option value="">{t("Vælg en generation", "Select a generation")}</option>
             {catalog.generations.map(item => <option key={item.id} value={item.id}>{date.format(new Date(item.finishedAt))} · {item.name}</option>)}
           </select>
         </label>
-        {nameInput}{submitButton}
+        {destination}{nameInput}{submitButton}
       </>}
       <button className="secondary" type="button" disabled={busy} onClick={refresh}>{t("Opdatér generationer", "Refresh generations")}</button>
       <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>
@@ -1610,7 +1638,7 @@ function SnapshotRestoreProgress({ path, accepted, csrf, t, openJob, onClose }: 
     {historyFailure !== null && <p className="error" role="alert">{errorText(historyFailure, t)}</p>}
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {status && <div className="filters" aria-live="polite">
-      <strong>{status.request.name}</strong>
+      <strong>{status.request.name} · {status.request.replaceOperationId ? t("Denne VM","This VM") : t("Ny VM","New VM")}</strong>
       <span className="status" data-state={status.status}>{stateText(status.status === "queued" && status.phase ? status.phase : status.status, t)}</span>
       <TaskProgress job={status} t={t} />
       {status.errorCode && <small>{errorText(new RequestError(409, status.errorCode), t)}</small>}

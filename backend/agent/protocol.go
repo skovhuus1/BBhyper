@@ -289,6 +289,7 @@ type Capabilities struct {
 	VMLiveBackup              bool                               `json:"vmLiveBackup,omitempty"`
 	VMBackup                  bool                               `json:"vmBackup,omitempty"`
 	VMFilesystemSnapshots     bool                               `json:"vmFilesystemSnapshots,omitempty"`
+	VMSnapshotReplace         bool                               `json:"vmFilesystemSnapshotReplace,omitempty"`
 	VMSnapshotRestore         bool                               `json:"vmFilesystemSnapshotRestore,omitempty"`
 	VMRestore                 bool                               `json:"vmRestore,omitempty"`
 	VMRestoreNetworkMapping   bool                               `json:"vmRestoreNetworkMapping,omitempty"`
@@ -520,6 +521,9 @@ func (s Snapshot) Validate() error {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMFinishInstallation || s.Capabilities.VMCreateSATA || s.Capabilities.VMModernCPU) && !s.Capabilities.VMCreate {
+		return ErrProtocol
+	}
+	if s.Capabilities.VMSnapshotReplace && !s.Capabilities.VMSnapshotRestore {
 		return ErrProtocol
 	}
 	if (s.Capabilities.VMDiskImport || s.Capabilities.VMExport || s.Capabilities.VMBackup || s.Capabilities.VMRestore ||

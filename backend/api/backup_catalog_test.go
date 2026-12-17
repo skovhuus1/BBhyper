@@ -1880,6 +1880,10 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		if result := mutate(http.MethodPost, restoreURL, backupSession, stale, true, http.StatusConflict); !bytes.Contains(result, []byte("snapshot_restore_source_changed")) {
 			t.Fatalf("a stale revision was not rejected: %s", result)
 		}
+		blocked := restoreInput
+		blocked.ReplaceVMID = runningVMID
+		blocked.ConfirmName = blocked.Name
+		mutate(http.MethodPost, restoreURL, backupSession, blocked, true, http.StatusForbidden)
 		var restoreJob jobs.Job
 		must(json.Unmarshal(mutate(http.MethodPost, restoreURL, backupSession, restoreInput, true, http.StatusAccepted), &restoreJob))
 		if restoreJob.ID != restoreInput.ID || restoreJob.Kind != jobs.FilesystemSnapshotRestore {

@@ -31,6 +31,7 @@ func (s *Server) getFilesystemSnapshotGenerations(w http.ResponseWriter, r *http
 		s.writeSnapshotRestoreError(w, err)
 		return
 	}
+	result.ReplaceCapable = result.ReplaceCapable && user.Can(jobs.DeleteDiskPermission) && user.Can(jobs.RestoreBackupPermission)
 	writeJSON(w, http.StatusOK, result)
 }
 

@@ -1102,7 +1102,7 @@ function jobLabel(job: Job, t: Translate) {
   }
   if (job.kind === "backup.create") return t("Opret VM-backup", "Create VM backup");
   if (job.kind === "vm.filesystem.snapshot") return t("Tag VM-snapshot", "Take VM snapshot");
-  if (job.kind === "vm.filesystem.restore") return t("Gendan VM fra snapshot", "Restore VM from snapshot");
+  if (job.kind === "vm.filesystem.restore") return job.request.replaceOperationId ? t("Gendan denne VM fra snapshot", "Restore this VM from snapshot") : t("Gendan VM fra snapshot", "Restore VM from snapshot");
   if (job.kind === "backup.restore") return t("Gendan VM", "Restore VM");
   if (job.kind === "backup.restore-disk") return t("Gendan disk", "Restore disk");
   if (job.kind === "backup.prepare-files") return t("Klargør offsite-filer", "Prepare off-site files");
@@ -2007,11 +2007,11 @@ function JobDetails({ id, title, byID, resources, format, hosts, language, t, ca
           <dl className="properties">
             <dt>{t("Kilde-VM", "Source VM")}</dt><dd className="mono">{detail.request.sourceVmId}</dd>
             <dt>{t("Snapshotgeneration", "Snapshot generation")}</dt><dd className="mono">{detail.request.generationId}</dd>
-            <dt>{t("Ny VM", "New VM")}</dt><dd>{detail.request.name} · <code>{detail.request.vmId}</code></dd>
-            <dt>{t("Destinationsnetværk", "Destination network")}</dt><dd>{t("Frakoblet", "Disconnected")}</dd>
+            <dt>{detail.request.replaceOperationId ? t("Eksisterende VM","Existing VM") : t("Ny VM", "New VM")}</dt><dd>{detail.request.name} · <code>{detail.request.vmId}</code></dd>
+            <dt>{t("Destinationsnetværk", "Destination network")}</dt><dd>{detail.request.replaceOperationId ? t("Uændret", "Unchanged") : t("Frakoblet", "Disconnected")}</dd>
           </dl>
           {resumeFailure !== null && <p className="error" role="alert">{errorText(resumeFailure, t)}</p>}
-          {canRestoreSnapshots && detail.status === "recovery_required" && <button className="secondary" type="button"
+          {canRestoreSnapshots && (!detail.request.replaceOperationId || canDeleteDisk) && detail.status === "recovery_required" && <button className="secondary" type="button"
             disabled={!csrf || resuming} onClick={resume}>{t("Genoptag gendannelse", "Resume restore")}</button>}
         </>}
         {detail.kind === "backup.restore" && <dl className="properties">

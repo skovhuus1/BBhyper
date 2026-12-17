@@ -117,6 +117,7 @@ func (s *Server) getVMFilesystemSnapshots(w http.ResponseWriter, r *http.Request
 		s.writeFilesystemSnapshotPlanError(w, err)
 		return
 	}
+	result.ReplaceCapable = result.ReplaceCapable && user.Can(jobs.DeleteDiskPermission) && user.Can(jobs.RestoreBackupPermission)
 	writeJSON(w, http.StatusOK, result)
 }
 

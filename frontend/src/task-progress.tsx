@@ -31,7 +31,9 @@ export function TaskProgress({ job, t, expanded }: { job: Job; t: Translate; exp
   const active = outstanding(job.status);
   const stage = job.kind === "vm.filesystem.restore" && job.progress?.stage;
   const transfer = (job.kind === "iso.download" || job.kind === "vm.create-with-media") && job.progress;
-  const phase = stage && stages[stage];
+  const inplace = job.kind === "vm.filesystem.restore" && job.request.replaceOperationId;
+  const phase = inplace && stage === "publish" ? ["Opdaterer VM’en","Updating VM"] :
+    inplace && stage === "verify" ? ["Anvender og kontrollerer snapshot","Applying and checking snapshot"] : stage && stages[stage];
   const label = !active ? "" : job.status === "retrying" ? t("Venter på nyt forsøg", "Waiting to retry")
     : !job.startedAt && job.status === "queued" ? t("Venter på start", "Waiting to start")
     : phase ? t(phase[0],phase[1])
@@ -48,6 +50,6 @@ export function TaskProgress({ job, t, expanded }: { job: Job; t: Translate; exp
       <progress aria-label={phase && active ? label : t("Fremdrift", "Progress")} value={percent} max={100}/>
       {percent != null && <span>{percent} %</span>}
     </span>}
-    {expanded && active && stage && <small>{t("Procenten gælder det aktuelle trin. Opgaven afsluttes, når værten bekræfter den nye VM.", "Percentages refer to the current step. The job completes when the host confirms the new VM.")}</small>}
+    {expanded && active && stage && <small>{t("Procenten gælder det aktuelle trin. Opgaven afsluttes, når værten bekræfter gendannelsen.", "Percentages refer to the current step. The job completes when the host confirms the restore.")}</small>}
   </div>;
 }

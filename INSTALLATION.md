@@ -600,7 +600,7 @@ Vælg en Ubuntu Server 24.04 amd64-udgave fra kataloget på en vært med Autoins
 
 ### Afslut en manuel gæsteinstallation
 
-Vælg VM’en i **Driftsoverblik**, og åbn **Afslut installation og frakobl ISO** i detaljepanelet. Bekræft, at operativsystemet er installeret, og vælg **Frakobl ISO**. Følg opgaven under **Opgaver**. Den indbyggede superadministrator har tilladelsen `vms.install.finish`.
+Vælg VM’en i **Driftsoverblik**, og åbn **Afslut installation og frakobl ISO** i detaljepanelet. Bekræft, at operativsystemet er installeret, og vælg **Frakobl ISO**. Du kan følge opgaven i VM-vinduet. Hvis gæsten låser drevet, skal du frigive det i gæsten, før du prøver igen. Panelet opdaterer inventaret efter frakoblingen og viser først et tomt drev, når værten har bekræftet det. Med adgang til **Opgaver** kan du også vælge **Se opgave**. Den indbyggede superadministrator har tilladelsen `vms.install.finish`.
 
 På en aktiv VM frakobler værten mediet gennem QMP under drift. Hvis gæsten har låst DVD-drevet, skal det frigives i gæsten, før du prøver igen. På en stoppet VM opdaterer værten opstartsdefinitionen.
 
@@ -619,7 +619,7 @@ Superadministratorer, infrastrukturoperatører og supportteknikere kan åbne kon
 
 ## Tilslut QEMU Guest Agent
 
-**Tilslut QEMU Guest Agent** er markeret som standard i VM-guiden, når værten understøtter kanalen. Du kan også vælge den under **Indstillinger → Rediger virtuel maskine** på en stoppet VM. Den virtuelle kanal bliver tilgængelig ved næste start. Installér QEMU Guest Agent i gæstens operativsystem. På Debian og Ubuntu installerer du pakken `qemu-guest-agent` og kan kontrollere tjenesten med `systemctl status qemu-guest-agent`.
+**Tilslut QEMU Guest Agent** er markeret som standard i VM-guiden, når værten understøtter kanalen. Du kan også vælge den under **Indstillinger → Rediger virtuel maskine** på en stoppet VM. Den virtuelle kanal bliver tilgængelig ved næste start. Installér QEMU Guest Agent i gæstens operativsystem. På Debian og Ubuntu installerer du pakken `qemu-guest-agent` og kan kontrollere tjenesten med `systemctl status qemu-guest-agent`. Hvis agenten ikke svarer, kan du åbne **Tilslut gæsteagent** i VM’ens overblik for at se kommandoerne til Ubuntu og Debian.
 
 BBHyper registrerer den aktive gæsteagent via en privat virtio-seriel sokkel, også på en VM uden gæstenet. **Overblik**, **Netværk** og **Indstillinger** viser agentens status og den rapporterede version. **Netværk** viser IPv4- og IPv6-adresser ved det tilhørende virtuelle netkort. Hvor gæsteagenten endnu ikke rapporterer netkortet, kan adressen vises som **Observeret på værten**. Værten bruger netkortets MAC-adresse og nylige adresseobservationer fra netkortet eller den tilknyttede delte LAN-forbindelse. Der kan gå noget tid, før en stille VM sender trafik, som værten kan bruge til at vise adressen. [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-ga-ref.html)
 

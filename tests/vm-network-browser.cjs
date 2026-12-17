@@ -73,6 +73,16 @@ async function check(browser, language, width, internetSharing = false) {
   let restoredAtDestination;
   let preparedOffsiteFiles;
   let expiredOffsiteFiles = false;
+  const isoTest=process.argv.includes("--iso-eject");
+  const ejectJobs=[];
+  let lag=0;
+  if(isoTest){
+    host.capabilities.vmFinishInstallation=true;
+    host.capabilities.vmGuestAgent=true;
+    vm.guestAgentEnabled=width>700;
+    if(width>700)Object.assign(vm,{iso:"ubuntu.iso",status:"running"});
+    else vm.externalISO={store:"archive",path:"archive/debian.iso",revision:gen("f")};
+  }
   const requests = [];
   let firstMemoryAttempt = true;
   let firstDataDiskAttempt = true;
@@ -137,6 +147,30 @@ async function check(browser, language, width, internetSharing = false) {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
       const reply = (json, status = 200) => route.fulfill({ json, status });
+      if(isoTest){
+        if(pathname===endpoint+"/guest-agent")return reply({vmId:vm.externalId,state:"unresponsive"});
+        if(pathname===endpoint+"/finish-installation"){
+          assert.equal(request.method(),"POST");
+          assert.equal(request.headers()["x-csrf-token"],"fixture");
+          const input=request.postDataJSON();
+          assert.equal(input.confirmed,true);
+          assert.deepEqual(input.media,vm.externalISO?{external:vm.externalISO}:{name:"ubuntu.iso"});
+          assert.ok(!ejectJobs.some(j=>j.id===input.id));
+          const job={id:input.id,kind:"vm.finish-installation",hostId:host.id,status:"queued"};
+          ejectJobs.push(job);
+          return reply(job,202);
+        }
+        const job=ejectJobs.find(j=>pathname==="/api/v1/jobs/"+j.id);
+        if(job){
+          if(width>700&&job===ejectJobs[0])return reply({...job,status:"failed",errorCode:"vm_iso_locked"});
+          if(!lag)lag=1;
+          return reply({...job,status:"completed"});
+        }
+        if(pathname==="/api/v1/inventory"&&lag&&++lag>=3){
+          delete vm.iso;
+          delete vm.externalISO;
+        }
+      }
       if (pathname === "/api/v1/self-service") {
         if (!scopedBackup) return reply({templates:[],vms:[]});
         if (request.method() === "POST") {
@@ -154,7 +188,7 @@ async function check(browser, language, width, internetSharing = false) {
         { id: "team-point", vmName: "Team A backup", readable: true, virtualBytes: 2**30 },
       ]});
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", ...(process.argv.includes("--switch-map") && width>700 ? ["metrics.read"] : []), "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", ...(isoTest?["vms.install.finish"]:[]), ...(process.argv.includes("--switch-map") && width>700 ? ["metrics.read"] : []), "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
           ...(diskTransferSource ? ["vms.storage.move"] : []),
           ...(canDeleteDataDisk ? ["vms.delete.disk"] : []),
@@ -750,6 +784,33 @@ async function check(browser, language, width, internetSharing = false) {
       }
       await target.click();
     };
+    if(isoTest){
+      await page.getByRole("button",{name:vm.name,exact:true}).first().click();
+      const panel=page.getByRole("dialog",{name:vm.name});
+      const help=panel.locator(".agent-help");
+      await help.locator("summary").click();
+      assert.match(await help.locator("code").innerText(),/sudo apt install -y qemu-guest-agent/);
+      await help.locator("summary").click();
+      const start=panel.getByRole("button",{name:t("Afslut installation og frakobl ISO","Finish Installation & Eject ISO")});
+      const submit=async()=>{
+        await start.click();
+        await panel.getByRole("checkbox",{name:/operativsystemet|operating system/}).check();
+        await panel.getByRole("button",{name:t("Frakobl ISO","Eject ISO"),exact:true}).click();
+      };
+      if(width>700){
+        await submit();
+        await panel.getByText(/låst DVD/).waitFor();
+        await panel.getByRole("button",{name:"Tilbage til ISO"}).click();
+      }
+      await submit();
+      await panel.getByText(/Afventer nyt inventar|Waiting for fresh host inventory/).waitFor();
+      assert.equal(await start.count(),0);
+      await panel.getByText(/tomt ISO-drev|empty ISO drive/).waitFor();
+      assert.equal(await panel.getByText(/ubuntu\.iso|debian\.iso/).count(),0);
+      assert.equal(ejectJobs.length,width>700?2:1);
+      console.log("ISO_EJECT_CONFIRMED",language,width);
+      return;
+    }
     if (process.argv.includes("--switch-map")) {
       await page.getByRole("button", { name: t("Brugervejledning","User guide") }).click();
       const guide = page.locator("dialog.ug");

@@ -948,7 +948,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if ((!resource.iso && !resource.externalISO) || !confirmed || busy.current) return;
+    if (!csrf || (!resource.iso && !resource.externalISO) || !confirmed || busy.current) return;
     busy.current = true;
     setSaving(true);
     setError(null);
@@ -984,7 +984,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
       </label>}
       {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}
       <div className="vm-heading-actions">
-        <button type="submit" className="primary" disabled={!confirmed || saving}>
+        <button type="submit" className="primary" disabled={!csrf || !confirmed || saving}>
           {saving ? t("Sætter i kø…", "Queuing…") : t("Frakobl ISO", "Eject ISO")}
         </button>
         <button type="button" className="secondary" disabled={saving} onClick={() => {
@@ -993,7 +993,7 @@ export function FinishVMInstallation({ resource, csrf, t, onQueued }: {
           setError(null);
         }}>{t("Annuller", "Cancel")}</button>
       </div>
-    </form> : <button type="button" className="secondary" onClick={() => setShow(true)}>{title}</button>}
+    </form> : <button type="button" disabled={!csrf} className="secondary" onClick={() => setShow(true)}>{title}</button>}
   </section>;
 }
 

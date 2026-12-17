@@ -1,3 +1,4 @@
+import { EjectionStatus, mediaKey, useISOEjection } from "./iso-ejection";
 import { StudioIndex } from "./studio-index";
 import { StudioExplorer } from "./studio-explorer";
 import { UserGuide } from "./user-guide";
@@ -236,7 +237,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const refreshInventory = useCallback(() => {
     const order = ++inventorySequence.current;
     setRefreshing(true);
-    void api<Inventory>("/inventory").then(result => {
+    return api<Inventory>("/inventory").then(result => {
       if (order !== inventorySequence.current) return;
       setData(result);
       setInventoryError(null);
@@ -278,7 +279,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
       try {
         const order = inventorySequence.current;
         const result = await api<Inventory>("/inventory");
-        if (active && order === inventorySequence.current) { setData(result); setInventoryError(null); }
+        if (active && order === inventorySequence.current) { setData(result); setInventoryError(null); setRefreshed(new Date()); }
       } catch (error) {
         if (active) setInventoryError(error);
       } finally {
@@ -343,8 +344,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     } catch (error) {
       setFailure(error);
     } finally {
-      try { setData(await api<Inventory>("/inventory")); }
-      catch (error) { setFailure((current: unknown) => current ?? error); }
+      await refreshInventory();
       setBusy("");
     }
     return successful;
@@ -470,6 +470,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
     setResourceMenu(undefined);
   }, [resourceMenu]);
 
+  const ejections=useISOEjection(data,canReadJobs,refreshInventory);
   const inventory = data ?? empty;
   const byID = new Map(inventory.hosts.map(host => [host.id, host]));
   const sites = new Map<string, Site>();
@@ -599,6 +600,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
 
   function renderDetails(selected?: Resource, mode: VMView = "details", power?: PowerRequest, inWorkspace = false, diskId?: string) {
     const selectedHost = selected ? byID.get(selected.hostId) : undefined;
+    const ejectJob=selected&&ejections.jobs.get(selected.id);
     const hostVMs = (selectedHost && guestsByHost.get(selectedHost.id) || []).filter(resource => resource.kind === "vm");
     const diskMove = storageMoveMode(selected, selectedHost);
     function onNetworkQueued(id: string) {
@@ -663,11 +665,14 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <VMDiskLimits vm={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
               deleteAction={canDeleteVM && selected?.kind === "vm" && selectedHost?.capabilities.vmDelete ?
                 <VMDelete vm={selected} csrf={csrf} t={t} canDeleteDisk={canDeleteDisk} onQueued={showJob} /> : null}
-              installationAction={canFinishInstallation && selected?.kind === "vm" && (selected.iso || selected.externalISO) && !selected.stale &&
+              installationAction={selected&&ejectJob?
+                <EjectionStatus job={ejectJob} t={t} dismiss={()=>ejections.dismiss(selected.id)}
+                  open={canReadJobs?()=>showJob(ejectJob.id):undefined} refresh={refreshInventory}/>:
+                canFinishInstallation && selected?.kind === "vm" && (selected.iso || selected.externalISO) && !selected.stale &&
                 (!selected.ubuntuInstallPhase || selected.ubuntuInstallPhase === "verified") &&
                 byID.get(selected.hostId)?.capabilities.vmFinishInstallation ?
-                <FinishVMInstallation key={selected.id + "/" + (selected.externalISO?.revision ?? selected.iso) + "/" + selected.isoSha256 + "/" + selected.isoTemporary}
-                  resource={selected} csrf={csrf} t={t} onQueued={showJob} /> : null}
+                <FinishVMInstallation key={mediaKey(selected)}
+                  resource={selected} csrf={selectedHost?.status==="reachable"?csrf:undefined} t={t} onQueued={id=>ejections.watch(selected,id)} /> : null}
               onHost={id => {
               navigate("hosts");
               setScope({ kind: "host", id });
@@ -1500,6 +1505,21 @@ function VMWorkspacePanel({ title, children, actions, icon, toolbar }: {
   </section>;
 }
 
+function AgentStatus({guest,t}:{guest:ReturnType<typeof useVMGuestAgent>;t:Translate}){
+  return <>{guest.status}{guest.report?.agentVersion && " · "+guest.report.agentVersion}
+    {(guest.state==="unresponsive"||guest.state==="disabled")&&<details className="agent-help">
+      <summary>{t("Tilslut gæsteagent","Connect guest agent")}</summary>
+      {guest.state==="disabled"&&<p>{t("Stop VM’en, vælg Tilslut QEMU Guest Agent under Indstillinger, og start VM’en igen.",
+        "Stop the VM, enable QEMU Guest Agent under Settings and start the VM again.")}</p>}
+      <p>{t("På Ubuntu eller Debian skal du logge ind i det installerede system via VM’ens konsol og køre følgende kommandoer.",
+        "On Ubuntu or Debian, sign in to the installed system through the VM console and run the following commands.")}</p>
+      <pre><code>{"sudo apt update\nsudo apt install -y qemu-guest-agent\nsudo systemctl start qemu-guest-agent\nsystemctl is-active qemu-guest-agent"}</code></pre>
+      <p>{t("Når tjenesten viser active, skal status her skifte til Installeret og kører.",
+        "When the service reports active, the status here should change to Installed and running.")}</p>
+    </details>}
+  </>;
+}
+
 function ResourceDetails({ resource, host, hostVMs, t, language, onHost, installationAction, powerAction, containerActions, editAction, memoryAction, cpuAction, networkEditAction, exportAction, dataDiskAction, resizeDiskAction, storageMoveAction, localReplicationAction, peerReplicationAction, diskLimitsAction, deleteAction, canOpenConsole, canReadMetrics, networkRateCSRF, networkEditCSRF, networkJobID, openNetworkJob, onNetworkQueued, refreshInventory, mode, selectView }: {
   resource?: Resource; host?: Host; hostVMs: Resource[]; t: Translate; language: Language; onHost: (id: string) => void;
   installationAction?: ReactNode;
@@ -1680,7 +1700,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
             <dt>RAM</dt><dd>{resource.totalMemory === undefined ? "—" : units(resource.totalMemory)}</dd>
             <dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}{resource.guestFirmware?.secureBoot ? " · Secure Boot" : ""}</dd>
             {host?.capabilities.vmGuestAgent && <>
-              <dt>{t("Gæsteagent", "Guest agent")}</dt><dd>{guest.status}{guest.report?.agentVersion && " · " + guest.report.agentVersion}</dd>
+              <dt>{t("Gæsteagent", "Guest agent")}</dt><dd><AgentStatus guest={guest} t={t}/></dd>
             </>}
             {host && <><dt>{t("Placering", "Location")}</dt><dd>{host.datacenter} / {host.name}</dd></>}
             <dt>{t("Observeret", "Observed")}</dt><dd>{formatTime(resource.observedAt, language)}</dd>
@@ -1732,7 +1752,7 @@ function ResourceDetails({ resource, host, hostVMs, t, language, onHost, install
       {resource.kind === "vm" && <><dt>{t("Lokalt gæstenetværk", "Local guest network")}</dt><dd>{networkLabel}</dd></>}
       {isVM && host?.capabilities.vmGuestAgent && <>
         <dt>{t("Gæsteagent", "Guest agent")}</dt>
-        <dd>{guest.status}{guest.report?.agentVersion && " · " + guest.report.agentVersion}</dd>
+        <dd><AgentStatus guest={guest} t={t}/></dd>
       </>}
       {resource.kind === "vm" && <><dt>Firmware</dt><dd>{resource.guestFirmware?.mode === "uefi" ? "UEFI" : "BIOS"}</dd></>}
       {resource.storagePolicy && <><dt>{t("Lagerpolitik", "Storage policy")}</dt>

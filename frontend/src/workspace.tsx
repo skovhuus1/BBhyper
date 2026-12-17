@@ -1,3 +1,4 @@
+import { UserGuide } from "./user-guide";
 import { SelfService } from "./self-service";
 import { InventoryAccess } from "./inventory-access";
 import { Docker } from "./docker";
@@ -792,6 +793,14 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>}
       <div className="header-account">
+        <UserGuide t={t} links={{
+          ...(canRead ? { overview: () => navigate("overview",scope), network: () => navigate("network",scope), storage: () => navigate("storage",scope) } : {}),
+          ...(canRead && canReadMetrics ? { monitor: () => navigate("monitor",scope) } : {}),
+          ...(canDocker ? { docker: () => navigate("docker",scope) } : {}),
+          ...(canReadBackups ? { backups: () => navigate("backups") } : {}),
+          ...(canManageUpdates ? { updates: () => navigate("updates") } : {}),
+          ...(canReadJobs ? { jobs: () => navigate("jobs") } : {}),
+        }} />
         {canReadAlerts && <NotificationCenter csrf={user.permissions.includes("notifications.ack") ? csrf : undefined}
           t={t} language={language} openAlerts={() => navigate("alerts")} />}
         <details className="account">
@@ -1079,7 +1088,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
             isoSources={[]} csrf={csrf} t={t} onClose={()=>setShowVM(false)} onCreated={id=>{setShowVM(false);showJob(id);}} canImport={canImport} /> :
             <Docker hosts={hosts} resources={scoped} csrf={csrf} t={t} setup={canCreateVM && hosts.some(h=>h.status==="reachable" && h.capabilities.vmDocker && h.capabilities.vmCreate)}
               onSetup={()=>setShowVM(true)} onVMs={()=>{navigate("overview",scope);setKind("vm");}}/> :
-          view === "network" && canRead ? <GuestNetworks openVM={id=>openVM(id,"network")} key={networkSetup?.vmID} hosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
+          view === "network" && canRead ? <GuestNetworks editCSRF={canEditVM && canReadJobs ? csrf : undefined} openVM={id=>openVM(id,"network")} key={networkSetup?.vmID} hosts={hosts} resources={scoped} canReadMetrics={canReadMetrics}
             language={language} canManage={canManagePortGroups} canManageGateway={canManage} onInventoryChanged={refreshInventory}
             canMirror={user.permissions.includes("network.mirrors.manage")}
             initialHostID={networkSetup?.hostID} onReturn={networkSetup ? returnToVMNetwork : undefined} csrf={csrf} t={t} onQueued={showJob}

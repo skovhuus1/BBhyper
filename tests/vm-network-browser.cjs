@@ -738,6 +738,34 @@ async function check(browser, language, width, internetSharing = false) {
       }
       await target.click();
     };
+    if (process.argv.includes("--switch-map")) {
+      await page.getByRole("button", { name: t("Brugervejledning","User guide") }).click();
+      const guide = page.locator("dialog.ug");
+      await guide.getByText(t("CPU og hukommelse","CPU and memory"), { exact: true }).click();
+      await guide.locator("input[type=range]").press("End");
+      assert.equal(await guide.getByRole("meter").getAttribute("aria-valuenow"), "24");
+      await page.keyboard.press("Escape");
+      await openNavigation(page.getByRole("button", { name: t("Gæstenetværk","Guest networks"), exact: true }));
+      const map = page.locator(".sm");
+      const source = map.locator("[data-node^=vm]").filter({hasText:vm.name}).first();
+      await source.click();
+      const dest = map.locator("[data-node=g42]");
+      const picker = map.getByRole("combobox");
+      if (width > 700) await source.dragTo(dest);
+      else await picker.selectOption("42");
+      const preview = map.locator(".sm-preview");
+      await preview.getByRole("button", { name: t("Annullér","Cancel") }).click();
+      assert.equal(requests.length, 0);
+      await picker.selectOption("42");
+      const sent = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/configuration"));
+      await preview.getByRole("button", { name: t("Gem netværk","Save network") }).click();
+      const payload = (await sent).postDataJSON();
+      assert.equal(payload.networkVlan, secondary.vlan);
+      assert.equal(payload.networkGeneration, secondary.generation);
+      assert.equal(payload.revision, gen("a"));
+      console.log("BBHYPER_SWITCH_MAP_OK", language, width);
+      return;
+    }
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/oversigt-" + width + ".jpeg", type: "jpeg", quality: 81});
     }

@@ -180,6 +180,18 @@ Et installationsimage med **Install BBHyper with host registration** får også 
 
 Installeren og den installerede vært skal kunne nå management over HTTPS, og management skal kunne nå agenten på TCP 9450. Brug en betroet DHCP-, TFTP- og HTTP-infrastruktur til den indledende netværksopstart. TPM-registreringen knytter profilen til den godkendte vært. Den godkender selve TPM-nøglen, mens stedets bootinfrastruktur kontrollerer opstartsprogrammerne.
 
+## Forbind to installerede BBHyper-værter
+
+Brug denne vej med to opdaterede alt-i-én-værter, der hver har et HTTPS-panel. Brug en superadministratorkonto i begge paneler. Vælg ét hovedpanel til den fælles drift. Den anden vært skal kunne nå hovedpanelet over HTTPS, og hovedpanelet skal kunne nå den anden værts management-IP på TCP 9450. Brug en stabil IPv4-adresse og et unikt system-UUID.
+
+1. Åbn **Værter → Forbind værter** på begge servere. Vælg **Tilslut denne vært** på den anden server, vælg dens management-IP og kopiér værtsoplysningerne.
+2. Vælg **Tilføj en anden vært** i hovedpanelet. Indsæt oplysningerne, kontrollér identitet og placering og vælg **Opret registreringskode**. Koden er privat og kan bruges til at hente profilen indtil bekræftelse eller udløb efter 24 timer.
+3. Indsæt koden på den anden vært. Kontrollér adressen omhyggeligt. **Godkend og forbind** giver hovedpanelet vedvarende administratoradgang til denne vært og dens gæster. Den lokale administration bevares. Vælg kun et hovedpanel, du har tillid til.
+4. Afvent **Registrering bekræftet** og **Agent online** i hovedpanelet. Registreringen bruger det eksisterende profilforløb med certifikatkontrol og gensidig TLS. Ved manglende svar skal du kontrollere IP, rute, HTTPS-certifikat, klokkeslæt og TCP 9450. En allerede bundet vært kan ikke overskrives gennem guiden.
+5. Hvis hovedværten er i en klynge, bruges dens placering. Ellers kan du vælge **Opret klynge med begge værter**. Du kan også åbne **Forbind værter → Opret klynge** senere. Begge værter skal da være online, fritstående og i samme datacenter. Du kan administrere værterne sammen uden at oprette en klynge.
+
+En inventarklynge flytter ingen VM’er og opsætter hverken delt lager, ejerskab eller quorum. Brug kun ét panel til ændringer af en given VM. På værter uden eget panel bruges den lokale registreringskode med `fetch-management-join` som beskrevet ovenfor.
+
 ## Kontrollér en ny node
 
 Åbn **Værtstilslutning → Kontrollér ny node** som superadministrator eller datacenteradministrator med organisationsadgang. Angiv en IP-adresse eller et hostname og SSH-porten. Hent SSH-fingeraftrykket, og sammenlign det med værtsnøglens SHA-256-fingeraftryk via serverens konsol eller en betroet kanal. Hvis panelet viser en ECDSA-nøgle, kan du på værten køre `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Ved Ed25519 bruger du `ssh_host_ed25519_key.pub`.

@@ -607,6 +607,9 @@ grep -q '"username":"bbhyper-ci"' "$temp/first-admin"
 first_csrf=$(sed -n 's/.*"csrfToken":"\([A-Za-z0-9_-]*\)".*/\1/p' "$temp/first-admin")
 if [[ -f /usr/lib/bbhyper/bbh-ci-managed-join-sha ]]; then
     /usr/lib/bbhyper/bbh-ci-managed-join
+    request -b "$cookiejar" "$origin/api/v1/nodes/local-pairing" |
+        python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["state"]=="connected" and s["address"]=="192.0.2.45" and s["systemUuid"]'
+    echo BBHYPER_INSTALLED_PANEL_PAIRING_OK
 fi
 test -n "$first_csrf"
 request -b "$cookiejar" -c "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $first_csrf" \

@@ -8,10 +8,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/nodejoin"
@@ -42,12 +40,7 @@ func localPairing(ctx context.Context, _ string, in agent.LocalPairingInput) (ag
 	if state.State != "available" || !slices.Contains(state.Addresses, in.Address) {
 		return state, agent.VMError{Code: "node_pair_busy"}
 	}
-	// Use the installer in its own systemd sandbox. Keep the agent filesystem read-only
-	// and never put the code in the command line, environment, journal or a temporary file.
-	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--pipe", "--collect", "--wait", "--property=RuntimeMaxSec=50s", "--property=UMask=0077", "--property=PrivateTmp=yes", "--property=ProtectHome=yes", "--property=NoNewPrivileges=yes",
-		"/usr/lib/bbhyper/bbhyper-release", "fetch-management-join", "--address", in.Address, "--code-file", "-")
-	cmd.Stdin = strings.NewReader(in.Code)
-	if err := cmd.Run(); err != nil {
+	if err := agent.StageLocalPairing(ctx, in); err != nil {
 		return state, agent.VMError{Code: "node_pair_failed"}
 	}
 	state.State = "waiting"

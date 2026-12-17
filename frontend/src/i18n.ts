@@ -105,6 +105,13 @@ function describeError(code: string, t: Translate, fallback?: string) {
     case "node_bmc_power_check": return t("Strømstatus kunne ikke bekræftes. Kontrollér BMC-kontoen og det oprindelige certifikat.", "The power state could not be confirmed. Check the BMC account and the original certificate.");
     case "node_join_denied": return t("Værtsprofilen er udløbet eller utilgængelig.", "The host profile is expired or unavailable.");
     case "node_join_tpm_approved": return t("TPM’en er allerede godkendt til den valgte vært og ISO-version.", "The TPM already has a current approval for this host and ISO version.");
+    case "node_pair_unavailable": return t("Kontrollér at den lokale agent og panelet er opdateret på denne alt-i-én-vært.", "Check that the local agent and panel are up to date on this all-in-one host.");
+    case "node_pair_invalid": return t("Brug hele koden fra det andet panel.", "Use the full code from the other panel.");
+    case "node_pair_failed": return t("Kontrollér koden, udløb, HTTPS, version, system-UUID og den valgte IP. Kontrollér status inden et nyt forsøg.", "Check code, expiry, HTTPS, version, system UUID and selected IP. Check status before retrying.");
+    case "node_pair_identity": return t("Værten mangler et gyldigt system-UUID.", "A valid system UUID is required.");
+    case "node_pair_busy": return t("Kontrollér eksisterende registrering og den valgte management-IP.", "Check existing registration and selected management IP.");
+    case "node_pair_exists": return t("Navnet bruges allerede i datacentret. Vælg et andet klyngenavn.", "Cluster name already used here. Choose another.");
+    case "node_pair_input": return t("Vælg to forskellige værter og et klyngenavn på højst 160 byte.", "Choose two different hosts and a cluster name up to 160 bytes.");
     case "node_join_placement": return t("Det valgte datacenter eller den valgte klynge er utilgængelig.", "The selected datacenter or cluster is unavailable.");
     case "node_join_exists": return t("Værten er allerede registreret.", "The host is already enrolled.");
     case "node_join_input": return t("Vælg placering, værtsnavn og værtens management-IPv4.", "Select a placement, host name and the host's management IPv4 address.");

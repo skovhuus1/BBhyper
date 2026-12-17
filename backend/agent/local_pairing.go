@@ -47,3 +47,18 @@ func (c *Client) LocalPairing(ctx context.Context, id string, input LocalPairing
 	err = requestJSON(client, req, &state, 16384)
 	return state, err
 }
+
+// StageLocalPairing uses the same private systemd connection as the boot updater.
+// The transient request lives in a 0700 directory on the appliance's writable
+// /run tmpfs, never in the journal, environment or command line.
+func StageLocalPairing(ctx context.Context, in LocalPairingInput) error {
+	if !in.Confirmed || !in.Valid() {
+		return ErrConfiguration
+	}
+	data := []byte(in.Code)
+	defer clear(data)
+	_, _, err := runLocalSystemService(ctx, "/run/bbhyper-console-preview", data, 50*time.Second,
+		&systemServiceSandbox{hostNetwork: true, stopOnCancel: true, privateTmp: true},
+		"/usr/lib/bbhyper/bbhyper-release", "fetch-management-join", "--address", in.Address, "--code-file", "-")
+	return err
+}

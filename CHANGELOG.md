@@ -1,5 +1,16 @@
 # Versionshistorik
 
+## 0.1.0-dev.166
+
+- BBHyper Studio giver webpanelet et fælles lyst og mørkt design, søgning på den åbne side og en interaktiv vejledning på dansk og engelsk.
+- Netværkskortet viser forbindelser gennem Open vSwitch og værtens trafikmålinger. Du kan flytte primære og ekstra netkort mellem portgrupper på stoppede VM’er og planlægge VLAN-tilknytning på fysiske porte.
+- Træk og slip hjælper med VM-placering, opstartsorden, gendannelsesplaner, Docker-images, ZFS-puljer og flytning af diske. Du kan også bruge knapper eller lister. Ændringer kræver fortsat godkendelse i formularen.
+- Nye kort og tidslinjer viser blandt andet lager, backup, alarmer, opgaver og adgang. Du kan fastholde et kort til sammenligning.
+- Kvitterede opgavealarmer forsvinder fra Kræver kontrol. Opgavehistorik og muligheder for genoptagelse bevares.
+- VM-vinduet følger ISO-frakobling, viser eventuelle fejl og venter på værtens bekræftelse af et tomt drev. Under Gæsteagent findes installationshjælp til Ubuntu og Debian.
+
+Udviklingsversion. De animerede netværkslinjer viser konfigurationen. Trafikgrafen viser hele værtens trafik. Pladsestimatet ved diskflytning udelader metadata og snapshots. Låste DVD-drev skal frigives i gæsten. Fysiske fejlprøver for bl.a. strømsvigt og diskudfald udestår.
+
 ## 0.1.0-dev.165
 
 - Internet til VM’en viser først utagget LAN med routerens DHCP. Guiden vælger det konfigurerede standard-LAN, også til nye Docker-VM’er. På en tom gæsteswitch klargøres portgruppen LAN med internt nummer 2. Tilslutning af en fysisk port kræver fortsat godkendelse.

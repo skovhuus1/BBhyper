@@ -1,3 +1,5 @@
+import { StudioIndex } from "./studio-index";
+import { StudioExplorer } from "./studio-explorer";
 import { UserGuide } from "./user-guide";
 import { SelfService } from "./self-service";
 import { InventoryAccess } from "./inventory-access";
@@ -112,7 +114,7 @@ function glyph(name: string) {
 }
 
 export function Brand() {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>BBHyper</span></div>;
+  return <div className="brand"><span className="brand-mark" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path fill="#9584ff" d="M1 8 16 0 31 8 16 16Z"/><path fill="#6450e9" d="m1 12 15 8 15-8v6l-15 8-15-8Z"/><path fill="#55e8ce" d="m1 21 15 8 15-8v4l-15 7-15-7Z"/></svg></span><span>BBHyper</span></div>;
 }
 
 function Status({ value, t }: { value: string; t: Translate }) {
@@ -793,6 +795,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>}
       <div className="header-account">
+        <StudioIndex key={activeView} t={t}/>
         <UserGuide t={t} links={{
           ...(canRead ? { overview: () => navigate("overview",scope), network: () => navigate("network",scope), storage: () => navigate("storage",scope) } : {}),
           ...(canRead && canReadMetrics ? { monitor: () => navigate("monitor",scope) } : {}),
@@ -1001,6 +1004,12 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
                 <button className="filter" type="button" aria-pressed={kind === ""} onClick={() => setKind("")}>{t("Alle", "All")}</button>
                 {kinds.map(([id, da, en]) => <button key={id} className="filter" type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>{t(da,en)}</button>)}
               </div>}
+              <StudioExplorer label={t("Ressourcekort","Resource map")} t={t} entries={filtered.map(r=>({
+                id:r.id,title:r.name,note:byID.get(r.hostId)?.name,icon:r.kind,
+                path:[{label:t("Vært","Host"),value:byID.get(r.hostId)?.name},{label:kindLabel(r,t),value:r.name},
+                  {label:"Status",value:<Status value={r.status} t={t}/>},...(r.kind==="vm"?[{label:"IP",value:r.networkObservedIps?.join(", ")}]:[])],
+                action:t("Vis detaljer","View details"),open:()=>r.kind==="vm"?openVM(r.id):setSelectedID(r.id)
+              }))}/>
               <div className="table-wrap">
                 <table className="resource-table">
                   <thead><tr><th scope="col">{t("Navn", "Name")}</th><th scope="col">{t("Placering", "Location")}</th><th scope="col">Status</th>
@@ -1400,7 +1409,8 @@ function VMWindow({ title, placement, children, t, onClose, onMenu, view, status
         </div>
       </div>
       <div className="vm-heading-actions">
-        {showConsole && view !== "console" && <button className="primary" type="button"
+        {view !== "console" && <StudioIndex key={view} t={t}/>}
+          {showConsole && view !== "console" && <button className="primary" type="button"
           onClick={() => selectView("console")}>{glyph("remote")}{t("Konsol", "Console")}</button>}
         {onMenu && <button className="vm-menu-trigger" type="button" aria-haspopup="menu"
           aria-label={t("Handlinger for ", "Actions for ") + title} onClick={event => onMenu(event, true)}>···</button>}

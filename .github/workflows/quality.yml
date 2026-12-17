@@ -238,6 +238,8 @@ jobs:
           node tests/inventory-access-browser.cjs
           node tests/rollout-browser.cjs
           node tests/vm-network-browser.cjs --lan
+          node tests/vm-network-browser.cjs --lan --switch-map
+          node tests/monitoring-browser.cjs frontend/dist
           go test -v -count=1 -timeout 6m ./backend/api -run '^TestLocalAccountDirectory$' | tee "$RUNNER_TEMP/access.log"
           grep -q 'verified live desktop and mobile isolation' "$RUNNER_TEMP/access.log"
           grep -q 'verified Terraform, Ansible' "$RUNNER_TEMP/access.log"

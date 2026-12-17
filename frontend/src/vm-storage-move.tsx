@@ -36,6 +36,13 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live
   const available = !vm.stale && vm.configurationRevision && runtimeReady &&
     (dataDiskId ? dataDisk && (!live || dataDisk.attached) : !vm.systemDiskUnavailable);
   const [destination, setDestination] = useState(automatic ? "automatic" : "");
+  const [dragging,setDragging]=useState(false);
+  const choices=[
+    ...localDestinations.map(d=>({id:"local:"+d.id,name:d.name,free:d.freeBytes,ready:true})),
+    ...poolDestinations.map(d=>({id:"zfs:"+d.guid,name:d.name,free:d.vmVolumeAvailableBytes,ready:d.health==="ONLINE"&&d.vmVolumeAvailableBytes!=null}))
+  ];
+  const planned=choices.find(c=>c.id===destination);
+  const diskBytes=dataDisk?dataDisk.sizeGiB*2**30:vm.totalDisk;
   const selectedStore = localDestinations.find(store => "local:" + store.id === destination);
   const selectedPool = poolDestinations.find(pool => "zfs:" + pool.guid === destination);
   const canSubmit = destination === "automatic" && automatic || Boolean(selectedStore ||
@@ -78,6 +85,28 @@ export function VMStorageMove({ vm, host, csrf, t, onQueued, initiallyOpen, live
   return <form className="installation-confirmation" onSubmit={submit}>
     <strong>{diskName}</strong>
     <p>{t("Kildelager", "Source storage")} · {source}</p>
+    {choices.length>0&&<div className="studio-transfer">
+      <span draggable={Boolean(!busy&&!repeat&&available&&!obsolete)} onDragStart={e=>{
+        e.dataTransfer.setData("application/x-bbh-disk",vm.id+"/"+(dataDiskId??"system"));
+        e.dataTransfer.effectAllowed="move";setDragging(true)
+      }} onDragEnd={()=>setDragging(false)}>{diskName} · {source}</span>
+      <span aria-hidden="true">→</span>
+      <div>{choices.map(c=><button type="button" className="secondary" key={c.id}
+        disabled={busy||!!repeat||!available||!!obsolete||!c.ready} aria-pressed={destination===c.id}
+        onDragOver={e=>{if(dragging&&c.ready)e.preventDefault()}}
+        onDrop={e=>{
+          e.preventDefault();setDragging(false);
+          if(!busy&&!repeat&&available&&!obsolete&&c.ready&&dragging&&e.dataTransfer.getData("application/x-bbh-disk")===vm.id+"/"+(dataDiskId??"system")){
+            setDestination(c.id);setFailure(null);
+          }
+        }} onClick={()=>{setDestination(c.id);setFailure(null)}}>
+          {c.name} · {c.free==null?"—":number.format(c.free/2**30)+" GiB "+t("ledig","free")}
+      </button>)}</div>
+      {planned?.free!=null&&diskBytes!=null&&<div role="status">
+        {t("Ledig plads ved fuld allokering","Free space at full allocation")} · {number.format(planned.free/2**30)} → {number.format((planned.free-diskBytes)/2**30)} GiB
+        <small>{t("Skøn uden metadata og snapshots. Flytningen starter først ved bekræftelse.","Estimate excluding metadata and snapshots. Moving starts only after confirmation.")}</small>
+      </div>}
+    </div>}
     <label>{t("Mållager", "Destination storage")}
       <select value={destination} onChange={event => {
         setDestination(event.currentTarget.value);

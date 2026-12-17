@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { StaticAddress, type StaticSettings } from "./addresses";
 import { GuestInternetChoice } from "./guest-internet-choice";
 import { PageSummary } from "./page-summary";
@@ -1384,6 +1385,11 @@ export function Jobs({ resources, id, onSelect, onBack, backButton, backLabel, .
       {label:t("Fuldført", "Completed"), value:rows.filter(job => job.status === "completed").length, icon:"overview"},
       {label:t("Fejlet", "Failed"), value:rows.filter(job => job.status === "failed").length, icon:"alert"},
     ]} />}
+    {filtered&&<StudioExplorer timeline t={t} label={t("Opgaveforløb","Job timeline")} entries={[...filtered].reverse().map(j=>({
+      id:j.id,title:title(j)||jobLabel(j,t),note:format(j.createdAt),icon:"list",
+      path:[{label:t("Vært","Host"),value:byID.get(j.hostId)},{label:t("Opgave","Job"),value:jobLabel(j,t)},
+        {label:"Status",value:j.status}],action:t("Vis detaljer","View details"),open:()=>onSelect(j.id)
+    }))}/>}
     <div className="inventory-layout jobs-layout" data-open={id !== ""}>
       <section className="surface jobs-list">
         <header className="section-heading"><h2>{t("Opgaveliste", "Job list")}</h2>

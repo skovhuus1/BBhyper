@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { PageSections, PageSummary } from "./page-summary";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, RequestError, type BootNodeUpdate, type BootUpdateJob, type Host, type HostBootUpdate, type NodeUpdateJob, type UpdateChannel, type UpdateJob, type UpdateRelease, type UpdateState } from "./api";
@@ -597,6 +598,11 @@ export default function UpdateCenter({ csrf, hosts, language, t, openJob, focus 
       </section>}
       {hosts.length > 0 && <section className="surface">
         <header className="section-heading"><h2 id="update-agent-heading" className="page-section-target" tabIndex={-1}>{t("Agentversion pr. vært", "Agent version by host")}</h2></header>
+        <StudioExplorer label={t("Versionskort","Version map")} t={t} entries={hosts.map(h=>({
+          id:h.id,title:h.name,note:h.version,icon:"host",
+          path:[{label:t("Datacenter","Datacenter"),value:h.datacenter},{label:t("Klynge","Cluster"),value:h.cluster},
+            {label:t("Agentversion","Agent version"),value:h.version}]
+        }))}/>
         <UpdateTable labelledBy="update-agent-heading" headers={[t("Vært", "Host"), t("Agentversion", "Agent version")]}
           rows={hosts.map(host => ({ id: host.id, cells: [host.name, host.version || "—"] }))} />
       </section>}

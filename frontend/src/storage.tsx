@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { PageSections, PageSummary } from "./page-summary";
 import { lazy, Suspense, useId, useState } from "react";
 import type { Host, Resource } from "./api";
@@ -162,6 +163,17 @@ export default function Storage({ hosts, resources, loaded, language, t, csrf, p
             {t("Opret ZFS-pulje", "Create ZFS pool")}
           </button>}
         </header>
+        <StudioExplorer t={t} label={t("Lagerkort","Storage map")} entries={[...storeNames].map(([key,title])=>{
+          const rows=disksByStore?.get(key)??[];
+          const devices=[...new Set(rows.flatMap(r=>r.disk.disks))];
+          return {id:key,title,icon:"storage",note:rows.length+t(" VM-diske"," VM disks"),
+            path:[{label:t("Kendte bagvedliggende diske","Known backing disks"),value:devices.join(", ")},
+              {label:t("Lager","Storage"),value:title},{label:t("VM-diske","VM disks"),value:rows.map(r=>r.vm.name+" · "+r.disk.name).join(", ")}],
+            action:t("Vis lagerdetaljer","View storage details"),open:()=>{
+              setDetail(undefined);setDisks({hostId:host.id,storeKey:key});
+              requestAnimationFrame(()=>document.getElementById(diskDetailsID)?.scrollIntoView({block:"nearest"}));
+            }};
+        })}/>
         {!current && <p className="empty">{t("Viser senest kendte lagerinventar. Den aktuelle sundhed er ukendt.",
           "Showing the last known storage inventory. Current health is unknown.")}</p>}
         {canReadRecoveryDisks && host.capabilities.recoveryDiskInventory &&

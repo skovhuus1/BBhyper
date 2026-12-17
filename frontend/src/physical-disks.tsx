@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { PageSummary } from "./page-summary";
 import { useEffect, useState } from "react";
 import { api, type Host, type Resource } from "./api";
@@ -145,6 +146,12 @@ export default function PhysicalDisks({ initialHost = "", inventoryHosts, resour
             </button>
           </li>)}
         </ul>}
+        <StudioExplorer label={t("Fysisk diskkort","Physical disk map")} t={t} entries={visibleDisks(host).map(d=>({
+          id:d.id,title:d.device,icon:"storage",note:[d.model,d.slot].filter(Boolean).join(" · "),
+          path:[{label:t("Controller","Controller"),value:d.controller||d.path},{label:"Disk",value:capacity(d.sizeBytes)},
+            {label:"RAID",value:d.arrays?.join(", ")},{label:"SMART",value:smart(healthOf(host,d))}],
+          action:t("Vis tilknytninger","View associations"),open:()=>setSelectedDisk({hostId:host.hostId,id:d.id})
+        }))}/>
         {visibleDisks(host).length > 0 ? <div className="table-wrap">
           <table className="resource-table" aria-label={t("Diske på ", "Disks on ") + host.host}>
             <thead><tr>

@@ -22,6 +22,7 @@ async function check(browser, language, width, internetSharing = false) {
     configurationRevision: gen("a"), cpuCapacity: 2, totalMemory: 2147483648, networkVlan: 20,
     networkGeneration: gen("b"), networkMac: "52:54:00:d6:03:92" };
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
+  if(process.argv.includes("--switch-map") && width>700)vm.networkGeneration=primary.generation;
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
   const nat = { vlan: 4094, generation: gen("f"), name: "Internet sharing (NAT)", internetSharing: true };
   let rejectNAT = internetSharing;
@@ -123,6 +124,7 @@ async function check(browser, language, width, internetSharing = false) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
+    if(process.argv.includes("--switch-map") && width>700)await context.addInitScript(()=>localStorage.setItem("bbhyper-color-mode","dark"));
     let order;
     let scopedBackup = false;
     let activeBackupMount = false;
@@ -148,7 +150,7 @@ async function check(browser, language, width, internetSharing = false) {
         { id: "team-point", vmName: "Team A backup", readable: true, virtualBytes: 2**30 },
       ]});
       if (pathname === "/api/v1/session") return reply({ csrfToken: "fixture",
-        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
+        user: { id: "fixture-admin", username: "fixture", permissions: ["inventory.read", ...(process.argv.includes("--switch-map") && width>700 ? ["metrics.read"] : []), "vms.edit", "vms.disk.resize", "tasks.read", ...(scopedBackup ? [] : ["backups.read"]), "network.portgroups.manage", "notifications.read",
           ...(canAcknowledge ? ["notifications.ack"] : []), ...(mirrorAccess ? ["network.mirrors.manage"] : []),
           ...(diskTransferSource ? ["vms.storage.move"] : []),
           ...(canDeleteDataDisk ? ["vms.delete.disk"] : []),
@@ -570,7 +572,13 @@ async function check(browser, language, width, internetSharing = false) {
         if (recoveryRequests.length === 1) return reply({ error: { code: "host_unavailable" } }, 503);
         return reply({ id: recovery.id, kind: "vm.import", status: "queued", request: recovery }, 202);
       }
-      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm, ...(diskTransferSource ? [diskTransferSource] : []),
+      if (pathname === "/api/v1/inventory/host-samples/metrics") return reply({
+        stale:false,bucketSeconds:60,points:[1,2,3].map(n=>({
+          at:new Date(Date.UTC(2026,1,1,10,n)).toISOString(),receiveBytesPerSecond:n*125000,sendBytesPerSecond:n===2?null:125000
+        }))
+      });
+      if (pathname === "/api/v1/inventory") return reply({ hosts: [host], resources: [vm,
+        ...(process.argv.includes("--switch-map")?[{id:"host-samples",hostId:host.id,name:host.name,kind:"host",status:"running"}]:[]), ...(diskTransferSource ? [diskTransferSource] : []),
         ...(mirrorAccess ? [mirrorSource, mirrorAnalyzer] : []), ...(longInventory ?
         Array.from({ length: 14 }, (_, index) => ({ ...vm, id: "guest-" + index, externalId: "vm-" + index, name: "Tree guest " + index })) : [])] });
       if (pathname === "/api/v1/hosts/host/vms" && request.method() === "POST") {
@@ -747,8 +755,34 @@ async function check(browser, language, width, internetSharing = false) {
       await page.keyboard.press("Escape");
       await openNavigation(page.getByRole("button", { name: t("Gæstenetværk","Guest networks"), exact: true }));
       const map = page.locator(".sm");
+      await map.locator(".hardware").waitFor();
+      await map.locator("[data-node=p1]").waitFor();
+      assert.equal(await map.locator("[data-node=g20] small").innerText(),language==="en"?"Untagged LAN":"VLAN 20");
+      if(width>700){
+        const slider=map.getByRole("slider");
+        await slider.press("Home");
+        await map.locator(".numbers").getByText("1 Mbit/s",{exact:true}).first().waitFor();
+        await slider.press("ArrowRight");
+        assert.equal(await map.locator(".numbers strong").last().innerText(),"—");
+        await map.getByRole("button",{name:t("Følg seneste","Follow latest")}).click();
+        assert.equal(await slider.inputValue(),"2");
+      }else assert.equal(await map.locator(".plot").count(),0);
+      await page.getByRole("button",{name:t("Find på siden","Find on page")}).click();
+      const find=page.locator("dialog.studio-index[open]");
+      await find.getByRole("searchbox").fill("xxxxxxxxxxxx");
+      await find.getByRole("status").waitFor();
+      await find.getByRole("searchbox").fill("");
+      await find.locator("section button").first().click();
+      await find.waitFor({state:"hidden"});
+      await map.locator("[data-node=switch]").click();
+      assert.equal(await map.locator(".summary h3").innerText(),"Open vSwitch");
       const source = map.locator("[data-node^=vm]").filter({hasText:vm.name}).first();
       await source.click();
+      assert.ok(await map.locator(".sm-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      if(process.env.BBHYPER_DESIGN_CAPTURE){
+        await map.evaluate(el=>el.scrollIntoView({block:"center"}));
+        await page.screenshot({path:process.env.BBHYPER_DESIGN_CAPTURE+"/studio-"+width+".png"});
+      }
       const dest = map.locator("[data-node=g42]");
       const picker = map.getByRole("combobox");
       if (width > 700) await source.dragTo(dest);

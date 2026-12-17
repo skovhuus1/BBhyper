@@ -213,6 +213,13 @@ async function check(browser, origin, language, width) {
       await storagePage.click();
     }
     await openStorage();
+    const card=workspace.locator(".studio-explorer").filter({hasText:t("Lagerkort","Storage map")}).first();
+    await card.locator("summary").click();
+    await card.locator("input[type=search]").fill("vm-ssd");
+    assert.equal(await card.locator(".studio-choices button").count(),2);
+    await card.locator(".studio-choices button").last().click();
+    assert.equal(await card.locator(".studio-choices button").last().getAttribute("aria-pressed"),"true");
+    await card.locator("summary").click();
     const storageRow = workspace.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "vm-ssd" }), hasText: "/dev/vdb" });
     await storageRow.getByText("55 GiB", { exact: true }).waitFor();
     await storageRow.getByText("/dev/vdb", { exact: true }).waitFor();
@@ -299,6 +306,12 @@ async function check(browser, origin, language, width) {
     await picked.getByRole("button", { name: t("Flyt under drift", "Move live") }).click();
     const destinations = vmDialog.getByRole("combobox", { name: new RegExp("^" + t("Mållager", "Destination storage")) });
     await destinations.locator("option[value='local:different-placement']").waitFor({ state: "attached" });
+    const planner=vmDialog.locator(".studio-transfer");
+    const to=planner.getByRole("button").filter({hasText:"50 GiB"}).first();
+    if(width>700)await planner.locator("[draggable=true]").dragTo(to);
+    else await to.click();
+    assert.equal(await destinations.inputValue(),"local:different-placement");
+    await planner.getByRole("status").waitFor();
     await page.keyboard.press("Escape");
     await vmDialog.waitFor({ state: "hidden" });
     assert.equal(await openDisk.evaluate(button => button === document.activeElement), true);

@@ -108,7 +108,7 @@ export function NetworkOverview({ editCSRF, onQueued, hosts, resources, canReadM
       host.capabilities.guestInternetIssue && <p role="status">{host.capabilities.guestInternetIssue==="missing_dependency" ?
         t("NAT mangler slirp4netns. Installér pakken fra nodeafhængighederne, og aktivér internetdeling.","NAT needs slirp4netns. Install it from node dependencies and activate internet sharing.") :
         t("NAT er ikke klar. Kontrollér bbh-guest-internet.service.","NAT is not ready. Check bbh-guest-internet.service.")}</p>}
-    <SwitchMap key={host.id} host={host} resources={resources} ports={observed.find(o=>o.hostId===host.id)?.ports}
+    <SwitchMap key={host.id} history={canReadMetrics ? history[counters.find(c=>c.hostId===host.id)?.id??""] : undefined} host={host} resources={resources} ports={observed.find(o=>o.hostId===host.id)?.ports}
       t={t} openVM={openVM} openGroups={openPortGroups} openPorts={()=>openUplinks(host.id)}
       rate={p=>{
         const m=measuredTraffic(p.traffic,previousTraffic.get(uplinkIdentity(host.id,p)));

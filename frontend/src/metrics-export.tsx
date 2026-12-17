@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, type Language, type Translate } from "./i18n";
@@ -144,6 +145,13 @@ export default function MetricsExport({ csrf, language, t, apiMode = false }: {
       <header className="section-heading"><h2>{title}</h2></header>
       {tokens === undefined && failure === null && <p className="empty" role="status">{t("Henter tokens…", "Loading tokens…")}</p>}
       {tokens?.length === 0 && <p className="empty">{t("Ingen tokens oprettet.", "No tokens created.")}</p>}
+      {tokens&&<StudioExplorer timeline label={t("Udløb af tokens","Token expiry")} t={t}
+        entries={[...tokens].sort((a,b)=>Date.parse(a.expiresAt)-Date.parse(b.expiresAt)).map(token=>({
+          id:token.id,title:token.name,icon:"list",note:format.format(new Date(token.expiresAt)),
+          path:[...(apiMode?[{label:t("Læseadgang","Read access"),value:token.scope}]:[]),
+            {label:"Status",value:token.revokedAt?t("Tilbagekaldt","Revoked"):Date.parse(token.expiresAt)<=Date.now()?t("Udløbet","Expired"):token.enabled===false?t("Deaktiveret","Disabled"):t("Aktivt","Active")},
+            {label:t("Udløb","Expiry"),value:format.format(new Date(token.expiresAt))}]
+        }))}/>}
       {!!tokens?.length && <div className="table-scroll"><table className="metric-tokens">
         <thead><tr><th scope="col">{t("Navn", "Name")}</th>{apiMode && <><th scope="col">{t("Læseadgang", "Read access")}</th><th scope="col">{t("Ejer-id", "Owner ID")}</th></>}<th scope="col">{t("Status", "Status")}</th>
           <th scope="col">{t("Udløb", "Expires")}</th><th scope="col">{t("Handling", "Action")}</th></tr></thead>

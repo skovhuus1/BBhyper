@@ -23,3 +23,7 @@ Træk et primært VM-netkort til en anden portgruppe, eller brug listen i detalj
 Ressourcekort, Docker-kort og de øvrige kort følger sidens aktive filtre. Brug kortets søgefelt og vælg et element for at se dets sammenhæng. I Docker kan du åbne den valgte containers log.
 
 Tidslinjerne for backup, opgaver, alarmer og auditlog viser de indlæste poster på den aktuelle side. Brug sidens knapper til at hente ældre eller nyere poster. Valg af et gendannelsespunkt starter ingen gendannelse.
+
+## Adgang og gendannelse
+
+Adgangskortet viser brugere og roller fra den aktuelle side. På tokensiden følger tidslinjen udløbsdatoerne og viser navn og status. Selve tokenværdien indgår ikke i tidslinjen. På mediekortet kan du gennemgå mapper og ISO-filer. Gendannelseskortet viser ejerskab og kontrolstatus for den viste side af rapporten.

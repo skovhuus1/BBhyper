@@ -64,6 +64,13 @@ async function exercise(browser, language, width, permissions) {
     await rows.filter({ hasText: t("Fejlet", "Failed") }).waitFor();
     assert.equal(requests.at(-1).before, denied.id);
     assert.equal(await rows.count(), 4);
+    const timeline=page.locator(".studio-explorer");
+    await timeline.locator("summary").click();
+    await timeline.getByRole("slider").press("End");
+    assert.equal(await timeline.getByRole("slider").inputValue(),"2");
+    await timeline.getByRole("slider").press("Home");
+    assert.equal(await timeline.getByRole("slider").inputValue(),"0");
+    await timeline.locator("summary").click();
     const action = rows.filter({ hasText: "audit-reader" }).getByRole("button", { name: t("Ændr bruger", "Change user"), exact: true });
     await action.click();
     const detail = page.getByRole("complementary", { name: t("Hændelsesdetaljer", "Event details") });

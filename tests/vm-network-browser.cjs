@@ -1632,6 +1632,11 @@ async function check(browser, language, width, internetSharing = false) {
     await createForm.getByLabel(t("Organisationsrolle", "Organization role")).selectOption("super-admin");
     await createForm.getByRole("button", { name: t("Gem bruger", "Save user") }).click();
     const userList = page.getByRole("region", { name: t("Lokale brugere", "Local users") });
+    const accessMap=userList.locator(".studio-explorer");
+    await accessMap.locator("summary").click();
+    await accessMap.getByRole("searchbox").fill("test-operator");
+    await accessMap.locator(".studio-detail").getByText("test-operator",{exact:true}).first().waitFor();
+    await accessMap.locator("summary").click();
     await userList.getByRole("searchbox", { name: t("Søg i brugere", "Search users") }).fill("operator");
     await userList.getByRole("button", { name: "test-operator" }).click();
     const details = page.getByRole("complementary", { name: t("Brugerdetaljer", "User details") });

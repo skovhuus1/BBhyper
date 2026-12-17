@@ -1,3 +1,4 @@
+import { StudioExplorer } from "./studio-explorer";
 import { PageSections, PageSummary } from "./page-summary";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, type Host, type QuorumRecovery, type QuorumRecoveryVM, type Resource } from "./api";
@@ -163,6 +164,12 @@ function RecoveryReport({ report, page, onPage, verifying, canVerify, verify, la
           "All verifications are recorded. Finalize recovery on the quorum host with a fresh isolation receipt.")}</p> : null}
       {report.unlisted > 0 && <p className="muted">{report.unlisted} {t("VM’er uden registrering i organisationens inventar vises kun i optællingen.", "VMs absent from the organization’s inventory are included in totals only.")}</p>}
     </div>
+    <StudioExplorer label={t("Gendannelseskort","Recovery map")} t={t} entries={report.vms.slice(first,first+pageSize).map(vm=>{
+      const [da,en]=states[vm.state];
+      return {id:vm.vmId,title:vm.name||vm.vmId,note:t(da,en),icon:"vm",
+        path:[{label:t("Ejer","Owner"),value:vm.ownerName},{label:"Status",value:t(da,en)},
+          {label:t("Kontrolleret","Verified"),value:vm.verifiedAt?localTime(vm.verifiedAt):"—"}]};
+    })}/>
     {report.vms.length > 0 && <div className="table-wrap">
       <table className="resource-table quorum-recovery-table" aria-label={t("Status for gendannede VM’er", "Recovered VM status")}>
         <thead><tr><th scope="col">VM</th><th scope="col">{t("Ejer", "Owner")}</th>

@@ -75,6 +75,15 @@ with tempfile.TemporaryDirectory() as work:
         assert inode==staged_inode and not staged.exists()
         assert action("create",1,1)["mounted"] and image.stat().st_ino==inode
         initial=inventory()
+        # The minimal appliance may use a real block node rather than a symlink.
+        direct=Path(work)/"mapper-node"
+        source=Path("/dev/mapper")/("sealed-"+ident)
+        import stat
+        os.mknod(direct,stat.S_IFBLK|0o600,source.stat().st_rdev)
+        try:
+            store.verify_mapping(direct,ident,image,formatted=False)
+        finally:
+            direct.unlink()
         disk=mount/"guest.qcow2"
         store.run("qemu-img","create","-f","qcow2",disk,"48M")
         store.run("qemu-io","-f","qcow2","-c","write -P 126 2M 1M",disk)

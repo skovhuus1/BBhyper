@@ -98,7 +98,11 @@ def rotate(image, state, meta, version):
     persist(state,meta)
 
 def verify_mapping(device,identifier,image,formatted=True):
-    dm=Path("/sys/class/block")/device.resolve().name
+    # Without udev, libdevmapper can create a block node directly instead
+    # of a /dev/mapper symlink. Both refer to the same kernel device.
+    info=device.stat()
+    check(stat.S_ISBLK(info.st_mode),"mapper path is not a block device")
+    dm=Path("/sys/dev/block")/f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
     check((dm/"dm/uuid").read_text().startswith("CRYPT-LUKS2-"+identifier.replace("-","")+"-"),"unexpected mapping")
     slaves=list((dm/"slaves").iterdir())
     check(len(slaves)==1 and (slaves[0]/"loop/backing_file").read_text().strip()==str(image),"different backing file")
@@ -236,5 +240,8 @@ if __name__=="__main__":
         main()
     except Exception as exc:
         # Never echo HTTP bodies, headers or key material.
-        print("encrypted datastore operation failed:",type(exc).__name__,file=sys.stderr)
+        import traceback
+        frames=[frame for frame in traceback.extract_tb(exc.__traceback__) if frame.filename=="<string>"]
+        where=f"{frames[-1].name} line {frames[-1].lineno}" if frames else "command"
+        print("encrypted datastore operation failed:",type(exc).__name__,where,file=sys.stderr)
         sys.exit(1)

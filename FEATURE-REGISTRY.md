@@ -1122,8 +1122,8 @@ N+1- og N+2-kapacitetsreservation.
 
 Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 
-- Implementering — In development
-- Test — Efter tre rotationer og SIGKILL overtog en anden nodeidentitet det seneste punkt via etcd, med blokeret tidligere skriver. Gæsten blev først genoptaget efter bekræftet pausetilstand. Opdelte fejlprøver og service afventer.
+- Implementering — Implemented
+- Test — CPU, RAM, netkort, disk og UART blev afprøvet særskilt og samlet ved QEMU-procestab. Gendannelse tog 36–42 ms i de små testgæster. Én bekræftet handling efter sidste punkt gik tabt. Periodisk systemd-job og kvorumstyret overdragelse til en anden nodeidentitet bestod. Genoptagelse er manuel.
 - Afhængigheder — BBHyper Node Agent, inventory, jobs, capability-discovery, R&D, runtime-state-replication, failure-isolation
 - Kompatibilitet — Teknisk valideret understøttelse af aktiv tilstand og entydig primær
 - Rolle — Super Administrator
@@ -1131,6 +1131,7 @@ Synkronisering og overtagelse af aktiv VM-kørselstilstand.
 - Verifikationsbevis — GitHub Actions 49930358333. QEMU-processen blev dræbt. CPU, RAM, netkortkonfiguration, serielport og disk blev gendannet på 76 ms med én tabt bekræftet skrivning. Netværkstrafik og overtagelse af roterede kontrolpunkter afventer.
 - Verifikationsbevis — GitHub Actions 49933411849. QEMU-processtop med to Linux-gæster gendannede netkort og adresse. To nye svar efter 296 ms. Én bekræftet skrivning og ét svar lå efter seneste punkt. Valgfri systemd-timer og overdragelse af kontrolpunkt afprøves.
 - Verifikationsbevis — GitHub Actions 49935166745. Efter tre rotationer og SIGKILL overtog en anden nodeidentitet det seneste punkt via etcd, med blokeret tidligere skriver. Gæsten blev først genoptaget efter bekræftet pausetilstand. Opdelte fejlprøver og service afventer.
+- Verifikationsbevis — GitHub Actions 49935848867. CPU, RAM, netkort, disk og UART blev afprøvet særskilt og samlet ved QEMU-procestab. Gendannelse tog 36–42 ms i de små testgæster. Én bekræftet handling efter sidste punkt gik tabt. Periodisk systemd-job og kvorumstyret overdragelse til en anden nodeidentitet bestod. Genoptagelse er manuel.
 
 **Acceptkriterier**
 
@@ -1894,12 +1895,13 @@ Automatisk TLS-certifikatfornyelse.
 Diskkryptering og central nøglestyring.
 
 - Implementering — In development
-- Test — LUKS2 med HTTPS-nøgleudbyder er afprøvet med rotation og afvist forkert nøgle. Genoptagelse før og efter publicering af disken og genstart af den installerede vært er tilføjet til CI.
+- Test — Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.
 - Afhængigheder — database, authorization, audit, secure-credentials, key-provider
 - Kompatibilitet — Understøttet krypteret lager og separat nøgleudbyder
 - Rolle — Super Administrator
 - [GitHub Issue](https://github.com/skovhuus1/BBhyper/issues/90)
 - Verifikationsbevis — GitHub Actions 49920868782. Linux-prøven med LUKS2, ekstern HTTPS-testudbyder og QCOW2 gennemførte lukning, genåbning, nøgleskift og genoptagelse af afbrudt rotation. Forkert adgang blev afvist. Genstart af hele værten mangler.
+- Verifikationsbevis — GitHub Actions 49935166717. Begge afbrydelser under oprettelse og afbrudt nøglerotation bestod uden ændret filidentitet. Kontrol af mapper-enheder via kernenummer og genstart af testvært afventer.
 
 **Acceptkriterier**
 

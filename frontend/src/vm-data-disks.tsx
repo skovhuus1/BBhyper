@@ -1,3 +1,4 @@
+import { StudioBoard } from "./studio-board";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type Host, type Resource, type VMDataDiskConnection, type VMDataDiskRemoval, type VMDataDiskTransfer, type VMEditJob } from "./api";
 import { errorText, type Translate } from "./i18n";
@@ -36,7 +37,7 @@ export function VMDataDisks({ vm, host, hostVMs, csrf, canAllocate, canDeleteDis
   const [resizingDisk, setResizingDisk] = useState<string>();
   const [removalTarget, setRemovalTarget] = useState<{ diskId: string; revision: string }>();
   const [confirmName, setConfirmName] = useState("");
-  const [sourceDisk, setSourceDisk] = useState("");
+  const [sourceDisk, setSourceDisk] = useState<{value:string;revision:string}>();
   const disks = vm.dataDisks ?? [];
   const stores = host?.capabilities.vmDataStores ?? [];
   const storageAvailable = !storageId || stores.some(store => store.id === storageId);
@@ -77,7 +78,12 @@ export function VMDataDisks({ vm, host, hostVMs, csrf, canAllocate, canDeleteDis
       transfer: { sourceVmId: source.externalId, sourceRevision, diskId: disk.id },
     }));
   }) : [];
-  const transfer = transferChoices.find(choice => choice.value === sourceDisk)?.transfer;
+  const transfer = transferChoices.find(choice => choice.value === sourceDisk?.value &&
+    choice.transfer.sourceRevision===sourceDisk.revision)?.transfer;
+  function selectTransfer(value:string){
+    const choice=transferChoices.find(c=>c.value===value);
+    setSourceDisk(choice?{value,revision:choice.transfer.sourceRevision}:undefined);
+  }
   const diskLocations = vmDiskLocations(vm, host, t);
   const number = new Intl.NumberFormat(t("da-DK", "en-GB"), { maximumFractionDigits: 2 });
   const size = (bytes?: number) => bytes == null ? "—" : number.format(bytes / 2 ** 30) + " GiB";
@@ -289,8 +295,19 @@ export function VMDataDisks({ vm, host, hostVMs, csrf, canAllocate, canDeleteDis
         event.preventDefault();
         if (transfer && !busy) request({ transfer });
       }}>
+        <div className="full">
+          <StudioBoard label={t("Flyt frakoblet disk","Move disconnected disk")} t={t} disabled={busy}
+            cards={transferChoices.map(c=>({id:JSON.stringify([c.value,c.transfer.sourceRevision]),title:c.source.name,
+              note:t("Datadisk ","Data disk ")+c.disk.slot+" · "+size(c.disk.sizeGiB*2**30)}))}
+            targets={[{id:vm.id,title:vm.name,note:t("Modtager","Destination")}]}
+            move={key=>{
+              const source=transferChoices.find(c=>JSON.stringify([c.value,c.transfer.sourceRevision])===key);
+              if(source&&!busy)selectTransfer(source.value);
+            }}/>
+          {sourceDisk&&!transfer&&<p role="status">{t("Kilden er ændret. Vælg disk igen.","Source changed. Select the disk again.")}</p>}
+        </div>
         <label>{t("Kilde-VM og disk", "Source VM and disk")}
-          <select value={transfer ? sourceDisk : ""} onChange={event => setSourceDisk(event.currentTarget.value)} disabled={busy} required>
+          <select value={transfer ? sourceDisk?.value??"" : ""} onChange={event => selectTransfer(event.currentTarget.value)} disabled={busy} required>
             <option value="">{t("Vælg en frakoblet datadisk", "Select a disconnected data disk")}</option>
             {transferChoices.map(choice => <option key={choice.value} value={choice.value}>
               {choice.source.name} · {t("Datadisk", "Data disk")} {choice.disk.slot} · {size(choice.disk.sizeGiB * 2 ** 30)} · {

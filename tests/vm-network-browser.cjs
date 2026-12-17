@@ -24,6 +24,10 @@ async function check(browser, language, width, internetSharing = false) {
   const primary = { vlan: 20, generation: gen("c"), name: "Production" };
   if(process.argv.includes("--switch-map") && width>700)vm.networkGeneration=primary.generation;
   const secondary = { vlan: 42, generation: gen("d"), name: "Services" };
+  if(process.argv.includes("--extra-map"))vm.additionalNetworkAdapters=[
+    {slot:1,vlan:20,generation:primary.generation,model:"e1000",macAddress:"52:54:00:d6:03:93"},
+    {slot:3,vlan:20,generation:primary.generation,model:"virtio-net-pci",macAddress:"52:54:00:d6:03:94"}
+  ];
   const nat = { vlan: 4094, generation: gen("f"), name: "Internet sharing (NAT)", internetSharing: true };
   let rejectNAT = internetSharing;
   const host = { id: vm.hostId, name: "Lab host", status: "reachable", lastContact: new Date().toISOString(), datacenterId: "lab", datacenter: "Lab",
@@ -790,6 +794,24 @@ async function check(browser, language, width, internetSharing = false) {
       const preview = map.locator(".sm-preview");
       await preview.getByRole("button", { name: t("Annullér","Cancel") }).click();
       assert.equal(requests.length, 0);
+      if(process.argv.includes("--extra-map")){
+        const extra=map.locator("[data-node=vm1]");
+        await extra.click();
+        if(width>700)await extra.dragTo(dest);
+        else await picker.selectOption("42");
+        await preview.getByText(/VIF #1.*Services/).first().waitFor();
+        assert.equal(requests.length,0);
+        const change=page.waitForRequest(r=>r.method()==="PATCH"&&r.url().endsWith("/network-adapters"));
+        await preview.getByRole("button",{name:t("Gem netkort","Save adapter")}).click();
+        const payload=(await change).postDataJSON();
+        assert.equal(payload.revision,gen("a"));
+        assert.deepEqual(payload.adapters,[
+          {slot:1,vlan:42,generation:secondary.generation,model:"e1000"},
+          {slot:3,vlan:20,generation:primary.generation,model:"virtio-net-pci"}
+        ]);
+        console.log("STUDIO_EXTRA_MAP_OK",width);
+        return;
+      }
       await picker.selectOption("42");
       const sent = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/configuration"));
       await preview.getByRole("button", { name: t("Gem netværk","Save network") }).click();
@@ -1173,8 +1195,12 @@ async function check(browser, language, width, internetSharing = false) {
         slot: 1, sizeGiB: 23, storageId: diskRestoreStorageID, disconnected: true }] };
     await openStorage();
     await diskSection.getByText(t("Tilslut eksisterende disk", "Attach existing disk"), { exact: true }).click();
-    await diskSection.getByRole("combobox", { name: t("Kilde-VM og disk", "Source VM and disk") })
-      .selectOption(diskTransferSource.externalId + "/" + diskTransferSource.dataDisks[0].id);
+    const sourceCard=diskSection.locator(".vm-data-disk-transfer .studio-source").filter({hasText:"Disk donor"});
+    const receiver=diskSection.locator(".vm-data-disk-transfer .studio-target");
+    if(width>700)await sourceCard.dragTo(receiver);
+    else {await sourceCard.click();await receiver.click()}
+    assert.equal(await diskSection.getByRole("combobox", { name: t("Kilde-VM og disk", "Source VM and disk") }).inputValue(),
+      diskTransferSource.externalId + "/" + diskTransferSource.dataDisks[0].id);
     const queuedTransfer = page.waitForResponse(response => response.url() === diskEndpoint);
     await diskSection.getByRole("button", { name: t("Overdrag og tilslut", "Transfer and attach"), exact: true }).press("Enter");
     assert.equal((await queuedTransfer).status(), 202);
@@ -1697,7 +1723,19 @@ async function check(browser, language, width, internetSharing = false) {
       const mode = uplinkPanel.getByRole("combobox", { name: t("Forbindelse til fysisk netværk", "Physical network connection") });
       assert.equal(await mode.inputValue(), "access");
     }
-    await uplinkPanel.getByRole(untaggedUplink ? "radio" : "checkbox", { name: secondary.name + " (VLAN 42)" }).check();
+    await uplinkPanel.locator(".guest-uplink-groups summary").click();
+    const vlanCard=uplinkPanel.locator(".studio-source").filter({hasText:"VLAN 42"});
+    const portCard=uplinkPanel.locator(".studio-target").filter({hasText:"eth2"});
+    if(width>700)await vlanCard.dragTo(portCard);
+    else {await vlanCard.click();await portCard.click()}
+    const vlanChoice=uplinkPanel.getByRole(untaggedUplink ? "radio" : "checkbox", { name: secondary.name + " (VLAN 42)" });
+    assert.ok(await vlanChoice.isChecked());
+    if(!untaggedUplink){
+      await vlanCard.click();
+      await uplinkPanel.locator(".studio-target").last().click();
+      assert.ok(!await vlanChoice.isChecked());
+      await vlanChoice.check();
+    }
     await uplinkPanel.getByRole("button", { name: t("Forhåndsvis", "Preview"), exact: true }).click();
     await uplinkPanel.getByRole("button", { name: t("Godkend ændring", "Approve change"), exact: true }).click();
     await page.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).click();

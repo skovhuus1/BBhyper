@@ -7,6 +7,7 @@ const app=esbuild.buildSync({stdin:{loader:"tsx",resolveDir:path.resolve("fronte
 import {createRoot} from "react-dom/client";
 import {VMBootOrderSelect} from "./vm-boot-order";
 import {RecoveryPlanEditor} from "./recovery-plan-editor";
+import {CreateVM} from "./vms";
 import {Docker} from "./docker";
 import ZFS from "./zfs-pool-create";
 import {StudioExplorer} from "./studio-explorer";
@@ -15,6 +16,7 @@ const t=(da,en)=>innerWidth<700?en:da;
 const hosts=["a","b"].map(id=>({id,name:id,datacenterId:id,datacenter:id,status:"reachable",capabilities:{}}));
 const vms=["A","B","C"].map(vmId=>({vmId,sourceHostId:"a",destinationHostId:"b",destinationStoreId:"s",timeoutSeconds:60,dependsOn:vmId==="B"?["A"]:[]}));
 createRoot(document.querySelector("main")).render(<>
+<CreateVM hosts={hosts} isoSources={[]} t={t} canImport={false} csrf="fixture"/>
 <form id="boot"><VMBootOrderSelect t={t}/></form>
 <RecoveryPlanEditor hosts={hosts} resources={[]} plan={{id:"p",config:{name:"Plan",primaryDatacenterId:"a",secondaryDatacenterId:"b",rpoSeconds:60,rtoSeconds:600,vms}}} t={t}/>
 <ZFS t={t} hostId="a" hostName="Local" capacity={String} csrf="fixture"/>
@@ -41,16 +43,25 @@ async function test(browser,width){
     const from=board.locator(".studio-source").nth(a),to=board.locator(".studio-target").nth(b);
     if(width>700)await from.dragTo(to);else {await from.click();await to.click()}
   }
+  const wizard=page.locator(".vm-wizard");
+  await wizard.locator("summary").filter({hasText:/Placér VM|Place VM/}).click();
+  await move(wizard,0,1);
+  assert.equal(await wizard.locator('select[name=host]').inputValue(),"b");
   const boot=page.locator("#boot");
   await boot.locator("summary").click();
-  await move(boot,2,0);
+  async function reorder(panel){
+    const cards=panel.locator(".studio-order>ol>li");
+    if(width>700)await cards.last().dragTo(cards.first());
+    else for(const i of [2,1])await cards.nth(i).locator("button").first().click();
+  }
+  await reorder(boot);
   assert.equal(await boot.locator("select").inputValue(),"network,disk,cdrom");
   const plan=page.locator(".recovery-plan-editor");
   await plan.locator("[type=submit]").click();
-  await plan.locator(".studio-source").nth(1).click();
-  assert.ok(await plan.locator(".studio-target").first().isDisabled());
-  await move(plan,2,0);
-  assert.match(await plan.locator(".studio-source").first().innerText(),/C/);
+  const sequence=plan.locator(".studio-order>ol>li");
+  assert.ok(await sequence.nth(1).locator("button").first().isDisabled());
+  await reorder(plan);
+  assert.match(await sequence.first().innerText(),/C/);
   const pool=page.locator(".studio-board").filter({hasText:"sda"});
   await pool.waitFor();
   assert.equal(await pool.locator(".studio-source").count(),2);

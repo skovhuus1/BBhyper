@@ -13,13 +13,14 @@ function networkChoice(group: { vlan: number; generation?: string }): string {
   return group.vlan ? group.vlan + ":" + (group.generation ?? "") : "";
 }
 
-export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, live, csrf, t, onQueued, onClose }: {
+export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, plannedGroup, live, csrf, t, onQueued, onClose }: {
+  plannedGroup?: {vlan:number;generation?:string};
   id: string; vm: Resource; host: Host; adapter?: VMAdditionalNetworkAdapter; slot: number; live?: boolean;
   csrf: string; t: Translate; onQueued: (jobID: string) => void; onClose: () => void;
 }) {
   const heading = useId();
   const [revision] = useState(vm.configurationRevision);
-  const [choice, setChoice] = useState(() => adapter ? networkChoice(adapter) : "");
+  const [choice, setChoice] = useState(() => plannedGroup ? networkChoice(plannedGroup) : adapter ? networkChoice(adapter) : "");
   const [model, setModel] = useState<VMNICModel>(adapter?.model ?? "virtio-net-pci");
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -78,17 +79,17 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, live, csr
       adapter ? t("Redigér netkort", "Edit adapter") : t("Tilføj netkort", "Add adapter")} · VIF #{slot}</h4>
     {!current && <p className="error" role="alert">{t("Værtens forbindelse eller VM’ens tilstand er ændret.",
       "The host connection or VM state has changed.")}</p>}
-    <label>{t("Vælg netværk", "Select network")}
+    {!plannedGroup&&<label>{t("Vælg netværk", "Select network")}
       <select value={choice} onChange={event => setChoice(event.currentTarget.value)} autoFocus disabled={!current || busy || Boolean(retry)}>
         <option value="">{adapter ? t("Frakoblet", "Disconnected") : t("Vælg netværk…", "Select a network…")}</option>
         {groupChanged && <option value={choice} disabled>VLAN {choice.split(":")[0]} · {t("Utilgængelig", "Unavailable")}</option>}
         {groups.map(group => <option key={group.vlan} value={networkChoice(group)}>{portGroupLabel(group, t)}</option>)}
       </select>
-    </label>
+    </label>}
     {groupChanged && !retry && <p className="field-note" role="status">{t(
       "Den valgte portgruppe er ændret eller fjernet. Vælg et netværk igen.",
       "The selected port group changed or was removed. Select a network again.")}</p>}
-    {!live && models.length > 1 && <label>{t("Netkortmodel", "Adapter model")}
+    {!plannedGroup && !live && models.length > 1 && <label>{t("Netkortmodel", "Adapter model")}
       <select value={model} onChange={event => setModel(event.currentTarget.value as VMNICModel)} disabled={!current || busy || Boolean(retry)}>
         {models.map(option => <option key={option} value={option}>{nicModelLabel(option)}</option>)}
       </select>
@@ -103,7 +104,7 @@ export function VMAdditionalNetworkForm({ id, vm, host, adapter, slot, live, csr
         <button type="submit" className="primary" disabled={!current || busy || !validGroup || !!same}>
           {adapter ? t("Gem netkort", "Save adapter") : t("Tilslut netkort", "Attach adapter")}
         </button>}
-      {adapter && !retry && <button type="button" className="secondary" disabled={!current || busy} onClick={() => save(true)}>
+      {!plannedGroup && adapter && !retry && <button type="button" className="secondary" disabled={!current || busy} onClick={() => save(true)}>
         {t("Fjern netkort", "Remove adapter")}
       </button>}
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("Annullér", "Cancel")}</button>

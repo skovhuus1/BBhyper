@@ -1,3 +1,4 @@
+import { VMAdditionalNetworkForm } from "./vm-additional-network";
 import { SwitchMap } from "./switch-map";
 import { VMEdit } from "./vm-edit";
 import { NetworkCheck } from "./network-path-check";
@@ -114,7 +115,11 @@ export function NetworkOverview({ editCSRF, onQueued, hosts, resources, canReadM
         const m=measuredTraffic(p.traffic,previousTraffic.get(uplinkIdentity(host.id,p)));
         return m ? " ↓ "+rate(m.receiveBytesPerSecond)+" ↑ "+rate(m.sendBytesPerSecond) : "";
       }}
-      renderMove={editCSRF ? (vm,destination,close)=><VMEdit vm={vm} host={host} csrf={editCSRF} t={t}
+      renderMove={editCSRF ? (vm,destination,slot,close)=>slot?
+        <VMAdditionalNetworkForm id={"map-vif-"+vm.id+"-"+slot} vm={vm} host={host} slot={slot}
+          adapter={vm.additionalNetworkAdapters?.find(adapter=>adapter.slot===slot)}
+          plannedGroup={destination} csrf={editCSRF} t={t} onClose={close} onQueued={onQueued}/>:
+        <VMEdit vm={vm} host={host} csrf={editCSRF} t={t}
         networkOnly initiallyOpen plannedVlan={destination.vlan} cancelPlan={close} onQueued={id=>{close();onQueued(id)}}/> : undefined}/>
     <details><summary>{t("Vis detaljer for hver portgruppe","Show per-group details")}</summary>
     <div className="path-groups">{local.map(g=><button type="button" key={keyOf(g)} aria-pressed={g===group} onClick={()=>select(keyOf(g))}>

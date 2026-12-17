@@ -1,3 +1,4 @@
+import { StudioBoard } from "./studio-board";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, RequestError, type GuestUplink, type GuestUplinkJob, type GuestUplinkPreview, type Host } from "./api";
 import { errorText, type Translate } from "./i18n";
@@ -55,6 +56,15 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (preview) previewDetails.current?.focus(); }, [preview]);
+
+  function assign(vlan:number,add:boolean) {
+    if(busy||preview||!port||port.blocked||!csrf||!groups.some(group=>group.vlan===vlan))return;
+    if(untagged){if(add)setSelection([vlan]);return}
+    if(add&&(selection.includes(vlan)||selection.length>=maxVLANs))return;
+    const next=add?[...selection,vlan].sort((a,b)=>a-b):selection.filter(id=>id!==vlan);
+    setSelection(next);
+    if(next.length!==1)setLANDefault(false);
+  }
 
   function choosePort(name: string) {
     setInterface(name);
@@ -185,15 +195,20 @@ export function GuestUplinks({ host, active, csrf, t, onQueued }: {
               </label>}
               {groups.length > 0 ? <fieldset className="guest-uplink-groups" disabled={busy}>
                 <legend>{untagged ? t("Portgruppe til LAN", "Port group for LAN") : t("Portgrupper på uplinket", "Port groups on the uplink")}</legend>
+                {groups.length>1&&<details className="full">
+                  <summary>{t("Forbind portgrupper grafisk","Map port groups")}</summary>
+                  <StudioBoard key={interfaceName+String(untagged)} t={t} disabled={busy} label={untagged?t("Utagget LAN","Untagged LAN"):"802.1Q"}
+                    cards={groups.map(g=>({id:String(g.vlan),title:label(g.vlan),note:selection.includes(g.vlan)?interfaceName:undefined}))}
+                    targets={[{id:"add",title:interfaceName,note:selection.map(label).join(", ")||"—"},
+                      ...(!untagged?[{id:"remove",title:t("Fravælg VLAN","Deselect VLAN")}]:[])]}
+                    allowed={(v,id)=>id==="add"?!selection.includes(+v)&&(untagged||selection.length<maxVLANs):selection.includes(+v)}
+                    move={(v,id)=>assign(+v,id==="add")}/>
+                </details>}
                 <div className="shared-port-group-hosts">{groups.map(group => <label className="shared-port-group-choice" key={group.vlan}>
                   {untagged ? <input type="radio" name="guest-lan-port-group" checked={selection.includes(group.vlan)}
-                    onChange={() => setSelection([group.vlan])} /> :
+                    onChange={() => assign(group.vlan,true)} /> :
                     <input type="checkbox" checked={selection.includes(group.vlan)} disabled={!selection.includes(group.vlan) && selection.length >= maxVLANs}
-                      onChange={event => {
-                        const next = event.target.checked ? [...selection, group.vlan].sort((a, b) => a - b) : selection.filter(vlan => vlan !== group.vlan);
-                        setSelection(next);
-                        if (next.length > 1) setLANDefault(false);
-                      }} />}
+                      onChange={event=>assign(group.vlan,event.target.checked)} />}
                   {label(group.vlan)}
                 </label>)}</div>
                 {selection.length === maxVLANs && <p className="field-note">{t("Højst 64 portgrupper pr. uplink.", "Up to 64 port groups per uplink.")}</p>}

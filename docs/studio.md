@@ -27,3 +27,11 @@ Tidslinjerne for backup, opgaver, alarmer og auditlog viser de indlæste poster 
 ## Adgang og gendannelse
 
 Adgangskortet viser brugere og roller fra den aktuelle side. På tokensiden følger tidslinjen udløbsdatoerne og viser navn og status. Selve tokenværdien indgår ikke i tidslinjen. På mediekortet kan du gennemgå mapper og ISO-filer. Gendannelseskortet viser ejerskab og kontrolstatus for den viste side af rapporten.
+
+## Træk og slip
+
+Brug pileknapperne eller træk rækkerne i VM’ens opstartsorden og i gendannelsesplaner. Afhængigheder kan blokere en flytning. På et kort kan du fastholde et element til sammenligning ved at trække det til sammenligningsfeltet eller bruge knappen.
+
+Ved oprettelse af en VM med flere tilgængelige værter kan du placere udkastet på en vært. Værtsskift nulstiller værtsafhængige valg. I Docker kan du vælge image til en ny container, og i ZFS kan du samle de tilgængelige diske i en foreslået pulje.
+
+På netværkskortet kan du også flytte ekstra netkort på stoppede VM’er. Under fysiske porte kan du placere portgrupper på et uplink og se forslaget, før du godkender det. Under **Tilslut eksisterende disk** kan du vælge en frakoblet datadisk fra en anden VM. Når du bruger touch eller tastatur, vælger du først kilden og derefter målet.

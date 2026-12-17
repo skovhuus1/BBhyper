@@ -18,7 +18,7 @@ type Group = NonNullable<Host["capabilities"]["portGroups"]>[number];
 type Props = {
   history?: MetricHistory; host: Host; resources: Resource[]; ports?: GuestUplink[] | null; t: Translate;
   openVM?: (id:string)=>void; openPorts:()=>void; openGroups:()=>void;
-  renderMove?: (vm:Resource, group:Group, close:()=>void)=>ReactNode;
+  renderMove?: (vm:Resource, group:Group, slot:number, close:()=>void)=>ReactNode;
   rate?: (port:GuestUplink)=>string;
 };
 const shapes = {
@@ -60,11 +60,12 @@ export function SwitchMap({history,host,resources,ports,t,openVM,openGroups,open
     if(bindings.some(p=>p.binding?.untagged))return t("Blandet · VLAN ","Mixed · VLAN ")+group.vlan;
     return "VLAN "+group.vlan;
   }
-  const canMove=(n:typeof current)=>!!(renderMove&&online&&host.capabilities.vmEdit&&n&&!n.slot&&!n.vm.stale&&n.vm.configurationRevision&&n.vm.cpuCapacity&&n.vm.totalMemory);
+  const canMove=(n:typeof current)=>!!(renderMove&&online&&n&&!n.vm.stale&&n.vm.configurationRevision&&
+    (n.slot?host.capabilities.vmMultipleNetworkAdapters:host.capabilities.vmEdit&&n.vm.cpuCapacity&&n.vm.totalMemory));
   function choose(key:string){pick(key);inspect("vm");focusGroup(0);plan(undefined)}
   function propose(key:string,g:Group) {
     const n=adapters.find(item=>item.key===key);
-    if(!n||!canMove(n)||n.group===g)return;
+    if(!n||!canMove(n)||n.group===g||(n.slot&&!g.generation))return;
     choose(key);plan({key,target:g,revision:n.vm.configurationRevision});
   }
   const map=useRef<HTMLDivElement>(null);
@@ -109,7 +110,7 @@ export function SwitchMap({history,host,resources,ports,t,openVM,openGroups,open
   const detailTitle=info==="sw"?"Open vSwitch":info==="port"?port?.device.interface:info==="group"?chosen&&name(chosen):current?.vm.name;
   return <div className="sm">
     <div className="sm-tools">
-      <span>{renderMove?t("Træk et primært netkort til en portgruppe, eller vælg en ny forbindelse nedenfor.","Drag a primary adapter to a port group or select a connection below."):t("Vælg et led for at se detaljer.","Select a node for details.")}</span>
+      <span>{renderMove?t("Træk et netkort til en portgruppe, eller vælg en ny forbindelse nedenfor.","Drag an adapter to a port group or select a connection below."):t("Vælg et led for at se detaljer.","Select a node for details.")}</span>
       <button type="button" onClick={()=>pause(!paused)}>{paused?t("Vis flow","Show flow"):t("Sæt flow på pause","Pause flow")}</button>
     </div>
     <div className="sm-scroll">
@@ -157,21 +158,21 @@ export function SwitchMap({history,host,resources,ports,t,openVM,openGroups,open
         chosen&&<>VLAN {chosen.vlan} · {adapters.filter(n=>n.group===chosen).length} VIF</>}</p>
       </div>
       {history&&<TrafficGraph history={history} t={t}/>}
-      {info==="vm"&&canMove(current)&&<select aria-label={t("Flyt primært netkort","Move primary adapter")} value={target?.vlan??""}
+      {info==="vm"&&canMove(current)&&<select aria-label={current.slot?t("Flyt netkort","Move adapter")+" VIF #"+current.slot:t("Flyt primært netkort","Move primary adapter")} value={target?.vlan??""}
         onChange={e=>{const g=groups.find(x=>x.vlan===+e.target.value);if(g)propose(current.key,g);else plan(undefined)}}>
         <option value="">{t("Flyt til portgruppe…","Move to port group…")}</option>
-        {groups.filter(g=>g!==current.group).map(g=><option key={g.vlan} value={g.vlan}>{name(g)} · {g.vlan}</option>)}
+        {groups.filter(g=>g!==current.group&&(!current.slot||g.generation)).map(g=><option key={g.vlan} value={g.vlan}>{name(g)} · {g.vlan}</option>)}
       </select>}
       {info==="vm"?current&&openVM&&<button type="button" onClick={()=>openVM(current.vm.id)}>{t("Netkort og IP","Adapters and IP")} →</button>:
         <button type="button" onClick={info==="group"?openGroups:openPorts}>{info==="group"?t("Portgrupper","Port groups"):t("Fysiske uplinks","Physical uplinks")} →</button>}
     </div>
     {selected&&!selected.internetSharing&&ports&&!ports.some(p=>groupOf(p,selected)&&p.linkUp)&&<p role="status">{t("Ingen aktiv fysisk port på denne portgruppe. Kontrollér uplink eller et eventuelt overlay.","No active physical port on this group. Check the uplink or overlay.")}</p>}
     {pending&&<div autoFocus tabIndex={-1} className="sm-preview" role="region" aria-label={t("Foreslået ændring","Proposed change")}>
-      <strong>{t("Forslag","Preview")} · {current?.vm.name} · VIF #0 · {current?.group?name(current.group):"—"} → {name(pending.target)}</strong>
+      <strong>{t("Forslag","Preview")} · {current?.vm.name} · VIF #{current?.slot} · {current?.group?name(current.group):"—"} → {name(pending.target)}</strong>
       {!target||!canMove(current)||current.key!==pending.key||current.vm.configurationRevision!==pending.revision?
         <p role="alert">{t("Konfigurationen er ændret. Vælg igen.","Configuration changed. Select again.")}</p>:
         current.vm.status!=="stopped"?<p>{t("Stop VM’en før skiftet. Intet er ændret.","Stop the VM before switching. Nothing has changed.")}</p>:
-        <div key={current.key+"/"+target.vlan}>{renderMove?.(current.vm,target,()=>plan(undefined))}</div>}
+        <div key={current.key+"/"+target.vlan+"/"+target.generation+"/"+pending.revision}>{renderMove?.(current.vm,target,current.slot,()=>plan(undefined))}</div>}
       {(!target||!canMove(current)||current?.vm.status!=="stopped"||current?.key!==pending.key||current?.vm.configurationRevision!==pending.revision)&&
         <button type="button" onClick={()=>plan(undefined)}>{t("Annullér","Cancel")}</button>}
     </div>}

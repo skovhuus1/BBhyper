@@ -195,9 +195,7 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
               adapterOpener.current = event.currentTarget;
               setAdapterForm({ slot: addSlot, live: Boolean(runningHotplug) });
             }}>{runningHotplug ? t("Tilslut netkort under drift", "Attach adapter live") : t("Tilføj netkort", "Add adapter")}</button>}
-          {canManageHotplug && reachable && vm.status === "running" && !vm.networkHotplug && <p className="field-note">
-            {t("Stop VM’en for at klargøre netkort under drift.", "Stop the VM to enable live network attachment.")}
-          </p>}
+
           {runningHotplug && !canChooseGroup && <p className="field-note">
             {t("Værten har ingen portgrupper til nye netkort.", "There are no port groups on this host for new adapters.")}
           </p>}
@@ -218,7 +216,8 @@ export function VMNetworkDetails({ vm, host, network, portGroup, t, editConnecti
           <th scope="row" role="rowheader" className="vm-network-device">VIF #0<small>{nicModelLabel(vm.nicModel)}</small></th>
           <NetworkCell label={labels.network}>
             <strong>{portGroup?.internetSharing ? portGroupLabel(portGroup, t) : portGroup?.name ?? network}</strong>
-            {portGroup && !portGroup.internetSharing && <small>VLAN {vm.networkVlan}</small>}
+            {portGroup && !portGroup.internetSharing && <small>{host?.capabilities.defaultLANUntagged && host.capabilities.defaultLANVlan === vm.networkVlan ?
+              t("Utagget LAN · internt VLAN ", "Untagged LAN · internal VLAN ") : "VLAN "}{vm.networkVlan}</small>}
             {!portGroup && reachable && !!vm.networkGeneration && <small>{t("Portgruppe utilgængelig", "Port group unavailable")}</small>}
           </NetworkCell>
           <NetworkCell label={labels.mac}><span className="mono">{vm.networkMac ?? "—"}</span></NetworkCell>

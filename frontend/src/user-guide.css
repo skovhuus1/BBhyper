@@ -1,0 +1,44 @@
+.ug-open span {display:grid;place-items:center;line-height:1}
+dialog.ug {padding:0;width:min(58rem,96vw);max-width:96vw;max-height:90dvh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 80px #00132655}
+.ug::backdrop {background:#061526aa}
+.ug header,.ug-controls {display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+.ug header {position:sticky;top:0;z-index:2;padding:.85rem 1.2rem;background:var(--panel);border-bottom:1px solid var(--line)}
+.ug h2 {font-size:1.05rem;margin:0}
+.ug button {background:var(--panel);color:var(--ink);padding:.55rem .75rem;border-radius:7px;box-shadow:none;border:1px solid var(--line);white-space:normal;height:auto}
+.ug button:hover:not(:disabled),.ug button[aria-current],.ug button[aria-pressed=true] {border-color:var(--accent);color:var(--selection-ink);background:var(--selection)}
+.ug-body {display:grid;grid-template-columns:14rem minmax(0,1fr)}
+.ug nav {background:var(--band);padding:1rem}
+.ug nav input {width:100%;margin-bottom:.75rem}
+.ug nav div {display:grid;gap:.35rem}
+.ug nav button {background:none;border-color:transparent;text-align:left;justify-content:flex-start}
+.ug section {min-width:0;padding:clamp(.85rem,3vw,2rem);line-height:1.55}
+.ug small {color:var(--muted)}
+.ug h3 {font-size:1.6rem;margin:.5rem 0 1.2rem}
+.ug-steps {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}
+.ug-steps button {position:relative;display:grid;justify-items:center;align-content:start;gap:.5rem;padding:.7rem .2rem;overflow-wrap:anywhere;min-width:0;font-size:.86rem}
+.ug-steps b {display:grid;place-items:center;border:1px solid var(--line-strong);border-radius:50%;width:2rem;height:2rem}
+.ug-steps [aria-current] b {background:var(--accent-fill);color:white;border-color:transparent}
+.ug-steps[data-play=true] [aria-current]::after {content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--accent);transform-origin:left;animation:ug-run 6.5s linear}
+.ug-instruction {min-height:8rem;margin-top:1.3rem}
+.ug p {margin:.3rem 0 .85rem}
+.ug-example {background:var(--band);border:1px solid var(--line);border-radius:10px;padding:1rem;margin-top:1rem}
+.ug-example button {margin-right:.45rem}
+.ug-example input {display:block;width:100%;accent-color:var(--accent)}
+.ug-bar,.ug-wire {background:var(--line);border-radius:8px;overflow:hidden;height:.7rem;margin:.75rem 0}
+.ug-bar div {background:var(--accent-fill);height:100%;transition:width .35s ease}
+.ug-wire {width:20%;display:inline-block;height:4px;vertical-align:middle;margin:0 .7rem}
+.ug-wire::before {content:"";display:block;width:100%;height:100%;background:var(--accent);animation:ug-run 1.45s ease 3;transform-origin:left}
+.ug button.ug-link {margin-top:1rem;color:var(--accent);border:0;padding-left:0}
+@keyframes ug-run {from {transform:scaleX(0)} to {transform:scaleX(1)}}
+@media (max-width: 700px) {
+  .ug-body {grid-template-columns:minmax(0,1fr)}
+  .ug nav {padding:.65rem;min-width:0}
+  .ug nav div {display:flex;overflow:auto}
+  .ug nav button {flex:none}
+  .ug-steps {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ug-controls button {padding:.5rem;font-size:.8rem}
+  .ug-instruction {min-height:auto}
+}
+@media (prefers-reduced-motion: reduce) {
+  .ug *,.ug *::before,.ug *::after {animation:none!important;transition:none!important}
+}

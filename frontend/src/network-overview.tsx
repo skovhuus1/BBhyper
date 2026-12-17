@@ -1,3 +1,5 @@
+import { SwitchMap } from "./switch-map";
+import { VMEdit } from "./vm-edit";
 import { NetworkCheck } from "./network-path-check";
 import { networkPath } from "./network-path";
 import "./network-path.css";
@@ -23,7 +25,8 @@ function measuredTraffic(current?: TrafficSample, previous?: TrafficSample) {
   return { receiveBytesPerSecond: Number(received) / seconds, sendBytesPerSecond: Number(sent) / seconds };
 }
 
-export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, activeSection, recentJobs, openPortGroups, openUplinks, openVM, openLinks, hostID, pickHost }: {
+export function NetworkOverview({ editCSRF, onQueued, hosts, resources, canReadMetrics, locale, t, activeSection, recentJobs, openPortGroups, openUplinks, openVM, openLinks, hostID, pickHost }: {
+  editCSRF?:string; onQueued:(id:string)=>void;
   hosts: Host[]; resources: Resource[]; canReadMetrics: boolean; locale: Language; t: Translate;
   activeSection: string;
   recentJobs?: ReactNode;
@@ -105,6 +108,15 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
       host.capabilities.guestInternetIssue && <p role="status">{host.capabilities.guestInternetIssue==="missing_dependency" ?
         t("NAT mangler slirp4netns. Installér pakken fra nodeafhængighederne, og aktivér internetdeling.","NAT needs slirp4netns. Install it from node dependencies and activate internet sharing.") :
         t("NAT er ikke klar. Kontrollér bbh-guest-internet.service.","NAT is not ready. Check bbh-guest-internet.service.")}</p>}
+    <SwitchMap key={host.id} host={host} resources={resources} ports={observed.find(o=>o.hostId===host.id)?.ports}
+      t={t} openVM={openVM} openGroups={openPortGroups} openPorts={()=>openUplinks(host.id)}
+      rate={p=>{
+        const m=measuredTraffic(p.traffic,previousTraffic.get(uplinkIdentity(host.id,p)));
+        return m ? " ↓ "+rate(m.receiveBytesPerSecond)+" ↑ "+rate(m.sendBytesPerSecond) : "";
+      }}
+      renderMove={editCSRF ? (vm,destination,close)=><VMEdit vm={vm} host={host} csrf={editCSRF} t={t}
+        networkOnly initiallyOpen plannedVlan={destination.vlan} cancelPlan={close} onQueued={id=>{close();onQueued(id)}}/> : undefined}/>
+    <details><summary>{t("Vis detaljer for hver portgruppe","Show per-group details")}</summary>
     <div className="path-groups">{local.map(g=><button type="button" key={keyOf(g)} aria-pressed={g===group} onClick={()=>select(keyOf(g))}>
       {title(g)} <small>VLAN {g.vlan}</small></button>)}</div>
     {path && group ? <div className="path-flow">
@@ -135,6 +147,7 @@ export function NetworkOverview({ hosts, resources, canReadMetrics, locale, t, a
       </div>
     </div>:<button className="secondary" type="button" onClick={openPortGroups}>{t("Se lokale portgrupper","View local port groups")}</button>}
     {path?.mismatch && <p role="alert">{t("Uplink og portgruppe har forskellige generationer. Kontrollér VLAN-bindingen.","Uplink and port group generations differ. Check the VLAN binding.")}</p>}
+    </details>
     <footer><span>{t("Vælg en portgruppe og klik på et led for at se indstillinger. Kortet viser konfigurationen.","Select a port group and click a hop for settings. The map shows configuration.")}</span>
       <button type="button" className="workspace-link" onClick={openLinks}>{t("Kontrollér VXLAN mellem værter","Check VXLAN between hosts")} →</button></footer>
   </section>;

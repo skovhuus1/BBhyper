@@ -16,7 +16,7 @@ const defaultCPUPolicy: VMCPUPolicy = { weight: 100, quotaPercent: 0 };
 const automaticTopology: VMCPUTopology = { sockets: 0, cores: 0, threads: 0 };
 const unavailableNetwork = -1;
 
-export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpen = false, networkOnly = false, openPortGroups }: {
+export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpen = false, networkOnly = false, plannedVlan, cancelPlan, openPortGroups }: {
   vm: Resource;
   host: Host;
   hostVMs?: Resource[];
@@ -25,6 +25,8 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   onQueued: (jobId: string) => void;
   initiallyOpen?: boolean;
   networkOnly?: boolean;
+  plannedVlan?: number;
+  cancelPlan?: () => void;
   openPortGroups?: () => void;
 }) {
   const [editBase, setEditBase] = useState<Draft | undefined>(() => initiallyOpen ? draft() : undefined);
@@ -33,7 +35,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   const networkOpener = useRef<HTMLButtonElement>(null);
   const networkPicker = useRef<HTMLSelectElement>(null);
   const [protection, setProtection] = useState(vm.protection ?? noProtection);
-  const [pickedVlan, setPickedVlan] = useState(vm.networkVlan ?? 0);
+  const [pickedVlan, setPickedVlan] = useState(plannedVlan ?? vm.networkVlan ?? 0);
   const [manualTopology, setManualTopology] = useState(!!vm.cpuTopology);
   const [startDependencies, setStartDependencies] = useState(vm.startPolicy?.dependencies ?? []);
   const [dependencyToAdd, setDependencyToAdd] = useState("");
@@ -57,7 +59,9 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   const networkBlocked = !csrf ? t("Sessionen kan ikke ændre VM’en.", "This session cannot edit the VM.") :
     !canReachHost ? t("Værten er utilgængelig.", "The host is unreachable.") :
     needsPortGroup ? t("Værten har ingen netværk at vælge.", "There are no networks to choose on this host.") :
-    !stopped ? t("Stop VM’en for at ændre dens netværk.", "Stop the VM to change its network.") :
+    !stopped ? host.capabilities.vmNetworkHotplug && !vm.networkHotplug ?
+      t("Stop VM’en for at skifte netværk eller klargøre flere netkort til brug under drift.", "Stop the VM to switch networks or enable live adapter attachment.") :
+      t("Stop VM’en for at ændre dens netværk.", "Stop the VM to change its network.") :
       !revision || !vm.cpuCapacity || !vm.totalMemory ?
         t("VM-konfigurationen er utilgængelig.", "The VM configuration is unavailable.") : "";
   const multipleAdapters = (vm.additionalNetworkAdapters?.length ?? 0) > 0;
@@ -122,6 +126,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
   }
 
   function close() {
+    if (cancelPlan) { cancelPlan(); return; }
     setEditBase(undefined);
     setRepeat(undefined);
     setFailure(null);
@@ -261,7 +266,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
 
   return <section className={networkOnly ? "vm-edit-controls vm-network-attachment" : "vm-edit-controls"}
     aria-label={networkOnly ? t("Netværkstilslutning", "Network attachment") : t("VM-konfiguration", "VM configuration")}>
-    {networkOnly && <GuestInternetChoice host={host} vlan={base ? pickedVlan : vm.networkVlan ?? 0}
+    {networkOnly && !plannedVlan && <GuestInternetChoice host={host} vlan={base ? pickedVlan : vm.networkVlan ?? 0}
       generation={base ? pickedGroup?.generation : vm.networkGeneration} disabled={Boolean(networkBlocked || busy || repeat)}
       choose={group => {
         open(group.vlan);
@@ -349,7 +354,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
             </div>}
           </fieldset>}
         </>}
-        <label><span id={networkLabelID}>{networkOnly ? (multipleAdapters ? t("Primært netværk", "Primary network") :
+        {plannedVlan ? <input type="hidden" name="networkVlan" value={plannedVlan}/> : <label><span id={networkLabelID}>{networkOnly ? (multipleAdapters ? t("Primært netværk", "Primary network") :
           t("Netværk", "Network")) : t("Portgruppe", "Port group")}</span>
           <select ref={networkOnly ? networkPicker : undefined} aria-labelledby={networkLabelID} name="networkVlan"
             defaultValue={networkOnly ? undefined : base.networkVlan} value={networkOnly ? pickedVlan : undefined}
@@ -364,7 +369,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
               <option value={base.networkVlan} disabled>VLAN {base.networkVlan} · {t("Utilgængelig", "Unavailable")}</option>}
             {groups.map(group => <option key={group.vlan} value={group.vlan}>{portGroupLabel(group, t)}</option>)}
           </select>
-        </label>
+        </label>}
         {!networkOnly && <>
           {(host.capabilities.vmNestedVirtualization || base.nestedVirtualization) && <NestedVirtualizationControl
             status={host.capabilities.vmNestedVirtualization} enabled={base.nestedVirtualization} t={t} />}
@@ -430,7 +435,7 @@ export function VMEdit({ vm, host, hostVMs = [], csrf, t, onQueued, initiallyOpe
       {failure != null && <p className="error" role="alert">{errorText(failure,t)}</p>}
       <div className="vm-power-actions">
         {!firstConnection && cancel}
-        {repeat ? <button type="button" className="primary" disabled={!csrf || busy} onClick={() => void send(repeat)}>
+        {repeat ? <button type="button" className="primary" disabled={!csrf || busy || (networkOnly && Boolean(networkBlocked || groupChanged || obsolete))} onClick={() => void send(repeat)}>
           {t("Prøv samme redigering igen", "Retry the same edit")}
         </button> : <button type="submit" className="primary" disabled={!csrf || busy || obsolete || vm.stale ||
           (networkOnly ? !!networkBlocked || !networkChange || groupChanged : !stopped && !protectionChange)}>

@@ -9,17 +9,17 @@ on:
         options: [stable, beta, development]
         required: true
       signing:
-        description: Signér i GitHub, eller klargør et testet artefakt til lokal signering
+        description: SignÃ©r i GitHub, eller klargÃ¸r et testet artefakt til lokal signering
         type: choice
         options: [github, local]
         default: github
         required: true
       release_notes:
-        description: Ændringer i denne version
+        description: Ã†ndringer i denne version
         type: string
         required: true
       known_limitations:
-        description: Kendte begrænsninger for denne version
+        description: Kendte begrÃ¦nsninger for denne version
         type: string
         required: true
 
@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: source
-        name: Kontrollér tag og beståede prøver
+        name: KontrollÃ©r tag og bestÃ¥ede prÃ¸ver
         env:
           GH_TOKEN: ${{ github.token }}
           BBHYPER_CHANNEL: ${{ inputs.channel }}
@@ -112,9 +112,9 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - name: Byg udgivelsesværktøjet
+      - name: Byg udgivelsesvÃ¦rktÃ¸jet
         run: CGO_ENABLED=0 go build -trimpath -o .bbhyper-build/bbhyper-release ./backend/cmd/bbhyper-release
-      - name: Signér og verificér de testede filer
+      - name: SignÃ©r og verificÃ©r de testede filer
         env:
           BBHYPER_SIGNING_KEY: ${{ secrets.BBHYPER_RELEASE_SIGNING_KEY }}
           BBHYPER_TRUST_KEY: ${{ vars.BBHYPER_RELEASE_PUBLIC_KEY }}
@@ -130,7 +130,26 @@ jobs:
           unset BBHYPER_SIGNING_KEY BBHYPER_TRUST_KEY
           bash packaging/sign-release.sh .bbhyper-build/bbhyper-release .bbhyper-build/approved \
             "$BBHYPER_VERSION" "$BBHYPER_CHANNEL" "$BBHYPER_COMMIT" "$keys/private.pem" "$keys/public.pem"
-      - name: Publicér den verificerede udgivelse
+      - name: KontrollÃ©r adgang til opdateringskanalen
+        if: github.event.repository.private || vars.BBHYPER_DISTRIBUTE_UPDATES == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BBHYPER_UPDATES_TOKEN }}
+          PUBLIC_NOTES: ${{ inputs.release_notes }}
+          PUBLIC_LIMITATIONS: ${{ inputs.known_limitations }}
+          ENABLED: ${{ vars.BBHYPER_DISTRIBUTE_UPDATES }}
+        run: |
+          set -euo pipefail
+          test "$ENABLED" = true && test -n "$GH_TOKEN" || {
+            echo "::error::Activate the standalone update feed and set its publishing token before private releases."
+            exit 1
+          }
+          gh api repos/skovhuus1/BBHyper-Updates | jq -e '.visibility == "public" and .permissions.push == true and .default_branch == "main"'
+          gh api repos/skovhuus1/BBHyper-Updates/git/ref/heads/main --silent
+          if grep -Eiq 'github\.com|githubusercontent\.com|skovhuus1(/|%2f)BBhyper' <<< "$PUBLIC_NOTES $PUBLIC_LIMITATIONS"; then
+            echo "::error::Remove repository references from public release notes."
+            exit 1
+          fi
+      - name: PublicÃ©r den verificerede udgivelse
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
@@ -145,16 +164,32 @@ jobs:
           notes="$work/notes.md"
           printf '%s\n' "$BBHYPER_TRUST_KEY" > "$work/public.pem"
           {
-            printf '## Ændringer\n\n%s\n\n' "$RELEASE_NOTES"
+            printf '## Ã†ndringer\n\n%s\n\n' "$RELEASE_NOTES"
             printf '## Kompatibilitet\n\n- Platform: Debian Stable (trixie), amd64\n'
             printf -- '- Installationsmedie: hybrid-ISO med BIOS- og UEFI-bootposter\n'
             printf -- '- Testet installation: tom virtuel disk under QEMU og KVM\n\n'
-            printf '## Beståede prøver\n\n- [Kodetest og sikkerhed](%s)\n- [Installation og driftsprøve](%s)\n' \
+            printf '## BestÃ¥ede prÃ¸ver\n\n- [Kodetest og sikkerhed](%s)\n- [Installation og driftsprÃ¸ve](%s)\n' \
               "$QUALITY_RUN" "$INSTALLATION_RUN"
-            printf -- '- [Offline-ISO, gæsteboot og pakkeintegritet](%s/%s/actions/runs/%s)\n\n' \
+            printf -- '- [Offline-ISO, gÃ¦steboot og pakkeintegritet](%s/%s/actions/runs/%s)\n\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-            printf '## Kendte begrænsninger\n\n%s\n' "$KNOWN_LIMITATIONS"
+            printf '## Kendte begrÃ¦nsninger\n\n%s\n' "$KNOWN_LIMITATIONS"
           } > "$notes"
           python3 packaging/publish-github-release.py "$GITHUB_REPOSITORY" .bbhyper-build/approved \
             "$GITHUB_REF_NAME" "$BBHYPER_COMMIT" "$BBHYPER_CHANNEL" "$notes" \
             --release-tool .bbhyper-build/bbhyper-release --public-key "$work/public.pem" --advance-main
+      - name: PublicÃ©r kun signerede opdateringsfiler til panelerne
+        if: vars.BBHYPER_DISTRIBUTE_UPDATES == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BBHYPER_UPDATES_TOKEN }}
+          BBHYPER_TRUST_KEY: ${{ vars.BBHYPER_RELEASE_PUBLIC_KEY }}
+          PUBLIC_NOTES: ${{ inputs.release_notes }}
+          PUBLIC_LIMITATIONS: ${{ inputs.known_limitations }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' "$BBHYPER_TRUST_KEY" > "$work/public.pem"
+          printf '## Ã†ndringer\n\n%s\n\n## Kendte begrÃ¦nsninger\n\n%s\n' "$PUBLIC_NOTES" "$PUBLIC_LIMITATIONS" > "$work/notes.md"
+          python3 packaging/publish-github-release.py skovhuus1/BBHyper-Updates .bbhyper-build/approved \
+            "$GITHUB_REF_NAME" "$BBHYPER_COMMIT" "$BBHYPER_CHANNEL" "$work/notes.md" \
+            --release-tool .bbhyper-build/bbhyper-release --public-key "$work/public.pem" --distribution

@@ -83,6 +83,33 @@ func TestGitHubSelectsAndStagesSignedUpdate(t *testing.T) {
 	}
 }
 
+func TestGitHubAnonymousDistribution(t *testing.T) {
+	release, key, files := gitHubReleaseFixture(t, "1.2.0-dev.2", "development", 10)
+	client := gitHubFixture(t, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || !strings.HasPrefix(r.URL.Path, "/repos/example/Updates/") {
+			t.Error("contacted source or used credentials")
+			w.WriteHeader(403)
+			return
+		}
+		if r.URL.Path == "/repos/example/Updates/releases" {
+			_ = json.NewEncoder(w).Encode([]gitHubRelease{release})
+			return
+		}
+		r.URL.Path = strings.Replace(r.URL.Path, "/Updates/", "/BBHyper/", 1)
+		writeGitHubAsset(t, w, r, files)
+	}))
+	client.repository = "example/Updates"
+	keys := []ed25519.PublicKey{key}
+	policy := Policy{InstalledVersion: "1.2.0-dev.1", Channel: "development"}
+	candidate, err := client.Check(t.Context(), policy, keys)
+	if err != nil || candidate == nil {
+		t.Fatal(err)
+	}
+	if staged, err := client.Fetch(t.Context(), filepath.Join(t.TempDir(), "cache"), policy, keys, candidate.ID); err != nil || staged == nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGitHubRejectsUntrustedResponses(t *testing.T) {
 	for _, mode := range []string{"untrusted manifest", "external redirect", "changed package", "oversized stream"} {
 		t.Run(mode, func(t *testing.T) {

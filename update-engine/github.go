@@ -28,6 +28,7 @@ var gitHubRepository = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-
 
 var ErrReleaseChanged = errors.New("available update has changed; check the release again")
 var ErrGitHubRateLimited = errors.New("GitHub release API rate limit reached")
+var ErrReleaseFeedMissing = errors.New("release feed not found")
 
 type GitHub struct {
 	repository   string
@@ -308,6 +309,9 @@ func (g *GitHub) request(ctx context.Context, url, accept string, api bool) (*ht
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
+		if api && response.StatusCode == http.StatusNotFound && strings.HasSuffix(req.URL.Path, "/releases") && req.URL.Query().Get("page") == "1" {
+			return nil, ErrReleaseFeedMissing
+		}
 		if api && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusForbidden &&
 			(response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != "")) {
 			g.rememberRateLimit(response.Header, time.Now())

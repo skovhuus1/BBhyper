@@ -25,6 +25,7 @@ type Status struct {
 }
 
 type Service struct {
+	legacy       *update.GitHub
 	status       Status
 	repository   string
 	client       *update.GitHub
@@ -35,8 +36,21 @@ type Service struct {
 	check        chan struct{}
 }
 
+const distribution = "skovhuus1/BBHyper-Updates"
+const original = "skovhuus1/BBhyper"
+
+func sourceSettings() (string, bool) {
+	if repo := strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_REPOSITORY")); repo != "" {
+		return repo, false
+	}
+	if os.Getenv("BBHYPER_UPDATE_TOKEN_FILE") != "" {
+		return original, false
+	}
+	return distribution, true
+}
+
 func Load() *Service {
-	repository := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
+	repository, transition := sourceSettings()
 	s := &Service{
 		status:       Status{Source: "BBHyper"},
 		repository:   repository,
@@ -77,6 +91,11 @@ func Load() *Service {
 		return s
 	}
 	s.client = client
+	// Only anonymous default installations may use the previous endpoint
+	// while the distribution repository has not yet been provisioned.
+	if transition {
+		s.legacy, _ = update.NewGitHub(original, "")
+	}
 	s.status.Ready = true
 	return s
 }
@@ -98,9 +117,13 @@ func (s *Service) Check(ctx context.Context, channel string) (*update.GitHubUpda
 	default:
 		return nil, ErrBusy
 	}
-	release, err := s.client.Check(ctx, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys)
+	policy := update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}
+	release, err := s.client.Check(ctx, policy, s.keys)
+	if errors.Is(err, update.ErrReleaseFeedMissing) && s.legacy != nil {
+		release, err = s.legacy.Check(ctx, policy, s.keys)
+	}
 	if release != nil {
-		release.Notes = publicNotes(release.Notes, s.repository)
+		release.Notes = publicNotes(publicNotes(release.Notes, s.repository), original)
 	}
 	return release, err
 }
@@ -109,7 +132,12 @@ func (s *Service) Download(ctx context.Context, channel, manifestID string) (*up
 	if !s.Status().Ready {
 		return nil, ErrUnavailable
 	}
-	return s.client.Fetch(ctx, s.cache, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys, manifestID)
+	policy := update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}
+	staged, err := s.client.Fetch(ctx, s.cache, policy, s.keys, manifestID)
+	if errors.Is(err, update.ErrReleaseFeedMissing) && s.legacy != nil {
+		return s.legacy.Fetch(ctx, s.cache, policy, s.keys, manifestID)
+	}
+	return staged, err
 }
 
 func (s *Service) OpenDelivery(ctx context.Context, channel, manifestID string) (*update.Delivery, error) {

@@ -18,3 +18,19 @@ func TestInternalSource(t *testing.T) {
 		t.Fatal(notes)
 	}
 }
+
+func TestDistributionSettings(t *testing.T) {
+	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "")
+	t.Setenv("BBHYPER_UPDATE_REPOSITORY", "")
+	if repo, transition := sourceSettings(); repo != distribution || !transition {
+		t.Fatal(repo)
+	}
+	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "configured")
+	if repo, transition := sourceSettings(); repo != original || transition {
+		t.Fatal("credentials crossed endpoints")
+	}
+	t.Setenv("BBHYPER_UPDATE_REPOSITORY", "custom/private")
+	if repo, transition := sourceSettings(); repo != "custom/private" || transition {
+		t.Fatal(repo)
+	}
+}

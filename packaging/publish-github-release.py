@@ -21,6 +21,8 @@ ASSET_NAMES = (
 GITHUB_ASSET_LIMIT = 2 * 1024**3
 PUBLISHED_RELEASE_LIMIT = 3
 IMAGE = ASSET_NAMES[0]
+DISTRIBUTION = "skovhuus1/BBHyper-Updates"
+UPDATE_FILES = ("bbhyper-update-amd64.tar.zst", "release-manifest.json", "release-manifest.sig")
 
 
 def gh(*arguments: str) -> str:
@@ -190,6 +192,13 @@ def update_release(args: argparse.Namespace) -> str:
     manifest = json.loads((args.directory / "release-manifest.json").read_bytes())
     if (manifest["version"], manifest["channel"], manifest["commit"]) != (args.tag[1:], args.channel, args.commit):
         raise ValueError("Release tag, channel or commit differs from the verified manifest.")
+    if getattr(args, "distribution", False):
+        if args.repository != DISTRIBUTION or args.advance_main:
+            raise ValueError("Invalid distribution destination or mode.")
+        selected = {name: assets[name] for name in UPDATE_FILES}
+        paths = {name: args.directory / name for name in UPDATE_FILES}
+        with tempfile.TemporaryDirectory() as work:
+            return publish_assets(args, paths, selected, False, Path(work), distribution=True)
     if commit_at_tag(args.repository, args.tag) != args.commit:
         raise ValueError("The remote release tag does not point to the verified commit.")
     if args.advance_main:
@@ -199,7 +208,7 @@ def update_release(args: argparse.Namespace) -> str:
         return publish_assets(args, paths, physical, split, Path(work))
 
 
-def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: bool, work: Path) -> str:
+def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: bool, work: Path, distribution: bool = False) -> str:
     prerelease = args.channel != "stable"
     marker = f"<!-- BBHyper signed manifest {assets['release-manifest.json'][1]} -->"
     release = lookup_release(args.repository, args.tag)
@@ -212,8 +221,10 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
             notes += f"\n\nInstallations-ISO'et hentes i dele. [Saml og verificér én ISO-fil]({guide})."
         body = work / "notes.md"
         body.write_text(f"{notes}\n\n{marker}\n", encoding="utf-8")
-        gh("release", "create", args.tag, "--repo", args.repository, "--target", args.commit,
-           "--draft", "--verify-tag", f"--prerelease={str(prerelease).lower()}",
+        # A distribution tag belongs to the standalone feed's own history.
+        target = ["--target", main_commit(args.repository)] if distribution else ["--target", args.commit, "--verify-tag"]
+        gh("release", "create", args.tag, "--repo", args.repository, *target,
+           "--draft", f"--prerelease={str(prerelease).lower()}",
            "--title", f"BBHyper {args.tag[1:]}", "--notes-file", os.fspath(body))
         release = lookup_release(args.repository, args.tag)
         # GitHub can acknowledge creation before the draft appears in the release list.
@@ -236,7 +247,7 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
         gh("release", "upload", args.tag, "--repo", args.repository, *missing)
     if verified_remote_assets(args.repository, release_id, assets) != set(assets):
         raise ValueError("GitHub has not confirmed the full release.")
-    if commit_at_tag(args.repository, args.tag) != args.commit:
+    if not distribution and commit_at_tag(args.repository, args.tag) != args.commit:
         raise ValueError("The remote release tag changed before publication.")
     if args.advance_main:
         advance_main(args.repository, args.commit)
@@ -246,6 +257,8 @@ def publish_assets(args: argparse.Namespace, paths: dict, assets: dict, split: b
     if (published["draft"] or published["tag_name"] != args.tag or published["prerelease"] != prerelease
             or not (published["body"] or "").rstrip().endswith(marker)):
         raise ValueError("GitHub has not confirmed publication of the expected release.")
+    if distribution:
+        return published["html_url"]
     prune_releases(args.repository, release_id)
     try:
         gh("cache", "delete", "--repo", args.repository, "--all", "--succeed-on-no-caches")
@@ -266,6 +279,7 @@ def main() -> None:
     parser.add_argument("--release-tool", type=Path, required=True)
     parser.add_argument("--public-key", type=Path, required=True)
     parser.add_argument("--advance-main", action="store_true", help="Fast-forward main to the verified commit before making the release public.")
+    parser.add_argument("--distribution", action="store_true", help="Publish only the signed update files to the standalone feed.")
     args = parser.parse_args()
     try:
         print(update_release(args))

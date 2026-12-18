@@ -880,3 +880,7 @@ Jobbet `native-snapshots` starter et disponibelt installationsimage og en UEFI-g
 ## Diskoverførsel
 
 Kør `go test ./compute-engine ./backend/api ./backend/media -run 'Test(DiskChunk|TransferDisk|DiskURL)'` på Linux og `node tests/windows-create-vm-browser.cjs frontend/dist` efter webbygning. Browserprøven simulerer API-svar. På en disponibel vært skal en afbrudt overførsel efterlade importlisten uændret. Overfør derefter en selvstændig QCOW2 og sammenlign kontrolsummen før opstart.
+
+## Separat opdateringskanal
+
+Kør `python3 packaging/test-publish-github-release.py` og `go test ./backend/updatecenter ./update-engine -run "Test(GitHub|InternalSource|Distribution)"`. Kontrollér afbrydelse, gentagelse, afvigende digest og anonym hentning med signaturkontrol. Følg derefter overgangsprøven i INSTALLATION.md inden skift til privat kildekode.

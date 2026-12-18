@@ -75,7 +75,11 @@ class FixtureGitHub:
                 self.deleted.append(release_id)
                 return ""
         if args[:2] == ("release", "create"):
-            assert self.release is None and "--draft" in args and "--verify-tag" in args
+            assert self.release is None and "--draft" in args
+            if self.expected_assets == set(publisher.UPDATE_FILES):
+                assert "--verify-tag" not in args and self.main in args and COMMIT not in args
+            else:
+                assert "--verify-tag" in args
             notes = Path(args[args.index("--notes-file") + 1]).read_text(encoding="utf-8")
             self.release = {"id": 17, "draft": True, "prerelease": False, "tag_name": "v1.1.0",
                             "body": notes, "html_url": f"https://github.com/{REPO}/releases/tag/v1.1.0"}
@@ -135,6 +139,24 @@ class PublishTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(publisher, "gh", self.github.call).start()
         self.verify = patch.object(publisher.subprocess, "run").start()
+
+    def test_distribution_only_publishes_verified_update_assets(self):
+        self.args.distribution = True
+        with self.assertRaises(ValueError):
+            publisher.update_release(self.args)
+        self.github.expected_assets = set(publisher.UPDATE_FILES)
+        with patch.object(publisher, "DISTRIBUTION", REPO):
+            self.github.interrupt_upload = True
+            with self.assertRaises(subprocess.CalledProcessError):
+                publisher.update_release(self.args)
+            publisher.update_release(self.args)
+            publisher.update_release(self.args)
+            self.assertEqual(self.github.publications, 1)
+            self.assertEqual(set(self.github.assets), set(publisher.UPDATE_FILES))
+            self.assertFalse(self.github.cache_cleanup_calls or self.github.main_updates or self.github.deleted)
+            self.github.assets["release-manifest.sig"]["digest"] = "sha256:wrong"
+            with self.assertRaises(ValueError):
+                publisher.update_release(self.args)
 
     def test_publisher_retries_cache_cleanup_after_successful_publication(self):
         self.github.fail_cache_cleanup = True

@@ -2343,6 +2343,22 @@ source = json.load(sys.stdin)
 assert source["name"] == sys.argv[1] and source["virtualBytes"] == 2**30, source
 ' "$backup_disk_restore_name" < "$temp/backup-disk-restore-preview"
     echo BBHYPER_INSTALLED_BACKUP_DISK_RESTORE_OK
+    # Exercise the real nginx -> management -> mTLS agent -> inbox path.
+    upload_url="$origin/api/v1/hosts/$host/disk-uploads/$(< /proc/sys/kernel/random/uuid)"
+    qemu-img create -q -f qcow2 "$temp/transfer.qcow2" 1G
+    upload_bytes=$(stat -c %s "$temp/transfer.qcow2")
+    request -X PUT -b "$cookiejar" -H "Origin: $origin" -H "X-CSRF-Token: $csrf" \
+        -H 'Content-Type: application/octet-stream' -H 'Upload-Offset: 0' -H 'Upload-Format: qcow2' \
+        --data-binary "@$temp/transfer.qcow2" "$upload_url" > "$temp/transfer-result"
+    python3 -c 'import json,sys; assert json.load(sys.stdin)["offset"] == int(sys.argv[1])' \
+        "$upload_bytes" < "$temp/transfer-result"
+    network_request -H 'Upload-Format: qcow2' --data-binary "$(printf '{"action":"finish","size":%s}' "$upload_bytes")" \
+        "$upload_url" > "$temp/transfer-name"
+    transfer_name=$(python3 -c 'import json,sys,re; n=json.load(sys.stdin)["name"]; assert re.fullmatch(r"upload-[0-9a-f]{64}\.qcow2",n); print(n)' < "$temp/transfer-name")
+    cmp "$temp/transfer.qcow2" "/var/lib/bbhyper/content/disk-import/$transfer_name"
+    network_request --data-binary "@$temp/transfer-name" "$origin/api/v1/hosts/$host/disk-imports/preview" \
+        | python3 -c 'import json,sys; assert json.load(sys.stdin)["virtualBytes"] == 2**30'
+    echo BBHYPER_INSTALLED_DISK_UPLOAD_OK
     network_request "$origin/api/v1/hosts/$host/backup-disk-restore-targets" > "$temp/backup-disk-restore-targets"
     disk_storage_choice=${usb_storage:-$local_backup_storage}
     disk_storage_mount=${usb_mount:-/var/lib/bbhyper/backups}

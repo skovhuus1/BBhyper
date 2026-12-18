@@ -13,7 +13,7 @@ func (s *Server) getFilesystemSnapshotRestores(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	history, err := s.jobs.FilesystemSnapshotRestores(r.Context(), user.OrganizationID, r.PathValue("id"), r.PathValue("generation"))
+	history, err := s.jobs.FilesystemSnapshotRestores(r.Context(), user.OrganizationID, r.PathValue("id"), r.PathValue("generation"), r.URL.Query().Get("jobId"))
 	if err != nil {
 		s.writeSnapshotRestoreError(w, err)
 		return

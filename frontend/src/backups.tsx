@@ -541,13 +541,20 @@ function BackupVerification({ path, digest, date, csrf, canVerify, available = t
 function useBackupHistory<T>(path: string, revision = 0) {
   const [jobs, setJobs] = useState<T[]>();
   const [failure, setFailure] = useState<unknown>(null);
+  const [loadedPath,setLoadedPath]=useState("");
+  useEffect(() => {
+    setJobs(undefined);
+    setFailure(null);
+    setLoadedPath(path);
+  },[path]);
   useEffect(() => {
     if (!path) return;
     let active = true;
+    const controller=new AbortController();
     let next: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const result = await api<T[]>(path);
+        const result = await api<T[]>(path,"GET",undefined,undefined,{signal:controller.signal});
         if (active) { setJobs(result); setFailure(null); }
       } catch (error) {
         if (active) setFailure(error);
@@ -556,9 +563,9 @@ function useBackupHistory<T>(path: string, revision = 0) {
       }
     }
     void read();
-    return () => { active = false; clearTimeout(next); };
+    return () => { active = false; controller.abort(); clearTimeout(next); };
   }, [path, revision]);
-  return { jobs, setJobs, failure };
+  return { jobs:loadedPath===path?jobs:undefined, setJobs, failure:loadedPath===path?failure:null };
 }
 
 const retentionLimits = [
@@ -1532,6 +1539,7 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
     {busy ? t("Bestiller…", "Submitting…") : replace ? t("Gendan denne VM","Restore this VM") : t("Gendan som ny VM", "Restore as new VM")}
   </button>;
   function resetWorkspaceRestore() {
+    submitted.current=undefined;
     setReplace(false);
     setConfirm("");
     setAccepted(undefined);
@@ -1623,7 +1631,8 @@ function SnapshotRestoreProgress({ path, accepted, csrf, t, openJob, onClose }: 
   openJob?: (id: string) => void; onClose?: () => void;
 }) {
   const [revision, setRevision] = useState(0);
-  const { jobs, failure: historyFailure } = useBackupHistory<FilesystemSnapshotRestoreJob>(path, revision);
+  const { jobs, failure: historyFailure } = useBackupHistory<FilesystemSnapshotRestoreJob>(
+    accepted ? path+"?jobId="+encodeURIComponent(accepted.id) : path, revision);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const status = accepted ? jobs?.find(job => job.id === accepted.id) ?? accepted : jobs?.[0];

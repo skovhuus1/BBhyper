@@ -41,7 +41,11 @@ func TestManagementActionsApproval(t *testing.T) {
 	run := func(notes string) error {
 		cmd := exec.Command("python3", "../packaging/send-update.py", root.Name(), header, "--authorize", path)
 		cmd.Env = append(os.Environ(), "PUBLIC_NOTES="+notes, "PUBLIC_LIMITATIONS=Ingen")
-		return cmd.Run()
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Logf("authorization test output: %s", output)
+		}
+		return err
 	}
 	if err = run("Test æøå"); err != nil {
 		t.Fatal(err)

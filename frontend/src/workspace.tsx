@@ -211,7 +211,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const [networkJobs, setNetworkJobs] = useState(() => new Map<string, string>());
   const [resourceMenu, setResourceMenu] = useState<{ kind: "vm" | "host"; id: string; x: number; y: number; trigger: HTMLElement }>();
   const [showForm, setShowForm] = useState(false);
-  const [showVM, setShowVM] = useState<boolean | { hostID: string; exportID: string } | { hostID: string; diskName: string }>(false);
+  const [showVM, setShowVM] = useState<boolean | "import" | { hostID: string; exportID: string } | { hostID: string; diskName: string }>(false);
   const vmExportSource = typeof showVM === "object" && "exportID" in showVM ? showVM : undefined;
   const vmDiskSource = typeof showVM === "object" && "diskName" in showVM ? showVM : undefined;
   const [showContainer, setShowContainer] = useState(false);
@@ -570,6 +570,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   const supportLabel = t("Hent diagnostikpakke", "Download support bundle");
   const quickActions = [
     ...(canCreateVM ? [{icon:"add", label:t("Opret VM", "Create VM"), run:() => { setShowVM(!showVM); setShowContainer(false); }}] : []),
+    ...(canCreateVM ? [{icon:"vm",label:t("Importér VM","Import VM"),run:()=>{setShowContainer(false);setShowVM("import")}}] : []),
     ...(canDocker ? [{icon:"container",label:"Docker",run:()=>navigate("docker",scope)}] : []),
     ...(canManageContainers ? [{icon:canDocker?"vm":"container", label:t("Opret LXC", "Create LXC"), run:() => { setShowContainer(!showContainer); setShowVM(false); }}] : []),
     ...(scopeConsole ? [{icon:"remote", label:t("Åbn værtskonsol", "Open host console"), run:() => openHostConsole?.(scopeConsole)}] : []),
@@ -687,8 +688,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
   }
 
   const createForms = <>
-          {showVM && canCreateVM && <CreateVM canManageIP={canManagePortGroups} key={vmDiskSource?.diskName ?? vmExportSource?.exportID ?? "create"}
-            hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate)}
+          {showVM && canCreateVM && <CreateVM canManageIP={canManagePortGroups} importMode={showVM==="import"} key={vmDiskSource?.diskName ?? vmExportSource?.exportID ?? (showVM==="import"?"import":"create")}
+            hosts={hosts.filter(host => host.status === "reachable" && host.capabilities.vmCreate && (showVM!=="import"||host.capabilities.vmDiskImport))}
             exportSource={vmExportSource} restoredDisk={vmDiskSource}
             isoSources={inventory.hosts.filter(host => host.status === "reachable" && (host.capabilities.isoShared || host.capabilities.isoPeer))}
             csrf={csrf} t={t} onClose={() => setShowVM(false)} onCreated={showJob} canImport={canImport} />}
@@ -974,7 +975,8 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               {canManage && <button type="button" className={canCreateVM ? "secondary" : "primary"} onClick={connect}>{t("Tilslut vært", "Connect host")}</button>}
               {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
                 onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret LXC", "Create LXC")}</button>}
-              {canCreateVM && <button type="button" className="primary" aria-expanded={Boolean(showVM)} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
+              {canCreateVM && <button type="button" className="secondary" aria-expanded={showVM==="import"} onClick={()=>{setShowContainer(false);setShowVM(showVM==="import"?false:"import")}}>{t("Importér VM","Import VM")}</button>}
+              {canCreateVM && <button type="button" className="primary" aria-expanded={Boolean(showVM)&&showVM!=="import"} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
                 <span aria-hidden="true">+</span> {t("Opret VM", "Create VM")}
               </button>}
             </div>}

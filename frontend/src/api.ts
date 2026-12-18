@@ -1613,7 +1613,7 @@ export async function downloadHostSupportBundle(hostID: string, csrf: string): P
 
 type RequestOptions = { signal?: AbortSignal; headers?: HeadersInit };
 
-async function request(path: string, method: string, data?: object, csrf?: string, options?: RequestOptions,
+export async function request(path: string, method: string, data?: object, csrf?: string, options?: RequestOptions,
   accept = "application/json"): Promise<Response> {
   const headers = new Headers(options?.headers);
   const binary = data instanceof Blob;

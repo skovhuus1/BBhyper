@@ -9,7 +9,7 @@ const dist = resolve(process.argv[2] ?? "frontend/dist");
 const microsoftMedia = "26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso";
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
-async function check(browser, origin, language, width, supported, media, { format, importModernCPU = false } = {}) {
+async function check(browser, origin, language, width, supported, media, { format, transfer, importModernCPU = false } = {}) {
   const t = (da, en) => language === "da" ? da : en;
   const importing = Boolean(format);
   const ova = format === "ova";
@@ -30,13 +30,28 @@ async function check(browser, origin, language, width, supported, media, { forma
     await context.route(origin + "/**", async route => {
       const { pathname } = new URL(route.request().url());
       if (pathname === "/api/v1/session") return route.fulfill({ json: { csrfToken: "fixture",
-        user: { id: "fixture", username: "fixture", permissions: ["inventory.read", "vms.create", "tasks.read"] } } });
+        user: { id: "fixture", username: "fixture", permissions: ["inventory.read", "vms.create", "tasks.read", "media.import"] } } });
       if (pathname === "/api/v1/inventory") {
         const resources = created ? [{
           id: created.id, externalId: created.id, hostId: host.id, kind: "vm", name: created.name, status: "stopped",
           ...(supported ? { systemDiskBus: created.diskBus, modernCPU: created.modernCPU } : {}),
         }] : [];
         return route.fulfill({ json: { hosts: [host], resources } });
+      }
+      if (pathname.startsWith("/api/v1/hosts/host/disk-uploads/")) {
+        const req=route.request();
+        assert.equal(req.headers()["upload-format"],format);
+        if(transfer==="url"){
+          assert.deepEqual(req.postDataJSON(),{action:"url",url:"https://example.org/demo.qcow2"});
+          return route.fulfill({contentType:"application/x-ndjson",body:JSON.stringify({offset:3,size:3})+"\n"+JSON.stringify({name:diskSource.name})+"\n"});
+        }
+        if(req.method()==="PUT"){
+          assert.equal(req.headers()["upload-offset"],"0");
+          assert.equal(req.postDataBuffer().toString(),"abc");
+          return route.fulfill({json:{offset:3}});
+        }
+        assert.deepEqual(req.postDataJSON(),{action:"finish",size:3});
+        return route.fulfill({json:{name:diskSource.name}});
       }
       if (pathname === "/api/v1/hosts/host/disk-imports/preview") {
         assert.deepEqual(route.request().postDataJSON(), { name: diskSource.name });
@@ -71,11 +86,19 @@ async function check(browser, origin, language, width, supported, media, { forma
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
-    await page.getByRole("button", { name: t("Opret VM", "Create VM"), exact: true }).click();
-    const wizard = page.getByRole("region", { name: t("Opret virtuel maskine", "Create virtual machine") });
+    await page.getByRole("button", { name: transfer?"Import VM":t("Opret VM", "Create VM"), exact: true }).click();
+    const wizard = page.getByRole("region", { name: transfer?"Import VM":t("Opret virtuel maskine", "Create virtual machine") });
     const steps = wizard.getByRole("list", { name: t("Oprettelsestrin", "Creation steps") });
     await wizard.getByLabel(t("VM-navn", "VM name")).fill("Windows Server 2025");
-    if (importing) {
+    if(transfer){
+      await steps.getByRole("button",{name:"Disk source"}).click();
+      if(transfer==="url"){
+        await wizard.getByText("Download from URL",{exact:true}).click();
+        await wizard.getByLabel("Direct HTTPS link").fill("https://example.org/demo.qcow2");
+      }else await wizard.getByLabel("Choose disk file").setInputFiles({name:"demo.qcow2",mimeType:"application/octet-stream",buffer:Buffer.from("abc")});
+      await wizard.getByText("Transfer and check",{exact:true}).click();
+      await wizard.getByText(/Verified ·/).first().waitFor({timeout:5000});
+    }else if (importing) {
       await steps.getByRole("button", { name: t("Lager", "Storage") }).click();
       await wizard.getByRole("combobox", { name: t("Systemdisk", "System disk"), exact: true }).selectOption("import");
       const sourceLabel = ova ? t("Diskfil eller VM-eksport", "Disk file or VM export") : t("Diskfil på værten", "Disk file on host");
@@ -174,6 +197,7 @@ async function check(browser, origin, language, width, supported, media, { forma
         check(browser, origin, "en", 390, true, "WindowsServer2025.iso"),
         check(browser, origin, "en", 1440, false, "Windows-Server-2025-Evaluation-en-us.iso"),
         check(browser, origin, "da", 1440, true, microsoftMedia, { format: "qcow2", importModernCPU: true }),
+        ...["url","local"].map(transfer=>check(browser,origin,"en",390,true,microsoftMedia,{format:"qcow2",transfer})),
         check(browser, origin, "en", 390, true, microsoftMedia, { format: "qcow2" }),
         check(browser, origin, "da", 1440, true, microsoftMedia, { format: "ova", importModernCPU: true }),
         check(browser, origin, "en", 390, true, microsoftMedia, { format: "ova" }),

@@ -249,6 +249,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/storage-policies/{policy}", s.saveVMStoragePolicy)
 	mux.HandleFunc("DELETE /api/v1/storage-policies/{policy}", s.archiveVMStoragePolicy)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/disk-imports/preview", s.previewVMImport)
+	mux.HandleFunc("PUT /api/v1/hosts/{id}/disk-uploads/{upload}", s.diskUpload)
+	mux.HandleFunc("POST /api/v1/hosts/{id}/disk-uploads/{upload}", s.diskUpload)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/disk-imports", s.submitVMImport)
 	mux.HandleFunc("POST /api/v1/jobs/{id}/resume-vm-import", s.resumeVMImport)
 	mux.HandleFunc("POST /api/v1/hosts/{id}/vms/{vm}/exports", s.submitVMExport)

@@ -226,3 +226,27 @@ func (c idleConnection) Read(buffer []byte) (int, error) {
 	}
 	return c.Conn.Read(buffer)
 }
+
+// OpenDiskURL uses the same public-only dialer and redirect checks as ISO
+// downloads. The caller streams the response and never persists a signed URL.
+func OpenDiskURL(ctx context.Context, raw string) (*http.Response, error) {
+	target, err := endpoint(raw)
+	if err != nil {
+		return nil, err
+	}
+	client := sourceClient(false)
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, "GET", target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Encoding") != "" {
+		response.Body.Close()
+		return nil, Error{Code: "invalid_iso_source"}
+	}
+	return response, nil
+}

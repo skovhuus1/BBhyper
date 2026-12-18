@@ -94,3 +94,12 @@ func relayVMImportChunk(ctx context.Context, source *agent.Client, sourceID stri
 	}
 	return destination.AppendVMImportArchive(ctx, destinationID, id, offset, length, response.Body)
 }
+
+func (s *Service) WriteDiskUpload(ctx context.Context, actor auth.User, host, key, format string, offset int64, data []byte, action string) error {
+	client, id, err := s.connectAgent(ctx, s.db, actor.OrganizationID, host)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	return client.WriteDiskUpload(ctx, id, key, format, offset, data, action)
+}

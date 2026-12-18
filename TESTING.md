@@ -876,3 +876,7 @@ KVM-prøven opretter en læsebruger, godkender én ekstern ISO, starter gæsten 
 Med en bygget frontend og samme Chrome-miljø som panelprøverne køres `node tests/handbook-browser.cjs`, `node tests/task-progress-browser.cjs` og `node tests/vm-network-browser.cjs`. Første prøve sammenholder de redigerede opslag med alle id’er i kravregisteret og bruger den rigtige webpakke. De to andre kontrollerer bl.a. sideindeks, status mellem målinger, bekræftelse af overskrivning og afsendelse af begge destinationer mod simulerede API-svar.
 
 Jobbet `native-snapshots` starter et disponibelt installationsimage og en UEFI-gæst med virtuel TPM. Prøven kræver bevaret VM-identitet, begge interne snapshotgenerationer, korrekt indhold i gendannet fil, EFI- og TPM-data og idempotent genindsendelse. Se efter `BBHYPER_INSTALLED_SNAPSHOT_IN_PLACE_OK` i kørslen.
+
+## Diskoverførsel
+
+Kør `go test ./compute-engine ./backend/api ./backend/media -run 'Test(DiskChunk|TransferDisk|DiskURL)'` på Linux og `node tests/windows-create-vm-browser.cjs frontend/dist` efter webbygning. Browserprøven simulerer API-svar. På en disponibel vært skal en afbrudt overførsel efterlade importlisten uændret. Overfør derefter en selvstændig QCOW2 og sammenlign kontrolsummen før opstart.

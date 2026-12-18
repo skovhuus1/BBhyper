@@ -1589,22 +1589,30 @@ async function check(browser, language, width, internetSharing = false) {
     await next.press("Enter");
     await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "name");
     await name.fill("Guided VM");
-    await next.press("Enter");
-    await wizard.getByRole("heading", { name: t("Installationsmedie", "Installation media"), exact: true }).waitFor();
+    // The title receives focus on the next animation frame. Wait for that
+    // transition before interacting with another field, especially on mobile.
+    async function wizardStep(title, button = next) {
+      await button.press("Enter");
+      const heading = wizard.getByRole("heading", { name: title, exact: true });
+      await heading.waitFor();
+      await page.waitForFunction(text => document.activeElement?.tagName === "H3" &&
+        document.activeElement.textContent === text, title);
+    }
+    const mediaTitle = t("Installationsmedie", "Installation media");
+    const computeTitle = t("Beregning", "Compute");
+    await wizardStep(mediaTitle);
     await wizard.locator('select[name="iso"]').selectOption("url:");
     const isoURL = "https://download.example.test/installer.iso";
     await wizard.getByLabel(t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")).fill(isoURL);
-    await next.press("Enter");
+    await wizardStep(computeTitle);
     await wizard.getByLabel("vCPU", { exact: true }).fill("4");
-    await wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }).press("Enter");
+    await wizardStep(mediaTitle, wizard.getByRole("button", { name: t("Tilbage", "Back"), exact: true }));
     assert.equal(await wizard.getByLabel(t("ISO’ens HTTPS-adresse", "ISO HTTPS URL")).inputValue(), isoURL);
-    await next.click();
-    await wizard.getByRole("heading", { name: t("Beregning", "Compute"), exact: true }).waitFor();
-    await next.click();
-    await wizard.getByRole("heading", { name: t("Lager", "Storage"), exact: true }).waitFor();
-    await next.click();
+    await wizardStep(computeTitle);
+    await wizardStep(t("Lager", "Storage"));
+    await wizardStep(t("Netværk", "Networking"));
     await wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true }).selectOption("20");
-    await next.press("Enter");
+    await wizardStep(t("Gennemgang", "Review"));
     // Wait for React to publish the review panel before checking its step.
     await wizard.getByText(t("BBHyper henter den valgte ISO.", "BBHyper downloads the selected ISO."), {exact: false}).waitFor();
     assert.equal(await steps.getByRole("button", { name: t("Gennemgang", "Review") }).getAttribute("aria-current"), "step");

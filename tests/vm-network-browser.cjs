@@ -1640,6 +1640,19 @@ async function check(browser, language, width, internetSharing = false) {
     const selectedGeneration = generations.getByRole("button", { name: /Retained generation/ });
     await selectedGeneration.press("Enter");
     await selectedGeneration.getByText(t("Lokalt på værten", "Local to the host"), { exact: true }).waitFor();
+    // The disk-transfer fixture still has data disks. Even a legacy catalog
+    // advertising restore support must not offer a system-only restore.
+    assert(vm.dataDisks?.length);
+    await generations.getByText(/VM’en har ekstra datadiske|This VM has additional data disks/).waitFor();
+    assert.equal(await generations.getByRole("radio").count(), 0);
+    assert.equal(await restoreSnapshot.count(), 0);
+    console.log("SNAPSHOT_SOURCE_DATA_DISKS_BLOCKED", language, width);
+    // Switch the simulated inventory to a system-only source for both
+    // successful restore flows, retaining the running-source check.
+    vm.dataDisks = [];
+    await page.reload();
+    await openSnapshotTab();
+    await selectedGeneration.press("Enter");
     await generations.getByText(t("Stop kilde-VM’en før gendannelse.", "Stop the source VM before restoring."), {exact: true}).waitFor();
     assert.equal(await restoreSnapshot.count(), 0);
     snapshotSourceState = "stopped";

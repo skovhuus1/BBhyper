@@ -55,6 +55,16 @@ dialog.ug[open]{display:flex;flex-direction:column;max-width:96vw;width:min(74re
 .ug .ug-body>section{min-height:0;overflow:auto;overscroll-behavior:contain}
 .ug-page{max-width:72ch;margin:auto;font-size:1rem;font-weight:400;line-height:1.65;overflow-wrap:anywhere}
 .ug-page h3{line-height:1.18}
+.ug .ug-how{white-space:normal;height:auto;max-width:100%;text-align:left;overflow-wrap:anywhere;margin-bottom:.75rem}
+.ug-meter{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+.ug-meter progress{width:100%;height:.65rem;accent-color:#21bfa8}
+.ug-procedure ol{display:grid;gap:.7rem;list-style:none;padding:0}
+.ug-procedure li{border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 20%,transparent);border-radius:.85rem}
+.ug-procedure li[aria-current]{background:#19b29e10;border-color:#21bfa8}
+.ug-procedure li label{cursor:pointer;display:grid;align-items:start;grid-template-columns:1.3rem minmax(0,1fr);gap:.85rem;padding:1rem;font:inherit;color:inherit}
+.ug-procedure li input[type=checkbox]{width:1.2rem;height:1.2rem;margin:.18rem 0 0;accent-color:#21bfa8}
+.ug-procedure li b{display:block;font-size:.86rem;margin-bottom:.3rem}
+.ug-procedure li code{white-space:normal;overflow-wrap:anywhere}
 .ug-page h4{font-size:1.07rem;margin:1.5rem 0 .45rem}
 .ug-page .ug-intro{font-size:1.09rem}
 .ug .ug-advice{border-left:3px solid var(--accent);border-radius:0 10px 10px 0;background:var(--band);padding:.9rem 1rem;margin:1rem 0}

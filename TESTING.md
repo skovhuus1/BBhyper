@@ -884,3 +884,7 @@ Kør `go test ./compute-engine ./backend/api ./backend/media -run 'Test(DiskChun
 ## Central Management API
 
 Kør `go test ./backend/updatecenter ./update-engine -run "Test(GitHub|InternalSource|Management)"`. Den lokale HTTPS-prøve anvender en simuleret privat kilde og kontrollerer bl.a. versionsvalg, forkert nøgle, forkert manifest-id, ændret pakke, signeret aflevering og genforsøg. Se `packaging/distribution.md` for den nødvendige driftsprøve før privat skift.
+
+## Trinvis hjælp
+
+Kør `node tests/handbook-browser.cjs` efter webbygning. Prøven gennemgår 22 tjeklister i dansk desktopvisning og i engelsk mobilvisning med dansk opslagsværk. Den kontrollerer bl.a. filtrering, ombrydning, afkrydsning og nulstilling samt tilbagevenden fra et relateret opslag.

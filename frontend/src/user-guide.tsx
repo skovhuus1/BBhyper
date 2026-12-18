@@ -111,6 +111,7 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
   const [unavailable,setUnavailable]=useState(false);
   const [reload,retry]=useState(0);
   const [page,setPage]=useState("");
+  const [checks,setChecks]=useState<Record<string,number[]>>({});
   const [group,setGroup]=useState("");
   const content=useRef<HTMLElement>(null);
   const list=useRef<HTMLDivElement>(null);
@@ -126,6 +127,14 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
   const found=index.filter(({x,body})=>(!group||group===x.group)&&matches(body));
   if(term) found.sort((a,b)=>Number(matches(b.headline))-Number(matches(a.headline))||Number(!!a.x.manual)-Number(!!b.x.manual));
   const article=library?.find(a=>a.id===page);
+  const destinations:Record<string,Area>={
+    "008":"overview","002":"overview",boot:"overview","019":"overview","011":"monitor","027":"storage","030":"storage",
+    lan:"network","031":"network","032":"network","048":"hosts",token:"hosts",updates:"updates","041":"updates",
+    "061":"overview","062":"backups","064":"backups",docker:"docker",ports:"docker","095":"jobs"
+  };
+  const destination=article?.procedure&&links[destinations[article.procedure]];
+  const procedures=found.filter(({x})=>x.procedure);
+  const references=found.filter(({x})=>!x.procedure);
   function go(slug:string){
     setPage(slug);select(0);
     if (!found.some(item=>item.x.id===slug)) {setGroup("");setQuery("")}
@@ -178,7 +187,8 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
         }}/>
         <select aria-label={t("Filtrér emner","Filter topics")} value={group} onChange={e=>{setGroup(e.target.value);setQuery("");setPlay(false)}}>
           <option value="">{t("Alle emner","All topics")}</option>
-          {[...new Set(library?.map(x=>x.group))].map(name=><option key={name}>{name}</option>)}
+          <option value="Trin for trin">{t("Trin for trin","How-to guides · Danish")}</option>
+          {[...new Set(library?.filter(x=>!x.procedure).map(x=>x.group))].map(name=><option key={name}>{name}</option>)}
         </select>
         <small role="status">{t("Emner","Topics")} · {results.length+found.length}</small>
         <div ref={list} className="ug-list">
@@ -186,16 +196,25 @@ export function UserGuide({t,links}:{t:Translate;links:Partial<Record<Area,()=>v
           {results.map(x=><button type="button" key={x.id} aria-current={!page&&x.id===id?"page":undefined} onClick={()=>{setPage("");setID(x.id);select(0)}}>{x.title}</button>)}
           {!library&&!unavailable&&<p>{t("Henter opslagsværk…","Loading reference…")}</p>}
           {unavailable&&<button type="button" onClick={()=>retry(n=>n+1)}>{t("Hent opslagsværket igen","Retry loading reference")}</button>}
-          {found.length>0&&<strong>{t("Opslagsværk","Reference · Danish")}</strong>}
-          {found.map(({x})=><button type="button" lang="da" key={x.id} aria-current={x.id===page?"page":undefined}
+          {procedures.length>0&&<strong>{t("Trin for trin","How-to guides · Danish")}</strong>}
+          {procedures.map(({x})=><button type="button" key={x.id} lang="da" aria-current={x.id===page?"page":undefined}
+            onClick={()=>go(x.id)}>{x.title}<small>{checks[x.id]?.length??0} / {x.text.length-1} trin</small></button>)}
+          {references.length>0&&<strong>{t("Opslagsværk","Reference · Danish")}</strong>}
+          {references.map(({x})=><button type="button" lang="da" key={x.id} aria-current={x.id===page?"page":undefined}
             onClick={()=>go(x.id)}>{x.title}<small>{x.group}</small></button>)}
           {library&&!results.length&&!found.length&&<p>{t("Ingen emner fundet","No topics found")}<button type="button" onClick={()=>{setGroup("");setQuery("")}}>{t("Vis alle","Show all")}</button></p>}
         </div>
       </nav><section ref={content}>
-        {page ? (article&&library ? <HandbookPage article={article} articles={library} go={go}/> :
+        {page ? (article&&library ? <HandbookPage key={page} article={article} articles={library} go={go}
+          checked={checks[page]??[]} mark={values=>setChecks(old=>({...old,[page]:values}))}
+          openArea={destination?()=>{dialog.current?.close();destination()}:undefined}/> :
           <p role="status">{unavailable?t("Kunne ikke hente vejledningen","Guide unavailable"):t("Henter emne…","Loading topic…")}</p>) : <>
         <small>{t("Øvelse med eksempeldata · Ingen ændringer på værten","Sample exercise · No host changes")}</small>
         <h3>{current.title}</h3>
+        {library&&<button type="button" className="ug-how" onClick={()=>{
+          setQuery("");setGroup("Trin for trin");select(0);
+          setPage("how-"+({network:"lan",overview:"002",storage:"027",monitor:"011",docker:"docker",backups:"062",hosts:"048",updates:"updates",jobs:"095"})[id]);
+        }}>{t("Åbn trinvis tjekliste","Open step-by-step checklist · Danish")} →</button>}
         <div className="ug-steps" data-play={play}>{current.steps.map(([name],i)=><button type="button" key={name}
           aria-current={i===step?"step":undefined} onClick={()=>select(i)}><b>{i+1}</b>{name}</button>)}</div>
         <div className="ug-instruction" aria-live="polite"><strong>{step+1} / {current.steps.length} · {current.steps[step][0]}</strong>

@@ -1,4 +1,5 @@
 import manual from "../../INSTALLATION.md?raw";
+import procedures from "./procedures.txt?raw";
 
 // Compact editorial format. The browser test checks the IDs against the feature register.
 const entries = `
@@ -123,7 +124,7 @@ ssh|SSH, værtskonsol og fingeraftryk|Værtskonsollen arbejder på selve BBHyper
 
 const groups = ["VM og installation","CPU og hardware","Lager og diske","Netværk","Værter og flytning","Tilgængelighed","Backup og gendannelse","Backup og gendannelse","Adgang og sikkerhed","Drift og overvågning","Docker"];
 const extras: Record<string,number> = { "cpu-cap":1, topology:1, reserve:1, disk:2, format:2, bus:2, lan:3, vif:3, docker:10, ports:10, volumes:10, updates:4, ssh:8 };
-export type Article = {id:string; title:string; group:string; text:string[]; manual?:boolean};
+export type Article = {id:string; title:string; group:string; text:string[]; manual?:boolean; procedure?:string};
 export const reference: Article[] = entries.split("\n").map(row=>{
   const [id,title,...text]=row.split("|");
   const index = /^\d+$/.test(id) ? Math.floor((Number(id)-1)/10) : extras[id] ?? 0;
@@ -137,4 +138,8 @@ for (const line of manual.replaceAll("\r","").split("\n")) {
     documents.push({id:"manual-"+documents.length,title:line.replace(/^#+ /,""),group:"Teknisk vejledning",text:[],manual:true});
   } else documents.at(-1)?.text.push(line);
 }
-export const articles=[...reference,...documents.filter(doc=>doc.text.some(s=>s.trim()))];
+const guides:Article[]=procedures.trim().split(/\r?\n/).map(line=>{
+  const [procedure,title,...text]=line.split("|");
+  return {id:"how-"+procedure,title,group:"Trin for trin",text,procedure};
+});
+export const articles=[...reference,...guides,...documents.filter(doc=>doc.text.some(s=>s.trim()))];

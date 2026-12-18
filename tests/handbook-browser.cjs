@@ -74,6 +74,27 @@ async function exercise(browser,width,lang) {
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent("bbhyper:guide",{detail:"061"})));
   await guide.getByRole("heading",{name:"Snapshots og gendan denne VM"}).waitFor();
   assert(await fits(),"snapshot overflow "+width);
+  await nav.locator("select").selectOption("Trin for trin");
+  assert.equal(await nav.locator(".ug-list button").count(),22);
+  await search.fill("Importér en VM fra fil");
+  await search.press("Enter");
+  const checklist=guide.locator(".ug-procedure");
+  await checklist.getByRole("heading",{name:"Importér en VM fra fil eller URL"}).waitFor();
+  assert(await fits(),"import checklist overflow "+width);
+  const first=checklist.getByRole("checkbox").first();
+  await first.check();
+  assert.equal(await checklist.locator("progress").getAttribute("value"),"1");
+  await checklist.locator(".ug-related button").last().click();
+  await guide.locator(".ug-page .ug-how").click();
+  assert(await first.isChecked());
+  await checklist.getByRole("button",{name:"Nulstil trin"}).click();
+  assert(!await first.isChecked());
+  await nav.locator("select").selectOption("Trin for trin");
+  for(const item of await nav.locator(".ug-list button").all()){
+    await item.click();
+    assert(await checklist.getByRole("checkbox").count()>=3);
+    assert(await fits(),"checklist overflow "+await item.innerText());
+  }
   for (const id of ["011","061","011","061"]) {
     await guide.evaluate((el,detail)=>{
       el.close();

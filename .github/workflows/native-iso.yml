@@ -290,7 +290,7 @@ jobs:
           sudo env BBHYPER_TEST_DATA_DISK_HOTPLUG=1 bash tests/build-console-guest.sh .bbhyper-build/data-disk .bbhyper-build/image/BBHyper-amd64.iso
           sudo env BBHYPER_TEST_DATA_DISK_KERNEL="$PWD/.bbhyper-build/data-disk/vmlinuz" \
             BBHYPER_TEST_DATA_DISK_INITRD="$PWD/.bbhyper-build/data-disk/guest.img" \
-            .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNativeVMDataDiskHotplug$'
+            .bbhyper-build/appliance/bbhyper-qemu.test -test.v -test.run '^TestNative(VMDataDiskHotplug|RestoredGuestHardware)$'
       - name: Installér offline og genstart alle værtsroller
         if: matrix.job == 'native-installation'
         run: |

@@ -59,6 +59,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 definition = json.loads(path.read_text())
 definition["version"] = 5
+definition["dataDiskController"] = True
 definition["additionalNetworkAdapters"] = [
     {"slot": 1, "vlan": 0, "model": "e1000"},
     {"slot": 3, "vlan": 0, "model": "virtio-net-pci"},
@@ -363,6 +364,7 @@ with open(sys.argv[1]) as source:
 assert restored["id"] == sys.argv[2] and restored["name"] == sys.argv[3]
 assert restored["importedDisk"]["virtualBytes"] == 1024**3
 assert restored["vcpus"] == 1 and restored["memoryMiB"] == 384 and restored["guestAgentEnabled"]
+assert restored["dataDiskController"] is True
 assert not restored.get("iso") and not restored.get("networkVlan")
 assert restored["additionalNetworkAdapters"] == [
     {"slot": 1, "vlan": 0, "model": "e1000"},

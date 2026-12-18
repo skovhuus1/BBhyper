@@ -17,7 +17,7 @@ var (
 )
 
 type Status struct {
-	Repository        string `json:"repository"`
+	Source            string `json:"source"`
 	InstalledVersion  string `json:"installedVersion"`
 	Ready             bool   `json:"ready"`
 	DistributionReady bool   `json:"distributionReady"`
@@ -26,6 +26,7 @@ type Status struct {
 
 type Service struct {
 	status       Status
+	repository   string
 	client       *update.GitHub
 	keys         []ed25519.PublicKey
 	cache        string
@@ -37,7 +38,8 @@ type Service struct {
 func Load() *Service {
 	repository := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
 	s := &Service{
-		status:       Status{Repository: repository},
+		status:       Status{Source: "BBHyper"},
+		repository:   repository,
 		cache:        setting("BBHYPER_UPDATE_CACHE", "/var/lib/bbhyper/update-cache"),
 		verifier:     setting("BBHYPER_BOOTSTRAP_VERIFIER", "/usr/lib/bbhyper/bbhyper-release"),
 		dependencies: setting("BBHYPER_NODE_DEPENDENCIES_DIR", "/var/lib/bbhyper/node-dependencies"),
@@ -96,7 +98,11 @@ func (s *Service) Check(ctx context.Context, channel string) (*update.GitHubUpda
 	default:
 		return nil, ErrBusy
 	}
-	return s.client.Check(ctx, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys)
+	release, err := s.client.Check(ctx, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys)
+	if release != nil {
+		release.Notes = publicNotes(release.Notes, s.repository)
+	}
+	return release, err
 }
 
 func (s *Service) Download(ctx context.Context, channel, manifestID string) (*update.StagedUpdate, error) {
@@ -154,4 +160,20 @@ func readSmall(path string) ([]byte, error) {
 		err = errors.New("invalid update configuration file size")
 	}
 	return data, err
+}
+
+// Release notes may include automatically generated repository links. Keep
+// transport details out of customer responses without editing signed data.
+func publicNotes(notes, repository string) string {
+	lines := strings.Split(notes, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "github.com") || strings.Contains(lower, "githubusercontent.com") ||
+			repository != "" && strings.Contains(strings.ReplaceAll(lower, "%2f", "/"), strings.ToLower(repository)) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }

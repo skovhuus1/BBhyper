@@ -1223,7 +1223,7 @@ export interface NodeUpdateInstallation {
 }
 
 export interface UpdateState {
-  repository: string;
+  source?: string;
   installedVersion: string;
   ready: boolean;
   distributionReady: boolean;

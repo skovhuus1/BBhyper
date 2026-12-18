@@ -1832,11 +1832,11 @@ function HostConnections({ allHosts, hosts, resources, selectedHost, onSelectHos
   openJob?: (id: string) => void;
   openUpdate?: (hostId: string) => void;
 }) {
-  const [panel, setPanel] = useState<"preflight" | "bmc" | "pxe" | "pair" | undefined>(!canRead && canInspectNodes ? "preflight" : undefined);
+  const [panel, setPanel] = useState<"preflight" | "bmc" | "pxe" | "pair" | "credentials" | undefined>(!canRead && canInspectNodes ? "preflight" : undefined);
   const hostRecords = resources.filter(item => item.kind === "host");
   const history = useHostHistory(canReadMetrics, hostRecords.map(item => item.id).sort().join(","));
   const locale = new Intl.NumberFormat(language === "da" ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
-  function togglePanel(next: "preflight" | "bmc" | "pxe" | "pair") {
+  function togglePanel(next: "preflight" | "bmc" | "pxe" | "pair" | "credentials") {
     setPanel(current => current === next ? undefined : next);
     setShowForm(false);
   }
@@ -1859,6 +1859,8 @@ function HostConnections({ allHosts, hosts, resources, selectedHost, onSelectHos
       <div className="form-actions">
         {canManage && canApprovePXE && canRead && csrf && <button type="button" className="primary" aria-expanded={panel==="pair"}
           onClick={()=>togglePanel("pair")}>{panel==="pair"?t("Luk tilslutningsguide","Close pairing guide"):t("Forbind værter","Connect hosts")}</button>}
+        {canManage && canApprovePXE && canRead && csrf && <button type="button" className="secondary"
+          aria-expanded={panel==="credentials"} onClick={()=>togglePanel("credentials")}>{t("Værtens BBhyper-token","Host BBhyper token")}</button>}
         {canInspectNodes && <button type="button" className="secondary" aria-expanded={panel === "preflight"}
           onClick={() => togglePanel("preflight")}>{panel === "preflight" ? t("Luk nodekontrol", "Close node inspection") : t("Kontrollér ny node", "Inspect a new node")}</button>}
         {canInspectNodes && <button type="button" className="secondary" aria-expanded={panel === "bmc"}
@@ -1873,6 +1875,8 @@ function HostConnections({ allHosts, hosts, resources, selectedHost, onSelectHos
         {canRead && <button type="button" className="secondary" onClick={refresh}>{t("Opdatér værtsoverblik", "Refresh host overview")}</button>}
       </div>
     </header>
+    {panel==="credentials" && canManage && canApprovePXE && canRead && csrf &&
+      <LocalHostToken key={csrf+allHosts.find(h=>h.endpoint==="https://127.0.0.1:9450")?.id} csrf={csrf} local={allHosts.find(h=>h.endpoint==="https://127.0.0.1:9450")} t={t}/>}
     {panel==="pair" && canManage && canApprovePXE && canRead && csrf && <Suspense fallback={<p role="status">{t("Åbner tilslutningsguide…","Opening pairing guide…")}</p>}>
       <HostPairing hosts={allHosts} csrf={csrf} refresh={refresh} t={t}/>
     </Suspense>}
@@ -1892,6 +1896,7 @@ function HostConnections({ allHosts, hosts, resources, selectedHost, onSelectHos
         <label>{t("Datacenter", "Datacenter")}<input name="datacenter" required maxLength={160} /></label>
         <label>{t("Klynge (valgfri)", "Cluster (optional)")}<input name="cluster" maxLength={160} /></label>
         <label>{t("Agentens HTTPS-adresse", "Agent HTTPS address")}<input name="endpoint" type="url" required placeholder="https://bbh-host-01.example.net:9450" /></label>
+        <p className="full">{t("Åbn Værter → Værtens BBhyper-token på den server, du vil tilføje. Kopiér tokenet og TLS-certifikatet derfra.","On the server you want to add, open Hosts → Host BBhyper token. Copy the token and TLS certificate from there.")}</p>
         <label className="full">{t("Værtens BBhyper-token", "Host BBhyper token")}<input name="token" type="password" required maxLength={43} autoComplete="off" /></label>
         <label className="full">{t("Værtens TLS-certifikat i PEM-format", "Host TLS certificate in PEM format")}<textarea name="tlsCertificate" required rows={3} /></label>
         <div className="form-actions full"><button className="primary" disabled={Boolean(busy)}>{busy === "/hosts" ? t("Validerer…", "Validating…") : t("Validér og tilslut", "Validate and connect")}</button></div>
@@ -1974,4 +1979,48 @@ function HostConnections({ allHosts, hosts, resources, selectedHost, onSelectHos
       {!hosts.length && <p className="empty">{loaded ? t("Ingen værter er tilsluttet.", "No hosts are connected.") : t("Indlæser værter…", "Loading hosts…")}</p>}
     </section>}
   </>;
+}
+
+function LocalHostToken({csrf,local,t}:{csrf:string;local?:Host;t:Translate}){
+  const [secret,setSecret]=useState<{token:string;certificate:string}>();
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  const request=useRef<AbortController|null>(null);
+  function hide(){
+    request.current?.abort();
+    setSecret(undefined);setNotice("");setBusy(false);
+  }
+  useEffect(()=>{
+    const onVisibility=()=>{if(document.hidden)hide()};
+    document.addEventListener("visibilitychange",onVisibility);
+    const timer=secret?setTimeout(hide,60000):undefined;
+    return ()=>{clearTimeout(timer);request.current?.abort();document.removeEventListener("visibilitychange",onVisibility)};
+  },[secret,local?.id,csrf]);
+  async function reveal(){
+    const controller=new AbortController();
+    request.current=controller;setBusy(true);setNotice("");
+    try{
+      const data=await api<{token:string;certificate:string}>("/nodes/local-token","POST",{confirmed:true},csrf,{signal:controller.signal});
+      if(!controller.signal.aborted)setSecret(data);
+    }catch{
+      if(!controller.signal.aborted)setNotice(t("Adgang kræver HTTPS og en lokal superadministrator.","HTTPS and a local super administrator are required."));
+    }finally{if(!controller.signal.aborted)setBusy(false)}
+  }
+  async function copy(value:string){
+    try{await navigator.clipboard.writeText(value);setNotice(t("Kopieret til udklipsholderen.","Copied to clipboard."))}
+    catch{setNotice(t("Markér teksten og kopiér manuelt.","Select the text and copy manually."))}
+  }
+  return <section className="surface" aria-label={t("Lokal agent","Local agent")}>
+    <h2>{t("Værtens BBhyper-token","Host BBhyper token")} · {local?.name??t("Lokal vært","Local host")}</h2>
+    <p>{t("Brug Forbind værter til almindelig tilslutning. Ved manuel tilslutning skal du bruge token og TLS-certifikat fra den vært, du tilføjer. Hold tokenet hemmeligt.","Use Connect hosts for normal setup. For manual setup, use the token and TLS certificate of the host being added. Keep the token secret.")}</p>
+    {!local?<p>{t("Åbn denne side på den nye vært. På en vært uden panel kan root læse ","Open this page on the new host. On a host without a panel, root can read ")}<code>/etc/bbhyper-agent/token</code>.</p>:
+      !secret?<button className="secondary" type="button" disabled={busy} onClick={reveal}>{t("Vis lokalt token i 60 sekunder","Show local token for 60 seconds")}</button>:
+      <><p>{t("Visningen skjules ved faneskift. Ryd udklipsholderen efter brug.","Switching tabs hides the token. Clear your clipboard after use.")}</p>
+      <label>Token<input readOnly value={secret.token} autoComplete="off"/></label>
+      <button type="button" className="secondary" onClick={()=>copy(secret.token)}>{t("Kopiér token","Copy token")}</button>
+      <label>TLS (PEM)<textarea rows={4} readOnly value={secret.certificate}/></label>
+      <button type="button" className="secondary" onClick={()=>copy(secret.certificate)}>{t("Kopiér certifikat","Copy certificate")}</button>
+      <button type="button" className="secondary" onClick={hide}>{t("Skjul nu","Hide now")}</button></>}
+    <p role="status">{notice}</p>
+  </section>;
 }

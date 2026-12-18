@@ -295,7 +295,7 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
           <div className="update-panel">
             <dl className="update-summary">
               <div><dt>{t("Installeret version", "Installed version")}</dt><dd>{snapshot?.installedVersion || "—"}</dd></div>
-              <div><dt>{t("Udgivelseskilde", "Release source")}</dt><dd>{snapshot?.repository || "—"}</dd></div>
+              <div><dt>{t("Udgivelseskilde", "Release source")}</dt><dd>{t("BBHyper · via Management API", "BBHyper · via Management API")}</dd></div>
             </dl>
             <form className="update-controls" onSubmit={event => { event.preventDefault(); void check(); }}>
               <label><span id="update-channel-label">{t("Kanal", "Channel")}</span>

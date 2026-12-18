@@ -55,13 +55,42 @@ const related: Record<string,string[]> = {
   "027":["format","disk","030"],"026":["030","025"],docker:["ports","volumes","019"],updates:["045","046","041"]
 };
 
-export function HandbookPage({article,articles,go}:{article:Article;articles:Article[];go:(id:string)=>void}) {
+export function HandbookPage({article,articles,go,checked,mark,openArea}:{
+  article:Article;articles:Article[];go:(id:string)=>void;checked:number[];mark:(indices:number[])=>void;openArea?:()=>void;
+}) {
+  const guide=articles.find(a=>a.procedure===article.id);
+  if(article.procedure){
+    const [before,...steps]=article.text;
+    const reference=articles.find(a=>a.id===(article.procedure==="token"?"048":article.procedure));
+    const next=steps.findIndex((_,i)=>!checked.includes(i));
+    return <article lang="da" className="ug-page ug-procedure">
+      <small>Trin for trin · Tjekliste</small><h3>{article.title}</h3>
+      <p className="ug-intro">{inline(before)}</p>
+      <div className="ug-meter">
+        <strong role="status">{checked.length} af {steps.length} trin markeret</strong>
+        <button type="button" disabled={!checked.length} onClick={()=>mark([])}>Nulstil trin</button>
+        <progress aria-label="Markerede trin" value={checked.length} max={steps.length}/>
+      </div>
+      <small>Du markerer selv trinnene. Listen ændrer intet på værten og huskes indtil siden genindlæses.</small>
+      <ol>{steps.map((step,i)=><li key={i} aria-current={i===next?"step":undefined}>
+        <label><input type="checkbox" checked={checked.includes(i)}
+          onChange={e=>mark(e.target.checked?[...checked,i]:checked.filter(n=>n!==i))}/>
+          <span><b>{i===steps.length-1?"Kontrollér resultatet":"Trin "+(i+1)}</b>{inline(step)}</span>
+        </label>
+      </li>)}</ol>
+      <div className="ug-related">
+        {openArea&&<button type="button" onClick={openArea}>Åbn i BBHyper →</button>}
+        {reference&&<button type="button" onClick={()=>go(reference.id)}>{reference.title} →</button>}
+      </div>
+    </article>
+  }
   const others=related[article.id]??articles.filter(x=>x.group===article.group && x.id!==article.id).slice(0,3).map(x=>x.id);
   return <article lang="da" className="ug-page">
     <small>{article.group}</small><h3>{article.title}</h3>
     {article.manual ? <><div className="ug-advice">Teknisk vejledning · Kontrollér værtsrolle, version og eksempelværdier før brug. Kommandoer kan ændre systemet.</div>
       <Manual lines={article.text}/></> : <>
       <p className="ug-intro">{article.text[0]}</p>
+      {guide&&<button type="button" className="ug-how" onClick={()=>go(guide.id)}>Trin for trin · {guide.title} →</button>}
       <h4>Sådan bruger du det</h4><p>{article.text[1]}</p>
       {["011","cpu-cap"].includes(article.id)&&<CpuExample/>}
       <div className="ug-advice"><strong>Det skal du holde øje med</strong><p>{article.text[2]}</p></div>

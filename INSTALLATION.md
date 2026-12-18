@@ -292,43 +292,9 @@ Planlæg den samme signerede version på alle værter i klyngen. Under **Drift �
 
 ## Find og hent opdateringer fra webpanelet
 
-Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgler i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Webpanelet viser **BBHyper · via Management API**. Management henter og signaturkontrollerer en udgivelse én gang og sender den til de valgte noder. Kun management skal have adgang til udgivelseskilden. Ved et andet repository installerer administratoren de relevante offentlige Ed25519-nøgler som `.pem`-filer i samme mappe. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
+Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgler i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Webpanelet viser **BBHyper · via Management API**. Management henter og signaturkontrollerer en udgivelse én gang og sender den til de valgte noder. Kundepaneler bruger som standard `https://update.boltbytes.com`. GitHub-adgang og udgiverens private signeringsnøgle skal aldrig installeres hos kunden. I en eksisterende installation med en eksplicit direkte kilde vælges den centrale tjeneste med `Environment=BBHYPER_UPDATE_ORIGIN=https://update.boltbytes.com` i et drop-in til `bbh-manager.service`. Fjern forældede lokale kilde- og tokenindstillinger efter kontrol af overgangen.
 
-```ini
-[Service]
-LoadCredential=github-update-token:/etc/bbhyper/credentials/github-update-token
-Environment=BBHYPER_UPDATE_TOKEN_FILE=%d/github-update-token
-```
-
-### Tilslut en privat udgivelseskilde
-
-1. Opret et separat token med læseadgang til udgivelsesrepoets indhold. Undgå personlige arbejdstokens, og hold nøglen ude af ISO, browser og versionsstyring.
-2. Kør følgende på den centrale managementserver som root i Bash. Værdien indtastes skjult og gemmes i en fil, som kun root kan læse.
-
-```bash
-(
-  set -eu
-  set +x
-  umask 077
-  install -d -m 0700 /etc/bbhyper/credentials
-  read -rsp 'Adgangsnøgle til udgivelser: ' key
-  printf '\n'
-  test -n "$key"
-  tmp=$(mktemp /etc/bbhyper/credentials/.update.XXXXXXXX)
-  trap 'rm -f -- "$tmp"' EXIT
-  printf '%s' "$key" > "$tmp"
-  unset key
-  mv -fT -- "$tmp" /etc/bbhyper/credentials/github-update-token
-)
-```
-
-3. Kør `systemctl edit bbh-manager.service` og indsæt de tre linjer i systemd-eksemplet ovenfor. Kør `systemctl restart bbh-manager.service`. Panelet kan afbrydes kortvarigt.
-4. Åbn **Opdateringer**, vælg kanal og søg efter opdateringer. Vælg en udgivelse, og kontrollér at den kan hentes og valideres. Ved afvist adgang skal du kontrollere nøglens udløbsdato og adgang til det valgte repo. Ved rotation gentages trin 2 og genstarten i trin 3.
-5. Forbind flere noder via **Værter → Forbind værter**. Ved manuel registrering skal en superadministrator åbne **Værter → Værtens BBhyper-token** via HTTPS på den nye server. Vis tokenet og kopiér det til **Tilføj vært** på managementserveren. Gentag for TLS-certifikatet, angiv agentens adresse med port 9450 og vælg **Validér og tilslut**. Kontrollér navnet og status under Værter. Faneskift skjuler værdien. Ryd udklipsholderen bagefter.
-
-En bruger med root-adgang til managementserveren kan læse serverens konfiguration. Afgræns derfor adgang til denne server, hvis noderne drives af forskellige kunder.
-
-Tokenet skal have læseadgang til repositoryets indhold. Administratoren kan vælge et andet GitHub-repository med `BBHYPER_UPDATE_REPOSITORY` i samme drop-in. Genstart managementservicen, når signeringsnøgler eller adgangsoplysninger er ændret. [GitHubs adgangskrav](https://docs.github.com/en/rest/releases/releases#list-releases)
+Forbind flere noder via **Værter → Forbind værter**. Ved manuel registrering skal en superadministrator åbne **Værter → Værtens BBhyper-token** via HTTPS på den nye server. Vis tokenet og kopiér det til **Tilføj vært** på managementserveren. Gentag for TLS-certifikatet, angiv agentens adresse med port 9450 og vælg **Validér og tilslut**. Kontrollér navnet og status under Værter. Faneskift skjuler værdien. Ryd udklipsholderen bagefter.
 
 En superadministrator kan åbne **Opdateringer**, vælge kanal og trykke **Søg efter opdateringer**. En matchende signeret udgivelse vises med version og release notes. **Hent opdatering** lægger den valgte pakke i managementserverens cache efter verifikation. Hentningens status vises i **Downloadhistorik** og **Opgaver**.
 

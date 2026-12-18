@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
@@ -24,10 +25,28 @@ type Status struct {
 	Issue             string `json:"issue,omitempty"`
 }
 
+type releaseClient interface {
+	Check(context.Context, update.Policy, []ed25519.PublicKey) (*update.GitHubUpdate, error)
+	Fetch(context.Context, string, update.Policy, []ed25519.PublicKey, string) (*update.StagedUpdate, error)
+}
+
+const defaultManagementOrigin = "https://update.boltbytes.com"
+
+func managementOrigin() string {
+	if origin := strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_ORIGIN")); origin != "" {
+		return origin
+	}
+	// Preserve explicitly configured direct sources during upgrades.
+	if strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_REPOSITORY")) != "" || os.Getenv("BBHYPER_UPDATE_TOKEN_FILE") != "" {
+		return ""
+	}
+	return defaultManagementOrigin
+}
+
 type Service struct {
 	status       Status
 	repository   string
-	client       *update.GitHub
+	client       releaseClient
 	keys         []ed25519.PublicKey
 	cache        string
 	verifier     string
@@ -61,6 +80,17 @@ func Load() *Service {
 		s.status.Issue = "update_trust_unavailable"
 		return s
 	}
+	origin := managementOrigin()
+	if origin != "" {
+		client, err := update.NewManagementFeed(origin)
+		if err != nil {
+			s.status.Issue = "update_source_invalid"
+			return s
+		}
+		s.client = client
+		s.status.Ready = true
+		return s
+	}
 	token := ""
 	if path := os.Getenv("BBHYPER_UPDATE_TOKEN_FILE"); path != "" {
 		data, err := readSmall(path)
@@ -79,6 +109,25 @@ func Load() *Service {
 	s.client = client
 	s.status.Ready = true
 	return s
+}
+
+// DistributionHandler is used only by the dedicated, isolated service.
+func DistributionHandler() (http.Handler, error) {
+	repo := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
+	token, err := readSmall(os.Getenv("BBHYPER_UPDATE_TOKEN_FILE"))
+	if err != nil || len(strings.TrimSpace(string(token))) == 0 {
+		return nil, ErrUnavailable
+	}
+	defer clear(token)
+	client, err := update.NewGitHub(repo, strings.TrimSpace(string(token)))
+	if err != nil {
+		return nil, err
+	}
+	keys, err := update.LoadPublicKeys(setting("BBHYPER_UPDATE_TRUST_DIR", "/etc/bbhyper/update-keys"))
+	if err != nil || len(keys) == 0 {
+		return nil, ErrUnavailable
+	}
+	return update.DistributionAPI(client, keys, func(notes string) string { return publicNotes(notes, repo) }), nil
 }
 
 func (s *Service) Status() Status {

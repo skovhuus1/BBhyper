@@ -18,3 +18,20 @@ func TestInternalSource(t *testing.T) {
 		t.Fatal(notes)
 	}
 }
+
+func TestManagementOrigin(t *testing.T) {
+	t.Setenv("BBHYPER_UPDATE_ORIGIN", "")
+	t.Setenv("BBHYPER_UPDATE_REPOSITORY", "")
+	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "")
+	if managementOrigin() != "https://update.boltbytes.com" {
+		t.Fatal("missing default customer feed")
+	}
+	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "configured")
+	if managementOrigin() != "" {
+		t.Fatal("configured source changed")
+	}
+	t.Setenv("BBHYPER_UPDATE_ORIGIN", "https://example.org")
+	if managementOrigin() != "https://example.org" {
+		t.Fatal("override ignored")
+	}
+}

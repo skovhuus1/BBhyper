@@ -591,7 +591,11 @@ async function check(browser, language, width, internetSharing = false) {
       }
       if (snapshots.some(item => pathname === "/api/v1/hosts/host/snapshot-generations/" + item.id + "/restores")) {
         const generationId = pathname.split("/").at(-2);
-        if (request.method() === "GET") return reply(snapshotRestore?.request.generationId === generationId ? [snapshotRestore] : []);
+        if (request.method() === "GET") {
+          const tracked = new URL(request.url()).searchParams.get("jobId");
+          if (tracked) assert.equal(tracked,snapshotRestore?.id);
+          return reply(snapshotRestore?.request.generationId === generationId && tracked===snapshotRestore.id ? [snapshotRestore] : []);
+        }
         assert.equal(request.headers()["x-csrf-token"], "fixture");
         assert.equal(request.method(), "POST");
         const restore = request.postDataJSON();

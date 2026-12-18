@@ -153,8 +153,8 @@ func requireFilesystemRestoreSource(ctx context.Context, tx pgx.Tx, org, host st
 	return nil
 }
 
-func (s *Service) FilesystemSnapshotRestores(ctx context.Context, org, host, generation string) ([]Job, error) {
-	if !agent.ValidID(host) || !agent.ValidID(generation) {
+func (s *Service) FilesystemSnapshotRestores(ctx context.Context, org, host, generation, jobID string) ([]Job, error) {
+	if !agent.ValidID(host) || !agent.ValidID(generation) || jobID != "" && !agent.ValidID(jobID) {
 		return nil, ErrInvalid
 	}
 	var history []Job
@@ -163,7 +163,8 @@ func (s *Service) FilesystemSnapshotRestores(ctx context.Context, org, host, gen
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT `+columns+` FROM jobs WHERE organization_id=$1 AND host_id=$2 AND kind=$3
-			AND request->>'generationId'=$4 ORDER BY created_at DESC,id LIMIT 25`, org, host, FilesystemSnapshotRestore, generation)
+			AND request->>'generationId'=$4 AND ($5::text='' OR id=NULLIF($5::text,'')::uuid)
+			ORDER BY created_at DESC,id LIMIT 25`, org, host, FilesystemSnapshotRestore, generation, jobID)
 		if err != nil {
 			return err
 		}

@@ -888,3 +888,7 @@ Kør `go test ./backend/updatecenter ./update-engine -run "Test(GitHub|InternalS
 ## Trinvis hjælp
 
 Kør `node tests/handbook-browser.cjs` efter webbygning. Prøven gennemgår 22 tjeklister i dansk desktopvisning og i engelsk mobilvisning med dansk opslagsværk. Den kontrollerer bl.a. filtrering, ombrydning, afkrydsning og nulstilling samt tilbagevenden fra et relateret opslag.
+
+## Følg den valgte snapshotgendannelse og test diskoverførsel
+
+Kontrollér `GET /api/v1/hosts/{id}/snapshot-generations/{generation}/restores?jobId={id}` med den ønskede opgave og et andet id. Kun gendannelser inden for samme organisation, vært og generation må vises. Uden filter vises de 25 nyeste. Kør `node tests/vm-network-browser.cjs frontend/dist` og kontrollér begge skærmbredder. På det installerede testimage bekræfter `BBHYPER_INSTALLED_DISK_UPLOAD_OK` byteidentitet og diskvisning efter overførsel gennem proxy, API og agent.

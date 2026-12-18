@@ -505,7 +505,9 @@ export function CreateVM({ importMode=false, canManageIP=false, dockerMode=false
     <header className="section-heading"><h2 id="create-vm-heading">{importMode?t("Importér VM","Import VM"):dockerMode ? t("Opret Docker-vært","Create Docker host") : exportSource ?
       t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2>
       {guided && <span className="wizard-count">{t("Trin", "Step")} {step + 1} / {steps.length}</span>}</header>
-    {!destinations.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
+    {!destinations.length && <p className="empty">{importMode?
+      t("Ingen tilgængelig vært understøtter diskimport i dette område. Kontrollér værtsvalg, forbindelse og version.","No reachable host supports disk import in this scope. Check the selected host, connection and version."):
+      t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
     {exportSource && !exportHost?.capabilities.vmExportImport && <p className="empty">
       {t("Eksportværten er utilgængelig.", "The export host is unavailable.")}</p>}
     {error !== null && <p className="error" role="alert">{errorText(error,t)}</p>}

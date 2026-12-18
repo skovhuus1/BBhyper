@@ -1889,6 +1889,15 @@ func TestBackupCatalogOrganizationAccess(t *testing.T) {
 		if restoreJob.ID != restoreInput.ID || restoreJob.Kind != jobs.FilesystemSnapshotRestore {
 			t.Fatalf("restore queued the incorrect job: %+v", restoreJob)
 		}
+		var tracked []jobs.Job
+		must(json.Unmarshal(read(restoreURL+"?jobId="+restoreJob.ID, backupSession, http.StatusOK), &tracked))
+		if len(tracked) != 1 || tracked[0].ID != restoreJob.ID {
+			t.Fatal("restore not found by id")
+		}
+		must(json.Unmarshal(read(restoreURL+"?jobId="+compute.NewID(), backupSession, http.StatusOK), &tracked))
+		if len(tracked) != 0 {
+			t.Fatal("unrelated restore returned for unknown job")
+		}
 		mutate(http.MethodPost, restoreURL, backupSession, restoreInput, true, http.StatusAccepted)
 		changed := restoreInput
 		changed.Name += " changed"

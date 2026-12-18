@@ -976,7 +976,7 @@ export function Workspace({ user, csrf, t, language, preferences, onLogout, sess
               {canManageContainers && <button type="button" className="secondary" aria-expanded={showContainer}
                 onClick={() => { setShowContainer(!showContainer); setShowVM(false); }}>{t("Opret LXC", "Create LXC")}</button>}
               {canCreateVM && <button type="button" className="secondary" aria-expanded={showVM==="import"} onClick={()=>{setShowContainer(false);setShowVM(showVM==="import"?false:"import")}}>{t("Importér VM","Import VM")}</button>}
-              {canCreateVM && <button type="button" className="primary" aria-expanded={Boolean(showVM)&&showVM!=="import"} onClick={() => { setShowVM(!showVM); setShowContainer(false); }}>
+              {canCreateVM && <button type="button" className="primary" aria-expanded={Boolean(showVM)&&showVM!=="import"} onClick={() => { setShowVM(showVM==="import"||!showVM); setShowContainer(false); }}>
                 <span aria-hidden="true">+</span> {t("Opret VM", "Create VM")}
               </button>}
             </div>}

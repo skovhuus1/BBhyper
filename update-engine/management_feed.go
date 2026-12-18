@@ -8,9 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -20,88 +18,6 @@ type announcement struct {
 	Payload   []byte `json:"manifest"`
 	Signature []byte `json:"signature"`
 	Notes     string `json:"notes"`
-}
-
-// Each lane has one short-lived upstream lookup, independent of customer
-// version. A caller cannot choose a repository, asset ID, URL or token.
-type lane struct {
-	sync.Mutex
-	until     time.Time
-	candidate *gitHubCandidate
-	err       error
-}
-
-func (l *lane) current(ctx context.Context, source *GitHub, channel string, keys []ed25519.PublicKey) (*gitHubCandidate, error) {
-	l.Lock()
-	defer l.Unlock()
-	if time.Now().Before(l.until) {
-		return l.candidate, l.err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	l.candidate, l.err = source.latestAPI(ctx, semanticVersion{}, channel, keys)
-	if l.err == nil {
-		l.until = time.Now().Add(time.Minute)
-	} else if ctx.Err() == nil {
-		l.until = time.Now().Add(10 * time.Second)
-	}
-	return l.candidate, l.err
-}
-
-func DistributionAPI(source *GitHub, keys []ed25519.PublicKey, clean func(string) string) http.Handler {
-	lanes := map[string]*lane{"stable": {}, "beta": {}, "development": {}}
-	slots := make(chan struct{}, 32)
-	mux := http.NewServeMux()
-	serve := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		channel, id := r.PathValue("channel"), r.PathValue("id")
-		l := lanes[channel]
-		if r.Method != "GET" || l == nil || r.URL.RawQuery != "" || id != "" && !ValidID(id) {
-			w.WriteHeader(404)
-			return
-		}
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			w.WriteHeader(503)
-			return
-		}
-		candidate, err := l.current(r.Context(), source, channel, keys)
-		if err != nil {
-			w.WriteHeader(502)
-			return
-		}
-		if id == "" {
-			w.Header().Set("Cache-Control", "no-store")
-			if candidate == nil {
-				w.WriteHeader(204)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(announcement{candidate.update.payload, candidate.update.signature, clean(candidate.release.Body)})
-			return
-		}
-		if candidate == nil || candidate.update.id() != id {
-			w.WriteHeader(409)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Minute)
-		defer cancel()
-		body, err := source.openAsset(ctx, candidate.pkg)
-		if err != nil {
-			w.WriteHeader(502)
-			return
-		}
-		defer body.Close()
-		size := candidate.update.packageAsset().Size
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-		_, _ = io.CopyN(w, body, size)
-	}
-	mux.HandleFunc("GET "+feedPath+"{channel}/latest", serve)
-	mux.HandleFunc("GET "+feedPath+"{channel}/packages/{id}", serve)
-	return mux
 }
 
 type ManagementFeed struct {

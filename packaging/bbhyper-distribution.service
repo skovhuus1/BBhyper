@@ -4,9 +4,9 @@ After=network-online.target
 
 [Service]
 DynamicUser=yes
-LoadCredential=github:/etc/bbhyper-distribution/github-token
-Environment=BBHYPER_UPDATE_TOKEN_FILE=%d/github
-Environment=BBHYPER_UPDATE_TRUST_DIR=/etc/bbhyper-distribution/update-keys
+StateDirectory=bbhyper-distribution
+StateDirectoryMode=0700
+UMask=0077
 ExecStart=/usr/local/bin/bbhyper-distribution
 NoNewPrivileges=yes
 PrivateTmp=yes

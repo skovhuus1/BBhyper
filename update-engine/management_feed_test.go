@@ -1,9 +1,13 @@
 package update
 
 import (
+	"bytes"
 	"crypto/ed25519"
-	"encoding/json"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,29 +17,51 @@ import (
 )
 
 func TestManagementDistribution(t *testing.T) {
-	release, key, files := gitHubReleaseFixture(t, "1.2.0-dev.2", "development", 10)
-	keys := []ed25519.PublicKey{key}
-	var lookups atomic.Int32
+	_, key, files := gitHubReleaseFixture(t, "1.2.0-dev.2", "development", 10)
+	signer, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []ed25519.PublicKey{key, signer}
+	dir := t.TempDir()
+	api := DistributionAPI(dir, keys, "")
+	id := fmt.Sprintf("%x", sha256.Sum256(files[10]))
+	signature := ed25519.Sign(private, []byte("BBHyper distribution v1\ndevelopment\n"+id+"\nRelease notes"))
+	body := bytes.NewBuffer(nil)
+	header := append(signature, []byte("Release notes")...)
+	_ = binary.Write(body, binary.BigEndian, uint32(len(header)))
+	body.Write(header)
+	_ = binary.Write(body, binary.BigEndian, uint32(len(files[10])))
+	_ = binary.Write(body, binary.BigEndian, uint16(len(files[11])))
+	body.Write(files[10])
+	body.Write(files[11])
+	body.Write(files[12])
+	put := func(want int) {
+		r := httptest.NewRequest("PUT", feedPath+"development/packages/"+id, bytes.NewReader(body.Bytes()))
+		r.Header.Set("Content-Type", DeliveryMediaType)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("publish %d want %d", w.Code, want)
+		}
+	}
+	body.Bytes()[4] ^= 1
+	put(403)
+	body.Bytes()[4] ^= 1
+	body.Bytes()[body.Len()-1] ^= 1
+	put(422)
+	body.Bytes()[body.Len()-1] ^= 1
+	put(201)
+	api = DistributionAPI(dir, keys, "")
+	put(200)
 	var corrupt atomic.Bool
-	source := gitHubFixture(t, "private-fixture", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer private-fixture" {
-			t.Error("missing server credential")
-		}
-		if r.URL.Path == "/repos/example/BBHyper/releases" {
-			lookups.Add(1)
-			_ = json.NewEncoder(w).Encode([]gitHubRelease{release})
-			return
-		}
-		if corrupt.Load() && strings.HasSuffix(r.URL.Path, "/12") {
-			_, _ = w.Write(make([]byte, len(files[12])))
-			return
-		}
-		writeGitHubAsset(t, w, r, files)
-	}))
-	api := DistributionAPI(source, keys, func(string) string { return "Release notes" })
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("customer needed credentials")
+		}
+		if corrupt.Load() {
+			_, _ = w.Write(make([]byte, len(files[12])))
+			return
 		}
 		api.ServeHTTP(w, r)
 	}))
@@ -68,9 +94,6 @@ func TestManagementDistribution(t *testing.T) {
 	corrupt.Store(false)
 	if staged, err := client.Fetch(ctx, cache, policy, keys, candidate.ID); err != nil || staged == nil || staged.ID != candidate.ID {
 		t.Fatal(err)
-	}
-	if lookups.Load() != 1 {
-		t.Fatal("not cached")
 	}
 	for _, path := range []string{"unknown/latest", "development/latest?url=https://example.org", "development/packages/123", "development/packages/" + strings.Repeat("c", 64)} {
 		w := httptest.NewRecorder()

@@ -883,4 +883,4 @@ Kør `go test ./compute-engine ./backend/api ./backend/media -run 'Test(DiskChun
 
 ## Central Management API
 
-Kør `go test ./backend/updatecenter ./update-engine -run "Test(GitHub|InternalSource|Management)"`. Den lokale HTTPS-prøve anvender en simuleret privat kilde og kontrollerer bl.a. versionsvalg, forkert nøgle, forkert manifest-id, ændret pakke, cachning og genforsøg. Se `packaging/distribution.md` for den nødvendige driftsprøve før privat skift.
+Kør `go test ./backend/updatecenter ./update-engine -run "Test(GitHub|InternalSource|Management)"`. Den lokale HTTPS-prøve anvender en simuleret privat kilde og kontrollerer bl.a. versionsvalg, forkert nøgle, forkert manifest-id, ændret pakke, signeret aflevering og genforsøg. Se `packaging/distribution.md` for den nødvendige driftsprøve før privat skift.

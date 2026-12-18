@@ -2554,3 +2554,10 @@ bbhyper-compute pci detach "$VM_UUID"
 - **Denne VM** erstatter den aktuelle systemdisk og gendanner den gemte firmwaretilstand. Senere ændringer på den aktive disk går tabt. Tag først en uafhængig backup af data du skal beholde. Skriv navnet på den valgte VM, og vælg **Gendan denne VM**. VM-id, netværk, den nuværende hardwareopsætning og bevarede interne snapshots følger med. Værten klargør en separat diskkopi, så der skal være ledig plads. Skifter du generation, skal navnet indtastes igen.
 
 Udskiftning kræver en opdateret vært, rettighederne `backups.restore` og `vms.delete.disk`, en stoppet fritstående VM med lokal QCOW2-systemdisk, kompatibel størrelse og firmware, ingen ekstra diske og ingen slettebeskyttelse. Brug en separat kopi ved tvivl. Et snapshot indeholder ikke en kørende RAM-session. Se status under **Opgaver**. Efter Fuldført skal du starte VM’en, se efter normal opstart i Konsol, kontrollere gæsteagent og IP og åbne den ønskede tjeneste. Hvis en afbrudt udskiftning kræver kontrol, genoptag samme job, så værten kan kontrollere den gemte udskiftning.
+
+## Importér en VM fra din computer eller en URL
+
+1. Opdatér både panel og destinationsvært. Vælg **Importér VM**, giv kopien et nyt navn og vælg en tilgængelig vært. Du skal have `vms.create` samt `media.import` til overførsel.
+2. Vælg **Diskkilde** og en selvstændig diskfil eller et direkte offentligt HTTPS-link. Vælg korrekt format og **Overfør og kontrollér**. En opdelt VMDK skal først samles. En ISO er installationsmedie. Brug **Opret VM** til den.
+3. Under **Lager** kan du også skrive navnet på en eksisterende fil i `/var/lib/bbhyper/content/disk-import`. Gem det viste uploadnavn til genbrug. Afsæt plads til både den bevarede kilde og den nye disk.
+4. Sammenlign RAM, vCPU, diskcontroller og firmware med originalen. Vælg SATA hvis der mangler VirtIO-drivere. Start kopien på et isoleret net, hvis originalen har fast IP og stadig kører. Kontrollér opgaven og første opstart i konsollen.

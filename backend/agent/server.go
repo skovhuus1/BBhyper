@@ -346,6 +346,7 @@ func Handler(token, agentID string, inventory func(context.Context) (Snapshot, e
 		mux.HandleFunc("PUT /v1/disk-imports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_import",
 			operations.ImportVM, func(id string, input compute.VMImportSpec) bool { return input.Valid(id) }))
 		registerVMImportArchives(mux, agentID)
+		registerDiskUploads(mux, agentID)
 	}
 	if operations.ExportVM != nil {
 		mux.HandleFunc("PUT /v1/vm-exports/{id}", operationHandler(agentID, make(chan struct{}, 1), "invalid_vm_export",

@@ -10,6 +10,7 @@ import { powerActionName } from "./vm-power";
 import { DiskLimitValues } from "./vm-disk-limits";
 import { containerActionName } from "./containers";
 import { ISOBrowser } from "./iso-library";
+import { DiskUpload } from "./disk-upload";
 import { ISOUpload } from "./iso-upload";
 import { ISOURLAuthFields, readISOURLAuth } from "./iso-url-auth";
 import { ISOStoreField } from "./iso-store-field";
@@ -33,7 +34,8 @@ function isWindowsISO(path: string) {
   );
 }
 
-export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
+export function CreateVM({ importMode=false, canManageIP=false, dockerMode=false, hosts, isoSources, exportSource, restoredDisk, csrf, t, onClose, onCreated, canImport }: {
+  importMode?: boolean;
   dockerMode?: boolean;
   canManageIP?: boolean;
   hosts: Host[];
@@ -55,7 +57,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
   const [staticSettings,setStaticSettings]=useState<StaticSettings>();
   const wizardTitle = useRef<HTMLHeadingElement>(null);
   const guided = !exportSource && !restoredDisk;
-  const steps = [t("Navn og vært", "Name and host"), t("Installationsmedie", "Installation media"),
+  const steps = [t("Navn og vært", "Name and host"), importMode?t("Diskkilde","Disk source"):t("Installationsmedie", "Installation media"),
     t("Beregning", "Compute"), t("Lager", "Storage"), t("Netværk", "Networking"), t("Gennemgang", "Review")];
   const finalStep = steps.length - 1;
   const [iso, setISO] = useState("");
@@ -72,7 +74,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
   const [start, setStart] = useState<boolean>();
   const [autoinstall, setAutoinstall] = useState(false);
   const [guestFirmware, setGuestFirmware] = useState<GuestFirmware>({});
-  const [importing, setImporting] = useState(Boolean(dockerMode || exportSource || restoredDisk));
+  const [importing, setImporting] = useState(Boolean(importMode || dockerMode || exportSource || restoredDisk));
   const [zfsPoolGuid, setZFSPoolGuid] = useState("");
   const [systemDiskStorageId, setSystemDiskStorageId] = useState("");
   const [storagePolicies, setStoragePolicies] = useState<VMStoragePolicy[]>([]);
@@ -118,7 +120,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
     setGuestFirmware({});
     firmwareEdited.current = false;
     diskBusEdited.current = false;
-    setImporting(Boolean(dockerMode || exportSource));
+    setImporting(Boolean(importMode || dockerMode || exportSource));
     setZFSPoolGuid("");
     setSystemDiskStorageId("");
     setDiskName("");
@@ -255,9 +257,9 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
     </option>;
   });
 
-  async function checkDisk() {
-    if (!canCheckDisk || busy.current) return;
-    const name = diskName.trim();
+  async function checkDisk(transferred?:string) {
+    if ((!canCheckDisk && !transferred) || busy.current) return;
+    const name = transferred ?? diskName.trim();
     if (!exportSource && ((/\.(ovf|ova)$/i.test(name) && !host?.capabilities.vmPackageImport) ||
       (/\.xva(?:\.(?:gz|zst))?$/i.test(name) && !host?.capabilities.vmXvaImport))) {
       setError(new RequestError(409, "vm_import_unavailable"));
@@ -500,7 +502,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
   }
 
   return <section className="surface create-vm-view" aria-labelledby="create-vm-heading">
-    <header className="section-heading"><h2 id="create-vm-heading">{dockerMode ? t("Opret Docker-vært","Create Docker host") : exportSource ?
+    <header className="section-heading"><h2 id="create-vm-heading">{importMode?t("Importér VM","Import VM"):dockerMode ? t("Opret Docker-vært","Create Docker host") : exportSource ?
       t("Importér OVA som ny VM", "Import OVA as a new VM") : t("Opret virtuel maskine", "Create virtual machine")}</h2>
       {guided && <span className="wizard-count">{t("Trin", "Step")} {step + 1} / {steps.length}</span>}</header>
     {!destinations.length && <p className="empty">{t("Der er ingen tilgængelig BBHyper-vært til VM-oprettelse i dette område.", "There is no available BBHyper host for VM creation in this scope.")}</p>}
@@ -549,7 +551,15 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
         </div>
         <div className={guided ? "vm-wizard-fields vm-fields" : "vm-wizard-inline"} hidden={guided && step !== 1} data-wizard-step={1}>
         {dockerMode && <p className="field-note full">{t("Vælg en frisk Debian- eller Ubuntu-cloud-disk under Lager. Ved første opstart installeres Docker Engine og QEMU-gæsteagenten.","Select a fresh Debian or Ubuntu cloud disk under Storage. Docker Engine and QEMU guest agent install on first boot.")}</p>}
-        {importing && !dockerMode && <p className="field-note full">{t("VM’en starter fra den importerede disk. Vælg disken under Lager.", "The VM boots from the imported disk. Select it under Storage.")}</p>}
+        {importMode && importing && <>
+          {!canImport && <p className="field-note full">{t("Overførsel fra computer eller URL kræver rettigheden media.import.","Transfers from a computer or URL require media.import.")}</p>}
+          {canImport && csrf && host && <DiskUpload key={hostID} host={hostID} csrf={csrf} t={t} lock={setUpload} disabled={checkingDisk||saving}
+            clear={()=>{setDiskName("");setDiskSource(undefined);setError(null)}}
+            onReady={name=>{setDiskName(name);void checkDisk(name)}}/>}
+          {diskName && <p className="field-note full" role="status">{diskSource?t("Kontrolleret","Verified"):t("Fil på vært","Host file")} · <code>{diskName}</code></p>}
+          <p className="field-note full">{t("Er filen allerede på værten? Gå til Lager og angiv filnavnet i importmappen. Kontrollér CPU, RAM og BIOS eller UEFI mod den oprindelige VM. Vælg SATA, hvis gæsten mangler VirtIO-drivere.","Already on the host? Go to Storage and enter the import folder filename. Match CPU, RAM and BIOS or UEFI to the original VM. Choose SATA if the guest lacks VirtIO drivers.")}</p>
+        </>}
+        {importing && !importMode && !dockerMode && <p className="field-note full">{t("VM’en starter fra den importerede disk. Vælg disken under Lager.", "The VM boots from the imported disk. Select it under Storage.")}</p>}
         {!importing && <>
         <label>{t("Installationsmedie", "Installation media")}<select name="iso" value={externalISO ? "external:" : peerISO ? "peer:" : uploadedStorageId ? "uploaded:" : iso} disabled={upload}
           onChange={event => { setBrowse(false); chooseISO(event.target.value); }}>
@@ -716,7 +726,7 @@ export function CreateVM({ canManageIP=false, dockerMode=false, hosts, isoSource
         {!exportSource && !importing && supportedPolicies && storagePoliciesError !== null && <p className="field-note full" role="status">
           {t("Lagerpolitikker kunne ikke hentes.", "Storage policies could not be loaded.")}
         </p>}
-        {!exportSource && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || mountedSystemStores.length > 0 ||
+        {!exportSource && !importMode && (host?.capabilities.vmDiskImport || importing || writableZFS.length > 0 || mountedSystemStores.length > 0 ||
           zfsPoolGuid || systemDiskStorageId || storagePolicyId) && <label>{t("Systemdisk", "System disk")}
           <select name="disk-mode" value={importing ? "import" : systemDiskStorageId ? "local:" + systemDiskStorageId :
             zfsPoolGuid || (storagePolicyId ? "automatic" : "new")} disabled={dockerMode || browse || upload} onChange={event => {

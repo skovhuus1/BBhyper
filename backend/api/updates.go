@@ -16,6 +16,7 @@ const manageUpdates = "updates.manage"
 
 func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/updates", s.getUpdates)
+	mux.HandleFunc("GET /api/v1/updates/jobs/{id}", s.getUpdateJob)
 	mux.HandleFunc("POST /api/v1/updates/clusters/{id}/rollout", s.changeRollout)
 	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
 	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
@@ -30,6 +31,22 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/cancel-scheduled", s.submitBootCancel)
 	mux.HandleFunc("POST /api/v1/updates/hosts/{id}/reboot", s.submitBootReboot)
 	mux.HandleFunc("POST /api/v1/updates/boot-jobs/{id}/{action}", s.changeBootJob)
+}
+
+func (s *Server) getUpdateJob(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	job, err := s.jobs.UpdateJob(r.Context(), user.OrganizationID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "job_not_found", "Update job not found.")
+	case err != nil:
+		s.internalError(w, "read update job", err)
+	default:
+		writeJSON(w, http.StatusOK, job)
+	}
 }
 
 func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {

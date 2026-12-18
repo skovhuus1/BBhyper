@@ -18,6 +18,21 @@ const DeliverUpdate = "update.deliver"
 const PlanUpdate = "update.plan"
 const PrepareUpdate = "update.prepare"
 
+// UpdateJob follows a single operation beyond the bounded update history.
+// Users with updates.manage need no access to unrelated task kinds.
+func (s *Service) UpdateJob(ctx context.Context, org, id string) (Job, error) {
+	if !agent.ValidID(id) {
+		return Job{}, ErrNotFound
+	}
+	var job Job
+	err := s.db.QueryRow(ctx, `SELECT `+columns+` FROM jobs WHERE organization_id=$1 AND id=$2 AND kind=ANY($3::text[])`, org, id,
+		[]string{DownloadUpdate, DeliverUpdate, PlanUpdate, PrepareUpdate, BootUpdate}).Scan(job.destinations()...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	return job, err
+}
+
 type UpdateDownloadRequest struct {
 	Channel    string `json:"channel"`
 	ManifestID string `json:"manifestId"`

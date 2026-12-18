@@ -1194,12 +1194,24 @@ type JobDetailsProps = {
   onImportExport?: (hostID: string, exportID: string) => void;
 };
 
-export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, kindPrefix }: {
-  hosts: Host[]; global: boolean; language: Language; t: Translate; onSelect: (id: string) => void; onAll: () => void;
-  kindPrefix?: string; csrf?: string;
-}) {
-  type ReviewJob = Job & { reviewAlertId?: string };
-  const [rows, setRows] = useState<ReviewJob[]>();
+type RecentJobsProps = {
+  hosts: Host[]; scope: import("./inventory-scope").Scope; language: Language; t: Translate;
+  onSelect: (id: string) => void; onAll: () => void; kindPrefix?: string; csrf?: string;
+};
+type ReviewJob = Job & { reviewAlertId?: string };
+type ReviewPage = { recent: ReviewJob[]; reviews: ReviewJob[]; total: number; page: number; pageSize: number };
+
+export function RecentJobs(props: RecentJobsProps) {
+  const { scope, kindPrefix } = props;
+  const query = new URLSearchParams({ view: "dashboard", scope: scope.kind,
+    target: scope.kind === "all" ? "" : scope.id, prefix: kindPrefix ?? "" }).toString();
+  return <ScopedJobs key={query} {...props} query={query} />;
+}
+
+function ScopedJobs({ csrf, hosts, scope, language, t, onSelect, onAll, kindPrefix, query }: RecentJobsProps & { query: string }) {
+  const [rows, setRows] = useState<ReviewPage | ReviewJob[]>();
+  const [page, setPage] = useState(0);
+  const [revision, refresh] = useState(0);
   const [saving, setSaving] = useState("");
   const [ackFailed, setAckFailed] = useState(false);
   const generation = useRef(0);
@@ -1220,7 +1232,13 @@ export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, 
     function acknowledged(event: Event) {
       const id = (event as CustomEvent<string>).detail;
       generation.current++;
-      setRows(old => old?.map(row => row.reviewAlertId === id ? { ...row, reviewAlertId: undefined } : row));
+      const clear = (row: ReviewJob) => row.reviewAlertId === id ? { ...row, reviewAlertId: undefined } : row;
+      setRows(old => {
+        if (!old || Array.isArray(old)) return old?.map(clear);
+        const reviews = old.reviews.filter(row => row.reviewAlertId !== id);
+        return { ...old, recent: old.recent.map(clear), reviews, total: old.total - (old.reviews.length - reviews.length) };
+      });
+      refresh(value => value + 1);
     }
     window.addEventListener("bbhyper:alert-ack", acknowledged);
     return () => window.removeEventListener("bbhyper:alert-ack", acknowledged);
@@ -1232,9 +1250,10 @@ export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, 
     async function read() {
       try {
         const version = generation.current;
-        const jobs = await api<ReviewJob[]>("/jobs?view=dashboard", "GET", undefined, undefined, { signal: controller.signal });
+        const jobs = await api<ReviewPage | ReviewJob[]>("/jobs?" + query + "&page=" + page, "GET", undefined, undefined, { signal: controller.signal });
         if (!controller.signal.aborted && version === generation.current) {
           setRows(jobs);
+          if (!Array.isArray(jobs)) setPage(jobs.page);
           setUnavailable(false);
         }
       } catch {
@@ -1245,24 +1264,35 @@ export function RecentJobs({ csrf, hosts, global, language, t, onSelect, onAll, 
     }
     void read();
     return () => { controller.abort(); clearTimeout(next); };
-  }, []);
+  }, [page, query, revision]);
   const hostNames = new Map(hosts.map(host => [host.id, host.name]));
   const [attentionOnly, setAttentionOnly] = useState(false);
-  const inScope = rows?.filter(job => (global || hostNames.has(job.hostId) || (job.kind === "vm.replica.network-check" &&
-    job.request.destinationHosts?.some(host => hostNames.has(host)))) && (!kindPrefix || job.kind.startsWith(kindPrefix)));
-  const attention = inScope?.filter(job => job.reviewAlertId);
-  const recent = attentionOnly ? attention : inScope?.slice(0, 4);
+  // A previous management version responds with its original flat array.
+  const legacy = Array.isArray(rows) ? rows.filter(job => (scope.kind === "all" || hostNames.has(job.hostId) ||
+    (job.kind === "vm.replica.network-check" && job.request.destinationHosts?.some(host => hostNames.has(host)))) &&
+    (!kindPrefix || job.kind.startsWith(kindPrefix))) : undefined;
+  const data = Array.isArray(rows) ? undefined : rows;
+  const attention = data?.reviews ?? legacy?.filter(job => job.reviewAlertId);
+  const total = data?.total ?? attention?.length ?? 0;
+  const recent = attentionOnly ? attention : (data?.recent ?? legacy)?.slice(0, 4);
   const format = new Intl.DateTimeFormat(language === "da" ? "da-DK" : "en-GB", { dateStyle: "short", timeStyle: "short" });
   return <section className="surface dash-panel dashboard-jobs">
     <h2><span>{attentionOnly ? t("Opgaver til kontrol", "Jobs to review") : t("Seneste opgaver", "Recent jobs")}</span>
-      {(attentionOnly || Boolean(attention?.length)) && <button className="attention-filter" type="button"
+      {(attentionOnly || total > 0) && <button className="attention-filter" type="button"
         aria-pressed={attentionOnly} onClick={() => setAttentionOnly(!attentionOnly)}>
-        {attentionOnly ? t("Vis seneste", "Show recent") : t("Kræver kontrol", "Needs review") + " (" + attention?.length + ")"}
+        {attentionOnly ? t("Vis seneste", "Show recent") : t("Kræver kontrol", "Needs review") + " (" + total + ")"}
       </button>}
       <button className="workspace-link" type="button" onClick={onAll}>{t("Vis alle opgaver", "View all jobs")}</button></h2>
     {ackFailed && <p role="alert">{t("Kunne ikke kvittere. Kontrollér opgaven igen.", "Could not acknowledge. Check the job again.")}</p>}
     {attentionOnly && csrf && !!attention?.length && <p>{t("Kvittering fjerner alarmen fra organisationens kontrolliste. Fejlen og historikken bevares.", "Acknowledging removes the alert from the organization’s review list. Its failure and history are retained.")}</p>}
     {unavailable && <p className="empty" role="status">{t("Opgaver kunne ikke opdateres.", "Jobs could not be refreshed.")}</p>}
+    {attentionOnly && data && data.total > data.pageSize && <nav aria-label={t("Kontrolliste", "Review list")}>
+      <button type="button" className="secondary" disabled={!data.page || !!saving}
+        onClick={() => setPage(data.page - 1)}>{t("Forrige", "Previous")}</button>
+      <span aria-live="polite"> {data.page * data.pageSize + 1}–{data.page * data.pageSize + data.reviews.length} / {total} </span>
+      <button type="button" className="secondary" disabled={(data.page + 1) * data.pageSize >= total || !!saving}
+        onClick={() => setPage(data.page + 1)}>{t("Næste", "Next")}</button>
+    </nav>}
     {recent?.length ? <div className="table-wrap">
       <table>
         <thead><tr><th scope="col">{t("Opgave", "Job")}</th><th scope="col">{t("Mål", "Target")}</th>

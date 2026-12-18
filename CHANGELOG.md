@@ -1,5 +1,16 @@
 # Versionshistorik
 
+## 0.1.0-dev.168
+
+- Opdateringscentret henter fremover signerede pakker fra update.boltbytes.com. Opdatér alle paneler til denne overgangsversion, mens den tidligere udgivelseskilde stadig er tilgængelig.
+- Under Værter → Værtens BBhyper-token kan en administrator vise og kopiere det lokale token. Panelet skjuler det igen efter et minut.
+- Vælg Importér VM for at overføre en diskfil fra computeren eller hente den fra en offentlig HTTPS-adresse. Guiden kontrollerer disken og hjælper med valg af vært, lager, CPU, hukommelse og netværk.
+- Brugervejledningen har fået 22 danske trin-for-trin-vejledninger med tjeklister og genveje til de relevante sider.
+- Ved gendannelse følger panelet den konkrete opgave og holder kildernes historik adskilt. Gendannelse bevarer CPU-profilen og diskcontrolleren og afviser uforenelige disklayout.
+- Opdateringsplanen kontrollerer flytninger, før den starter, og afslutter dem inden nedlukning. Panelet følger opdateringsopgaver efter id og viser også ældre opgaver, der kræver kontrol.
+
+Udviklingsversion. Paneler med en manuelt valgt udgivelseskilde skal gennemgå deres indstillinger. Ældre paneler uden adgang til den tidligere kilde kan kræve en offlineopdatering. Signerede opdateringspakker og udgivelsesnoter er offentligt tilgængelige. Kontrollér ledig plads før diskimport, og ryd op i kildefilen, når den ikke længere skal bruges. Fysiske fejlprøver for strømsvigt og diskudfald udestår.
+
 ## 0.1.0-dev.167
 
 - Guidet opdatering viser aktive VM’er og forklarer, hvad der forhindrer en genstart. Vælg normal nedlukning eller en egnet destinationsvært for hver VM, og godkend den samlede plan.

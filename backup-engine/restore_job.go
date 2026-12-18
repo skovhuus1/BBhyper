@@ -74,7 +74,7 @@ func RestoreFailure(code string) bool {
 	case "backup_catalog_integrity", "backup_catalog_missing", "backup_repository_unavailable", "backup_restore_failed",
 		"backup_restore_zfs_size", "vm_zfs_pool_unavailable", "vm_zfs_volume_changed",
 		RestoreDataStorageUnavailable, "backup_restore_no_data_disks",
-		"backup_restore_conflict", "vm_disk_capacity", "vm_firmware_unavailable", "port_group_plan_changed", "vm_network_missing",
+		"backup_restore_conflict", "vm_modern_cpu_unavailable", "vm_disk_capacity", "vm_firmware_unavailable", "port_group_plan_changed", "vm_network_missing",
 		"backup_restore_network_mapping", "backup_restore_offsite_cleanup_failed",
 		"backup_restore_target_changed", "backup_restore_target_running", "backup_restore_target_protected",
 		"backup_restore_target_unsupported", "backup_restore_replacement_in_progress", "backup_sftp_host_key", "backup_s3_object_lock", "backup_rsync_host_key":

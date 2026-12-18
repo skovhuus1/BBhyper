@@ -21,6 +21,7 @@ type FilesystemSnapshotGeneration struct {
 }
 
 type FilesystemSnapshotGenerations struct {
+	HasDataDisks   bool                           `json:"hasDataDisks,omitempty"`
 	ReplaceCapable bool                           `json:"replaceCapable,omitempty"`
 	SourceRevision string                         `json:"sourceRevision"`
 	SourceState    string                         `json:"sourceState"`
@@ -72,7 +73,9 @@ func (s *Service) VMFilesystemSnapshots(ctx context.Context, org, host, vm strin
 	if manual.SourceRevision != scheduled.SourceRevision || manual.SourceState != scheduled.SourceState {
 		return FilesystemSnapshotGenerations{}, agent.VMError{Code: "snapshot_restore_source_changed"}
 	}
-	manual.RestoreCapable = manual.RestoreCapable || scheduled.RestoreCapable
+	manual.HasDataDisks = manual.HasDataDisks || scheduled.HasDataDisks
+	manual.RestoreCapable = !manual.HasDataDisks && (manual.RestoreCapable || scheduled.RestoreCapable)
+	manual.ReplaceCapable = manual.RestoreCapable && (manual.ReplaceCapable || scheduled.ReplaceCapable)
 	manual.Generations = append(manual.Generations, scheduled.Generations...)
 	sort.SliceStable(manual.Generations, func(i, j int) bool {
 		return manual.Generations[i].FinishedAt.After(manual.Generations[j].FinishedAt)
@@ -100,6 +103,19 @@ func (s *Service) readFilesystemSnapshotGenerations(ctx context.Context, org, ho
 		ReplaceCapable: catalog.ReplaceCapable, RestoreCapable: catalog.RestoreCapable, Generations: []FilesystemSnapshotGeneration{}}
 	if len(catalog.Generations) == 0 {
 		return result, nil
+	}
+	// Older agents can report a retained system snapshot as restorable even
+	// when the VM has acquired data disks. Keep the generations visible.
+	err = s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM host_resources r
+		JOIN host_connections h ON h.id=r.host_id
+		WHERE h.organization_id=$1 AND h.id=$2 AND r.kind='vm' AND r.external_id=$3
+			AND r.present AND r.observation_valid AND COALESCE(r.observed_state->'dataDisks','[]'::jsonb)
+				NOT IN ('[]'::jsonb,'null'::jsonb))`, org, host, query.VMID).Scan(&result.HasDataDisks)
+	if err != nil {
+		return FilesystemSnapshotGenerations{}, err
+	}
+	if result.HasDataDisks {
+		result.RestoreCapable, result.ReplaceCapable = false, false
 	}
 	rows, err := s.db.Query(ctx, `SELECT j.id::text,j.request,j.result,j.finished_at FROM jobs j
 		JOIN unnest($6::text[]) WITH ORDINALITY AS retained(id,position) ON j.id=retained.id::uuid

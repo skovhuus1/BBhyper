@@ -148,6 +148,8 @@ func restoreRegisteredBackup(ctx context.Context, id string, input backup.Restor
 
 func backupRestoreError(err error) string {
 	switch {
+	case errors.Is(err, ErrModernCPUUnavailable):
+		return "vm_modern_cpu_unavailable"
 	case errors.Is(err, errBackupTargetChanged):
 		return "backup_restore_target_changed"
 	case errors.Is(err, ErrPowerState):

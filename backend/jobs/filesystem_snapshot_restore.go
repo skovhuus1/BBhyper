@@ -129,7 +129,8 @@ func requireFilesystemRestoreSource(ctx context.Context, tx pgx.Tx, org, host st
 	var revision string
 	err := tx.QueryRow(ctx, `SELECT h.status='reachable' AND h.capabilities @> '{"vmFilesystemSnapshotRestore":true}' AND r.observation_valid
         AND ($3::text<>$4::text OR h.capabilities @> '{"vmFilesystemSnapshotReplace":true}'),
-		COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')='',
+		COALESCE(r.observed_state->>'systemDiskZfsPoolGuid','')=''
+			AND COALESCE(r.observed_state->'dataDisks','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb),
 		COALESCE(r.observed_state->>'status'='stopped',false),COALESCE(r.observed_state->>'configurationRevision',''),
 		EXISTS(SELECT 1 FROM host_resources target WHERE target.host_id=h.id AND target.kind='vm' AND target.external_id=$4 AND target.present)
 		FROM host_connections h JOIN host_resources r ON r.host_id=h.id

@@ -214,6 +214,13 @@ func TestFilesystemSnapshotPlans(t *testing.T) {
 	}
 	observe("stopped")
 	restoreInput := FilesystemSnapshotRestoreInput{ID: compute.NewID(), SourceRevision: revision, Name: "Restored VM"}
+	_, err = db.Exec(ctx, `UPDATE host_resources SET observed_state=observed_state ||
+		'{"dataDisks":[{"slot":1,"sizeGiB":4}]}'::jsonb WHERE host_id=$1 AND kind='vm' AND external_id=$2`, host, vm)
+	must(err)
+	if _, err := service.SubmitFilesystemSnapshotRestore(ctx, adminUser, host, first.LastJobID, restoreInput); err == nil {
+		t.Fatal("snapshot restore queued after a data disk was added")
+	}
+	observe("stopped")
 	failedAuthorization, err := service.SubmitFilesystemSnapshotRestore(ctx, adminUser, host, first.LastJobID, restoreInput)
 	must(err)
 	restoreCalls := 0
@@ -344,5 +351,13 @@ func TestFilesystemSnapshotPlans(t *testing.T) {
 		!catalog.Generations[0].Manual || catalog.Generations[0].Location != "local" ||
 		catalog.Generations[1].ID != first.LastJobID || catalog.Generations[1].Manual {
 		t.Fatalf("manual and scheduled generations were not reported separately: %+v", catalog)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_resources SET observed_state=observed_state ||
+		'{"dataDisks":[{"slot":1}]}'::jsonb WHERE host_id=$1 AND kind='vm' AND external_id=$2`, host, vm)
+	must(err)
+	catalog, err = service.VMFilesystemSnapshots(ctx, adminUser.OrganizationID, host, vm)
+	must(err)
+	if len(catalog.Generations) != 2 || !catalog.HasDataDisks || catalog.RestoreCapable || catalog.ReplaceCapable {
+		t.Fatalf("old agent allowed a restore with additional disks: %+v", catalog)
 	}
 }

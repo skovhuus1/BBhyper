@@ -26,7 +26,13 @@ async function exercise(browser, canAck) {
     if (path === "/api/v1/session") return json({ csrfToken: "fixture", user: { username: "qa", permissions } });
     if (path === "/api/v1/inventory") return json({ hosts: [], resources: [] });
     if (path === "/api/v1/jobs/running-count") return json({ running: 0 });
-    if (path === "/api/v1/jobs" && url.searchParams.get("view") === "dashboard") return json(jobs);
+    if (path === "/api/v1/jobs" && url.searchParams.get("view") === "dashboard") {
+      if (!canAck) return json(jobs);
+      assert.equal(url.searchParams.get("scope"), "all");
+      const open = jobs.filter(j => j.reviewAlertId);
+      const page = Math.min(Number(url.searchParams.get("page")), Math.max(0, Math.ceil(open.length / 30) - 1));
+      return json({ recent: jobs.slice(0, 30), reviews: open.slice(page * 30, (page + 1) * 30), page, pageSize: 30, total: open.length });
+    }
     if (path === "/api/v1/alerts/inbox") {
       const alerts = jobs.filter(j => j.reviewAlertId).map(j => ({
         id: j.reviewAlertId, kind: "job.failed", severity: "warning", source: j.kind, firstSeen: now,
@@ -68,6 +74,18 @@ async function exercise(browser, canAck) {
     await page.reload();
     await panel.locator("tbody tr").nth(2).waitFor();
     assert.equal(await panel.locator(".attention-filter").count(), 0);
+    for (let i = 0; i < 31; i++) jobs.push({ ...jobs[0], id: "more-" + i, reviewAlertId: "new-" + i });
+    await page.reload();
+    await panel.getByText("Kræver kontrol (31)").click();
+    await panel.getByRole("button", { name: "Næste" }).click();
+    await panel.getByText("31–31 / 31").waitFor();
+    assert.equal(await ack.count(), 1);
+    await ack.click();
+    await panel.locator("tbody tr").nth(29).waitFor();
+    assert.equal(await ack.count(), 30);
+    assert.equal(posts.at(-1)[0], "/api/v1/alerts/new-30/ack");
+    await panel.getByText("Vis seneste").click();
+    await panel.getByText("Kræver kontrol (30)").waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

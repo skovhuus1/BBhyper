@@ -238,6 +238,7 @@ jobs:
           node tests/inventory-access-browser.cjs
           node tests/windows-create-vm-browser.cjs frontend/dist
           node tests/snapshot-disks-browser.cjs
+          node tests/job-review-browser.cjs frontend/dist
           node tests/rollout-browser.cjs
           node tests/vm-network-browser.cjs --lan
           node tests/vm-network-browser.cjs --lan --switch-map

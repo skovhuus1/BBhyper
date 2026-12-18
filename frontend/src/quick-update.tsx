@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, RequestError, type Host, type HostBootUpdate, type Inventory, type UpdateState, type UpdateRelease, type VMPowerJob } from "./api";
+import { api, RequestError, type Host, type HostBootUpdate, type Inventory, type UpdateState, type UpdateRelease, type BootUpdateJob, type NodeUpdateJob, type UpdateJob, type VMPowerJob } from "./api";
 import { errorText, type Translate } from "./i18n";
 import { powerActionsFor } from "./vm-power";
 import "./quick-update.css";
@@ -31,7 +31,9 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
   const host=nodes.find(h=>h.hostId===(picked||focus)) ?? nodes.find(reserved) ?? nodes[0];
   const id=host?.hostId;
   const planned=host && reserved(host);
-  const latestPrep=state.plans?.find(j=>j.hostId===id && j.kind==="update.prepare" && j.status==="completed");
+  const [prepared,remember]=useState<NodeUpdateJob>();
+  const latestPrep=state.plans?.find(j=>j.hostId===id && j.kind==="update.prepare" && j.status==="completed") ??
+    (prepared?.hostId===id?prepared:undefined);
   const prep=latestPrep?.result && (!release || latestPrep.result.manifestId===release.id) &&
     latestPrep.result.planId!==host?.boot.update?.planId && (release || !host?.boot.update || latestPrep.result.installedVersion===host.boot.update.version)
     ?latestPrep:undefined;
@@ -81,14 +83,17 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
       if(job.status!=="completed")throw new Stop(job.errorCode?errorText(new RequestError(409,job.errorCode),t):t("Opgaven blev afbrudt. Se opgavehistorikken.","Job interrupted. Check job history."));
       return true;
     }
+    async function follow(jobId:string){
+      return waitFor(async()=>{
+        const j=await request<UpdateJob|NodeUpdateJob|BootUpdateJob>("/updates/jobs/"+encodeURIComponent(jobId));
+        if(j.id!==jobId)throw new Stop(warning);
+        return done(j)?j:undefined;
+      });
+    }
     async function job(path:string,body:object,label:string){
       show(label);
       const submitted=await request<Job>(path,{...body,jobId:crypto.randomUUID()});
-      return waitFor(async()=>{
-        const s=await read();
-        const j=[...s.downloads,...s.distributions,...s.plans,...s.bootJobs??[]].find(j=>j.id===submitted.id);
-        return j && done(j)?j:undefined;
-      });
+      return follow(submitted.id);
     }
     function verify(s:UpdateState,revision:string,remaining:string[]){
       const h=s.bootHosts?.find(x=>x.hostId===id);
@@ -109,7 +114,10 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
         const sent=await job("/updates/distribute",{...data,hostId:id},t("2/4 · Sender til ","2/4 · Transferring to ")+host.host);
         const preview=await job("/updates/distributions/"+sent.id+"/plan",{},t("3/4 · Kontrollerer kompatibilitet","3/4 · Checking compatibility"));
         if(preview.kind!=="update.plan" || preview.result?.manifestId!==release.id || preview.hostId!==id)throw new Stop(warning);
-        await job("/updates/plans/"+preview.id+"/prepare",{},t("4/4 · Klargør installation","4/4 · Preparing installation"));
+        const result=await job("/updates/plans/"+preview.id+"/prepare",{},t("4/4 · Klargør installation","4/4 · Preparing installation"));
+        if(result.kind!=="update.prepare" || result.hostId!==id || result.result?.manifestId!==release.id)throw new Stop(warning);
+        remember(result);
+        await read();
         show(t("Klar til gennemgang","Ready for review"));return;
       }
       if(!plan || !current.canReboot)throw new Stop(warning);
@@ -128,7 +136,9 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
         }
       }
       if(!planned){
-        if(!prep || !latest.plans.some(j=>j.id===prep.id && j.result?.planId===plan.planId && j.status==="completed"))throw new Stop(warning);
+        if(!prep)throw new Stop(warning);
+        const checked=await follow(prep.id);
+        if(checked.kind!=="update.prepare" || checked.hostId!==id || checked.result?.planId!==plan.planId)throw new Stop(warning);
         await job("/updates/preparations/"+prep.id+"/schedule",{revision,replaceConfig:files.length>0},t("Planlægger installation","Scheduling installation"));
         revision=await waitFor(async()=>{
           const h=(await read()).bootHosts?.find(x=>x.hostId===id);
@@ -173,10 +183,8 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
       if(!final.canReboot || final.boot.update?.planId!==plan.planId)throw new Stop(warning);
       show(t("Sender genstart til ","Sending reboot to ")+host.host);
       const reboot=await request<Job>("/updates/hosts/"+id+"/reboot",{jobId:crypto.randomUUID(),approved:true,revision,planId:plan.planId});
-      if(!done(reboot))await waitFor(async()=>{
-        const result=(await read()).bootJobs?.find(j=>j.id===reboot.id);
-        return result && done(result)?true:undefined;
-      });
+      if(!done(reboot))await follow(reboot.id);
+      remember(undefined);
       choose({key:"",actions:{}});agree("");
       show(t("Genstart bestilt. Følg opstartopgaven og kontrollér versionen efter genstart.","Reboot requested. Check the boot job and version after reboot."));
     }catch(error){

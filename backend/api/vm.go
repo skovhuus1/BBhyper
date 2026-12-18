@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"virtualization-platform/backend/agent"
 	"virtualization-platform/backend/catalog"
@@ -199,7 +200,24 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.URL.Query().Get("view") == "dashboard" {
+	if q := r.URL.Query(); q.Get("view") == "dashboard" {
+		if q.Has("scope") || q.Has("page") || q.Has("target") || q.Has("prefix") {
+			page, err := strconv.Atoi(q.Get("page"))
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_dashboard", "Invalid dashboard page.")
+				return
+			}
+			data, err := s.jobs.JobDashboard(r.Context(), user.OrganizationID, q.Get("scope"), q.Get("target"), q.Get("prefix"), page)
+			switch {
+			case errors.Is(err, jobs.ErrInvalid):
+				writeError(w, http.StatusBadRequest, "invalid_dashboard", "Invalid dashboard filter.")
+			case err != nil:
+				s.internalError(w, "load job reviews", err)
+			default:
+				writeJSON(w, http.StatusOK, data)
+			}
+			return
+		}
 		data, err := s.jobs.Dashboard(r.Context(), user.OrganizationID)
 		if err != nil {
 			s.internalError(w, "load job reviews", err)

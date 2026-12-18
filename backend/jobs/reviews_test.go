@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -85,4 +86,86 @@ func TestReviewAcknowledgement(t *testing.T) {
 	if j := current(); j.ReviewAlertID != "" || j.Status != "recovery_required" {
 		t.Fatal("acknowledgement changed recovery state")
 	}
+
+	org := owner.OrganizationID
+	add := func(count int, status string) {
+		t.Helper()
+		_, err := db.Exec(ctx, `INSERT INTO jobs(id,organization_id,actor_id,host_id,kind,request,status)
+			SELECT gen_random_uuid(),$1,$2,$3,'vm.create','{}',$4 FROM generate_series(1,$5::int)`, org, owner.ID, host, status, count)
+		must(err)
+	}
+	dashboard := func(page int) DashboardPage {
+		t.Helper()
+		d, err := service.JobDashboard(ctx, org, "host", host, "", page)
+		must(err)
+		return d
+	}
+	add(1, "failed")
+	old := dashboard(0).Reviews[0]
+	add(28, "completed")
+	for n := 29; n <= 31; n++ {
+		add(1, "completed")
+		d := dashboard(0)
+		if d.Total != 1 || len(d.Reviews) != 1 || d.Reviews[0].ID != old.ID || len(d.Recent) != 30 || (d.Recent[29].ID == old.ID) != (n == 29) {
+			t.Fatalf("lost review after %d newer jobs", n)
+		}
+	}
+	legacy, err := service.Dashboard(ctx, org)
+	must(err)
+	if len(legacy) != 31 || legacy[30].ID != old.ID {
+		t.Fatal("old client lost open review")
+	}
+	add(30, "failed")
+	firstPage, last := dashboard(0), dashboard(1)
+	if firstPage.Total != 31 || len(firstPage.Reviews) != 30 || last.Page != 1 || len(last.Reviews) != 1 || last.Reviews[0].ID != old.ID {
+		t.Fatal("review boundary")
+	}
+	seen := map[string]bool{old.ID: true}
+	for _, j := range firstPage.Reviews {
+		if seen[j.ID] || j.ReviewAlertID == "" {
+			t.Fatal("duplicate or resolved review")
+		}
+		seen[j.ID] = true
+	}
+	for _, filter := range []struct{ org, host, prefix string }{{otherOrg, host, ""}, {org, compute.NewID(), ""}, {org, host, "network."}} {
+		d, err := service.JobDashboard(ctx, filter.org, "host", filter.host, filter.prefix, 0)
+		must(err)
+		if d.Total != 0 || len(d.Reviews) != 0 || len(d.Recent) != 0 {
+			t.Fatal("dashboard filter leak")
+		}
+	}
+	must(alerts.Acknowledge(ctx, owner, old.ReviewAlertID))
+	if d := dashboard(1); d.Total != 30 || d.Page != 0 || len(d.Reviews) != 30 {
+		t.Fatal("did not clamp after acknowledgement")
+	}
+
+	t.Run("UpdateJobBeyondHistory", func(t *testing.T) {
+		download := compute.NewID()
+		_, err := db.Exec(ctx, `INSERT INTO jobs(id,organization_id,actor_id,kind,request,status)
+			VALUES($1,$2,$3,'update.download','{}','completed')`, download, org, owner.ID)
+		must(err)
+		_, err = db.Exec(ctx, `INSERT INTO jobs(id,organization_id,actor_id,kind,request,status)
+			SELECT gen_random_uuid(),$1,$2,'update.download','{}','completed' FROM generate_series(1,30)`, org, owner.ID)
+		must(err)
+		history, err := service.UpdateDownloads(ctx, org)
+		must(err)
+		if len(history) != 30 {
+			t.Fatal("download history size")
+		}
+		for _, j := range history {
+			if j.ID == download {
+				t.Fatal("expected job outside history")
+			}
+		}
+		j, err := service.UpdateJob(ctx, org, download)
+		must(err)
+		if j.ID != download || j.Status != "completed" {
+			t.Fatal("lost download")
+		}
+		for _, q := range [][2]string{{otherOrg, download}, {org, id}, {org, "invalid"}} {
+			if _, err := service.UpdateJob(ctx, q[0], q[1]); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("invalid update lookup: %v", err)
+			}
+		}
+	})
 }

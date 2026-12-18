@@ -17,10 +17,11 @@ const asset=ext=>app.outputFiles.find(f=>f.path.endsWith(ext)).text;
 async function test(browser,scenario){
  const page=await browser.newPage({viewport:{width:scenario==="single"?390:1280,height:800}});
  page.setDefaultTimeout(5000);
- const errors=[],calls=[];
+ const errors=[],calls=[],lookups=[];
+ const prepare=["prepare","history","job-failed","wrong-id"].includes(scenario);
  page.on("pageerror",err=>errors.push(err.message));
  const scheduled={planId:"plan",version:"v2",state:"scheduled"};
- const host={hostId:"a",host:"Alpha",canReboot:true,ready:true,boot:{revision:"one",update:scenario==="prepare"?null:scheduled},
+ const host={hostId:"a",host:"Alpha",canReboot:true,ready:true,boot:{revision:"one",update:prepare?null:scheduled},
  guests:[{id:"1",name:"test"}]};
  const state={bootHosts:[host],downloads:[],distributions:[],bootJobs:[],plans:[],ready:true,distributionReady:true};
  if(["mixed","failed","protected"].includes(scenario)){
@@ -35,10 +36,26 @@ async function test(browser,scenario){
    const send=json=>route.fulfill({json});
    if(p==="/updates"){
      if(scenario==="changed")host.guests.push({id:"unexpected",name:"new"});
+     if(scenario==="history"){
+       const visible={...state};
+       for(const key of ["downloads","distributions","plans","bootJobs"])
+         visible[key]=Array.from({length:30},(_,i)=>({id:"later-"+i,hostId:"other",status:"completed",request:{}}));
+       return send(visible);
+     }
      return send(state);
    }
    if(p==="/inventory")return send({resources:host.guests.map(g=>({kind:"vm",status:"running",hostId:"a",externalId:g.id,protection:{shutdown:scenario==="protected" && g.id==="3"}}))});
    if(p.startsWith("/jobs/"))return send({id:p.split("/")[2],status:scenario==="cancel"?"running":scenario==="shutdown-failed"?"failed":"completed"});
+   if(p.startsWith("/updates/jobs/")){
+     assert.equal(req.method(),"GET");
+     const id=p.split("/")[3];
+     lookups.push(id);
+     const job=[...state.downloads,...state.distributions,...state.plans,...state.bootJobs].find(j=>j.id===id);
+     assert(job);
+     if(scenario==="job-failed")return send({...job,status:"failed"});
+     if(scenario==="wrong-id")return send({...job,id:"unrelated"});
+     return send(job);
+   }
    calls.push([p,data]);
    const j={id:data.jobId,status:"completed",hostId:"a",request:data};
    if(p==="/updates/download")state.downloads.push({...j,kind:"update.download"});
@@ -56,12 +73,19 @@ async function test(browser,scenario){
      host.guests=host.guests.filter(g=>g.id!==data.vm);
    }else if(p.endsWith("/reboot"))state.bootJobs.push({...j,request:{action:"reboot",planId:"plan"}});
    else return route.abort();
-   return send(j);
+   return send({...j,status:"queued"});
  });
  try{
    await page.goto("https://fixture.invalid/");
    const go=page.locator("button.primary");
-   if(scenario==="prepare")await go.click();
+   if(prepare)await go.click();
+   if(["job-failed","wrong-id"].includes(scenario)){
+     await page.getByRole("alert").waitFor();
+     assert.equal(calls.length,1);
+     assert.deepEqual(lookups,[calls[0][1].jobId]);
+     assert.deepEqual(errors,[]);
+     console.log(scenario,"OK");return;
+   }
    const select=page.getByLabel("Handling for test");
    await select.waitFor();
    assert(await go.isDisabled());
@@ -71,7 +95,7 @@ async function test(browser,scenario){
      assert(await go.isDisabled());
      await page.getByLabel("Handling for VM3").selectOption("shutdown");
    }else await select.selectOption("shutdown");
-   if(scenario==="prepare"){
+   if(prepare){
      assert(await go.isDisabled());await page.getByRole("checkbox").check();
    }
    await go.click();
@@ -87,11 +111,14 @@ async function test(browser,scenario){
    }else{
      await page.getByText(/Genstart bestilt/).waitFor();
      assert.equal(calls.at(-1)[0],"/updates/hosts/a/reboot");
-     assert.equal(calls.at(-1)[1].revision,scenario==="prepare"?"two":"one");
+     assert.equal(calls.at(-1)[1].revision,prepare?"two":"one");
      assert.equal(calls.at(-2)[1].action,"shutdown");
-     assert.equal(calls.length,scenario==="prepare"?7:scenario==="mixed"?4:2);
+     assert.equal(calls.length,prepare?7:scenario==="mixed"?4:2);
      if(scenario==="mixed")assert.deepEqual(calls.slice(0,2).map(([,d])=>[d.vm,d.target]),[["1","b"],["2","c"]]);
-     if(scenario==="prepare")assert.equal(calls[4][1].replaceConfig,true);
+     if(prepare){
+       assert.equal(calls[4][1].replaceConfig,true);
+       for(const [,d] of calls)if(d.jobId)assert(lookups.includes(d.jobId));
+     }
    }
    assert.deepEqual(errors,[]);
    console.log(scenario,"OK");
@@ -100,5 +127,5 @@ async function test(browser,scenario){
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BBHYPER_CHROME});
- try{for(const scenario of ["single","prepare","mixed","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
+ try{for(const scenario of ["single","prepare","history","job-failed","wrong-id","mixed","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

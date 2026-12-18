@@ -132,6 +132,10 @@ probe_network() {
 }
 if [ -f /etc/measure-data-disk-hotplug ]; then
     read -r boot < /proc/sys/kernel/random/boot_id
+    profile=BBH_PROFILE_STANDARD
+    if /bin/busybox grep -qw sse4_2 /proc/cpuinfo && /bin/busybox grep -qw popcnt /proc/cpuinfo; then
+        profile=BBH_PROFILE_MODERN
+    fi
     resize_probe=0
     if /bin/busybox grep -qw bbh_data_growth=1 /proc/cmdline; then
         resize_probe=1
@@ -162,6 +166,7 @@ if [ -f /etc/measure-data-disk-hotplug ]; then
         done
     }
     while true; do
+        printf '%s %s\n' "$profile" "$boot"
         first=$(disk_for_slot 1)
         second=$(disk_for_slot 2)
         if [ ! -b "$first" ]; then

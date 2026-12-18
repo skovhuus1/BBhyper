@@ -18,8 +18,16 @@ import (
 func TestServiceNetworks(t *testing.T) {
 	mode := os.Getenv("BBH_TEST_NETWORK_ROLE")
 	host := "example.com:9443"
+	payload := strings.Repeat("payload", 1024)
 	if mode == "listen" {
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// A routed request uses Connection: close. Responding before the
+			// final TLS records arrive can reset the socket during the POST.
+			body, err := io.ReadAll(io.LimitReader(r.Body, int64(len(payload)+1)))
+			if err != nil || r.Method != http.MethodPost || string(body) != payload {
+				http.Error(w, "incomplete service request", http.StatusBadRequest)
+				return
+			}
 			if r.Host != host || r.TLS.ServerName != "example.com" {
 				w.WriteHeader(403)
 				return
@@ -65,7 +73,7 @@ func TestServiceNetworks(t *testing.T) {
 	}
 	for i, path := range paths {
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-		req, _ := http.NewRequestWithContext(ctx, "POST", "https://"+host+path, strings.NewReader(strings.Repeat("payload", 1024)))
+		req, _ := http.NewRequestWithContext(ctx, "POST", "https://"+host+path, strings.NewReader(payload))
 		resp, e := serviceRequest(client.client, req)
 		if e != nil {
 			cancel()

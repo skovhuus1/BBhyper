@@ -156,6 +156,35 @@ func TestLocalAccountDirectory(t *testing.T) {
 		return response.Body.Bytes()
 	}
 
+	t.Run("UpdateAndReviewRoutes", func(t *testing.T) {
+		server.jobs = jobs.New(db, nil, nil, nil, nil, nil, nil, nil)
+		var id string
+		must(db.QueryRow(ctx, `INSERT INTO jobs(id,organization_id,actor_id,kind,request,status)
+			VALUES(gen_random_uuid(),$1,$2,'update.download','{}','completed') RETURNING id::text`, org, admin).Scan(&id))
+		path := "/api/v1/updates/jobs/" + id
+		call(http.MethodGet, path, "", nil, false, http.StatusUnauthorized)
+		call(http.MethodGet, path, auditToken, nil, false, http.StatusForbidden)
+		call(http.MethodGet, path, foreignToken, nil, false, http.StatusNotFound)
+		var job jobs.Job
+		must(json.Unmarshal(call(http.MethodGet, path, adminToken, nil, false, http.StatusOK), &job))
+		if job.ID != id || job.Status != "completed" {
+			t.Fatal("wrong update returned")
+		}
+		const dashboard = "/api/v1/jobs?view=dashboard&scope=all&page="
+		call(http.MethodGet, dashboard+"-1", adminToken, nil, false, http.StatusBadRequest)
+		call(http.MethodGet, dashboard+"0&prefix=vm.", adminToken, nil, false, http.StatusBadRequest)
+		var page jobs.DashboardPage
+		must(json.Unmarshal(call(http.MethodGet, dashboard+"0", adminToken, nil, false, http.StatusOK), &page))
+		if len(page.Recent) != 1 || page.Recent[0].ID != id || page.Total != 0 || page.Reviews == nil {
+			t.Fatal("dashboard mismatch")
+		}
+		check := "/api/v1/updates/clusters/" + org + "/preflight"
+		input := jobs.MoveCheck{Source: admin, Target: foreign, VM: id}
+		call(http.MethodPost, check, adminToken, input, false, http.StatusForbidden)
+		call(http.MethodPost, check, auditToken, input, true, http.StatusForbidden)
+		call(http.MethodPost, check, adminToken, jobs.MoveCheck{}, true, http.StatusBadRequest)
+		call(http.MethodPost, check, adminToken, input, true, http.StatusConflict)
+	})
 	const directory = "/api/v1/identity/users"
 	newUsername := "directory-" + admin[:8]
 	password := "test account password"

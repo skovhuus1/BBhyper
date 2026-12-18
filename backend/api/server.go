@@ -131,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/metrics/tokens/{id}/revoke", s.revokeMetricToken)
 	mux.HandleFunc("POST /api/v1/hosts", s.registerHost)
 	mux.HandleFunc("GET /api/v1/nodes/local-pairing", s.localPairing)
+	mux.HandleFunc("POST /api/v1/nodes/local-token", s.localToken)
 	mux.HandleFunc("POST /api/v1/nodes/local-pairing", s.localPairing)
 	mux.HandleFunc("POST /api/v1/nodes/pair-cluster", s.pairCluster)
 	mux.HandleFunc("GET /api/v1/backup-hosts", s.getBackupHosts)

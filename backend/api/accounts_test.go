@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"virtualization-platform/backend/auth"
+	"virtualization-platform/backend/config"
 	"virtualization-platform/backend/jobs"
 	"virtualization-platform/migrations"
 )
@@ -411,6 +412,39 @@ func TestLocalAccountDirectory(t *testing.T) {
 	must(db.QueryRow(ctx, "INSERT INTO host_clusters(organization_id,datacenter_id,name) VALUES($1,$2,'A') RETURNING id::text", org, dc).Scan(&cluster))
 	must(db.QueryRow(ctx, `INSERT INTO host_connections (organization_id,datacenter_id,cluster_id,agent_id,name,endpoint,hostname,version,kernel,capabilities,status,last_attempt,last_contact)
  VALUES($1,$2,$3,gen_random_uuid(),'Test','https://fixture.invalid','fixture','0.1.0','6.12','{"installationRole":"backup"}','reachable',now(),now()) RETURNING id::text`, org, dc, cluster).Scan(&host))
+	t.Run("LocalAgentToken", func(t *testing.T) {
+		const path = "/api/v1/nodes/local-token"
+		body := map[string]bool{"confirmed": true}
+		oldSecure := server.secure
+		defer func() { server.localAgent = nil; server.secure = oldSecure }()
+		server.secure = false
+		call("POST", path, adminToken, body, true, 403)
+		server.secure = true
+		call("POST", path, adminToken, body, false, 403)
+		call("POST", path, auditToken, body, true, 403)
+		call("POST", path, adminToken, map[string]bool{"confirmed": false}, true, 400)
+		call("POST", path, adminToken, body, true, 409)
+		token := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+		server.localAgent = &config.LocalAgent{Token: token, Certificate: "test certificate"}
+		call("POST", path, adminToken, body, true, 403)
+		_, err := db.Exec(ctx, `UPDATE host_connections SET endpoint='https://127.0.0.1:9450' WHERE id=$1`, host)
+		must(err)
+		defer func() {
+			_, err := db.Exec(ctx, `UPDATE host_connections SET endpoint='https://fixture.invalid' WHERE id=$1`, host)
+			must(err)
+		}()
+		call("POST", path, foreignToken, body, true, 403)
+		var got map[string]string
+		must(json.Unmarshal(call("POST", path, adminToken, body, true, 200), &got))
+		if got["token"] != token || got["certificate"] != "test certificate" {
+			t.Fatal("missing local pairing details")
+		}
+		var n int
+		must(db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE actor_id=$1 AND subject_id=$2 AND action='node.local-token.view' AND result='approved'`, admin, host).Scan(&n))
+		if n != 1 {
+			t.Fatal("unexpected local credential audit count", n)
+		}
+	})
 	for _, kind := range []string{"storage", "container", "vm"} {
 		must(db.QueryRow(ctx, `INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,$2,'test','{}',now()) RETURNING id::text`, host, kind).Scan(&vm))
 	}

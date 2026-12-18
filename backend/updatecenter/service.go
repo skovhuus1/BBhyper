@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
@@ -24,11 +25,28 @@ type Status struct {
 	Issue             string `json:"issue,omitempty"`
 }
 
+type releaseClient interface {
+	Check(context.Context, update.Policy, []ed25519.PublicKey) (*update.GitHubUpdate, error)
+	Fetch(context.Context, string, update.Policy, []ed25519.PublicKey, string) (*update.StagedUpdate, error)
+}
+
+const defaultManagementOrigin = "https://update.boltbytes.com"
+
+func managementOrigin() string {
+	if origin := strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_ORIGIN")); origin != "" {
+		return origin
+	}
+	// Preserve explicitly configured direct sources during upgrades.
+	if strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_REPOSITORY")) != "" || os.Getenv("BBHYPER_UPDATE_TOKEN_FILE") != "" {
+		return ""
+	}
+	return defaultManagementOrigin
+}
+
 type Service struct {
-	legacy       *update.GitHub
 	status       Status
 	repository   string
-	client       *update.GitHub
+	client       releaseClient
 	keys         []ed25519.PublicKey
 	cache        string
 	verifier     string
@@ -36,21 +54,8 @@ type Service struct {
 	check        chan struct{}
 }
 
-const distribution = "skovhuus1/BBHyper-Updates"
-const original = "skovhuus1/BBhyper"
-
-func sourceSettings() (string, bool) {
-	if repo := strings.TrimSpace(os.Getenv("BBHYPER_UPDATE_REPOSITORY")); repo != "" {
-		return repo, false
-	}
-	if os.Getenv("BBHYPER_UPDATE_TOKEN_FILE") != "" {
-		return original, false
-	}
-	return distribution, true
-}
-
 func Load() *Service {
-	repository, transition := sourceSettings()
+	repository := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
 	s := &Service{
 		status:       Status{Source: "BBHyper"},
 		repository:   repository,
@@ -75,6 +80,17 @@ func Load() *Service {
 		s.status.Issue = "update_trust_unavailable"
 		return s
 	}
+	origin := managementOrigin()
+	if origin != "" {
+		client, err := update.NewManagementFeed(origin)
+		if err != nil {
+			s.status.Issue = "update_source_invalid"
+			return s
+		}
+		s.client = client
+		s.status.Ready = true
+		return s
+	}
 	token := ""
 	if path := os.Getenv("BBHYPER_UPDATE_TOKEN_FILE"); path != "" {
 		data, err := readSmall(path)
@@ -91,13 +107,27 @@ func Load() *Service {
 		return s
 	}
 	s.client = client
-	// Only anonymous default installations may use the previous endpoint
-	// while the distribution repository has not yet been provisioned.
-	if transition {
-		s.legacy, _ = update.NewGitHub(original, "")
-	}
 	s.status.Ready = true
 	return s
+}
+
+// DistributionHandler is used only by the dedicated, isolated service.
+func DistributionHandler() (http.Handler, error) {
+	repo := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
+	token, err := readSmall(os.Getenv("BBHYPER_UPDATE_TOKEN_FILE"))
+	if err != nil || len(strings.TrimSpace(string(token))) == 0 {
+		return nil, ErrUnavailable
+	}
+	defer clear(token)
+	client, err := update.NewGitHub(repo, strings.TrimSpace(string(token)))
+	if err != nil {
+		return nil, err
+	}
+	keys, err := update.LoadPublicKeys(setting("BBHYPER_UPDATE_TRUST_DIR", "/etc/bbhyper/update-keys"))
+	if err != nil || len(keys) == 0 {
+		return nil, ErrUnavailable
+	}
+	return update.DistributionAPI(client, keys, func(notes string) string { return publicNotes(notes, repo) }), nil
 }
 
 func (s *Service) Status() Status {
@@ -117,13 +147,9 @@ func (s *Service) Check(ctx context.Context, channel string) (*update.GitHubUpda
 	default:
 		return nil, ErrBusy
 	}
-	policy := update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}
-	release, err := s.client.Check(ctx, policy, s.keys)
-	if errors.Is(err, update.ErrReleaseFeedMissing) && s.legacy != nil {
-		release, err = s.legacy.Check(ctx, policy, s.keys)
-	}
+	release, err := s.client.Check(ctx, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys)
 	if release != nil {
-		release.Notes = publicNotes(publicNotes(release.Notes, s.repository), original)
+		release.Notes = publicNotes(release.Notes, s.repository)
 	}
 	return release, err
 }
@@ -132,12 +158,7 @@ func (s *Service) Download(ctx context.Context, channel, manifestID string) (*up
 	if !s.Status().Ready {
 		return nil, ErrUnavailable
 	}
-	policy := update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}
-	staged, err := s.client.Fetch(ctx, s.cache, policy, s.keys, manifestID)
-	if errors.Is(err, update.ErrReleaseFeedMissing) && s.legacy != nil {
-		return s.legacy.Fetch(ctx, s.cache, policy, s.keys, manifestID)
-	}
-	return staged, err
+	return s.client.Fetch(ctx, s.cache, update.Policy{InstalledVersion: s.status.InstalledVersion, Channel: channel}, s.keys, manifestID)
 }
 
 func (s *Service) OpenDelivery(ctx context.Context, channel, manifestID string) (*update.Delivery, error) {

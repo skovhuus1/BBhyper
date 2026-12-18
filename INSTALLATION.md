@@ -292,43 +292,9 @@ Planlæg den samme signerede version på alle værter i klyngen. Under **Drift �
 
 ## Find og hent opdateringer fra webpanelet
 
-Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgler i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Webpanelet viser **BBHyper · via Management API**. Management henter og signaturkontrollerer en udgivelse én gang og sender den til de valgte noder. Kun management skal have adgang til udgivelseskilden. Ved et andet repository installerer administratoren de relevante offentlige Ed25519-nøgler som `.pem`-filer i samme mappe. For et privat repository kan administratoren give management et afgrænset read-only token med en systemd-drop-in til `bbh-manager.service`.
+Udviklings-ISO’en installerer BBHypers offentlige signeringsnøgler i `/etc/bbhyper/update-keys` og vælger kanalen **Udvikling**. Webpanelet viser **BBHyper · via Management API**. Management henter og signaturkontrollerer en udgivelse én gang og sender den til de valgte noder. Kundepaneler bruger som standard `https://update.boltbytes.com`. GitHub-adgang og udgiverens private signeringsnøgle skal aldrig installeres hos kunden. I en eksisterende installation med en eksplicit direkte kilde vælges den centrale tjeneste med `Environment=BBHYPER_UPDATE_ORIGIN=https://update.boltbytes.com` i et drop-in til `bbh-manager.service`. Fjern forældede lokale kilde- og tokenindstillinger efter kontrol af overgangen.
 
-```ini
-[Service]
-LoadCredential=github-update-token:/etc/bbhyper/credentials/github-update-token
-Environment=BBHYPER_UPDATE_TOKEN_FILE=%d/github-update-token
-```
-
-### Tilslut en privat udgivelseskilde
-
-1. Opret et separat token med læseadgang til udgivelsesrepoets indhold. Undgå personlige arbejdstokens, og hold nøglen ude af ISO, browser og versionsstyring.
-2. Kør følgende på den centrale managementserver som root i Bash. Værdien indtastes skjult og gemmes i en fil, som kun root kan læse.
-
-```bash
-(
-  set -eu
-  set +x
-  umask 077
-  install -d -m 0700 /etc/bbhyper/credentials
-  read -rsp 'Adgangsnøgle til udgivelser: ' key
-  printf '\n'
-  test -n "$key"
-  tmp=$(mktemp /etc/bbhyper/credentials/.update.XXXXXXXX)
-  trap 'rm -f -- "$tmp"' EXIT
-  printf '%s' "$key" > "$tmp"
-  unset key
-  mv -fT -- "$tmp" /etc/bbhyper/credentials/github-update-token
-)
-```
-
-3. Kør `systemctl edit bbh-manager.service` og indsæt de tre linjer i systemd-eksemplet ovenfor. Kør `systemctl restart bbh-manager.service`. Panelet kan afbrydes kortvarigt.
-4. Åbn **Opdateringer**, vælg kanal og søg efter opdateringer. Vælg en udgivelse, og kontrollér at den kan hentes og valideres. Ved afvist adgang skal du kontrollere nøglens udløbsdato og adgang til det valgte repo. Ved rotation gentages trin 2 og genstarten i trin 3.
-5. Forbind flere noder via **Værter → Forbind værter**. Ved manuel registrering skal en superadministrator åbne **Værter → Værtens BBhyper-token** via HTTPS på den nye server. Vis tokenet og kopiér det til **Tilføj vært** på managementserveren. Gentag for TLS-certifikatet, angiv agentens adresse med port 9450 og vælg **Validér og tilslut**. Kontrollér navnet og status under Værter. Faneskift skjuler værdien. Ryd udklipsholderen bagefter.
-
-En bruger med root-adgang til managementserveren kan læse serverens konfiguration. Afgræns derfor adgang til denne server, hvis noderne drives af forskellige kunder.
-
-Tokenet skal have læseadgang til repositoryets indhold. Administratoren kan vælge et andet GitHub-repository med `BBHYPER_UPDATE_REPOSITORY` i samme drop-in. Genstart managementservicen, når signeringsnøgler eller adgangsoplysninger er ændret. [GitHubs adgangskrav](https://docs.github.com/en/rest/releases/releases#list-releases)
+Forbind flere noder via **Værter → Forbind værter**. Ved manuel registrering skal en superadministrator åbne **Værter → Værtens BBhyper-token** via HTTPS på den nye server. Vis tokenet og kopiér det til **Tilføj vært** på managementserveren. Gentag for TLS-certifikatet, angiv agentens adresse med port 9450 og vælg **Validér og tilslut**. Kontrollér navnet og status under Værter. Faneskift skjuler værdien. Ryd udklipsholderen bagefter.
 
 En superadministrator kan åbne **Opdateringer**, vælge kanal og trykke **Søg efter opdateringer**. En matchende signeret udgivelse vises med version og release notes. **Hent opdatering** lægger den valgte pakke i managementserverens cache efter verifikation. Hentningens status vises i **Downloadhistorik** og **Opgaver**.
 
@@ -2561,13 +2527,3 @@ Udskiftning kræver en opdateret vært, rettighederne `backups.restore` og `vms.
 2. Vælg **Diskkilde** og en selvstændig diskfil eller et direkte offentligt HTTPS-link. Vælg korrekt format og **Overfør og kontrollér**. En opdelt VMDK skal først samles. En ISO er installationsmedie. Brug **Opret VM** til den.
 3. Under **Lager** kan du også skrive navnet på en eksisterende fil i `/var/lib/bbhyper/content/disk-import`. Gem det viste uploadnavn til genbrug. Afsæt plads til både den bevarede kilde og den nye disk.
 4. Sammenlign RAM, vCPU, diskcontroller og firmware med originalen. Vælg SATA hvis der mangler VirtIO-drivere. Start kopien på et isoleret net, hvis originalen har fast IP og stadig kører. Kontrollér opgaven og første opstart i konsollen.
-
-## Skift til privat kildekode med fortsatte panelopdateringer
-
-1. Mens kildekoden er offentlig, klargør ejeren et separat offentligt `skovhuus1/BBHyper-Updates` med egen `main` og kun en kort README. Kopiér ingen historik fra kildekoden. Opdateringsfilerne er offentligt tilgængelige. Panelet viser BBHyper, men en netværksadministrator kan se downloadadressen.
-2. Begræns udgivelsestokenet til dette ene distributionsrepo med Contents read/write. Gem det i kilderepoets Actions-miljø `bbh-release` som `BBHYPER_UPDATES_TOKEN` og sæt miljøvariablen under Variables `BBHYPER_DISTRIBUTE_UPDATES=true`. Ingen kunde skal have dette token. [GitHubs udgivelsesrettigheder](https://docs.github.com/en/rest/releases/releases#create-a-release)
-3. Udgiv overgangsversionen via GitHub-signering. Skriv kun offentlige oplysninger i ændringer og begrænsninger. Kontrollér begge publiceringstrin. Distributionsrepoet skal kun have pakken, manifestet og signaturen som vedhæftninger. Ved fejl genkøres samme build med uændrede filer. Udgivelsen er ikke færdig, før begge trin er grønne.
-4. Opdatér alle gamle managementpaneler via den oprindelige kilde inden skiftet. Et ældre panel kan også peges direkte på distributionsrepoet med `Environment=BBHYPER_UPDATE_REPOSITORY=skovhuus1/BBHyper-Updates` i managementservicens drop-in. Fjern en eventuel tidligere `BBHYPER_UPDATE_TOKEN_FILE` for den offentlige kanal. Genindlæs systemd og genstart managementservicen. Kontrollér særskilt værter, som har været offline.
-5. Udgiv en nyere prøveversion i samme kanal. Kontrollér på et opdateret panel uden login til GitHub, at søgning og download lykkes med adgang til kildekoderepoet blokeret. Kontrollér versionsnummer og signatur. Først derefter kan ejeren ændre kildekodens synlighed. Sørg også for at forny udgivelsestokenet inden udløb.
-
-Den nye standard prøver først distributionsrepoet. Kun hvis GitHubs første release-forespørgsel svarer 404, bruges den tidligere kilde i overgangsperioden. En eksplicit kilde eller tokenfil fastholder den valgte opsætning. Ved signaturfejl stopper overførslen. Den automatiske videredistribution gælder GitHub-signering, ikke lokale, manuelt signerede builds.

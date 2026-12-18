@@ -19,18 +19,19 @@ func TestInternalSource(t *testing.T) {
 	}
 }
 
-func TestDistributionSettings(t *testing.T) {
-	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "")
+func TestManagementOrigin(t *testing.T) {
+	t.Setenv("BBHYPER_UPDATE_ORIGIN", "")
 	t.Setenv("BBHYPER_UPDATE_REPOSITORY", "")
-	if repo, transition := sourceSettings(); repo != distribution || !transition {
-		t.Fatal(repo)
+	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "")
+	if managementOrigin() != "https://update.boltbytes.com" {
+		t.Fatal("missing default customer feed")
 	}
 	t.Setenv("BBHYPER_UPDATE_TOKEN_FILE", "configured")
-	if repo, transition := sourceSettings(); repo != original || transition {
-		t.Fatal("credentials crossed endpoints")
+	if managementOrigin() != "" {
+		t.Fatal("configured source changed")
 	}
-	t.Setenv("BBHYPER_UPDATE_REPOSITORY", "custom/private")
-	if repo, transition := sourceSettings(); repo != "custom/private" || transition {
-		t.Fatal(repo)
+	t.Setenv("BBHYPER_UPDATE_ORIGIN", "https://example.org")
+	if managementOrigin() != "https://example.org" {
+		t.Fatal("override ignored")
 	}
 }

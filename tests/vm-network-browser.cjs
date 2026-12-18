@@ -1605,8 +1605,9 @@ async function check(browser, language, width, internetSharing = false) {
     await next.click();
     await wizard.getByRole("combobox", { name: t("Netværk", "Network"), exact: true }).selectOption("20");
     await next.press("Enter");
-    assert.equal(await steps.getByRole("button", { name: t("Gennemgang", "Review") }).getAttribute("aria-current"), "step");
+    // Wait for React to publish the review panel before checking its step.
     await wizard.getByText(t("BBHyper henter den valgte ISO.", "BBHyper downloads the selected ISO."), {exact: false}).waitFor();
+    assert.equal(await steps.getByRole("button", { name: t("Gennemgang", "Review") }).getAttribute("aria-current"), "step");
     if (process.env.BBHYPER_DESIGN_CAPTURE) {
       await page.screenshot({path: process.env.BBHYPER_DESIGN_CAPTURE + "/guide-" + width + ".jpeg", type: "jpeg", quality: 72});
     }

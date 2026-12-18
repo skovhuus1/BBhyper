@@ -586,11 +586,75 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 		return c, nil
 	}
 	mustExec(`UPDATE host_connections SET boot_update=$2,boot_update_seen_at=now(),last_contact=now(),version='0.1.0' WHERE cluster_id=$1`, cluster, current)
+	check := MoveCheck{Source: host, Target: peer, VM: vm}
+	probe := service.controlRolloutMove
+	var phases []string
+	rejectInspection := false
+	service.controlRolloutMove = func(ctx context.Context, org, node string, c compute.RolloutMove) (compute.RolloutMove, error) {
+		phases = append(phases, c.Phase)
+		if c.Phase == "prepare" && node != peer || c.Phase == "inspect" && node != host || c.Phase != "prepare" && c.Phase != "inspect" {
+			t.Fatal("preflight attempted a move or used the wrong host", c.Phase, node)
+		}
+		if rejectInspection && c.Phase == "inspect" {
+			return compute.RolloutMove{}, context.DeadlineExceeded
+		}
+		return probe(ctx, org, node, c)
+	}
+	rejectCheck := func(a auth.User, in MoveCheck) {
+		t.Helper()
+		if _, err := service.CheckRolloutMove(ctx, a, cluster, in); !errors.Is(err, ErrConflict) {
+			t.Fatalf("expected preflight conflict, got %v", err)
+		}
+	}
+	otherActor := actor
+	otherActor.OrganizationID = compute.NewID()
+	rejectCheck(otherActor, check)
+	otherActor = actor
+	otherActor.ID = compute.NewID()
+	rejectCheck(otherActor, check)
+	rejectCheck(actor, MoveCheck{Source: host, Target: compute.NewID(), VM: vm})
+	rejectCheck(actor, MoveCheck{Source: host, Target: peer, VM: compute.NewID()})
+	for _, bad := range []string{"present=false", "observation_valid=false", "observed_at=now()-interval '3 minutes'", "observed_state='{\"status\":\"running\"}'"} {
+		mustExec(`UPDATE host_resources SET `+bad+` WHERE host_id=$1 AND external_id=$2`, peer, vm)
+		rejectCheck(actor, check)
+		mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}',observed_at=now(),observation_valid=true,present=true WHERE host_id=$1 AND external_id=$2`, peer, vm)
+	}
+	if len(phases) > 0 {
+		t.Fatal("probed an unverified VM", phases)
+	}
+	rejectInspection = true
+	rejectCheck(actor, check)
+	rejectInspection = false
+	phases = nil
+	gotLive, err := service.CheckRolloutMove(ctx, actor, cluster, check)
+	must(err)
+	if !gotLive || strings.Join(phases, ",") != "prepare,inspect" {
+		t.Fatal("incomplete live preflight", phases, gotLive)
+	}
+	if lab == nil {
+		live = false
+		gotLive, err = service.CheckRolloutMove(ctx, actor, cluster, check)
+		must(err)
+		if gotLive {
+			t.Fatal("expected cold fallback")
+		}
+		live = true
+	}
+	checkedOp := lastMove.Operation
 	must(service.ChangeRollout(ctx, actor, cluster, plan))
+	phases = nil
+	rejectCheck(actor, check)
+	if len(phases) > 0 {
+		t.Fatal("probe interfered with active rollout")
+	}
+	service.controlRolloutMove = probe
 	for i := range plan.Hosts {
 		position = i
 		if i == 0 {
 			advance("running", "migrating", i)
+			if lastMove.Operation == checkedOp {
+				t.Fatal("reused preflight instead of checking again")
+			}
 		} else {
 			live = false
 			advance("running", "releasing", i)

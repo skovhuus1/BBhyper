@@ -22,9 +22,7 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 	if !pending && reason == "" {
 		return false, nil
 	}
-	var allowed, busy bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM role_assignments a JOIN role_permissions p ON p.role_id=a.role_id WHERE a.user_id=$1 AND a.scope_kind='organization' AND a.scope_id=$2 AND p.permission_id='vms.power'),
- EXISTS(SELECT 1 FROM jobs j JOIN host_connections h ON j.host_id=h.id WHERE h.cluster_id=$3 AND h.organization_id=$2 AND j.status IN ('queued','running','retrying','recovery_required') AND (j.kind LIKE 'vm.%' OR j.kind LIKE 'backup.%' OR j.kind='container.change'))`, actor.ID, actor.OrganizationID, r.Cluster).Scan(&allowed, &busy)
+	allowed, busy, err := moveAdmission(ctx, tx, actor, r.Cluster)
 	if err != nil {
 		return true, err
 	}
@@ -75,51 +73,32 @@ func (s *Service) advanceRolloutMove(ctx context.Context, tx pgx.Tx, r Rollout, 
 				if step.Host == source || r.Steps[r.Index].Target != "" && step.Host != r.Steps[r.Index].Target {
 					continue
 				}
-				err = tx.QueryRow(ctx, `SELECT h.agent_id::text FROM host_connections h JOIN host_resources v ON v.host_id=h.id WHERE h.id=$1 AND v.kind='vm' AND v.present AND v.observation_valid AND v.external_id=$2 AND v.observed_state->>'status'='stopped' AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'`, step.Host, vm).Scan(&cmd.Target)
-				if errors.Is(err, pgx.ErrNoRows) {
-					continue
-				}
+				out, ok, err := s.probeRolloutMove(ctx, tx, actor.OrganizationID, source, step.Host, cmd)
 				if err != nil {
 					return true, err
 				}
-				out, err := s.controlRolloutMove(ctx, actor.OrganizationID, step.Host, cmd)
-				if err != nil || !cmd.Matches(out) {
+				if !ok {
 					continue
 				}
-				probe := out
-				probe.Phase = "inspect"
-				reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
-				if err != nil || !probe.Matches(reply) {
-					continue
-				}
-				if !reply.Live && cmd.Automatic {
+				if !out.Live && cmd.Automatic {
 					if fallback == "" {
 						fallback = step.Host
 					}
 					continue
 				}
-				out.Live = reply.Live
 				chosen, destination = out, step.Host
 				break
 			}
 			if destination == "" && fallback != "" {
 				// Probing another candidate may change the shared disk challenge.
 				// Reissue and validate it for the selected cold destination.
-				err = tx.QueryRow(ctx, `SELECT agent_id::text FROM host_connections WHERE id=$1 AND organization_id=$2 AND cluster_id=$3`, fallback, actor.OrganizationID, r.Cluster).Scan(&cmd.Target)
+				out, ok, err := s.probeRolloutMove(ctx, tx, actor.OrganizationID, source, fallback, cmd)
 				if err != nil {
 					return true, err
 				}
-				out, err := s.controlRolloutMove(ctx, actor.OrganizationID, fallback, cmd)
-				if err != nil || !cmd.Matches(out) {
+				if !ok {
 					return true, set("paused", "no_target")
 				}
-				probe := out
-				probe.Phase = "inspect"
-				reply, err := s.controlRolloutMove(ctx, actor.OrganizationID, source, probe)
-				if err != nil || !probe.Matches(reply) {
-					return true, set("paused", "no_target")
-				}
-				out.Live = reply.Live
 				chosen, destination = out, fallback
 			}
 			if destination != "" {

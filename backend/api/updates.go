@@ -18,6 +18,7 @@ func (s *Server) registerUpdates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/updates", s.getUpdates)
 	mux.HandleFunc("GET /api/v1/updates/jobs/{id}", s.getUpdateJob)
 	mux.HandleFunc("POST /api/v1/updates/clusters/{id}/rollout", s.changeRollout)
+	mux.HandleFunc("POST /api/v1/updates/clusters/{id}/preflight", s.checkRolloutMove)
 	mux.HandleFunc("POST /api/v1/updates/check", s.checkUpdate)
 	mux.HandleFunc("POST /api/v1/updates/download", s.submitUpdateDownload)
 	mux.HandleFunc("POST /api/v1/updates/jobs/{id}/{action}", s.changeUpdateDownload)
@@ -330,6 +331,32 @@ func (s *Server) writeUpdateJob(w http.ResponseWriter, job jobs.Job, err error) 
 	default:
 		writeJSON(w, http.StatusAccepted, job)
 	}
+}
+
+func (s *Server) checkRolloutMove(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, manageUpdates)
+	if !ok {
+		return
+	}
+	if !actor.Can("vms.power") || !actor.Can("inventory.read") || !actor.Can("tasks.read") {
+		writeError(w, http.StatusForbidden, "permission_denied", "VM power, inventory and task access required.")
+		return
+	}
+	var in jobs.MoveCheck
+	if !decodeBody(w, r, &in, 4096) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	live, err := s.jobs.CheckRolloutMove(ctx, actor, r.PathValue("id"), in)
+	if err != nil {
+		s.writeUpdateJob(w, jobs.Job{}, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		jobs.MoveCheck
+		Live bool `json:"live"`
+	}{in, live})
 }
 
 func (s *Server) changeRollout(w http.ResponseWriter, r *http.Request) {

@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 
@@ -109,25 +108,6 @@ func Load() *Service {
 	s.client = client
 	s.status.Ready = true
 	return s
-}
-
-// DistributionHandler is used only by the dedicated, isolated service.
-func DistributionHandler() (http.Handler, error) {
-	repo := setting("BBHYPER_UPDATE_REPOSITORY", "skovhuus1/BBhyper")
-	token, err := readSmall(os.Getenv("BBHYPER_UPDATE_TOKEN_FILE"))
-	if err != nil || len(strings.TrimSpace(string(token))) == 0 {
-		return nil, ErrUnavailable
-	}
-	defer clear(token)
-	client, err := update.NewGitHub(repo, strings.TrimSpace(string(token)))
-	if err != nil {
-		return nil, err
-	}
-	keys, err := update.LoadPublicKeys(setting("BBHYPER_UPDATE_TRUST_DIR", "/etc/bbhyper/update-keys"))
-	if err != nil || len(keys) == 0 {
-		return nil, ErrUnavailable
-	}
-	return update.DistributionAPI(client, keys, func(notes string) string { return publicNotes(notes, repo) }), nil
 }
 
 func (s *Service) Status() Status {

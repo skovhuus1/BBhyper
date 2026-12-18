@@ -89,7 +89,7 @@ func FilesystemSnapshotRestoreFailure(code string) bool {
 	switch code {
 	case "snapshot_restore_conflict", "snapshot_restore_source_running", "snapshot_restore_source_changed",
 		"snapshot_restore_source_missing", "snapshot_restore_generation_unavailable", "snapshot_restore_unavailable",
-		"snapshot_restore_failed", "vm_disk_capacity":
+		"snapshot_restore_failed", "vm_modern_cpu_unavailable", "vm_disk_capacity":
 		return true
 	default:
 		return false

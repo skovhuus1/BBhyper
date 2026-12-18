@@ -2,6 +2,7 @@
 
 | Kontrol | Sådan køres den | Dækning |
 |---|---|---|
+| VM-hardware efter gendannelse | `TestRestoredHardware`, `TestRestoreGuestProfiles`, `TestFilesystemSnapshotPlans` og `node tests/snapshot-disks-browser.cjs` | Kontrollerer almindelig og Windows-kompatibel CPU, QEMU-argumenter, tom datadiskcontroller samt afvisning af snapshotgendannelse efter tilføjelse af en datadisk. |
 | Windows-guiden | `node tests/windows-create-vm-browser.cjs frontend/dist` | Syv Chrome-scenarier med simuleret API for ISO, QCOW2 og OVA. Kontrollerer SATA og CPU-profil på dansk og engelsk samt uventede API-kald. |
 | IPv4-reservation | TestAddressPoolQueue og TestNativeCloudInitImport i ubuntu-autoinstall.yml | PostgreSQL afviser overlap, dobbelttildeling, adresser i brug og manglende rettigheder. KVM-prøven henter profilen fra importjobbet og kontrollerer adresse, standardrute og DNS via SSH på to opstarter. |
 | Docker-ressourcer | TestDockerResourceLimits, TestDisposableDocker og TestCloudDockerBoot | Kontrollerer standarder og afviste værdier samt 50 % af én CPU og 64 MiB i Docker Engine med docker inspect. KVM-prøven starter et lokalt image efter ID, kontrollerer afvisning af fjernelse under brug og fjerner imaget efter containeren. |

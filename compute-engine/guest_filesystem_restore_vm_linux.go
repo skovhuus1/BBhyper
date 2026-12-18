@@ -65,7 +65,7 @@ func restoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		if source.Revision() != request.SourceRevision {
 			return errFilesystemRestoreSourceChanged
 		}
-		if source.ZFSVolume.Valid() || source.DataDisks != (VMDataDisks{}) {
+		if !supportsSnapshotRestore(source) {
 			return errFilesystemRestoreUnsupported
 		}
 		receipt, err := readFilesystemCaptureReceipt(directory, request.GenerationID)
@@ -81,26 +81,8 @@ func restoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		} else if source.GuestFirmware.TPM2 {
 			return errFilesystemRestoreUnsupported
 		}
-		original := captured.Definition
-		if !AvailableGuestFirmware().Supports(original.GuestFirmware) {
-			return errFilesystemRestoreUnsupported
-		}
-		vm = Definition{Version: Version, ID: request.VMID, Name: request.Name,
-			VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity, MemoryMiB: original.MemoryMiB, DiskGiB: 1,
-			DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
-			MemoryBalloon: original.MemoryBalloon,
-			MemoryHotplug: original.MemoryHotplug,
-			StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
-			GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
-			NestedVirtualization: original.NestedVirtualization, NetworkHotplug: original.NetworkHotplug,
-			Protection: original.Protection, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
-		vm.SetGuestPolicy(original.GuestPolicy)
-		adapters, err := restoreAdapterNetworks(original.AdditionalNetworkAdapters, "")
-		if err != nil {
-			return err
-		}
-		vm.SetAdditionalNetworkAdapters(adapters)
-		return vm.Validate()
+		vm, err = snapshotRestoreDefinition(captured.Definition, request)
+		return err
 	})
 	if err != nil || existing.ID != "" {
 		return existing, err
@@ -116,4 +98,20 @@ func restoreGuestFilesystemVM(ctx context.Context, request FilesystemSnapshotRes
 		}
 		return result, err
 	})
+}
+
+func snapshotRestoreDefinition(original Definition, request FilesystemSnapshotRestoreRequest) (Definition, error) {
+	if !supportsSnapshotRestore(original) || !AvailableGuestFirmware().Supports(original.GuestFirmware) {
+		return Definition{}, errFilesystemRestoreUnsupported
+	}
+	vm, err := restoredHardware(original, request.VMID, request.Name, VMModernCPUAvailable)
+	if err != nil {
+		return Definition{}, err
+	}
+	adapters, err := restoreAdapterNetworks(original.AdditionalNetworkAdapters, "")
+	if err != nil {
+		return Definition{}, err
+	}
+	vm.SetAdditionalNetworkAdapters(adapters)
+	return vm, vm.Validate()
 }

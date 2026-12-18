@@ -1336,7 +1336,7 @@ export function VMSnapshotWorkspace({ vm, language, t, scheduleCSRF, restoreCSRF
           setEditor(undefined);
         }} />}
     </section>
-    <SnapshotRestoreForm key={vm.externalId} hostID={vm.hostId} vmId={vm.externalId} vmName={vm.name} csrf={restoreCSRF}
+    <SnapshotRestoreForm key={vm.externalId} hostID={vm.hostId} vmId={vm.externalId} vmName={vm.name} csrf={restoreCSRF} hasDataDisks={!!vm.dataDisks?.length}
       date={date} t={t} openJob={openJob} workspace snapshotRevision={snapshotRevision}
       captureAction={scheduleCSRF && <ManualSnapshot vm={vm} t={t} csrf={scheduleCSRF} eligible={eligible}
         onCompleted={() => setSnapshotRevision(value => value + 1)} openJob={openJob} />} />
@@ -1448,11 +1448,12 @@ function ManualSnapshot({ vm, csrf, eligible, t, openJob, onCompleted }: {
 }
 
 type SnapshotGenerations = {
-  sourceRevision: string; sourceState: string; restoreCapable: boolean; replaceCapable?: boolean;
+  sourceRevision: string; sourceState: string; restoreCapable: boolean; replaceCapable?: boolean; hasDataDisks?: boolean;
   generations: { id: string; name: string; finishedAt: string; location?: "local"; manual?: boolean }[];
 };
 
-function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onClose, workspace, snapshotRevision = 0, captureAction }: {
+function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onClose, workspace, snapshotRevision = 0, captureAction, hasDataDisks }: {
+  hasDataDisks?: boolean;
   hostID: string; vmId: string; vmName?: string; csrf?: string; date: Intl.DateTimeFormat; t: Translate;
   openJob?: (id: string) => void; onClose?: () => void; workspace?: boolean; snapshotRevision?: number; captureAction?: ReactNode;
 }) {
@@ -1477,7 +1478,9 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
   const generation = catalog?.generations.find(item => item.id === generationID);
   const clearName = replace ? confirmation.trim() : name.trim();
   const historyPath = base + "/snapshot-generations/" + (accepted?.request.generationId ?? generationID) + "/restores";
-  const canSubmit = !!csrf && !!generation && !!clearName && (!replace || (canReplace && clearName === original)) && catalog?.restoreCapable && catalog.sourceState === "stopped";
+  const extraDisks = hasDataDisks || catalog?.hasDataDisks;
+  const diskWarning = t("VM’en har ekstra datadiske. Et snapshot af systemdisken alene kan derfor ikke gendannes.", "This VM has additional data disks. A system disk snapshot alone cannot be restored.");
+  const canSubmit = !extraDisks && !!csrf && !!generation && !!clearName && (!replace || (canReplace && clearName === original)) && catalog?.restoreCapable && catalog.sourceState === "stopped";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1574,10 +1577,11 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
             <dt>{t("Generation", "Generation")}</dt><dd className="mono">{generation.id}</dd>
           </dl>
           {csrf && !accepted && <>
-            {!catalog.restoreCapable && <p className="empty">{errorText(new RequestError(409, "snapshot_restore_unavailable"), t)}</p>}
-            {catalog.restoreCapable && catalog.sourceState !== "stopped" &&
+            {extraDisks ? <p className="empty" role="status">{diskWarning}</p> :
+              !catalog.restoreCapable && <p className="empty">{errorText(new RequestError(409, "snapshot_restore_unavailable"), t)}</p>}
+            {!extraDisks && catalog.restoreCapable && catalog.sourceState !== "stopped" &&
               <p className="empty">{errorText(new RequestError(409, "snapshot_restore_source_running"), t)}</p>}
-            {catalog.restoreCapable && catalog.sourceState === "stopped" &&
+            {!extraDisks && catalog.restoreCapable && catalog.sourceState === "stopped" &&
               <form className="snapshot-generation-form" onSubmit={submit}>{destination}{nameInput}{submitButton}</form>}
           </>}
           {progress}
@@ -1594,7 +1598,7 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
     {failure !== null && <p className="error" role="alert">{errorText(failure, t)}</p>}
     {!accepted && !reading && <p className="empty" role="status">{t("Henter generationer fra værten…", "Loading generations from the host…")}</p>}
     {!accepted && catalog && (catalog.generations.length === 0 || !catalog.restoreCapable || catalog.sourceState !== "stopped") &&
-      <p className="empty">{!catalog.restoreCapable ? errorText(new RequestError(409, "snapshot_restore_unavailable"), t) :
+      <p className="empty">{extraDisks ? diskWarning : !catalog.restoreCapable ? errorText(new RequestError(409, "snapshot_restore_unavailable"), t) :
         catalog.generations.length === 0 ? t("Ingen bevarede generationer på kildedisken.", "No retained generations on the source disk.") :
         errorText(new RequestError(409, "snapshot_restore_source_running"), t)}</p>}
     {!accepted && <form className="filters snapshot-restore-form" onSubmit={submit}>
@@ -1605,7 +1609,7 @@ function SnapshotRestoreForm({ hostID, vmId, vmName, csrf, date, t, openJob, onC
             {catalog.generations.map(item => <option key={item.id} value={item.id}>{date.format(new Date(item.finishedAt))} · {item.name}</option>)}
           </select>
         </label>
-        {destination}{nameInput}{submitButton}
+        {!extraDisks && <>{destination}{nameInput}{submitButton}</>}
       </>}
       <button className="secondary" type="button" disabled={busy} onClick={refresh}>{t("Opdatér generationer", "Refresh generations")}</button>
       <button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Luk", "Close")}</button>

@@ -605,14 +605,11 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	if efi != (original.GuestFirmware.Mode == FirmwareUEFI) || !backupDataDisksMatch(original.DataDisks, point.Manifest) {
 		return Definition{}, backup.ErrIntegrity
 	}
-	vm := Definition{Version: Version, ID: options.VMID, Name: original.Name, VCPUs: original.VCPUs, CPUTopology: original.CPUTopology, CPUPolicy: original.CPUPolicy, CPUHotplugCapacity: original.CPUHotplugCapacity,
-		MemoryMiB: original.MemoryMiB, MemoryBalloon: original.MemoryBalloon, MemoryHotplug: original.MemoryHotplug,
-		DiskGiB: 1, DiskBus: original.DiskBus, DiskLimits: original.DiskLimits,
-		StartPolicy:   VMStartPolicy{DelaySeconds: original.StartPolicy.DelaySeconds},
-		GuestFirmware: original.GuestFirmware, GuestAgentEnabled: original.GuestAgentEnabled, BootOrder: original.BootOrder,
-		NestedVirtualization: original.NestedVirtualization, NetworkHotplug: original.NetworkHotplug,
-		Protection: original.Protection, NetworkVLAN: options.NetworkVLAN, NICModel: original.NICModel, NetworkEgressKBps: original.NetworkEgressKBps}
-	vm.DataDiskController = original.DataDiskController
+	vm, err := restoredHardware(original, options.VMID, original.Name, VMModernCPUAvailable)
+	if err != nil {
+		return Definition{}, err
+	}
+	vm.NetworkVLAN = options.NetworkVLAN
 	for slot, disk := range original.DataDisks {
 		if disk == (VMDataDisk{}) {
 			continue
@@ -629,7 +626,6 @@ func backupRestoreDefinition(point *backup.Point, options BackupRestoreOptions, 
 	if name := strings.TrimSpace(options.Name); name != "" {
 		vm.Name = name
 	}
-	vm.SetGuestPolicy(original.GuestPolicy)
 	additional, err := restoreAdapterNetworks(original.AdditionalNetworkAdapters, options.AdditionalNetworks)
 	if err != nil {
 		return Definition{}, err

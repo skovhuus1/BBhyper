@@ -17,7 +17,7 @@ import (
 // A disk-only generation cannot roll back independent, mounted or shared disks.
 func canReplaceSnapshot(vm Definition) bool {
 	return !vm.Protection.Delete && !vm.Clustered() && !vm.UbuntuAutoinstall &&
-		vm.SystemDiskStorageID == "" && !vm.ZFSVolume.Valid() && vm.DataDisks == (VMDataDisks{})
+		vm.SystemDiskStorageID == "" && supportsSnapshotRestore(vm)
 }
 
 // Retain the current definition (including all adapter identities). Apply the

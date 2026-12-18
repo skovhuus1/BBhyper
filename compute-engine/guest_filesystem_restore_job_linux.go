@@ -71,6 +71,8 @@ func RunFilesystemSnapshotRestore(ctx context.Context, id string) error {
 
 func filesystemRestoreError(err error) string {
 	switch {
+	case errors.Is(err, ErrModernCPUUnavailable):
+		return "vm_modern_cpu_unavailable"
 	case errors.Is(err, ErrPowerState):
 		return "snapshot_restore_source_running"
 	case errors.Is(err, errBackupTargetChanged), errors.Is(err, errFilesystemRestoreSourceChanged), errors.Is(err, ErrBackupSourceChanged):

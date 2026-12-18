@@ -2,6 +2,7 @@
 
 | Kontrol | Sådan køres den | Dækning |
 |---|---|---|
+| Windows-guiden | `node tests/windows-create-vm-browser.cjs frontend/dist` | Syv Chrome-scenarier med simuleret API for ISO, QCOW2 og OVA. Kontrollerer SATA og CPU-profil på dansk og engelsk samt uventede API-kald. |
 | IPv4-reservation | TestAddressPoolQueue og TestNativeCloudInitImport i ubuntu-autoinstall.yml | PostgreSQL afviser overlap, dobbelttildeling, adresser i brug og manglende rettigheder. KVM-prøven henter profilen fra importjobbet og kontrollerer adresse, standardrute og DNS via SSH på to opstarter. |
 | Docker-ressourcer | TestDockerResourceLimits, TestDisposableDocker og TestCloudDockerBoot | Kontrollerer standarder og afviste værdier samt 50 % af én CPU og 64 MiB i Docker Engine med docker inspect. KVM-prøven starter et lokalt image efter ID, kontrollerer afvisning af fjernelse under brug og fjerner imaget efter containeren. |
 | OVA med flere diske | TestNativePortableDisks i quality.yml | Sammenligner SHA-256 på OVF og tre VMDK-filer. Uafhængig QEMU-konvertering kontrollerer diskindhold og opstart. BBHyper-genimport kontrollerer pladser 1 og 4 og oprydning ved beskadiget sidste disk. |

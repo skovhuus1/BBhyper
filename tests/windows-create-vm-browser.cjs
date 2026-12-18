@@ -23,6 +23,7 @@ async function check(browser, origin, language, width, supported, media, { forma
       ...(ova ? { vmPackageImport: true } : {}),
       ...(importModernCPU ? { vmImportModernCPU: true } : {}) } };
   const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const unexpected = new Set();
   let created;
   try {
     await context.addInitScript(locale => localStorage.setItem("bbhyper-language", locale), language);
@@ -52,7 +53,14 @@ async function check(browser, origin, language, width, supported, media, { forma
         id: created.id, hostId: host.id, kind: importing ? "vm.import" : "vm.create", status: "completed", createdAt: new Date().toISOString(),
         request: created, result: { id: created.id, state: "stopped" }, events: [],
       } });
-      if (pathname.startsWith("/api/")) return route.fulfill({ json: {} });
+      if (pathname === "/api/v1/identity/access" || pathname === "/api/v1/backup-namespaces")
+        return route.fulfill({ json: [] });
+      if (pathname === "/api/v1/jobs/running-count")
+        return route.fulfill({ json: { running: 0, active: 0 } });
+      if (pathname.startsWith("/api/")) {
+        unexpected.add(route.request().method() + " " + pathname);
+        return route.fulfill({ status: 404, json: { code: "missing_fixture" } });
+      }
       const asset = resolve(dist, pathname === "/" ? "index.html" : pathname.slice(1));
       if (!asset.startsWith(dist + sep)) return route.fulfill({ status: 404 });
       try { return await route.fulfill({ body: await readFile(asset), contentType: types[extname(asset)] }); }
@@ -145,6 +153,7 @@ async function check(browser, origin, language, width, supported, media, { forma
     assert.equal(await setting(t("Systemdiskens controller", "System disk controller")).textContent(), diskValue);
     assert.equal(await setting(t("CPU-model", "CPU model")).textContent(), cpuValue);
     assert.deepEqual(errors, []);
+    assert.deepEqual([...unexpected], [], "Missing Windows wizard API fixtures");
     const marker = ova ? "WINDOWS_OVA_CPU_OK" : importing ? "WINDOWS_DISK_IMPORT_CPU_OK" : "WINDOWS_WIZARD_SATA_AND_CPU_OK";
     console.log(marker, language, width, expectModernCPU);
   } finally {

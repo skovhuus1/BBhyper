@@ -97,6 +97,7 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
   const deliveryRequest = useRef<{ key: string; jobId: string } | null>(null);
   const planRequests = useRef(new Map<string, string>());
   const [approval, setApproval] = useState<{ jobId: string; revision: string; config: boolean } | null>(null);
+  const [vmReview,setVMReview]=useState<{hostId:string}>();
   const [restartApproval, setRestartApproval] = useState<{ hostId: string; revision: string } | null>(null);
   const focusedRow = useRef<HTMLTableRowElement>(null);
   const hasFocusedHost = !!focus && !!snapshot?.bootHosts?.some(host => host.hostId === focus.hostId && host.boot.update);
@@ -288,7 +289,7 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
     {readError !== null && <p role="alert" className="error">{errorText(readError, t)}</p>}
     {actionError !== null && <p role="alert" className="error">{errorText(actionError, t)}</p>}
     <div className="update-layout">
-      {snapshot && csrf && <QuickUpdate state={snapshot} hosts={hosts} csrf={csrf} canPower={canPower} release={release} busy={busy} setBusy={setBusy} refresh={setSnapshot} t={t} focus={focus?.hostId}/>}
+      {snapshot && csrf && <QuickUpdate review={vmReview} state={snapshot} hosts={hosts} csrf={csrf} canPower={canPower} release={release} busy={busy} setBusy={setBusy} refresh={setSnapshot} t={t} focus={focus?.hostId}/>}
       <div className="update-release-layout">
         <section className="surface page-section-target" tabIndex={-1} id="update-source" aria-labelledby="update-source-heading">
           <header className="section-heading"><h2 id="update-source-heading">{t("Udgivelseskilde", "Release source")}</h2></header>
@@ -523,7 +524,7 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
             const pending = update.state === "scheduled" || update.state === "reboot_failed";
             const blocked = !!busy || pendingBootHosts.has(host.hostId) || snapshot.rollouts?.some(r=>r.clusterId===host.clusterId && ["running","paused"].includes(r.state));
             const approving = restartApproval?.hostId === host.hostId;
-            const reason = host.guests?.length ? t("Aktive VM’er blokerer genstart. Vælg en handling øverst. ", "Active VMs block reboot. Choose an action above. ") + host.guests.map(g=>g.name).join(", ") : host.restartBlocker && {
+            const reason = host.guests?.length ? t("Aktive VM’er · ", "Active VMs · ") + host.guests.map(g=>g.name).join(", ") : host.restartBlocker && {
               reservation: t("En genstart afventer bekræftelse i klyngen.", "A cluster restart awaits confirmation."),
               guests: t("Flyt eller stop aktive gæster, og opdatér værtsstatus.", "Move or stop active guests and refresh host status."),
               health: t("Kontrollér opdateringsfejl på de andre værter.", "Check peer hosts for update failures."),
@@ -535,6 +536,9 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
               <>{t(...bootLabels[update.state])}{pending && reason && <small className="update-job-error">{reason}</small>}{update.error && <small className="update-job-error">{update.error}</small>}</>,
               <time dateTime={host.observedAt}>{new Date(host.observedAt).toLocaleString(locale)}</time>,
               pending && host.ready && <div className="update-controls">
+                {host.canReboot && !!host.guests?.length && csrf && <button type="button" className="primary" aria-haspopup="dialog"
+                  disabled={blocked} onClick={()=>{setRestartApproval(null);setVMReview({hostId:host.hostId})}}>
+                  {bootActionName("reboot",t)}…</button>}
                 {host.canReboot && !reason && !approving && <button type="button" className="primary" disabled={blocked}
                   onClick={() => setRestartApproval({ hostId: host.hostId, revision: host.boot.revision })}>{bootActionName("reboot", t)}</button>}
                 <button type="button" className="secondary" disabled={blocked}

@@ -7,3 +7,17 @@
 .quick-update input {width:1rem;height:1rem;accent-color:#1887c7}
 .quick-update fieldset small {padding-left:1.6rem;line-height:1.45}
 .quick-update button {white-space:normal}
+
+dialog.update-vm-dialog[open] {
+  box-sizing:border-box; margin:auto; padding:clamp(1rem,3vw,1.6rem);
+  width:min(38rem,94vw); max-height:90dvh; overflow:auto;
+  display:grid; gap:1rem; text-align:left; white-space:normal;
+  background:var(--panel,Canvas); color:var(--ink,CanvasText); border:1px solid var(--line,#66869966);
+  border-radius:1rem; box-shadow:0 20px 90px #07091466
+}
+.update-vm-dialog::backdrop {background:#080f20a8}
+.update-vm-dialog :is(h2,p) {margin:0;line-height:1.45}
+.update-vm-dialog fieldset label {justify-content:space-between;padding:.5rem 0}
+.update-vm-dialog fieldset select {min-width:0;width:min(100%,17rem)}
+.update-vm-dialog .update-vm-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.6rem}
+.update-vm-actions button {max-width:100%;height:auto;min-height:44px}

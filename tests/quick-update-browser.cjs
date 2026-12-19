@@ -100,8 +100,11 @@ async function test(browser,scenario){
  });
  try{
    await page.goto("https://fixture.invalid/");
-   const go=page.locator("button.primary");
-   if(prepare)await go.click();
+   const modal=page.getByRole("dialog",{name:"Aktive VM’er på Alpha"});
+   const go=modal.locator("button.primary");
+   const open=page.getByRole("button",{name:/Genstart og installér/});
+   if(prepare)await page.getByText("Hent og klargør").click();
+   else await open.click();
    if(["job-failed","wrong-id"].includes(scenario)){
      await page.getByRole("alert").waitFor();
      assert.equal(calls.length,1);
@@ -112,6 +115,16 @@ async function test(browser,scenario){
    const select=page.getByLabel("Handling for test");
    await select.waitFor();
    assert(await go.isDisabled());
+   if(scenario==="single"){
+     assert(await modal.evaluate(d=>d.matches(":modal") && d.scrollWidth<=d.clientWidth+1));
+     await select.selectOption("shutdown");
+     await modal.getByRole("button",{name:"Vent",exact:true}).click();
+     await open.click();
+     assert.equal(await select.inputValue(),"");
+     await page.keyboard.press("Escape");
+     assert.deepEqual(calls,[]);
+     await open.click();
+   }
    assert.equal(await select.locator("option").count(),host.clusterId?4:2);
    if(host.clusterId){
      await select.selectOption(firstShutdown?"shutdown":"b");await page.getByLabel("Handling for VM2").selectOption(firstShutdown?"b":"c");
@@ -137,6 +150,7 @@ async function test(browser,scenario){
      await page.getByText("Lukker ned · test").waitFor();
      await page.getByRole("button",{name:"Stop næste trin"}).click();
      await page.getByText(/Næste trin stoppet/).waitFor();
+     await open.click();
      await select.waitFor();
      assert.equal(calls.length,1);
    }else if(["changed","failed","protected","shutdown-failed"].includes(scenario)){

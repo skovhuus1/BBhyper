@@ -7,7 +7,7 @@ import "./quick-update.css";
 type Props = {
   state: UpdateState; hosts: Host[]; release?: UpdateRelease | null; csrf: string;
   canPower: boolean; busy: string; setBusy: (value:string)=>void;
-  refresh: (state:UpdateState)=>void; t: Translate; focus?: string;
+  refresh: (state:UpdateState)=>void; t: Translate; focus?: string; review?: {hostId:string};
 };
 type Job = {id:string; status:string; errorCode?:string};
 class Stop extends Error {}
@@ -19,9 +19,18 @@ function conflict(s:UpdateState,h:HostBootUpdate){
     s.rollouts?.some(r=>r.clusterId===h.clusterId && ["running","paused"].includes(r.state));
 }
 
-export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refresh,t,focus}:Props){
+export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refresh,t,focus,review}:Props){
   const nodes=state.bootHosts ?? [];
   const [picked,pick]=useState("");
+  const [reviewHost,setReviewHost]=useState("");
+  const dialog=useRef<HTMLDialogElement>(null);
+  function openReview(hostId:string){
+    pick(hostId);
+    choose({key:"",actions:{}});
+    agree("");
+    setReviewHost(hostId);
+  }
+  useEffect(()=>{if(review)openReview(review.hostId)},[review]);
   const [choice,choose]=useState<{key:string;actions:Record<string,string>}>({key:"",actions:{}});
   const [consent,agree]=useState("");
   const [progress,show]=useState("");
@@ -54,6 +63,11 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
   const canStart=host?.canReboot && !blocked && plan && plan.version!=="" && host.boot.update?.state!=="rebooting" &&
     (!files.length || consent===key) && (!guests.length || (canPower && (guests.every(g=>!!moveTo(g.id) || (actions[g.id]==="shutdown" && shutdown)))));
 
+  const reviewing=!!plan && !!guests.length && !busy && id===reviewHost && host?.boot.update?.state!=="rebooting";
+  useEffect(()=>{
+    if(reviewing)dialog.current?.showModal();
+    else if(reviewHost)setReviewHost("");
+  },[reviewing,reviewHost]);
   async function run(prepare:boolean){
     if(!host || busy || running.current || (prepare?!release:!canStart))return;
     const controller=new AbortController();
@@ -121,7 +135,8 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
         const result=await job("/updates/plans/"+preview.id+"/prepare",{},t("4/4 · Klargør installation","4/4 · Preparing installation"));
         if(result.kind!=="update.prepare" || result.hostId!==id || result.result?.manifestId!==release.id)throw new Stop(warning);
         remember(result);
-        await read();
+        const ready=await read();
+        if(ready.bootHosts?.find(h=>h.hostId===id)?.guests?.length)openReview(id);
         show(t("Klar til gennemgang","Ready for review"));return;
       }
       if(!plan || !current.canReboot)throw new Stop(warning);
@@ -237,6 +252,35 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
   const working=busy==="quick";
   const failed=state.bootJobs?.find(j=>j.hostId===id && j.request.action==="reboot" && j.request.planId===plan?.planId);
   const completed=host.boot.update?.state==="installed" && host.boot.update.version===release?.manifest.version;
+  const controls=<>
+        {!!files.length && <label><input type="checkbox" checked={consent===key} onChange={e=>agree(e.target.checked?key:"")}/> {t("Erstat lokale konfigurationsfiler","Replace local configuration files")} · {files.join(", ")}</label>}
+        {!!guests.length && <>
+
+          <fieldset disabled={!!busy || !canPower}><legend>{t("Hvad skal der ske med hver VM?","What should happen to each VM?")}</legend>
+            {guests.length>1 && shutdown && <div><button type="button" className="secondary" onClick={()=>choose({key,actions:Object.fromEntries(guests.map(g=>[g.id,"shutdown"]))})}>{t("Vælg nedlukning for alle","Select shutdown for all")}</button></div>}
+            {guests.map(g=><label key={g.id}><strong>{g.name}</strong>
+              <select aria-label={t("Handling for ","Action for ")+g.name} value={moveTo(g.id)?.hostId ?? (actions[g.id]==="shutdown"?"shutdown":"")} onChange={e=>choose({key,actions:{...actions,[g.id]:e.target.value}})}>
+                <option value="">{t("Vent · behold i drift","Wait · keep running")}</option>
+                <option value="shutdown" disabled={!shutdown}>{t("Luk normalt ned","Shut down gracefully")}</option>
+                {!!peers.length && <optgroup label={t("Hvilken node vil du flytte VM’en til?","Which node should receive this VM?")}>
+                  {peers.map(p=><option key={p.hostId} value={p.hostId}>{t("Migrér til ","Migrate to ")}{p.host}</option>)}
+                </optgroup>}
+              </select>
+            </label>)}
+            {!!shutting && shutting<guests.length && <small>{t("Alle flyttemål kontrolleres først. Valgte nedlukninger venter, til alle flytninger er bekræftet.","All destinations are checked first. Selected shutdowns wait for every migration to be confirmed.")}</small>}
+            {!!shutting && <small>{t("Ingen tvangsstop. Kun VM’er med automatisk start starter selv igen.","No forced stops. Only autostart VMs restart automatically.")}</small>}
+            <small>{peers.length?t("Live når muligt, ellers nedlukning og start på målet. Kræver delt QCOW2 og tilsvarende VM på målet. VM’erne bliver på målet.","Live when possible, otherwise shutdown and restart on target. Requires shared QCOW2 and matching target VMs. Guests stay there."):t("Migrering kræver en anden klar vært i samme klynge.","Migration requires another ready host in this cluster.")}</small>
+          </fieldset>
+          {!canPower && <p>{t("Du skal have adgang til VM-styring og opgavestatus.","VM power and job access are required.")}</p>}
+        </>}
+        {!host.canReboot && <p>{t("Værten tillader ikke fjernstart af opdateringen.","This host does not support remote reboot.")}</p>}
+        <div className="update-vm-actions">
+          {!!guests.length && <button type="button" className="secondary" onClick={()=>setReviewHost("")}>{t("Vent","Wait")}</button>}
+          <button type="button" className="primary" disabled={!!busy || !canStart} onClick={()=>{setReviewHost("");void run(false)}}>
+          {guests.length && guests.every(g=>moveTo(g.id))?t("Migrér og genstart vært","Migrate and reboot host"):guests.length && shutting===guests.length?t("Luk VM’er ned og genstart vært","Shut down VMs and reboot host"):guests.length?t("Anvend valg og genstart vært","Apply choices and reboot host"):t("Genstart vært og installér","Reboot host and install")}
+        </button></div>
+
+  </>;
   return <section className="surface quick-update" aria-label={t("Guidet opdatering","Guided update")}>
     <header className="section-heading"><h2>{t("Opdatér vært","Update host")} · {plan?.version ?? release?.manifest.version ?? host.host}</h2>
       {nodes.length>1?<select aria-label={t("Vælg vært","Select host")} disabled={!!busy} value={id} onChange={e=>{pick(e.target.value);show("");fail("");report([]);choose({key:"",actions:{}});agree("")}}>
@@ -259,30 +303,18 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
       {!working && plan && host.boot.update?.state!=="rebooting" && <>
         {!planned && prep?.result && <p>{prep.result.installedVersion} → {plan.version} · {prep.result.add} {t("tilføjes","added")} · {prep.result.replace} {t("udskiftes","replaced")}</p>}
         <p>{planned?t("Installationen er planlagt til næste genstart.","Installation is scheduled for next reboot."):t("Pakken er klar. Installationen planlægges, før gæsterne håndteres.","Package ready. Installation will be scheduled before handling guests.")}</p>
-        {!!files.length && <label><input type="checkbox" checked={consent===key} onChange={e=>agree(e.target.checked?key:"")}/> {t("Erstat lokale konfigurationsfiler","Replace local configuration files")} · {files.join(", ")}</label>}
-        {!!guests.length && <>
-          <strong>{t("Aktive VM’er blokerer genstart","Active VMs block reboot")} ({guests.length})</strong>
-          <fieldset disabled={!!busy || !canPower}><legend>{t("Hvad skal der ske med hver VM?","What should happen to each VM?")}</legend>
-            {guests.length>1 && shutdown && <div><button type="button" className="secondary" onClick={()=>choose({key,actions:Object.fromEntries(guests.map(g=>[g.id,"shutdown"]))})}>{t("Vælg nedlukning for alle","Select shutdown for all")}</button></div>}
-            {guests.map(g=><label key={g.id}><strong>{g.name}</strong>
-              <select aria-label={t("Handling for ","Action for ")+g.name} value={moveTo(g.id)?.hostId ?? (actions[g.id]==="shutdown"?"shutdown":"")} onChange={e=>choose({key,actions:{...actions,[g.id]:e.target.value}})}>
-                <option value="">{t("Vent · behold i drift","Wait · keep running")}</option>
-                <option value="shutdown" disabled={!shutdown}>{t("Luk normalt ned","Shut down gracefully")}</option>
-                {!!peers.length && <optgroup label={t("Hvilken node vil du flytte VM’en til?","Which node should receive this VM?")}>
-                  {peers.map(p=><option key={p.hostId} value={p.hostId}>{t("Migrér til ","Migrate to ")}{p.host}</option>)}
-                </optgroup>}
-              </select>
-            </label>)}
-            {!!shutting && shutting<guests.length && <small>{t("Alle flyttemål kontrolleres først. Valgte nedlukninger venter, til alle flytninger er bekræftet.","All destinations are checked first. Selected shutdowns wait for every migration to be confirmed.")}</small>}
-            {!!shutting && <small>{t("Ingen tvangsstop. Kun VM’er med automatisk start starter selv igen.","No forced stops. Only autostart VMs restart automatically.")}</small>}
-            <small>{peers.length?t("Live når muligt, ellers nedlukning og start på målet. Kræver delt QCOW2 og tilsvarende VM på målet. VM’erne bliver på målet.","Live when possible, otherwise shutdown and restart on target. Requires shared QCOW2 and matching target VMs. Guests stay there."):t("Migrering kræver en anden klar vært i samme klynge.","Migration requires another ready host in this cluster.")}</small>
-          </fieldset>
-          {!canPower && <p>{t("Du skal have adgang til VM-styring og opgavestatus.","VM power and job access are required.")}</p>}
-        </>}
-        {!host.canReboot && <p>{t("Værten tillader ikke fjernstart af opdateringen.","This host does not support remote reboot.")}</p>}
-        <div><button className="primary" disabled={!!busy || !canStart} onClick={()=>void run(false)}>
-          {guests.length && guests.every(g=>moveTo(g.id))?t("Migrér og genstart vært","Migrate and reboot host"):guests.length && shutting===guests.length?t("Luk VM’er ned og genstart vært","Shut down VMs and reboot host"):guests.length?t("Anvend valg og genstart vært","Apply choices and reboot host"):t("Genstart vært og installér","Reboot host and install")}
-        </button></div>
+        {guests.length>0 ? <>
+          <p>{t("Aktive VM’er","Active VMs")} · {guests.map(g=>g.name).join(", ")}</p>
+          <div><button type="button" className="primary" aria-haspopup="dialog" disabled={!!busy}
+            onClick={()=>openReview(id)}>{t("Genstart og installér","Reboot and install")}…</button></div>
+          {reviewing && <dialog ref={dialog} className="update-vm-dialog" aria-labelledby="update-vm-title" onCancel={()=>setReviewHost("")}>
+            <h2 id="update-vm-title">{t("Aktive VM’er på ","Active VMs on ")}{host.host}</h2>
+            <p>{t("Vælg en handling for hver VM før genstart. Ingen VM’er stoppes eller flyttes, før du godkender.","Choose an action for each VM before reboot. No VM will stop or move until you approve.")}</p>
+            {planned && <p>{t("Opdateringen er allerede planlagt. Hvis du vælger Vent, gælder planen stadig ved næste genstart.","The update is already scheduled. Waiting keeps the plan for the next reboot.")}</p>}
+            {blocked && <p role="alert">{warning}</p>}
+            {controls}
+          </dialog>}
+        </> : controls}
       </>}
     </div>
   </section>;

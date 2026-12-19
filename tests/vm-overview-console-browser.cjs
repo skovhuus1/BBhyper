@@ -14,7 +14,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const host = { id: "local", name: "bbhyper", status: "reachable", datacenterId: "dc", datacenter: "Lab",
   lastContact: "2026-12-08T06:00:00Z", version: "0.1.0", kernel: "6.12", capabilities: {
     kvmDevice: true, qemu: { available: true }, lxc: { available: false }, guestUplinkManagement: true,
-    portGroupManagement: true,
+    portGroupManagement: true, vmPower: true,
     hostHardware: { model: "BBHyper lab host", uptimeSeconds: 86400, cpuTemperature: 44 },
     portGroups: [{ vlan: 20, name: "Servers" }],
   } };
@@ -90,7 +90,7 @@ async function check(browser, language, width) {
     const path = new URL(route.request().url()).pathname;
     const json = value => route.fulfill({ json: value });
     if (path === "/api/v1/session") return json({ csrfToken: "fixture", user: { username: "qa", permissions: [
-      "inventory.read", "vms.console", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import", "network.portgroups.manage",
+      "inventory.read", "vms.console", "vms.power", "tasks.read", "metrics.read", "backups.read", "updates.manage", "media.import", "network.portgroups.manage",
     ] } });
     if (path === "/api/v1/identity/access") return json([]);
     if (path === "/api/v1/inventory") return json({ hosts: visibleHosts, resources });
@@ -287,8 +287,21 @@ async function check(browser, language, width) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     const guided=page.getByRole("region",{name:t("Guidet opdatering","Guided update")});
     await guided.getByText(/QA guest/).waitFor();
-    assert(await guided.locator("button.primary").isDisabled());
+    await guided.locator("button[aria-haspopup=dialog]").click();
+    const review=guided.getByRole("dialog");
+    await review.getByText("QA guest",{exact:true}).waitFor();
+    assert(await review.locator("button.primary").isDisabled());
+    await page.keyboard.press("Escape");
+    await review.waitFor({state:"hidden"});
     await capture("opdateringer");
+    await page.locator("section").filter({has:page.locator("#update-boot-hosts-heading")}).locator("button[aria-haspopup=dialog]").last().click();
+    await review.waitFor();
+    assert(await review.evaluate(d=>d.matches(":modal") && d.scrollWidth<=d.clientWidth+1));
+    await review.getByRole("combobox").selectOption("shutdown");
+    assert(await review.locator("button.primary").isEnabled());
+    await capture("vm-opdatering");
+    await review.getByRole("button",{name:t("Vent","Wait"),exact:true}).click();
+    await review.waitFor({state:"hidden"});
 
     visibleHosts = [host, secondHost];
     await page.reload();

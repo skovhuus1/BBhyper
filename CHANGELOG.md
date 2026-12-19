@@ -5,6 +5,7 @@
 - Når der er aktive VM’er, åbner opdateringscentret et vindue efter klargøring og ved **Genstart og installér**. Du kan vælge normal nedlukning eller en egnet destinationsnode for hver VM, inden du godkender genstarten.
 - Vælg **Vent** eller tryk Escape for at lukke vinduet uden at sende opgaver. Når du åbner det igen, skal du vælge handlingerne på ny. En allerede planlagt installation bevares til næste genstart.
 - Panelet ignorerer forsinkede statussvar fra før en handling. Ændres VM-listen, nulstilles tidligere valg, også hvis listen senere bliver den samme igen.
+- Tidligere genstartsopgaver kræver ny godkendelse af den aktuelle plan. Panelet viser aktive LXC-containere og gæster med usikker status, og serveren afviser overlappende genstartsordrer på en enkelt vært.
 - På små skærme deler knapperne til portgrupper og fysiske uplinks pladsen på samme række.
 - Brugervejledningen forklarer, hvordan du fortsætter en planlagt opdatering uden at hente pakken igen.
 

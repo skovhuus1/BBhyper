@@ -109,6 +109,8 @@ async function check(browser, language, width) {
     if (path === "/api/v1/updates") return json({
       ready: true, distributionReady: true, repository: "fixture/BBHyper", installedVersion: "0.1.0",
       downloads: [], distributions: [], plans: [],
+      bootJobs:[{id:"old-reboot",hostId:host.id,kind:"update.boot",createdAt:host.lastContact,
+        status:"failed",errorCode:"update_boot_interrupted",request:{action:"reboot",planId:"plan",revision:"old"}}],
       bootHosts: [{hostId:host.id,host:host.name,ready:true,canReboot:true,observedAt:host.lastContact,guests:[{id:"guest",name:"QA guest"}],boot:{revision:"one",update:{version:"0.1.1",planId:"plan",state:"scheduled"}}}],
     });
     if (path === "/api/v1/updates/check") return json({ release: { id: "fixture", manifest: { version: "0.1.1", artifacts: [] } } });
@@ -310,6 +312,13 @@ async function check(browser, language, width) {
     await review.getByRole("button",{name:t("Vent","Wait"),exact:true}).click();
     await review.waitFor({state:"hidden"});
 
+    const retry=page.getByRole("button",{name:t("Gennemgå genstart","Review reboot"),exact:true});
+    await retry.click();
+    await review.waitFor();
+    assert.equal(await review.getByRole("combobox").inputValue(),"");
+    assert(await review.locator("button.primary").isDisabled());
+    await page.keyboard.press("Escape");
+    await review.waitFor({state:"hidden"});
     // Hold an old inventory poll across an action and release it after the new status.
     delayPoll=true;
     const isPoll=req=>new URL(req.url()).pathname==="/api/v1/updates";

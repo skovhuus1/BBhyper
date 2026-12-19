@@ -184,9 +184,8 @@ func (s *Service) changeUpdateJob(ctx context.Context, actor auth.User, id, acti
 					return ErrInvalid
 				}
 				if command.Action == "reboot" {
-					if err := checkClusterReboot(ctx, tx, actor.OrganizationID, job.HostID, id); err != nil {
-						return err
-					}
+					// A manual retry must never reuse an old reboot approval.
+					return ErrConflict
 				}
 			}
 			state = "queued"

@@ -42,6 +42,7 @@ async function test(browser,scenario){
    const p=url.pathname.replace("/api/v1",""),data=req.postDataJSON();
    const send=json=>route.fulfill({json});
    if(p==="/updates"){
+     if(scenario==="lxc")host.blockedGuests=["LXC · Web"];
      if(scenario==="changed")host.guests.push({id:"unexpected",name:"new"});
      if(scenario==="history"){
        const visible={...state};
@@ -146,7 +147,12 @@ async function test(browser,scenario){
      assert(await go.isDisabled());await page.getByRole("checkbox").check();
    }
    await go.click();
-   if(unscheduled){
+   if(scenario==="lxc"){
+     await page.getByRole("alert").waitFor();
+     assert.match(await page.getByRole("alert").innerText(),/LXC · Web/);
+     assert.deepEqual(calls,[]);
+     assert(await page.getByRole("status").filter({hasText:"LXC · Web"}).isVisible());
+   }else if(unscheduled){
      await page.getByRole("alert").waitFor();
      assert.deepEqual(calls,[]);
      assert.equal(checks.length,scenario==="no-storage"?2:scenario==="mismatch"?1:0);
@@ -190,5 +196,5 @@ async function test(browser,scenario){
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BBHYPER_CHROME});
- try{for(const scenario of ["single","prepare","history","job-failed","wrong-id","mixed","shutdown-first","missing","stale","running","mismatch","no-storage","drift","late-failure","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
+ try{for(const scenario of ["single","lxc","prepare","history","job-failed","wrong-id","mixed","shutdown-first","missing","stale","running","mismatch","no-storage","drift","late-failure","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

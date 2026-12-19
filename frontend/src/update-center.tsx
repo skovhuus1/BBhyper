@@ -532,7 +532,7 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
             const pending = update.state === "scheduled" || update.state === "reboot_failed";
             const blocked = !!busy || pendingBootHosts.has(host.hostId) || snapshot.rollouts?.some(r=>r.clusterId===host.clusterId && ["running","paused"].includes(r.state));
             const approving = restartApproval?.hostId === host.hostId;
-            const reason = host.guests?.length ? t("Aktive VM’er · ", "Active VMs · ") + host.guests.map(g=>g.name).join(", ") : host.restartBlocker && {
+            const reason = host.blockedGuests?.length ? t("Stop aktive LXC-containere og kontrollér gæstestatus · ", "Stop active LXC containers and check guest status · ")+host.blockedGuests.join(", ") : host.guests?.length ? t("Aktive VM’er · ", "Active VMs · ") + host.guests.map(g=>g.name).join(", ") : host.restartBlocker && {
               reservation: t("En genstart afventer bekræftelse i klyngen.", "A cluster restart awaits confirmation."),
               guests: t("Flyt eller stop aktive gæster, og opdatér værtsstatus.", "Move or stop active guests and refresh host status."),
               health: t("Kontrollér opdateringsfejl på de andre værter.", "Check peer hosts for update failures."),
@@ -571,6 +571,10 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
           headers={[t("Vært", "Host"), t("Handling", "Action"), t("Opgavestatus", "Job status"),
             t("Seneste værtsstatus", "Last host status"), t("Handlinger", "Actions")]}
           rows={snapshot.bootJobs.map(job => {
+            const observation=bootHosts.get(job.hostId);
+            const retryable=["failed","recovery_required","canceled"].includes(job.status);
+            const currentReboot=retryable && job.request.action==="reboot" && observation?.boot.update &&
+              observation.boot.update.planId===job.request.planId && ["scheduled","reboot_failed"].includes(observation.boot.update.state);
             const path = `/updates/boot-jobs/${job.id}`;
             return { id: job.id, cells: [
               hostNames.get(job.hostId) ?? job.hostId,
@@ -584,7 +588,12 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
                 {openJob && <button type="button" className="secondary" onClick={() => openJob(job.id)}>{t("Se opgave", "View job")}</button>}
                 {isPending(job) && <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/cancel")}>
                   {t("Annullér opgave", "Cancel job")}</button>}
-                {["failed", "recovery_required", "canceled"].includes(job.status) && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
+                {currentReboot && <button type="button" className="secondary" disabled={!!busy}
+                  onClick={()=>{setRestartApproval(null);
+                    if(observation?.guests?.length && csrf)setVMReview({hostId:job.hostId});
+                    else document.getElementById("update-boot-hosts-heading")?.scrollIntoView({block:"start"});
+                  }}>{t("Gennemgå genstart","Review reboot")}</button>}
+                {retryable && job.request.action!=="reboot" && !["update_boot_changed", "update_boot_workloads_active", "update_boot_backup_active"].includes(job.errorCode ?? "") &&
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => void change(path + "/retry")}>
                     {t("Prøv igen", "Retry")}</button>}
               </div>,

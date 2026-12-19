@@ -1198,6 +1198,7 @@ export interface BootUpdateJob extends JobBase {
 }
 
 export interface HostBootUpdate {
+  blockedGuests?: string[];
   guests?: {id:string;name:string}[];
   clusterId?: string;
   cluster?: string;

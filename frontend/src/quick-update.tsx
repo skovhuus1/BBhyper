@@ -52,7 +52,7 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
   const eligible=(h:HostBootUpdate)=>host?.clusterId && h.clusterId===host.clusterId && h.hostId!==id &&
     h.ready && (!h.restartBlocker || h.restartBlocker==="guests") && h.boot.update?.state!=="rebooting";
   const peers=nodes.filter(eligible);
-  const key=host && JSON.stringify([id,host.clusterId,plan?.planId,host.boot.revision,members(host),peers.map(p=>p.hostId)]);
+  const key=host && JSON.stringify([id,host.clusterId,plan?.planId,host.boot.revision,members(host),host.blockedGuests,peers.map(p=>p.hostId)]);
   // A transient inventory change invalidates approval even if the old list later returns.
   useEffect(()=>{
     choose({key:"",actions:{}});
@@ -64,7 +64,8 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
   const shutdown=canPower && hosts.some(h=>h.id===id && h.capabilities.vmPower);
   const files=planned?[]:prep?.result?.reviewConfig??[];
   const warning=t("Planen eller gæstelisten er ændret. Kontrollér status før du fortsætter.","The plan or guest list changed. Check the status before continuing.");
-  const blocked=host && (!host.ready || conflict(state,host) || (host.restartBlocker && (host.restartBlocker!=="guests" || !guests.length)));
+  const guestWarning=host?.blockedGuests?.length ? t("Stop aktive LXC-containere og kontrollér gæster med ukendt eller forældet status. ","Stop active LXC containers and check guests with unknown or stale status. ")+host.blockedGuests.join(", ") : "";
+  const blocked=host && (!!guestWarning || !host.ready || conflict(state,host) || (host.restartBlocker && (host.restartBlocker!=="guests" || !guests.length)));
   const canStart=host?.canReboot && !blocked && plan && plan.version!=="" && host.boot.update?.state!=="rebooting" &&
     (!files.length || consent===key) && (!guests.length || (canPower && (guests.every(g=>!!moveTo(g.id) || (actions[g.id]==="shutdown" && shutdown)))));
 
@@ -117,6 +118,7 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
     }
     function verify(s:UpdateState,revision:string,remaining:string[]){
       const h=s.bootHosts?.find(x=>x.hostId===id);
+      if(h?.blockedGuests?.length)throw new Stop(warning+" · "+h.blockedGuests.join(", "));
       if(!h?.ready || h.clusterId!==host.clusterId || h.boot.revision!==revision || conflict(s,h) ||
         members(h)!==remaining.slice().sort().join(",") || (h.restartBlocker && (h.restartBlocker!=="guests" || !remaining.length)))throw new Stop(warning);
       return h;
@@ -233,7 +235,7 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
         left.shift();
         await waitFor(async()=>{
           const h=(await read()).bootHosts?.find(x=>x.hostId===id);
-          return h?.ready && !h.guests?.some(g=>g.id===guest.id) && (left.length || h.restartBlocker!=="guests")?true:undefined;
+          return h?.ready && !h.blockedGuests?.length && !h.guests?.some(g=>g.id===guest.id) && (left.length || h.restartBlocker!=="guests")?true:undefined;
         });
         const result=target?t("Flyttet · ","Moved · ")+guest.name+" → "+target.host:t("Lukket ned · ","Shut down · ")+guest.name;
         report(old=>[...old.slice(0,-1),result]);
@@ -299,7 +301,7 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
       {effects.length>0 && <ul aria-live="polite" style={{overflowWrap:"anywhere"}}>{effects.map((effect,i)=><li key={i}>{effect}</li>)}</ul>}
       {issue && <p role="alert" className="error">{issue}</p>}
       {!working && failed?.status==="failed" && failed.errorCode && <p role="alert">{errorText(new RequestError(409,failed.errorCode),t)}</p>}
-      {!working && blocked && <p role="status">{!host.ready?t("Afventer frisk værtsstatus.","Waiting for fresh host status."):conflict(state,host)?t("En opstartopgave eller klyngehandling er i gang. Se status nedenfor.","A boot or cluster operation is active. Check status below."):host.restartBlocker==="guests"?t("Andre gæster eller ventende gæsteopgaver blokerer genstart.","Other guests or pending guest jobs block reboot."):t("Klyngen blokerer genstart. Kontrollér værternes status og reservationer.","Cluster blocks reboot. Check host health and reservations.")}</p>}
+      {!working && blocked && <p role="status">{guestWarning || (!host.ready?t("Afventer frisk værtsstatus.","Waiting for fresh host status."):conflict(state,host)?t("En opstartopgave eller klyngehandling er i gang. Se status nedenfor.","A boot or cluster operation is active. Check status below."):host.restartBlocker==="guests"?t("Andre gæster eller ventende gæsteopgaver blokerer genstart.","Other guests or pending guest jobs block reboot."):t("Klyngen blokerer genstart. Kontrollér værternes status og reservationer.","Cluster blocks reboot. Check host health and reservations."))}</p>}
       {!working && completed && <p>{t("Versionen er allerede installeret.","This version is already installed.")}</p>}
       {!working && !completed && !plan && release && <>
         <p>{t("Hent, overfør, kontrollér og klargør pakken i ét trin. Værten bliver ved med at køre.","Download, transfer, check and prepare in one step. The host stays online.")}</p>
@@ -316,7 +318,7 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
             <h2 id="update-vm-title">{t("Aktive VM’er på ","Active VMs on ")}{host.host}</h2>
             <p>{t("Vælg en handling for hver VM før genstart. Ingen VM’er stoppes eller flyttes, før du godkender.","Choose an action for each VM before reboot. No VM will stop or move until you approve.")}</p>
             {planned && <p>{t("Opdateringen er allerede planlagt. Hvis du vælger Vent, gælder planen stadig ved næste genstart.","The update is already scheduled. Waiting keeps the plan for the next reboot.")}</p>}
-            {blocked && <p role="alert">{warning}</p>}
+            {blocked && <p role="alert">{guestWarning || warning}</p>}
             {controls}
           </dialog>}
         </> : controls}

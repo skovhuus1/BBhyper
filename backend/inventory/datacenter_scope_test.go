@@ -74,6 +74,15 @@ func TestDatacenterInventoryAcrossRegistrations(t *testing.T) {
 	user, other := owner(), owner()
 	east, west := register(user, "East"), register(user, "West")
 	foreign := register(other, "East")
+	_, err = db.Exec(ctx, `UPDATE host_connections SET boot_update='{}',boot_update_seen_at=now() WHERE id IN ($1,$2)`, east, foreign)
+	must(err)
+	boot, err := service.HostBootUpdates(ctx, user.OrganizationID)
+	must(err)
+	if len(boot) != 1 || boot[0].HostID != east || len(boot[0].Guests) != 0 || len(boot[0].BlockedGuests) != 1 || boot[0].BlockedGuests[0] != "LXC · App" {
+		t.Fatalf("wrong guest blockers or organization scope: %+v", boot)
+	}
+	_, err = db.Exec(ctx, `UPDATE host_connections SET boot_update=NULL,boot_update_seen_at=NULL WHERE id IN ($1,$2)`, east, foreign)
+	must(err)
 	restarted := New(db, vault, nil, time.Hour)
 	inventory, err := restarted.List(ctx, user.OrganizationID)
 	must(err)

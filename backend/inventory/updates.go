@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"virtualization-platform/backend/agent"
+	"virtualization-platform/backend/jobs"
 	"virtualization-platform/update-engine"
 )
 
@@ -47,7 +48,8 @@ func (s *Service) ControlHostRestart(ctx context.Context, organizationID, hostID
 }
 
 type HostBootUpdate struct {
-	Guests []struct {
+	BlockedGuests []string `json:"blockedGuests,omitempty"`
+	Guests        []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"guests,omitempty"`
@@ -69,14 +71,20 @@ func (s *Service) HostBootUpdates(ctx context.Context, organizationID string) ([
  COALESCE(cluster_reboot_blocker(cluster_id,organization_id,id,NULL),''),COALESCE(cluster_id::text,''),
  (SELECT jsonb_agg(jsonb_build_object('id',v.external_id,'name',COALESCE(NULLIF(v.observed_state->>'name',''),v.external_id)) ORDER BY v.observed_state->>'name',v.external_id)
  FROM host_resources v WHERE v.host_id=h.id AND v.present AND v.kind='vm' AND v.observation_valid AND v.observed_state->>'status'='running'
- AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds') FROM host_connections h
+ AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'),
+ ARRAY(SELECT (CASE WHEN v.kind='container' THEN 'LXC' ELSE 'VM' END)||' · '||
+ COALESCE(NULLIF(v.observed_state->>'name',''),v.external_id)
+ FROM host_resources v WHERE v.host_id=h.id AND `+jobs.BootGuestBlockerSQL+`
+ AND NOT COALESCE((v.kind='vm' AND v.observation_valid AND v.observed_state->>'status'='running'
+ AND v.observed_at BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'),false)
+ ORDER BY v.kind,v.external_id) FROM host_connections h
 		WHERE organization_id=$1 AND boot_update IS NOT NULL AND boot_update_seen_at IS NOT NULL ORDER BY name,id`, organizationID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HostBootUpdate, error) {
 		var result HostBootUpdate
-		err := row.Scan(&result.HostID, &result.Host, &result.Ready, &result.CanReboot, &result.ObservedAt, &result.Boot, &result.Cluster, &result.RestartBlocker, &result.ClusterID, &result.Guests)
+		err := row.Scan(&result.HostID, &result.Host, &result.Ready, &result.CanReboot, &result.ObservedAt, &result.Boot, &result.Cluster, &result.RestartBlocker, &result.ClusterID, &result.Guests, &result.BlockedGuests)
 		return result, err
 	})
 }

@@ -304,9 +304,27 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	if _, err := service.SubmitRebootForUpdate(ctx, outside, host, rebootID, planID, current.Revision); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another organization requested a restart: %v", err)
 	}
+	mustExec(`INSERT INTO host_resources(host_id,kind,external_id,observed_state,observed_at) VALUES($1,'container','web','{"status":"running"}',now())`, host)
+	rejectGuest := func() {
+		t.Helper()
+		if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); !errors.Is(err, ErrConflict) {
+			t.Fatalf("standalone reboot with active or stale guest: %v", err)
+		}
+	}
+	rejectGuest()
+	mustExec(`UPDATE host_resources SET observed_state='{"status":"stopped"}',observed_at=now()-interval '10 minutes' WHERE host_id=$1 AND external_id='web'`, host)
+	rejectGuest()
+	mustExec(`UPDATE host_resources SET observed_at=now() WHERE host_id=$1 AND external_id='web'`, host)
 	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, compute.NewID(), planID, current.Revision); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate reboot accepted: %v", err)
+	}
+	if _, err := service.SubmitRebootForUpdate(ctx, actor, host, rebootID, planID, current.Revision); err != nil {
+		t.Fatalf("idempotent replay failed: %v", err)
+	}
+	mustExec(`DELETE FROM host_resources WHERE host_id=$1 AND kind='container' AND external_id='web'`, host)
 	control := service.controlBootUpdate
 	service.controlBootUpdate = func(_ context.Context, org, destination string, input update.BootNodeCommand) (update.BootNodeUpdate, error) {
 		if org != actor.OrganizationID || destination != host || input.Action != "reboot" || input.PlanID != planID || input.OperationID != rebootID {
@@ -324,6 +342,10 @@ func TestUpdateDeliveryQueue(t *testing.T) {
 	}
 	if _, err := service.ChangeBootUpdateJob(ctx, actor, rebootID, "retry"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a restart blocked by active workloads could retry without fresh approval: %v", err)
+	}
+	mustExec(`UPDATE jobs SET error_code='update_boot_interrupted' WHERE id=$1`, rebootID)
+	if _, err := service.ChangeBootUpdateJob(ctx, actor, rebootID, "retry"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("interrupted reboot reused old approval: %v", err)
 	}
 	service.controlBootUpdate = control
 	cancelID := compute.NewID()

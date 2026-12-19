@@ -15,6 +15,27 @@ import (
 
 const BootUpdate = "update.boot"
 
+// Keep the panel and admission checks consistent. A stale stopped observation
+// is not proof that the guest is still stopped. The host checks again locally.
+const BootGuestBlockerSQL = `v.present AND v.kind IN ('vm','container') AND
+ (NOT v.observation_valid OR v.observed_at IS NULL OR
+  v.observed_at NOT BETWEEN now()-interval '2 minutes' AND now()+interval '30 seconds'
+  OR COALESCE(v.observed_state->>'status','')<>'stopped')`
+
+func checkUpdateReboot(ctx context.Context, tx pgx.Tx, org, host, operation string) error {
+	if err := checkClusterReboot(ctx, tx, org, host, operation); err != nil {
+		return err
+	}
+	var blocked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM host_resources v WHERE v.host_id=$1 AND `+BootGuestBlockerSQL+`)`, host).Scan(&blocked); err != nil {
+		return err
+	}
+	if blocked {
+		return ErrConflict
+	}
+	return nil
+}
+
 type BootUpdateRequest struct {
 	RolloutID string `json:"rolloutId,omitempty"`
 	update.BootNodeCommand
@@ -86,8 +107,22 @@ func enqueueBootUpdate(ctx context.Context, tx pgx.Tx, actor auth.User, hostID, 
 	if err != nil || !added {
 		return job, err
 	}
+	if request.RolloutID == "" {
+		// Different tabs may submit the same intent with different job IDs.
+		if _, err := tx.Exec(ctx, "SELECT id FROM host_connections WHERE id=$1 FOR NO KEY UPDATE", hostID); err != nil {
+			return Job{}, err
+		}
+		var pending bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM jobs WHERE host_id=$1 AND id<>$2
+			AND kind IN ('update.boot','host.restart') AND status IN ('queued','running','retrying'))`, hostID, id).Scan(&pending); err != nil {
+			return Job{}, err
+		}
+		if pending {
+			return Job{}, ErrConflict
+		}
+	}
 	if request.Action == "reboot" {
-		if err := checkClusterReboot(ctx, tx, actor.OrganizationID, hostID, id); err != nil {
+		if err := checkUpdateReboot(ctx, tx, actor.OrganizationID, hostID, id); err != nil {
 			return Job{}, err
 		}
 	}
@@ -152,7 +187,7 @@ func (s *Service) runBootUpdate(ctx context.Context, job Job, lease string) (any
 					return ErrConflict
 				}
 			}
-			return checkClusterReboot(ctx, tx, job.OrganizationID, job.HostID, job.ID)
+			return checkUpdateReboot(ctx, tx, job.OrganizationID, job.HostID, job.ID)
 		})
 		if errors.Is(err, ErrConflict) {
 			return nil, agent.VMError{Code: "update_boot_changed"}

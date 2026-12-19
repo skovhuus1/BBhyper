@@ -1,5 +1,13 @@
 # Versionshistorik
 
+## 0.1.0-dev.169
+
+- Når der er aktive VM’er, åbner opdateringscentret et vindue efter klargøring og ved **Genstart og installér**. Du kan vælge normal nedlukning eller en egnet destinationsnode for hver VM, inden du godkender genstarten.
+- Vælg **Vent** eller tryk Escape for at lukke vinduet uden at sende opgaver. Når du åbner det igen, skal du vælge handlingerne på ny. En allerede planlagt installation bevares til næste genstart.
+- Brugervejledningen forklarer, hvordan du fortsætter en planlagt opdatering uden at hente pakken igen.
+
+Udviklingsversion. Det nye vindue vises først, når panelet er opdateret. På en enkelt vært er migrering ikke mulig. Flytning kræver en egnet vært i samme klynge, delt QCOW2-lager og en tilsvarende VM på målet. Kun VM’er med automatisk start starter selv efter nedlukning og genstart af værten.
+
 ## 0.1.0-dev.168
 
 - Opdateringscentret henter fremover signerede pakker fra update.boltbytes.com. Opdatér alle paneler til denne overgangsversion, mens den tidligere udgivelseskilde stadig er tilgængelig.

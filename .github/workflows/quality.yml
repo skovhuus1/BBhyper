@@ -246,6 +246,7 @@ jobs:
           node tests/monitoring-browser.cjs frontend/dist
           node tests/studio-browser.cjs
           node tests/quick-update-browser.cjs
+          node tests/vm-overview-console-browser.cjs frontend/dist
           node tests/host-pairing-browser.cjs
           node tests/task-progress-browser.cjs
           node tests/handbook-browser.cjs

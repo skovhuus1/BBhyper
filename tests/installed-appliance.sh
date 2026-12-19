@@ -1821,11 +1821,22 @@ PY
     group_generation=$(/usr/lib/bbhyper/bbhyper-compute network list | grep -o '{[^{}]*}' | grep -F '"vlan":203' |
         sed -n 's/.*"generation":"\([0-9a-f]*\)".*/\1/p')
     test "${#group_generation}" -eq 64
-    read_vm_revision() {
-        local guest=${1:-$vm}
+    read_vm_inventory() {
         request -b "$cookiejar" "$origin/api/v1/inventory" |
-            grep -oE "\"externalId\":\"$guest\"[^{}]*\"configurationRevision\":\"[0-9a-f]{64}\"" |
-            sed -E 's/.*"configurationRevision":"([0-9a-f]{64})"$/\1/'
+            python3 -c '
+import json,sys
+vm, = (r for r in json.load(sys.stdin)["resources"]
+       if r["kind"] == "vm" and r["hostId"] == sys.argv[1] and r["externalId"] == sys.argv[2])
+assert vm["pciReservation"] == {"kind": "none"}, vm.get("pciReservation")
+print(json.dumps(vm))
+' "$host" "$1"
+    }
+    read_vm_revision() {
+        read_vm_inventory "${1:-$vm}" | python3 -c '
+import json,re,sys
+revision = json.load(sys.stdin)["configurationRevision"]
+assert re.fullmatch("[0-9a-f]{64}", revision)
+print(revision)'
     }
     queue_edit() {
         local operation=$1 revision=$2
@@ -1977,13 +1988,12 @@ PY
     test ! -e "$thin_directory/disk.qcow2"
     umount "$thin_directory"
     power_job "$thin_vm" start running
-    request -b "$cookiejar" "$origin/api/v1/inventory" |
-        grep -oE "\"externalId\":\"$thin_vm\"[^{}]*" > "$temp/thin-disk-inventory"
-    grep -Fq '"totalDisk":1073741824' "$temp/thin-disk-inventory"
-    grep -Fq '"systemDiskDiscard":true' "$temp/thin-disk-inventory"
-    allocated=$(sed -nE 's/.*"diskAllocatedBytes":([0-9]+).*/\1/p' "$temp/thin-disk-inventory")
-    test "$allocated" -gt 0
-    test "$allocated" -lt 4194304
+    read_vm_inventory "$thin_vm" | python3 -c '
+import json,sys
+vm=json.load(sys.stdin)
+assert vm["totalDisk"] == 1073741824
+assert vm["systemDiskDiscard"] is True
+assert 0 < vm["diskAllocatedBytes"] < 4194304'
     power_job "$thin_vm" force-stop stopped
     thin_revision=$(read_vm_revision "$thin_vm")
     test "${#thin_revision}" -eq 64

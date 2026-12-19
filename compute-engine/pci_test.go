@@ -39,3 +39,27 @@ func TestPCIRequiresExactReservation(t *testing.T) {
 		t.Fatal("clustered passthrough")
 	}
 }
+
+func TestObservePCI(t *testing.T) {
+	dir, id := t.TempDir(), NewID()
+	if observePCI(dir, id).Kind != "none" || observePCI(dir, "../invalid").Kind != "unknown" {
+		t.Fatal("missing or invalid reservation")
+	}
+	for _, tc := range []struct{ record, kind string }{
+		{`{"kind":"gpu","group":0,"device":"0000:01:00.0","vendor":"0xabcd"}`, "gpu"},
+		{`{"kind":"vf","group":2,"device":"0000:03:00.1"}`, "vf"},
+		{`{"kind":"vgpu","group":3,"device":"` + NewID() + `"}`, "vgpu"},
+		{`{"kind":"vgpu","group":3,"device":"invalid"}`, "unknown"},
+		{`{"kind":"gpu","device":"0000:01:00.0"}`, "unknown"},
+		{`{"kind":"none"}`, "unknown"},
+		{`{`, "unknown"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte(tc.record), 0644); err != nil {
+			t.Fatal(err)
+		}
+		got := observePCI(dir, id)
+		if !got.Valid() || got.Kind != tc.kind {
+			t.Fatalf("%s: %+v", tc.record, got)
+		}
+	}
+}

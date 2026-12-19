@@ -75,7 +75,7 @@ async function exercise(browser,width,lang) {
   await guide.getByRole("heading",{name:"Snapshots og gendan denne VM"}).waitFor();
   assert(await fits(),"snapshot overflow "+width);
   await nav.locator("select").selectOption("Trin for trin");
-  assert.equal(await nav.locator(".ug-list button").count(),22);
+  assert.equal(await nav.locator(".ug-list button").count(),23);
   await search.fill("Importér en VM fra fil");
   await search.press("Enter");
   const checklist=guide.locator(".ug-procedure");

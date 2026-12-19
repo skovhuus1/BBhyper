@@ -41,7 +41,10 @@ core=${local_version%%[-+]*}
 IFS=. read -r major minor patch <<< "$core"
 version="$major.$minor.$((patch + 1))"
 channel=stable
-if [[ $local_version == *-dev.* ]]; then
+if [[ $local_version == *-beta.* ]]; then
+    version+=-beta.0
+    channel=beta
+elif [[ $local_version == *-dev.* ]]; then
     version+=-dev.0
     channel=development
 fi

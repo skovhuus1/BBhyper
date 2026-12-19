@@ -22,6 +22,7 @@ const resources = [
   { id: "host", hostId: host.id, kind: "host", externalId: host.id, name: host.name, cpuCapacity: 8, memoryBytes: 2 ** 30, totalMemory: 8 * 2 ** 30 },
   { id: "storage", hostId: host.id, kind: "storage", name: "ISO storage", diskBytes: 10 * 2 ** 30, totalDisk: 14 * 2 ** 30 },
   { id: "guest", hostId: host.id, externalId: "guest", kind: "vm", name: "QA guest", status: "running",
+    pciReservation:{kind:"gpu",device:"0000:03:00.0",group:0},
     configurationRevision: "a".repeat(64), memoryBytes: 2 ** 30, totalMemory: 2 ** 31, networkVlan: 20 },
 ].map(item => ({ stale: false, observedAt: host.lastContact, ...item }));
 
@@ -210,6 +211,11 @@ async function check(browser, language, width) {
       assert.ok(details.y > storage.y, "VM details should stack below the device cards");
     }
     await capture("vm-overblik");
+    await dialog.getByRole("tab",{name:t("Indstillinger","Settings"),exact:true}).click();
+    const pci=dialog.getByText("0000:03:00.0",{exact:true});
+    await pci.waitFor();
+    assert.match(await pci.locator("..").innerText(),/GPU .*IOMMU 0/);
+    await dialog.getByRole("tab",{name:t("Overblik","Overview"),exact:true}).click();
     await dialog.getByRole("button", { name: t("Åbn interaktiv konsol", "Open interactive console") }).click();
     await dialog.getByText(t("Tilsluttet", "Connected"), { exact: true }).waitFor();
     assert.equal(sessions, startingSessions + 1);

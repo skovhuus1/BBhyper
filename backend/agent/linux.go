@@ -494,6 +494,7 @@ func readQEMU(ctx context.Context, hostname string, clock metricClock, guestIPs 
 			GuestAgentEnabled:         machine.GuestAgentEnabled,
 			DockerHost:                machine.CloudInit.Docker,
 			NestedVirtualization:      machine.NestedVirtualization,
+			PCIReservation:            compute.ObservePCI(machine.ID),
 			ModernCPU:                 new(machine.ModernCPU),
 			BootOrder:                 machine.BootOrder,
 			Protection:                machine.Protection,

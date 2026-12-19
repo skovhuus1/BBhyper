@@ -15,6 +15,7 @@ on:
       - 'cluster-engine/failover_linux_test.go'
       - 'backend/cmd/bbhyper-compute/encrypted_store.py'
       - 'backend/cmd/bbhyper-compute/pci.py'
+      - 'compute-engine/pci*.go'
       - 'backend/cmd/bbhyper-compute/data_services.py'
       - '**/virtual_hosts_linux_test.go'
 permissions:

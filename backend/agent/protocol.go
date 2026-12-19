@@ -356,6 +356,7 @@ type Resource struct {
 	GuestPolicy               network.GuestPolicy        `json:"guestPolicy,omitzero"`
 	GuestPolicyActive         *bool                      `json:"guestPolicyActive,omitempty"`
 	NICModel                  compute.VMNICModel         `json:"nicModel,omitempty"`
+	PCIReservation            *compute.PCIObservation    `json:"pciReservation,omitempty"`
 	NestedVirtualization      bool                       `json:"nestedVirtualization,omitempty"`
 	ModernCPU                 *bool                      `json:"modernCPU,omitempty"`
 	NetworkLinkUp             *bool                      `json:"networkLinkUp,omitempty"`
@@ -776,6 +777,9 @@ func (s Snapshot) Validate() error {
 			return ErrProtocol
 		}
 		if r.NICModel != "" && (r.Kind != "vm" || !r.NICModel.Valid()) {
+			return ErrProtocol
+		}
+		if r.PCIReservation != nil && (r.Kind != "vm" || !r.PCIReservation.Valid()) {
 			return ErrProtocol
 		}
 		if !r.BootOrder.Valid() || ((r.BootOrder != "" || r.NestedVirtualization) && r.Kind != "vm") {

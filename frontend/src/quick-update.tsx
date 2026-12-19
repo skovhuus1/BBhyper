@@ -161,6 +161,8 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
             continue;
           }
           const target=inventory.resources.find(v=>v.hostId===dest.hostId && v.kind==="vm" && v.externalId===g.id);
+          if([vm,target].some(v=>v?.pciReservation && v.pciReservation.kind!=="none"))
+            throw new Stop(g.name+" → "+dest.host+t(" · Kontrollér og frigiv PCI- eller GPU-reservationen før flytning."," · Check and release the PCI or GPU reservation before migration."));
           if(!s.bootHosts?.some(n=>n.hostId===dest.hostId && eligible(n)) || !target || target.stale ||
             target.paused || target.status!=="stopped" || target.protection?.shutdown)
             throw new Stop(g.name+" → "+dest.host+t(" kræver en tilgængelig, stoppet VM med samme id og frisk status på målet.",

@@ -1,0 +1,35 @@
+name: BBHyper betaprøve
+
+on:
+  pull_request:
+    paths:
+      - 'CHANGELOG.md'
+      - '.github/workflows/beta-candidate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.select.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: select
+        name: Find betaversion i versionshistorikken
+        run: |
+          version=$(awk '/^## /{print $2; exit}' CHANGELOG.md)
+          if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+  beta:
+    needs: candidate
+    if: needs.candidate.outputs.version != ''
+    uses: ./.github/workflows/native-iso.yml
+    with:
+      version: ${{ needs.candidate.outputs.version }}
+      channel: beta

@@ -17,7 +17,12 @@ import (
 )
 
 func TestManagementDistribution(t *testing.T) {
-	_, key, files := gitHubReleaseFixture(t, "1.2.0-dev.2", "development", 10)
+	t.Run("development", func(t *testing.T) { checkDistribution(t, "development", "1.2.0-dev.1", "1.2.0-dev.2") })
+	t.Run("beta-upgrade", func(t *testing.T) { checkDistribution(t, "beta", "0.1.0-dev.169", "1.0.0-beta.1") })
+}
+
+func checkDistribution(t *testing.T, channel, previous, version string) {
+	_, key, files := gitHubReleaseFixture(t, version, channel, 10)
 	signer, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +31,7 @@ func TestManagementDistribution(t *testing.T) {
 	dir := t.TempDir()
 	api := DistributionAPI(dir, keys, "")
 	id := fmt.Sprintf("%x", sha256.Sum256(files[10]))
-	signature := ed25519.Sign(private, []byte("BBHyper distribution v1\ndevelopment\n"+id+"\nRelease notes"))
+	signature := ed25519.Sign(private, []byte("BBHyper distribution v1\n"+channel+"\n"+id+"\nRelease notes"))
 	body := bytes.NewBuffer(nil)
 	header := append(signature, []byte("Release notes")...)
 	_ = binary.Write(body, binary.BigEndian, uint32(len(header)))
@@ -37,7 +42,7 @@ func TestManagementDistribution(t *testing.T) {
 	body.Write(files[11])
 	body.Write(files[12])
 	put := func(want int) {
-		r := httptest.NewRequest("PUT", feedPath+"development/packages/"+id, bytes.NewReader(body.Bytes()))
+		r := httptest.NewRequest("PUT", feedPath+channel+"/packages/"+id, bytes.NewReader(body.Bytes()))
 		r.Header.Set("Content-Type", DeliveryMediaType)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)
@@ -71,8 +76,16 @@ func TestManagementDistribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.client.Transport = server.Client().Transport
-	policy := Policy{InstalledVersion: "1.2.0-dev.1", Channel: "development"}
+	policy := Policy{InstalledVersion: previous, Channel: channel}
 	ctx := t.Context()
+	for _, other := range []string{"stable", "beta", "development"} {
+		if other == channel {
+			continue
+		}
+		if wrong, err := client.Check(ctx, Policy{InstalledVersion: previous, Channel: other}, keys); err != nil || wrong != nil {
+			t.Fatalf("channel %s leaked into %s: %v %v", channel, other, wrong, err)
+		}
+	}
 	candidate, err := client.Check(ctx, policy, keys)
 	if err != nil || candidate == nil || candidate.Notes != "Release notes" {
 		t.Fatal(candidate, err)
@@ -80,7 +93,7 @@ func TestManagementDistribution(t *testing.T) {
 	if _, err = client.Check(ctx, policy, []ed25519.PublicKey{make([]byte, 32)}); err == nil {
 		t.Fatal("untrusted key accepted")
 	}
-	if next, err := client.Check(ctx, Policy{InstalledVersion: "1.2.0-dev.2", Channel: "development"}, keys); err != nil || next != nil {
+	if next, err := client.Check(ctx, Policy{InstalledVersion: version, Channel: channel}, keys); err != nil || next != nil {
 		t.Fatal("same version offered")
 	}
 	cache := filepath.Join(t.TempDir(), "cache")
@@ -95,7 +108,7 @@ func TestManagementDistribution(t *testing.T) {
 	if staged, err := client.Fetch(ctx, cache, policy, keys, candidate.ID); err != nil || staged == nil || staged.ID != candidate.ID {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"unknown/latest", "development/latest?url=https://example.org", "development/packages/123", "development/packages/" + strings.Repeat("c", 64)} {
+	for _, path := range []string{"unknown/latest", channel + "/latest?url=https://example.org", channel + "/packages/123", channel + "/packages/" + strings.Repeat("c", 64)} {
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequest("GET", feedPath+path, nil))
 		if w.Code < 400 {

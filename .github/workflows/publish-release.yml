@@ -129,6 +129,10 @@ jobs:
           trap 'rm -rf -- "$keys"' EXIT
           printf '%s\n' "$BBHYPER_SIGNING_KEY" > "$keys/private.pem"
           printf '%s\n' "$BBHYPER_TRUST_KEY" > "$keys/public.pem"
+          if [[ $BBHYPER_CHANNEL == beta ]]; then
+            cmp <(openssl pkey -pubin -in "$keys/public.pem" -outform DER) \
+                <(openssl pkey -pubin -in security/release-trust/bbh-development-dev162-ed25519.pem -outform DER)
+          fi
           unset BBHYPER_SIGNING_KEY BBHYPER_TRUST_KEY
           bash packaging/sign-release.sh .bbhyper-build/bbhyper-release .bbhyper-build/approved \
             "$BBHYPER_VERSION" "$BBHYPER_CHANNEL" "$BBHYPER_COMMIT" "$keys/private.pem" "$keys/public.pem"

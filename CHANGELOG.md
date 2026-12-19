@@ -1,5 +1,14 @@
 # Versionshistorik
 
+## 1.0.0-beta.1
+
+- Første offentlige testversion af BBHyper 1.0 til Debian 13 på amd64. Brug den på en isoleret testvært med separat backup.
+- Opdateringscentret kan hente signerede pakker fra Beta via update.boltbytes.com. En ny betainstallation indeholder den aktuelle offentlige testnøgle. På dev.169 vælger du selv Beta under Opdateringer.
+- VM-indstillinger viser den rapporterede PCI-, GPU- eller vGPU-reservation og IOMMU-gruppe. Flytteguiden advarer om reservationer på både kilde og mål, inden gæsterne berøres.
+- Brugervejledningen forklarer, hvordan du kontrollerer reservationen og skifter fra udviklingskanalen til Beta.
+
+Betaversion til afprøvning. Fysisk GPU, producenternes vGPU-profiler, HA ved fysisk værtsnedbrud og synkron Fault Tolerance er ikke produktionsvalideret. Brug ikke betaen til uerstattelige data. Tilbagevenden til en ældre version kræver en separat gendannelsesplan.
+
 ## 0.1.0-dev.169
 
 - Når der er aktive VM’er, åbner opdateringscentret et vindue efter klargøring og ved **Genstart og installér**. Du kan vælge normal nedlukning eller en egnet destinationsnode for hver VM, inden du godkender genstarten.

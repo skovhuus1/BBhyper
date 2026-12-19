@@ -745,8 +745,13 @@ test "$(request --no-fail -o "$temp/quorum-provision" -w '%{http_code}' -b "$coo
     -H "Origin: $origin" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{}' \
     "$origin/api/v1/jobs/$host/provision-quorum-member")" = 400
 grep -q '"code":"quorum_provision_invalid"' "$temp/quorum-provision"
-if [[ $(< /etc/bbhyper/version) == *-dev.* ]]; then
-    test -s /etc/bbhyper/update-keys/bbh-development-ed25519.pem
+installed_release=$(< /etc/bbhyper/version)
+if [[ $installed_release == *-dev.* || $installed_release == *-beta.* ]]; then
+    if [[ $installed_release == *-beta.* ]]; then
+        test ! -e /etc/bbhyper/update-keys/bbh-development-ed25519.pem
+    else
+        test -s /etc/bbhyper/update-keys/bbh-development-ed25519.pem
+    fi
     test -s /etc/bbhyper/update-keys/bbh-development-dev162-ed25519.pem
     request -b "$cookiejar" "$origin/api/v1/updates" > "$temp/update-readiness"
     grep -q '"ready":true' "$temp/update-readiness"

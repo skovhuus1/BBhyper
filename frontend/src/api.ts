@@ -369,6 +369,7 @@ export interface Resource {
   installedMemoryMiB?: number;
   cpuHotplugCapacity?: number;
   actualVcpus?: number;
+  pciReservation?: {kind:"gpu"|"vf"|"vgpu"|"none"|"unknown";device?:string;group?:number};
   nestedVirtualization?: boolean;
   modernCPU?: boolean;
   systemDiskBus?: "sata" | "virtio";

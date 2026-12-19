@@ -83,7 +83,9 @@ installed_version=$(< "$work/update-fixture/etc/bbhyper/version")
 installed_version=${installed_version#BBHyper }
 IFS=. read -r major minor patch <<< "${installed_version%%[-+]*}"
 next_version="$major.$minor.$((patch + 1))"
-if [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0; fi
+if [[ $installed_version == *-beta.* ]]; then next_version+=-beta.0
+elif [[ $installed_version == *-dev.* ]]; then next_version+=-dev.0
+fi
 printf 'BBHyper %s\n' "$next_version" > "$work/update-fixture/etc/bbhyper/version"
 tar --sort=name --zstd -C "$work/update-fixture" -cf "$work/overlay/bbh-ci-boot-package.tar.zst" .
 overlay=(preseed.cfg bbh-ci-install-check bbh-ci-test bbh-ci-boot-update bbh-ci-boot-package.tar.zst bbh-ci-guest.iso bbh-ci-login)

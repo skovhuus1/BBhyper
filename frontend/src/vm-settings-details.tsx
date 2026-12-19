@@ -32,6 +32,12 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
   const isoStorageLabel = isoDatastore?.name ?? (isoStorageId && t("Lager utilgængeligt", "Datastore unavailable"));
   const currentOrder = bootDevices(vm.bootOrder || (iso ? "cdrom,disk,network" : "disk,cdrom,network"));
   const unknown = t("Ukendt", "Unknown");
+  const pci=vm.stale ? undefined : vm.pciReservation;
+  const pciLabel=pci?.kind==="none" ? t("Ingen reservation","No reservation") :
+    !pci || pci.kind==="unknown" || !pci.device || pci.group==null ?
+      t("Ikke bekræftet · kontrollér værtens status og reservation","Unconfirmed · check host status and reservation") :
+      <>{({gpu:"GPU",vgpu:"vGPU",vf:"SR-IOV VF"})[pci.kind]} · <span className="mono">{pci.device}</span> · IOMMU {pci.group}
+        <small>{t("Reserveret på værten. Kontrollér driveren i gæsten før brug. Frigiv enheden før flytning.","Reserved on the host. Check the guest driver before use. Release the device before migration.")}</small></>;
   const balloon = vm.memoryBalloon;
   const memoryTarget = balloon?.targetMiB ?? (vm.totalMemory ?? 0) / 2 ** 20;
   const memoryActual = vm.stale ? undefined : vm.memoryActualBytes;
@@ -112,8 +118,8 @@ export function VMSettingsDetails({ vm, host, hostVMs, memory, memoryAction, cpu
       [t("Kernel", "Kernel"), report?.kernelRelease || unknown],
     ]} />
     <SettingsGroup title={t("Tilsluttede enheder", "Attached devices")} facts={[
-      [t("USB-enheder fra værten", "Host USB devices"), t("Ingen tilsluttet", "None attached")],
-      [t("PCI- og GPU-enheder fra værten", "Host PCI and GPU devices"), t("Ingen tilsluttet", "None attached")],
+      [t("USB-enheder fra værten", "Host USB devices"), t("Ikke rapporteret af værten", "Not reported by the host")],
+      [t("PCI- og GPU-reservation", "PCI and GPU reservation"), pciLabel],
     ]} />
     <SettingsGroup title={t("VM og placering", "VM and placement")} facts={[
       [t("Navn", "Name"), vm.name],

@@ -2,6 +2,10 @@
 
 BBHyper er en selvhostet virtualiseringsplatform baseret på Debian Stable, Linux KVM, QEMU og LXC. Samme distribution er grundlaget for management, compute, storage og backup. Det fulde produktgrundlag og alle 100 krav står i [Master-MVP v1.0](docs/specifikation.md) og [kravregistret](FEATURE-REGISTRY.md).
 
+## BBHyper 1.0 beta
+
+Betaen er til isolerede testmiljøer. [Start her med installation, opgradering og kendte begrænsninger](docs/beta.md). Se [udgivelser](https://github.com/skovhuus1/BBhyper/releases) for offentliggjorte filer.
+
 ## Status på udviklingsgrenen
 
 BBHypers BIOS- og UEFI-menu starter en guidet offlineinstallation med netværk, lokal konto, valg af systemfilsystem og eksplicit diskbekræftelse. Den lokale konsol viser management-IP og HTTPS-adresse, og tastaturmenuen åbner netværksoplysninger, tjenestestatus og administratorlogin. [Installationsguide](INSTALLATION.md#afprøv-et-udviklingsimage) [Testresultater](TESTING.md#verificeret-på-udviklingsgrenen)

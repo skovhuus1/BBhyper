@@ -19,8 +19,8 @@ async function test(browser,scenario){
  const page=await browser.newPage({viewport:{width:scenario==="single"?390:1280,height:800}});
  page.setDefaultTimeout(5000);
  const errors=[],calls=[],lookups=[],checks=[];
- const firstShutdown=["shutdown-first","missing","stale","running","mismatch","no-storage","drift","late-failure"].includes(scenario);
- const unscheduled=["missing","stale","running","mismatch","no-storage"].includes(scenario);
+ const firstShutdown=["shutdown-first","pci","missing","stale","running","mismatch","no-storage","drift","late-failure"].includes(scenario);
+ const unscheduled=["pci","missing","stale","running","mismatch","no-storage"].includes(scenario);
  const prepare=["prepare","history","job-failed","wrong-id"].includes(scenario);
  page.on("pageerror",err=>errors.push(err.message));
  const scheduled={planId:"plan",version:"v2",state:"scheduled"};
@@ -56,7 +56,7 @@ async function test(browser,scenario){
      const resources=host.guests.map(g=>({kind:"vm",status:"running",hostId:"a",externalId:g.id,protection:{shutdown:scenario==="protected" && g.id==="3"}}));
      for(const [vm,target] of (firstShutdown?[["2","b"],["3","c"]]:[["1","b"],["2","c"]])){
        if(target==="c" && (scenario==="missing" || (scenario==="drift" && calls.length)))continue;
-       resources.push({kind:"vm",status:scenario==="running" && target==="c"?"running":"stopped",hostId:target,
+       resources.push({kind:"vm",pciReservation:scenario==="pci" && target==="c"?{kind:"gpu",device:"0000:03:00.0",group:7}:undefined,status:scenario==="running" && target==="c"?"running":"stopped",hostId:target,
          externalId:vm,stale:scenario==="stale" && target==="c"});
      }
      return send({resources});
@@ -155,6 +155,7 @@ async function test(browser,scenario){
    }else if(unscheduled){
      await page.getByRole("alert").waitFor();
      assert.deepEqual(calls,[]);
+     if(scenario==="pci")assert.match(await page.getByRole("alert").innerText(),/PCI/);
      assert.equal(checks.length,scenario==="no-storage"?2:scenario==="mismatch"?1:0);
      assert.match(await page.getByRole("alert").innerText(),scenario==="mismatch"?/VM2 → b/:/VM3 → c/);
    }else if(["drift","late-failure"].includes(scenario)){
@@ -196,5 +197,5 @@ async function test(browser,scenario){
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BBHYPER_CHROME});
- try{for(const scenario of ["single","lxc","prepare","history","job-failed","wrong-id","mixed","shutdown-first","missing","stale","running","mismatch","no-storage","drift","late-failure","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
+ try{for(const scenario of ["single","lxc","prepare","history","job-failed","wrong-id","mixed","shutdown-first","pci","missing","stale","running","mismatch","no-storage","drift","late-failure","changed","failed","protected","cancel","shutdown-failed"])await test(browser,scenario)}finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

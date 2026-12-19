@@ -5,6 +5,7 @@
 - Når der er aktive VM’er, åbner opdateringscentret et vindue efter klargøring og ved **Genstart og installér**. Du kan vælge normal nedlukning eller en egnet destinationsnode for hver VM, inden du godkender genstarten.
 - Vælg **Vent** eller tryk Escape for at lukke vinduet uden at sende opgaver. Når du åbner det igen, skal du vælge handlingerne på ny. En allerede planlagt installation bevares til næste genstart.
 - Panelet ignorerer forsinkede statussvar fra før en handling. Ændres VM-listen, nulstilles tidligere valg, også hvis listen senere bliver den samme igen.
+- På små skærme deler knapperne til portgrupper og fysiske uplinks pladsen på samme række.
 - Brugervejledningen forklarer, hvordan du fortsætter en planlagt opdatering uden at hente pakken igen.
 
 Udviklingsversion. Det nye vindue vises først, når panelet er opdateret. På en enkelt vært er migrering ikke mulig. Flytning kræver en egnet vært i samme klynge, delt QCOW2-lager og en tilsvarende VM på målet. Kun VM’er med automatisk start starter selv efter nedlukning og genstart af værten.

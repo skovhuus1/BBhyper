@@ -53,6 +53,11 @@ export function QuickUpdate({state,hosts,release,csrf,canPower,busy,setBusy,refr
     h.ready && (!h.restartBlocker || h.restartBlocker==="guests") && h.boot.update?.state!=="rebooting";
   const peers=nodes.filter(eligible);
   const key=host && JSON.stringify([id,host.clusterId,plan?.planId,host.boot.revision,members(host),peers.map(p=>p.hostId)]);
+  // A transient inventory change invalidates approval even if the old list later returns.
+  useEffect(()=>{
+    choose({key:"",actions:{}});
+    agree("");
+  },[key]);
   const actions=key===choice.key?choice.actions:{};
   const moveTo=(vm:string)=>peers.find(p=>p.hostId===actions[vm]);
   const shutting=guests.filter(g=>actions[g.id]==="shutdown").length;

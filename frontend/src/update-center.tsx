@@ -86,7 +86,12 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
   const [snapshot, setSnapshot] = useState<UpdateState | null>(null);
   const [channel, setChannel] = useState<UpdateChannel>("stable");
   const [release, setRelease] = useState<UpdateRelease | null>();
-  const [busy, setBusy] = useState("");
+  const [busy, markBusy] = useState("");
+  const pollGeneration=useRef(0);
+  function setBusy(action:string){
+    if(action)pollGeneration.current++;
+    markBusy(action);
+  }
   const [readError, setReadError] = useState<unknown>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [deliveryHost, setDeliveryHost] = useState("");
@@ -109,12 +114,15 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
   }, [focus, hasFocusedHost]);
 
   useEffect(() => {
+    // Only the active operation may refresh status while it is running.
+    if(busy)return;
     let active = true;
     let next: ReturnType<typeof setTimeout>;
     async function read() {
+      const generation=pollGeneration.current;
       try {
         const state = await api<UpdateState>("/updates");
-        if (active) {
+        if (active && generation===pollGeneration.current) {
           if (!initializedChannel.current && state.installedVersion) {
             initializedChannel.current = true;
             const installed = state.installedVersion;
@@ -126,14 +134,14 @@ export default function UpdateCenter({ canPower, csrf, hosts, language, t, openJ
           setReadError(null);
         }
       } catch (error) {
-        if (active) setReadError(error);
+        if (active && generation===pollGeneration.current) setReadError(error);
       } finally {
         if (active) next = setTimeout(read, 3000);
       }
     }
     void read();
     return () => { active = false; clearTimeout(next); };
-  }, []);
+  }, [busy]);
 
   async function evacuate(clusterId:string,nodes:HostBootUpdate[],form:HTMLFormElement) {
     if(!csrf||busy)return;

@@ -80,6 +80,8 @@ async function check(browser, language, width) {
   page.on("pageerror", error => errors.push(error.message));
   let screenshots = 0;
   let uplinkReads = 0;
+  let delayPoll=false, releasePoll;
+  const delayed=new Promise(resolve=>{releasePoll=resolve});
   const secondHost = { ...host, id: "secondary", name: "Secondary host" };
   let visibleHosts = [host];
   const startingSessions = sessions;
@@ -99,6 +101,11 @@ async function check(browser, language, width) {
       status: "completed", createdAt: "2026-12-08T05:59:00Z", startedAt: "2026-12-08T05:59:01Z", finishedAt: "2026-12-08T05:59:09Z",
     }]);
     if (path === "/api/v1/jobs/running-count") return json({ running: 0 });
+    if (path === "/api/v1/updates" && delayPoll) {
+      delayPoll=false;
+      await delayed;
+      return json({ready:true,installedVersion:"obsolete",downloads:[],distributions:[],plans:[],bootHosts:[]});
+    }
     if (path === "/api/v1/updates") return json({
       ready: true, distributionReady: true, repository: "fixture/BBHyper", installedVersion: "0.1.0",
       downloads: [], distributions: [], plans: [],
@@ -302,6 +309,22 @@ async function check(browser, language, width) {
     await capture("vm-opdatering");
     await review.getByRole("button",{name:t("Vent","Wait"),exact:true}).click();
     await review.waitFor({state:"hidden"});
+
+    // Hold an old inventory poll across an action and release it after the new status.
+    delayPoll=true;
+    const isPoll=req=>new URL(req.url()).pathname==="/api/v1/updates";
+    const pending=page.waitForRequest(isPoll,{timeout:8000});
+    await page.clock.fastForward(4000);
+    const old=await pending;
+    const fresh=page.waitForResponse(res=>isPoll(res.request()) && res.request()!==old,{timeout:8000});
+    await page.getByRole("button",{name:t("Søg efter opdateringer","Check for updates"),exact:true}).click();
+    await (await fresh).finished();
+    const late=page.waitForResponse(res=>res.request()===old,{timeout:8000});
+    releasePoll();
+    await (await late).finished();
+    await page.clock.runFor(100);
+    assert.equal(await page.getByText("obsolete",{exact:true}).count(),0);
+    assert(await guided.isVisible());
 
     visibleHosts = [host, secondHost];
     await page.reload();

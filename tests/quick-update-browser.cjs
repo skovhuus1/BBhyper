@@ -8,6 +8,7 @@ import {useState} from "react";
 import {QuickUpdate} from "./quick-update";
 function Test(){
  const [state,refresh]=useState(window.initial),[busy,setBusy]=useState("");
+ window.publishState=refresh;
  return <QuickUpdate state={state} refresh={refresh} busy={busy} setBusy={setBusy} canPower={true}
    hosts={[{id:"a",capabilities:{vmPower:true}}]} csrf="fixture"
    release={{id:"pkg",manifest:{version:"v2",channel:"development"}}} t={(da,en)=>da}/>;
@@ -117,6 +118,16 @@ async function test(browser,scenario){
    assert(await go.isDisabled());
    if(scenario==="single"){
      assert(await modal.evaluate(d=>d.matches(":modal") && d.scrollWidth<=d.clientWidth+1));
+     await select.selectOption("shutdown");
+     // A disappeared and reappearing guest must never recover a previous shutdown choice.
+     const withGuest=structuredClone(state);
+     withGuest.bootHosts[0].guests.push({id:"extra",name:"temporary"});
+     await page.evaluate(s=>window.publishState(s),withGuest);
+     await page.getByLabel("Handling for temporary").waitFor();
+     await page.evaluate(s=>window.publishState(s),state);
+     await page.getByLabel("Handling for temporary").waitFor({state:"detached"});
+     assert.equal(await select.inputValue(),"");
+     assert(await go.isDisabled());
      await select.selectOption("shutdown");
      await modal.getByRole("button",{name:"Vent",exact:true}).click();
      await open.click();
